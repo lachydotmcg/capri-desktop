@@ -670,6 +670,16 @@ namespace CapriDesktop
             }
         }
 
+        private string RemoteBrainProvider()
+        {
+            if (Saved.NoAi) return null;
+            if (Brain.Provider != null) return "chatgpt-plan";
+            if (Brain.Remote != null) return Brain.Remote.Kind;
+            if (EndpointIdOf(Saved.BrainProvider) != null) return Saved.BrainProvider;
+            if (Brain.Server != null) return "server";
+            return null;
+        }
+
         private string RemoteBrainState()
         {
             string medium = ReadSecret(TierKeyFile(1)), max = ReadSecret(TierKeyFile(2));
@@ -680,7 +690,7 @@ namespace CapriDesktop
                 if (phoneKey != null) text = BrainKeyText(text, phoneKey.Key);
                 return RemoteTurn.Out(text, 200);
             };
-            return RemoteBrainKeys.State(MainframeTier, clean(MainframeBrainName), clean(BrainNote(true)), medium != null, max != null);
+            return RemoteBrainKeys.State(MainframeTier, clean(MainframeBrainName), clean(BrainNote(true)), medium != null, max != null, clean(RemoteBrainProvider()), clean(Brain.Model));
         }
 
         private void RemoteBrainsChanged()
