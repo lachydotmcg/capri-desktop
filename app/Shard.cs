@@ -1,15 +1,20 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
-using System.Reflection;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Text.RegularExpressions;
+#if CROSS
+using HerSettings = CapriDesktop.Settings;
+#else
+using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
+using HerSettings = CapriDesktop.Preferences;
+#endif
 
 namespace CapriDesktop
 {
@@ -54,7 +59,66 @@ namespace CapriDesktop
 
         private static readonly Regex GoodVoiceId = new Regex(@"^[A-Za-z0-9]{10,40}$");
 
-        internal static ShardSettings From(Preferences saved)
+#if CROSS
+        private static readonly Regex StyleName = new Regex(@"^[A-Za-z][A-Za-z ]{0,23}$");
+
+        // Mac and Linux hold a few of these their own way: replies are one slider, English is no language at all, and there's no
+        // free voice style or HD voice yet. What the last shard brought is kept beside her settings, so a shard that goes from
+        // Windows to a Mac and back still has what the Mac couldn't show, unless she changed it there.
+        internal static ShardSettings From(HerSettings saved)
+        {
+            ShardSettings kept = saved.ShardKept == null ? new ShardSettings() : (ShardSettings)saved.ShardKept.MemberwiseClone();
+            kept.Nickname = saved.Nickname;
+            if (Replies(kept.Wordiness, kept.ReplyLength) != Replies(saved.Replies, saved.ReplyLength)) { kept.Wordiness = saved.Replies; kept.ReplyLength = saved.ReplyLength; }
+            if (saved.Language != null || kept.Language != null && kept.Language != "English") kept.Language = saved.Language;
+            kept.ReplyLanguage = saved.ReplyLanguage;
+            kept.Size = (int)Math.Round(saved.Size);
+            kept.MainframeColours = saved.MainframeColours;
+            kept.VoiceId = saved.VoiceId;
+            int volume = saved.Volume ?? 100;
+            if (Math.Max(10, kept.Volume) != volume) kept.Volume = volume;
+            kept.VoicePitch = saved.Pitch;
+            kept.VoiceSpeed = saved.Pace ?? 100;
+            kept.VoiceRobot = saved.Robot;
+            kept.VoiceGlitch = saved.Glitch;
+            kept.VoiceLayers = saved.Layers;
+            kept.LayerPitch1 = saved.LayerPitch1 ?? VoiceFx.Layering.HigherPitch;
+            kept.LayerDelay1 = saved.LayerDelay1 ?? VoiceFx.Layering.Behind;
+            kept.LayerPitch2 = saved.LayerPitch2 ?? VoiceFx.Layering.LowerPitch;
+            kept.LayerDelay2 = saved.LayerDelay2 ?? VoiceFx.Layering.Behind;
+            kept.Tidy();
+            return kept;
+        }
+
+        internal void Onto(HerSettings saved)
+        {
+            Tidy();
+            saved.ShardKept = (ShardSettings)MemberwiseClone();
+            saved.Nickname = Nickname;
+            int step = Replies(Wordiness, ReplyLength);
+            saved.Replies = Math.Min(2, step);
+            saved.ReplyLength = step == 3 ? 3 : 0;
+            saved.Language = Language == null || Brain.LanguageCode(Language) == "en" ? null : Language;
+            saved.ReplyLanguage = ReplyLanguage;
+            saved.Size = Size;
+            saved.MainframeColours = MainframeColours;
+            saved.VoiceId = VoiceId;
+            saved.Volume = Math.Max(10, Volume);
+            saved.Pitch = VoicePitch;
+            saved.Pace = VoiceSpeed;
+            saved.Robot = VoiceRobot;
+            saved.Glitch = VoiceGlitch;
+            saved.Layers = VoiceLayers;
+            saved.LayerPitch1 = LayerPitch1;
+            saved.LayerDelay1 = LayerDelay1;
+            saved.LayerPitch2 = LayerPitch2;
+            saved.LayerDelay2 = LayerDelay2;
+        }
+
+        // Where her Replies slider sits for a wordiness and reply length, the way she reads Windows' older settings when she starts.
+        private static int Replies(int wordiness, int length) { return length >= 2 ? 3 : length == 1 ? 0 : Clamp(wordiness, 0, 2); }
+#else
+        internal static ShardSettings From(HerSettings saved)
         {
             ShardSettings kept = new ShardSettings
             {
@@ -69,7 +133,7 @@ namespace CapriDesktop
         }
 
         // Puts these on her settings, each held to what her own controls allow, so a hand-edited shard can't push past them.
-        internal void Onto(Preferences saved)
+        internal void Onto(HerSettings saved)
         {
             Tidy();
             saved.Nickname = Nickname;
@@ -94,6 +158,7 @@ namespace CapriDesktop
             saved.LayerPitch2 = LayerPitch2;
             saved.LayerDelay2 = LayerDelay2;
         }
+#endif
 
         private void Tidy()
         {
@@ -103,9 +168,16 @@ namespace CapriDesktop
             ReplyLength = Clamp(ReplyLength, 0, Brain.ReplySizes.Length - 1);
             Language = Language == "English" ? "English" : LanguagePair.Known(Language);
             ReplyLanguage = LanguagePair.Answers(ReplyLanguage);
+#if CROSS
+            Size = Clamp(Size, (int)Pet.Sizes[0], (int)Pet.Sizes[Pet.Sizes.Length - 1]);
+            MainframeColours = MainframeTheme.ClampLook(MainframeColours);
+            // Her free voice styles are Windows only so far, so here a style only rides along by its name.
+            VoiceStyle = VoiceStyle != null && StyleName.IsMatch(VoiceStyle) ? VoiceStyle : null;
+#else
             Size = Clamp(Size, Companion.MinSize, Companion.MaxSize);
             MainframeColours = Neon.ClampLook(MainframeColours);
             VoiceStyle = VoiceStyle == null || LocalVoice.Find(VoiceStyle) == LocalVoice.Styles[0] ? null : LocalVoice.Find(VoiceStyle).Name;
+#endif
             VoiceId = VoiceId != null && GoodVoiceId.IsMatch(VoiceId) ? VoiceId : null;
             Volume = Clamp(Volume, 0, 150);
             VoicePitch = Clamp(VoicePitch, -VoiceFx.MostPitch, VoiceFx.MostPitch);
@@ -144,7 +216,7 @@ namespace CapriDesktop
         internal string Folder;
         // me.md, which can sit in their Obsidian vault instead.
         internal string NotesFile;
-        internal Preferences Settings;
+        internal HerSettings Settings;
         // Her mods that travel, with whether each is on.
         internal List<ShardMod> Mods = new List<ShardMod>();
         // Every key she has saved, so none can ride along inside a note or a mod.
@@ -256,6 +328,12 @@ namespace CapriDesktop
         // Writes her shard to file. Gives back what was left out and why, one line each, or nothing when everything went in.
         internal static List<string> Export(ShardPlace from, string file, string capri)
         {
+            return Export(from, ShardSettings.From(from.Settings ?? new HerSettings()), file, capri);
+        }
+
+        // The same, with her settings already read off whichever app she's in. Windows, Mac and Linux all write it this way.
+        internal static List<string> Export(ShardPlace from, ShardSettings settings, string file, string capri)
+        {
             List<string> skipped = new List<string>();
             string writing = file + ".new";
             try
@@ -266,7 +344,7 @@ namespace CapriDesktop
                 {
                     ShardManifest manifest = new ShardManifest { Format = Format, Version = Version, Made = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), Capri = capri };
                     Put(zip, ManifestName, Json(manifest));
-                    Put(zip, SettingsName, Json(ShardSettings.From(from.Settings ?? new Preferences())));
+                    Put(zip, SettingsName, Json(settings));
                     foreach (string name in TextNames)
                     {
                         string path = PathOf(from, name);
@@ -420,6 +498,21 @@ namespace CapriDesktop
             if (File.Exists(path)) File.Replace(writing, path, null); else File.Move(writing, path);
         }
 
+        internal const string Ask = "Put this shard on her?\n\nHer personality, memories, check-in lines, voice, looks, skins and companions are replaced with the shard's. Who she is now is saved first in her shards folder, so you can go back. Your keys and the rest of her settings stay as they are.";
+
+        internal static string ExportSays(string file, List<string> skipped)
+        {
+            return "Saved her shard to " + file + ". Your keys stayed on this PC." + (skipped.Count == 0 ? "" : " Left out: " + string.Join(" ", skipped.ToArray()));
+        }
+
+        internal static string ImportSays(Result done)
+        {
+            if (done.Problem != null) return "Only part of the shard went in: " + done.Problem + " Who she was before is saved in " + done.Backup + ". Import that to go back.";
+            return "Her shard is in. Who she was before is saved in " + done.Backup + "." + (done.Skipped.Count == 0 ? "" : " " + string.Join(" ", done.Skipped.ToArray()));
+        }
+
+        internal static bool WentIn(string said) { return said.StartsWith("Her shard is in", StringComparison.Ordinal); }
+
         internal sealed class Result
         {
             internal string Backup;
@@ -551,6 +644,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         private string CapriVersion { get { return Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
@@ -576,8 +670,7 @@ namespace CapriDesktop
         {
             try
             {
-                List<string> skipped = Shard.Export(HerShardPlace(), file, CapriVersion);
-                return "Saved her shard to " + file + ". Your keys stayed on this PC." + (skipped.Count == 0 ? "" : " Left out: " + string.Join(" ", skipped.ToArray()));
+                return Shard.ExportSays(file, Shard.Export(HerShardPlace(), file, CapriVersion));
             }
             catch (IOException error) { return "Couldn't save her shard: " + error.Message; }
             catch (UnauthorizedAccessException error) { return "Couldn't save her shard: " + error.Message; }
@@ -595,8 +688,7 @@ namespace CapriDesktop
             catch (IOException error) { return "Couldn't put the shard on: " + error.Message + " Nothing changed."; }
             catch (UnauthorizedAccessException error) { return "Couldn't put the shard on: " + error.Message + " Nothing changed."; }
             WearShardSettings();
-            if (done.Problem != null) return "Only part of the shard went in: " + done.Problem + " Who she was before is saved in " + done.Backup + ". Import that to go back.";
-            return "Her shard is in. Who she was before is saved in " + done.Backup + "." + (done.Skipped.Count == 0 ? "" : " " + string.Join(" ", done.Skipped.ToArray()));
+            return Shard.ImportSays(done);
         }
 
         // Her settings from the shard are already in preferences; this hands them to everything that reads them while she runs,
@@ -650,8 +742,6 @@ namespace CapriDesktop
 
         internal string ShardShown { get { return exportShardKey == null || importShardKey == null ? "missing" : exportShardKey.Text + " | " + importShardKey.Text; } }
 
-        internal const string ShardAsk = "Put this shard on her?\n\nHer personality, memories, check-in lines, voice, looks, skins and companions are replaced with the shard's. Who she is now is saved first in her shards folder, so you can go back. Your keys and the rest of her settings stay as they are.";
-
         private void ExportShard()
         {
             using (SaveFileDialog picker = new SaveFileDialog { Title = "Save her shard", Filter = "Capri shards (*" + Shard.Extension + ")|*" + Shard.Extension, DefaultExt = Shard.Extension.TrimStart('.'), AddExtension = true, FileName = Shard.Named(DateTime.Now), InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) })
@@ -667,10 +757,11 @@ namespace CapriDesktop
             using (OpenFileDialog picker = new OpenFileDialog { Title = "Pick her shard", Filter = "Capri shards (*" + Shard.Extension + ")|*" + Shard.Extension })
             {
                 if (picker.ShowDialog(this) != DialogResult.OK) return;
-                if (!Question.Ask(this, ShardAsk, "Import shard")) return;
+                if (!Question.Ask(this, Shard.Ask, "Import shard")) return;
                 string said = capri.ImportShard(picker.FileName);
-                Notice.Tell(this, said, "Her shard", !said.StartsWith("Her shard is in", StringComparison.Ordinal));
+                Notice.Tell(this, said, "Her shard", !Shard.WentIn(said));
             }
         }
     }
+#endif
 }

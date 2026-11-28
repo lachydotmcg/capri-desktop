@@ -182,6 +182,7 @@ namespace CapriDesktop
                 LinuxAppImageUpdater.Checks(checks);
                 MacAppUpdater.Checks(checks);
                 Uninstall.Checks(checks);
+                ShardChecks.Run(checks, Path.Combine(folder, "shard-checks"));
                 OfflineChecks();
                 FakeCrash.Checks(checks);
                 FakeCrash.WindowChecks(checks);
@@ -3444,6 +3445,7 @@ namespace CapriDesktop
                 AwakeChecks(fields);
                 VaultChecks(frame, fields);
                 MainframeSheets(frame);
+                ShardChecks.Live(pet, frame, checks, Path.Combine(folder, "shard-live"));
                 MemoryPageChecks(frame);
                 MainframeConnections(frame);
                 MainframeLayout(frame, voice);
