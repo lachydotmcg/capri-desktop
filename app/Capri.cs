@@ -5401,6 +5401,7 @@ namespace CapriDesktop
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == GameKeyId) { ToggleGaming(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == FrameKeyId) { ToggleMainframe(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == ScannerKeyId) { ScannerPressed(); return; }
+            if (message.Msg == 0x0312 && ScannerKey(message.WParam.ToInt32())) return;
             if (message.Msg == 0x0312 && ModHotkey(message.WParam.ToInt32())) return;
             if (message.Msg == 0x02E0) DpiChanged();
             base.WndProc(ref message);
@@ -48470,6 +48471,7 @@ namespace CapriDesktop
             Section(checks, "SmokeOverlayDraw", delegate { SmokeOverlayDraw(checks); });
             Section(checks, "SmokeReader", delegate { SmokeReader(checks); });
             Section(checks, "SmokeScanner", delegate { SmokeScanner(checks, Path.Combine(output, "scanner")); });
+            Section(checks, "SmokeScannerKeys", delegate { SmokeScannerKeys(checks, Path.Combine(output, "scanner")); });
             Section(checks, "SmokeTalkSettings", delegate { SmokeTalkSettings(checks); });
             Section(checks, "SmokeTalkBrain", delegate { SmokeTalkBrain(checks, Path.Combine(output, "talk-checks")); });
             Section(checks, "SmokeClipToggle", delegate { SmokeClipToggle(checks); });
