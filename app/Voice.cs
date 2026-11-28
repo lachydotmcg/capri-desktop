@@ -3555,6 +3555,12 @@ namespace CapriDesktop
             opened = null;
             openKind = null;
         }
+
+        // Lets go of a model before its folder is deleted.
+        internal static void Let(string folder)
+        {
+            lock (gate) if (opened != null && opened.StartsWith(Clean(folder).TrimEnd('\\', '/') + "|", StringComparison.OrdinalIgnoreCase)) Close();
+        }
     }
 
     // Her opt-in HD voice: Qwen3-TTS 1.7B on the graphics card, served by qwentts.cpp's tts-server so her brain keeps its engine.

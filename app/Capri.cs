@@ -8602,6 +8602,7 @@ namespace CapriDesktop
             PointEars();
             Said.Warm();
             if (!testing) Lingo.Use(code == "en" ? null : language);
+            OfferTongueVoice();
         }
 
         internal void SetReplyLanguage(string answers)
@@ -8612,6 +8613,7 @@ namespace CapriDesktop
             SavePreferences();
             PointEars();
             Said.Warm();
+            OfferTongueVoice();
         }
 
         private void PointReplies()
@@ -14132,6 +14134,8 @@ namespace CapriDesktop
         {
             UpdateHearing();
             bool voicing = SettingUpVoice, hearing = settingUpEars, hd = settingUpHd;
+            PiperVoice tongue = gettingTongue;
+            if (!voicing && !hearing && !hd && tongue != null) { mainframe.ShowInstall("Installing " + PiperVoices.Label(tongue), tongueGot, tongueTotal > 0 ? tongueTotal : tongue.Size); return; }
             if (!voicing && !hearing && !hd) { mainframe.HideInstall(); return; }
             long done = (voicing ? voiceGot : 0) + (hearing ? earsGot : 0) + (hd ? hdGot : 0);
             long total = (voicing ? (voiceTotal > 0 ? voiceTotal : LocalVoice.PackSize) : 0) + (hearing ? (earsTotal > 0 ? earsTotal : parakeet.Size) : 0) + (hd ? (hdTotal > 0 ? hdTotal : QwenVoice.PackSize) : 0);
@@ -17190,9 +17194,12 @@ namespace CapriDesktop
                     try
                     {
                         VoiceServer custom = new VoiceServer { Url = folder, Api = VoiceServer.Files, Model = code };
+                        bool picked = false;
                         for (int i = 0; i < folders.Length; i++)
-                            if (string.Equals(folder, ModelFile.Clean(folders[i]), StringComparison.OrdinalIgnoreCase)) { custom.Model = languages[i]; custom.Speaker = speakers[i]; break; }
-                        byte[] wav = custom.Speak(words);
+                            if (string.Equals(folder, ModelFile.Clean(folders[i]), StringComparison.OrdinalIgnoreCase)) { custom.Model = languages[i]; custom.Speaker = speakers[i]; picked = true; break; }
+                        // A voice she fetched for this language stands in for her free voice, so it keeps her free voice's effects.
+                        PiperVoice fetched = picked ? null : PiperVoices.Owner(folder);
+                        byte[] wav = fetched != null ? PiperVoices.Speak(fetched, folder, words) : custom.Speak(words);
                         if (wav != null && Voice.Seconds(wav) > 0) return wav;
                     }
                     catch (Exception) { }
@@ -17212,8 +17219,14 @@ namespace CapriDesktop
                 if (latin) return InEnglish(own, words, code, language, quietly);
                 if (Interlocked.CompareExchange(ref voiceLanguageNoted, 1, 0) == 0)
                 {
-                    string note = VoiceLanguage.Missing(code.Length == 0 ? Brain.LanguageCode(language) : code, language);
-                    Post(delegate { mainframe.VoiceNote(note, false); });
+                    string missing = code.Length == 0 ? Brain.LanguageCode(language) : code;
+                    PiperVoice offered = PiperVoices.Offered(missing);
+                    if (offered != null && gettingTongue == null) Post(delegate { mainframe.VoiceOffer(PiperVoices.Missing(offered), offered.Code); });
+                    else
+                    {
+                        string note = VoiceLanguage.Missing(missing, language);
+                        Post(delegate { mainframe.VoiceNote(note, false); });
+                    }
                 }
                 return null;
             };
@@ -17222,22 +17235,30 @@ namespace CapriDesktop
         private byte[] InEnglish(Func<string, byte[]> own, string words, string code, string language, bool quietly)
         {
             if (VoiceTongues.Knows(code)) return own(words);
-            if (Interlocked.CompareExchange(ref tongueNoted, 1, 0) == 0) TongueNote(Unspoken(language, quietly));
+            if (Interlocked.CompareExchange(ref tongueNoted, 1, 0) == 0)
+            {
+                PiperVoice offered = gettingTongue == null ? PiperVoices.Offered(code) : null;
+                TongueNote(Unspoken(language, quietly, offered), offered == null ? null : offered.Code);
+            }
             return quietly ? null : own(words);
         }
 
-        internal static string Unspoken(string language, bool quietly)
+        // With a voice for it to fetch, the note says how to get it, kept short enough for two lines under VOICE.
+        internal static string Unspoken(string language, bool quietly, PiperVoice offered = null)
         {
-            return "My free voice can't speak " + (LanguagePair.Known(language) ?? "that language") + " yet, so " + (quietly ? "I'll stick to text." : "you'll hear my English voice.");
+            string name = LanguagePair.Known(language) ?? "that language";
+            if (offered != null) return (quietly ? "I'll stick to text in " + name + " for now. " : "You'll hear my English voice in " + name + " for now. ") + PiperVoices.Offer(offered);
+            return "My free voice can't speak " + name + " yet, so " + (quietly ? "I'll stick to text." : "you'll hear my English voice.");
         }
 
-        private void TongueNote(string note)
+        // `offer` is the language whose voice clicking the note gets.
+        private void TongueNote(string note, string offer)
         {
             System.Collections.Generic.List<string> heard = tongueNotesTest;
             if (heard != null) { lock (heard) heard.Add(note); return; }
             if (testing) return;
             Lingo.Learn(note);
-            Post(delegate { mainframe.VoiceNote(note, false); });
+            Post(delegate { if (offer != null) mainframe.VoiceOffer(note, offer); else mainframe.VoiceNote(note, false); });
         }
 
         private byte[] Tongue(string code, string words)
@@ -48180,6 +48201,8 @@ namespace CapriDesktop
             Section(checks, "SmokeAutoReply", delegate { SmokeAutoReply(checks); });
             Section(checks, "SmokeReplyLine", delegate { SmokeReplyLine(checks); });
             Section(checks, "SmokeTongueVoices", delegate { SmokeTongueVoices(checks, output); });
+            Section(checks, "SmokePiperVoices", delegate { SmokePiperVoices(checks, output); });
+            Section(checks, "SmokePiperVoiceRun", delegate { SmokePiperVoiceRun(checks, output); });
             Section(checks, "SmokeLanguageTool", delegate { SmokeLanguageTool(checks); });
             Section(checks, "SmokeVault", delegate { SmokeVault(checks); });
             Section(checks, "SmokeRemoteBrains", delegate { SmokeRemoteBrains(checks); });
@@ -49357,7 +49380,7 @@ namespace CapriDesktop
                 voiceLanguageNoted = 0;
                 mainframe.VoiceNote("Waiting.", false);
                 Answer(++asking, line, TalkState.Talking);
-                WaitVoice(delegate { return reply == line && answerVoice < 0 && mainframe.VoiceNoteText == VoiceLanguage.Missing("ru", "Russian"); }, "A silent Russian reply lost its bubble or its setup note.");
+                WaitVoice(delegate { return reply == line && answerVoice < 0 && mainframe.VoiceNoteText == PiperVoices.Missing(PiperVoices.For("ru")); }, "A silent Russian reply lost its bubble or its offer of a Russian voice.");
                 if (voiceUntil != 0 || mouths != null || ownCalls != 0 || windowsCalls != 5 || voiceLanguageNoted != 1) throw new Exception("Russian was spoken by an unrelated voice when no Russian voice existed.");
                 mainframe.VoiceNote("Keep this note.", false);
                 Answer(++asking, "Ещё одна строка.", TalkState.Talking);
