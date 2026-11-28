@@ -8371,6 +8371,7 @@ namespace CapriDesktop
                 Hands.OnMac = OperatingSystem.IsMacOS();
                 checks.AddRange(FileKeeperChecks.Run());
                 checks.AddRange(TimelineChecks.Run());
+                checks.AddRange(NightCity.Checks());
             }
             finally
             {
