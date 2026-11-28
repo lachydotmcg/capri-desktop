@@ -1,0 +1,626 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+namespace CapriDesktop
+{
+    // Her shard: Capri as one .capri-shard file, to carry her to another PC or keep a copy (#120, #215). It's a zip with
+    // shard.json saying what it is, and only the files named in Shard.Kinds. Nothing goes in unless it's on that list, so her
+    // keys, tokens, relay and Discord secrets never get near it, and nothing else in her folder sneaks in when it's added later.
+    [DataContract]
+    internal sealed class ShardManifest
+    {
+        [DataMember(Name = "format")] public string Format;
+        [DataMember(Name = "version")] public int Version;
+        [DataMember(Name = "made")] public string Made;
+        [DataMember(Name = "capri")] public string Capri;
+    }
+
+    // The settings that are her rather than this PC: what she calls them, how she talks, sounds and looks. Each one is copied
+    // across by name. Her brain, voice service and key fields stay out on purpose, along with anything about this PC's devices.
+    [DataContract]
+    internal sealed class ShardSettings
+    {
+        [DataMember(Name = "nickname", EmitDefaultValue = false)] public string Nickname;
+        [DataMember(Name = "wordiness")] public int Wordiness;
+        [DataMember(Name = "reply_length")] public int ReplyLength;
+        [DataMember(Name = "language", EmitDefaultValue = false)] public string Language;
+        [DataMember(Name = "reply_language", EmitDefaultValue = false)] public string ReplyLanguage;
+        [DataMember(Name = "size")] public int Size = 240;
+        [DataMember(Name = "mainframe_colours")] public int MainframeColours;
+        [DataMember(Name = "voice_style", EmitDefaultValue = false)] public string VoiceStyle;
+        [DataMember(Name = "elevenlabs_voice", EmitDefaultValue = false)] public string VoiceId;
+        [DataMember(Name = "volume")] public int Volume = 100;
+        [DataMember(Name = "pitch")] public int VoicePitch;
+        [DataMember(Name = "speed")] public int VoiceSpeed = 100;
+        [DataMember(Name = "robot")] public int VoiceRobot;
+        [DataMember(Name = "glitch")] public int VoiceGlitch;
+        [DataMember(Name = "hd_robot")] public int HdRobot = VoiceFx.HdRobotDefault;
+        [DataMember(Name = "hd_glitch")] public int HdVoiceGlitch;
+        [DataMember(Name = "layers")] public bool VoiceLayers;
+        [DataMember(Name = "layer_pitch_1")] public double LayerPitch1 = VoiceFx.Layering.HigherPitch;
+        [DataMember(Name = "layer_delay_1")] public int LayerDelay1 = VoiceFx.Layering.Behind;
+        [DataMember(Name = "layer_pitch_2")] public double LayerPitch2 = VoiceFx.Layering.LowerPitch;
+        [DataMember(Name = "layer_delay_2")] public int LayerDelay2 = VoiceFx.Layering.Behind;
+
+        private static readonly Regex GoodVoiceId = new Regex(@"^[A-Za-z0-9]{10,40}$");
+
+        internal static ShardSettings From(Preferences saved)
+        {
+            ShardSettings kept = new ShardSettings
+            {
+                Nickname = saved.Nickname, Wordiness = saved.Wordiness, ReplyLength = saved.ReplyLength, Language = saved.Language, ReplyLanguage = saved.ReplyLanguage,
+                Size = saved.Size, MainframeColours = saved.MainframeColours, VoiceStyle = saved.VoiceStyle, VoiceId = saved.VoiceId, Volume = saved.Volume,
+                VoicePitch = saved.VoicePitch, VoiceSpeed = saved.VoiceSpeed, VoiceRobot = saved.VoiceRobot, VoiceGlitch = saved.VoiceGlitch, HdRobot = saved.HdRobot,
+                HdVoiceGlitch = saved.HdVoiceGlitch, VoiceLayers = saved.VoiceLayers, LayerPitch1 = saved.LayerPitch1, LayerDelay1 = saved.LayerDelay1,
+                LayerPitch2 = saved.LayerPitch2, LayerDelay2 = saved.LayerDelay2
+            };
+            kept.Tidy();
+            return kept;
+        }
+
+        // Puts these on her settings, each held to what her own controls allow, so a hand-edited shard can't push past them.
+        internal void Onto(Preferences saved)
+        {
+            Tidy();
+            saved.Nickname = Nickname;
+            saved.Wordiness = Wordiness;
+            saved.ReplyLength = ReplyLength;
+            saved.Language = Language;
+            saved.ReplyLanguage = ReplyLanguage;
+            saved.Size = Size;
+            saved.MainframeColours = MainframeColours;
+            saved.VoiceStyle = VoiceStyle;
+            saved.VoiceId = VoiceId;
+            saved.Volume = Volume;
+            saved.VoicePitch = VoicePitch;
+            saved.VoiceSpeed = VoiceSpeed;
+            saved.VoiceRobot = VoiceRobot;
+            saved.VoiceGlitch = VoiceGlitch;
+            saved.HdRobot = HdRobot;
+            saved.HdVoiceGlitch = HdVoiceGlitch;
+            saved.VoiceLayers = VoiceLayers;
+            saved.LayerPitch1 = LayerPitch1;
+            saved.LayerDelay1 = LayerDelay1;
+            saved.LayerPitch2 = LayerPitch2;
+            saved.LayerDelay2 = LayerDelay2;
+        }
+
+        private void Tidy()
+        {
+            string nick = Brain.Nick(Nickname);
+            Nickname = nick.Length == 0 ? null : nick;
+            Wordiness = Clamp(Wordiness, 0, 2);
+            ReplyLength = Clamp(ReplyLength, 0, Brain.ReplySizes.Length - 1);
+            Language = Language == "English" ? "English" : LanguagePair.Known(Language);
+            ReplyLanguage = LanguagePair.Answers(ReplyLanguage);
+            Size = Clamp(Size, Companion.MinSize, Companion.MaxSize);
+            MainframeColours = Neon.ClampLook(MainframeColours);
+            VoiceStyle = VoiceStyle == null || LocalVoice.Find(VoiceStyle) == LocalVoice.Styles[0] ? null : LocalVoice.Find(VoiceStyle).Name;
+            VoiceId = VoiceId != null && GoodVoiceId.IsMatch(VoiceId) ? VoiceId : null;
+            Volume = Clamp(Volume, 0, 150);
+            VoicePitch = Clamp(VoicePitch, -VoiceFx.MostPitch, VoiceFx.MostPitch);
+            VoiceSpeed = Clamp(VoiceSpeed, VoiceFx.Slowest, VoiceFx.Fastest);
+            VoiceRobot = Clamp(VoiceRobot, 0, 100);
+            VoiceGlitch = Clamp(VoiceGlitch, 0, 100);
+            HdRobot = Clamp(HdRobot, 0, 100);
+            HdVoiceGlitch = Clamp(HdVoiceGlitch, 0, 100);
+            LayerPitch1 = Pitch(LayerPitch1, VoiceFx.Layering.HigherPitch);
+            LayerPitch2 = Pitch(LayerPitch2, VoiceFx.Layering.LowerPitch);
+            LayerDelay1 = VoiceFx.Layering.Wait(LayerDelay1);
+            LayerDelay2 = VoiceFx.Layering.Wait(LayerDelay2);
+        }
+
+        private static int Clamp(int value, int low, int high) { return Math.Max(low, Math.Min(high, value)); }
+
+        private static double Pitch(double value, double usual)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return usual;
+            return Math.Max(-VoiceFx.Layering.MostPitch, Math.Min(VoiceFx.Layering.MostPitch, value));
+        }
+    }
+
+    // One of her mods travelling in a shard: its file, its id and whether it was on.
+    internal sealed class ShardMod
+    {
+        internal string File;
+        internal string Id;
+        internal bool On;
+    }
+
+    // Where a shard is read from or put back to. The checks point one at a sandbox folder; the app points it at her own.
+    internal sealed class ShardPlace
+    {
+        // Her data folder: personality.md, memories.md, check-ins.md and personalSettings\sys.md live here.
+        internal string Folder;
+        // me.md, which can sit in their Obsidian vault instead.
+        internal string NotesFile;
+        internal Preferences Settings;
+        // Her mods that travel, with whether each is on.
+        internal List<ShardMod> Mods = new List<ShardMod>();
+        // Every key she has saved, so none can ride along inside a note or a mod.
+        internal string[] Keys = new string[0];
+        // Swaps her travelling mods for the shard's. Gives back a line for each one that couldn't go in.
+        internal Func<List<ShardMod>, List<string>> WearMods;
+    }
+
+    // What a shard held, read and checked before anything of hers changes. Mod files wait in Staging until they go in.
+    internal sealed class ShardContents
+    {
+        internal ShardManifest Manifest;
+        internal ShardSettings Settings;
+        internal readonly Dictionary<string, string> Texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        internal readonly List<ShardMod> Mods = new List<ShardMod>();
+        internal string Staging;
+    }
+
+    internal sealed class ShardException : Exception
+    {
+        internal ShardException(string message) : base(message) { }
+    }
+
+    internal static class Shard
+    {
+        internal const string Extension = ".capri-shard";
+        internal const string Format = "capri-shard";
+        internal const int Version = 1;
+        internal const string ManifestName = "shard.json";
+        internal const string SettingsName = "settings.json";
+        internal const string ModsOnName = "mods/on.txt";
+        internal const string BackupFolder = "shards";
+        internal const string LeftOut = "[key left out]";
+        // Her own words that travel, by their name in the shard. me.md is found through ShardPlace.NotesFile.
+        internal const string PersonalityName = "her/personality.md";
+        internal const string NotesName = "her/me.md";
+        internal const string MemoriesName = "her/memories.md";
+        internal const string CheckInsName = "her/check-ins.md";
+        internal const string SystemName = "her/sys.md";
+        internal static readonly string[] TextNames = { PersonalityName, NotesName, MemoriesName, CheckInsName, SystemName };
+        // The mod kinds that travel: settings mods, skins and companion packs. Code mods, tools and plug-ins can carry keys or
+        // run code, so they stay on the PC they were added on.
+        internal static readonly string[] ModKinds = { Mods.Extension, Mods.SkinExtension, Mods.CompanionExtension };
+        private static readonly Regex ModName = new Regex(@"^mods/([a-z0-9][a-z0-9-]{0,47})(\.capri-mod|\.capri-skin|\.capri-companion)$");
+        private const long LargestText = 8L * 1024 * 1024;
+        private const long LargestMod = 100L * 1024 * 1024;
+        private const long LargestShard = 512L * 1024 * 1024;
+        private const int MostEntries = 200;
+
+        // Key shapes worth catching even when she never saved them, like one pasted into a chat she remembered.
+        private static readonly Regex KeyShaped = new Regex(
+            @"(?<![A-Za-z0-9])(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|nvapi-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}" +
+            @"|AIza[0-9A-Za-z_-]{30,}|hf_[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|[MN][A-Za-z0-9]{23,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})");
+
+        internal static string Where(string folder, string name)
+        {
+            if (name == SystemName) return Path.Combine(Path.Combine(folder, PersonalSettings.FolderName), PersonalSettings.SysName);
+            return Path.Combine(folder, name.Substring("her/".Length));
+        }
+
+        internal static string PathOf(ShardPlace place, string name) { return name == NotesName ? place.NotesFile : Where(place.Folder, name); }
+
+        internal static bool Travels(string file)
+        {
+            string ending = Path.GetExtension(file ?? "");
+            foreach (string kind in ModKinds) if (string.Equals(ending, kind, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // Her saved keys and anything shaped like one come out of a line before it goes in a shard.
+        internal static string Clean(string text, string[] keys)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? "";
+            foreach (string saved in keys ?? new string[0])
+            {
+                string key = (saved ?? "").Trim();
+                if (key.Length < 8) continue;
+                int at;
+                while ((at = text.IndexOf(key, StringComparison.OrdinalIgnoreCase)) >= 0) text = text.Substring(0, at) + LeftOut + text.Substring(at + key.Length);
+            }
+            return KeyShaped.Replace(text, LeftOut);
+        }
+
+        internal static bool HoldsKey(string text, string[] keys) { return Clean(text, keys) != (text ?? ""); }
+
+        // Whether a mod file holds one of her keys, looking inside it when it's a zip like a skin or companion pack.
+        internal static bool ModHoldsKey(byte[] file, string[] keys)
+        {
+            if (file.Length > 1 && file[0] == 'P' && file[1] == 'K')
+            {
+                try
+                {
+                    using (ZipArchive zip = new ZipArchive(new MemoryStream(file), ZipArchiveMode.Read))
+                        foreach (ZipArchiveEntry entry in zip.Entries)
+                        {
+                            string ending = Path.GetExtension(entry.FullName).ToLowerInvariant();
+                            if (ending != ".md" && ending != ".json" && ending != ".txt" || entry.Length > LargestText) continue;
+                            using (StreamReader reading = new StreamReader(entry.Open(), Encoding.UTF8)) if (HoldsKey(reading.ReadToEnd(), keys)) return true;
+                        }
+                    return false;
+                }
+                catch (InvalidDataException) { return true; }
+            }
+            return HoldsKey(Encoding.UTF8.GetString(file), keys);
+        }
+
+        internal static string Named(DateTime when) { return "Capri-" + when.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + Extension; }
+
+        // Writes her shard to file. Gives back what was left out and why, one line each, or nothing when everything went in.
+        internal static List<string> Export(ShardPlace from, string file, string capri)
+        {
+            List<string> skipped = new List<string>();
+            string writing = file + ".new";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file)));
+                using (FileStream stream = File.Create(writing))
+                using (ZipArchive zip = new ZipArchive(stream, ZipArchiveMode.Create))
+                {
+                    ShardManifest manifest = new ShardManifest { Format = Format, Version = Version, Made = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), Capri = capri };
+                    Put(zip, ManifestName, Json(manifest));
+                    Put(zip, SettingsName, Json(ShardSettings.From(from.Settings ?? new Preferences())));
+                    foreach (string name in TextNames)
+                    {
+                        string path = PathOf(from, name);
+                        if (path == null || !File.Exists(path)) continue;
+                        if (new FileInfo(path).Length > LargestText) { skipped.Add(Path.GetFileName(path) + " is too big for a shard."); continue; }
+                        Put(zip, name, Encoding.UTF8.GetBytes(Clean(File.ReadAllText(path, Encoding.UTF8), from.Keys)));
+                    }
+                    StringBuilder on = new StringBuilder();
+                    HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (ShardMod mod in from.Mods)
+                    {
+                        string name = "mods/" + mod.Id + Path.GetExtension(mod.File).ToLowerInvariant();
+                        if (!ModName.IsMatch(name) || !taken.Add(mod.Id)) continue;
+                        FileInfo info = new FileInfo(mod.File);
+                        if (!info.Exists) continue;
+                        if (info.Length > LargestMod) { skipped.Add(mod.Id + " is too big for a shard."); continue; }
+                        byte[] bytes = File.ReadAllBytes(mod.File);
+                        if (ModHoldsKey(bytes, from.Keys)) { skipped.Add(mod.Id + " has what looks like a key in it, so it stayed on this PC."); continue; }
+                        Put(zip, name, bytes);
+                        if (mod.On) on.Append(mod.Id).Append('\n');
+                    }
+                    Put(zip, ModsOnName, Encoding.UTF8.GetBytes(on.ToString()));
+                }
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(writing, file);
+                return skipped;
+            }
+            finally { try { if (File.Exists(writing)) File.Delete(writing); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        }
+
+        private static void Put(ZipArchive zip, string name, byte[] bytes)
+        {
+            using (Stream entry = zip.CreateEntry(name, CompressionLevel.Optimal).Open()) entry.Write(bytes, 0, bytes.Length);
+        }
+
+        private static byte[] Json<T>(T value)
+        {
+            using (MemoryStream body = new MemoryStream())
+            {
+                new DataContractJsonSerializer(typeof(T)).WriteObject(body, value);
+                return body.ToArray();
+            }
+        }
+
+        private static T FromJson<T>(byte[] bytes, string what) where T : class
+        {
+            try
+            {
+                using (MemoryStream body = new MemoryStream(bytes))
+                {
+                    T read = new DataContractJsonSerializer(typeof(T)).ReadObject(body) as T;
+                    if (read == null) throw new ShardException("Its " + what + " is empty.");
+                    return read;
+                }
+            }
+            catch (ShardException) { throw; }
+            // Bad JSON can come back as a serialization, XML or format error depending on where it breaks.
+            catch (Exception) { throw new ShardException("Its " + what + " is broken."); }
+        }
+
+        // Reads a shard and checks every part of it, without changing anything of hers. Mod files go into staging, which the
+        // caller deletes when it's done. Anything off about the file refuses the whole shard, with the reason.
+        internal static ShardContents Open(string file, string staging)
+        {
+            ShardContents read = new ShardContents { Staging = staging };
+            FileInfo info = new FileInfo(file);
+            if (!info.Exists) throw new ShardException("That file isn't there any more.");
+            if (info.Length > LargestShard) throw new ShardException("That file is too big to be a shard.");
+            try
+            {
+                using (ZipArchive zip = ZipFile.OpenRead(file))
+                {
+                    if (zip.Entries.Count > MostEntries) throw new ShardException("It has more files in it than a shard can.");
+                    ZipArchiveEntry head = zip.GetEntry(ManifestName);
+                    if (head == null) throw new ShardException("It isn't a Capri shard.");
+                    read.Manifest = FromJson<ShardManifest>(Bytes(head, 64 * 1024), "shard.json");
+                    if (read.Manifest.Format != Format) throw new ShardException("It isn't a Capri shard.");
+                    if (read.Manifest.Version > Version) throw new ShardException("It was made by a newer Capri. Update Capri, then import it again.");
+                    if (read.Manifest.Version < 1) throw new ShardException("Its version doesn't make sense, so it may be damaged.");
+                    HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    string onList = "";
+                    long total = 0;
+                    foreach (ZipArchiveEntry entry in zip.Entries)
+                    {
+                        string name = entry.FullName;
+                        if (!seen.Add(name)) throw new ShardException("It has " + name + " in it twice.");
+                        total += entry.Length;
+                        if (total > LargestShard) throw new ShardException("It unpacks too big for a shard.");
+                        if (name == ManifestName) continue;
+                        if (name == SettingsName) { read.Settings = FromJson<ShardSettings>(Bytes(entry, 64 * 1024), "settings.json"); continue; }
+                        if (name == ModsOnName) { onList = Encoding.UTF8.GetString(Bytes(entry, 64 * 1024)); continue; }
+                        if (Array.IndexOf(TextNames, name) >= 0) { read.Texts[name] = Encoding.UTF8.GetString(Bytes(entry, LargestText)); continue; }
+                        Match mod = ModName.Match(name);
+                        if (!mod.Success) throw new ShardException("It has a file Capri doesn't take in a shard: " + name + ".");
+                        Directory.CreateDirectory(staging);
+                        string kept = Path.Combine(staging, mod.Groups[1].Value + mod.Groups[2].Value);
+                        File.WriteAllBytes(kept, Bytes(entry, LargestMod));
+                        read.Mods.Add(new ShardMod { File = kept, Id = mod.Groups[1].Value });
+                    }
+                    if (read.Settings == null) throw new ShardException("It's missing settings.json, so it may be damaged.");
+                    HashSet<string> on = new HashSet<string>(onList.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
+                    foreach (ShardMod mod in read.Mods) mod.On = on.Contains(mod.Id);
+                }
+            }
+            catch (InvalidDataException) { throw new ShardException("It's damaged or isn't a Capri shard."); }
+            return read;
+        }
+
+        // An entry's bytes, refusing one that holds more than it says or more than its kind should.
+        private static byte[] Bytes(ZipArchiveEntry entry, long most)
+        {
+            if (entry.Length > most) throw new ShardException(entry.FullName + " is too big for a shard.");
+            using (Stream from = entry.Open())
+            using (MemoryStream into = new MemoryStream())
+            {
+                byte[] buffer = new byte[81920];
+                int got;
+                while ((got = from.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    into.Write(buffer, 0, got);
+                    if (into.Length > most) throw new ShardException(entry.FullName + " is too big for a shard.");
+                }
+                return into.ToArray();
+            }
+        }
+
+        // Replaces hers with the shard's. A part the shard doesn't have is cleared back to her default rather than kept, so
+        // what she ends up as is exactly the shard. Her keys and the rest of her settings aren't touched.
+        internal static List<string> Wear(ShardContents shard, ShardPlace to)
+        {
+            foreach (string name in TextNames)
+            {
+                string path = PathOf(to, name), text;
+                if (path == null) continue;
+                object gate = name == NotesName ? Brain.NotesGate : name == MemoriesName ? Brain.ChatGate : new object();
+                lock (gate)
+                {
+                    if (shard.Texts.TryGetValue(name, out text)) Write(path, text);
+                    else if (File.Exists(path)) File.Delete(path);
+                }
+            }
+            if (to.Settings != null) shard.Settings.Onto(to.Settings);
+            return to.WearMods == null ? new List<string>() : to.WearMods(shard.Mods);
+        }
+
+        private static void Write(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string writing = path + ".new";
+            File.WriteAllText(writing, text, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(writing, path, null); else File.Move(writing, path);
+        }
+
+        internal sealed class Result
+        {
+            internal string Backup;
+            internal List<string> Skipped = new List<string>();
+            // Set when something on the PC stopped the shard part way in, after the backup was made.
+            internal string Problem;
+        }
+
+        // Reads the shard first, then saves her as she is now to her shards folder, and only then puts the shard on. If the
+        // shard is no good or the backup can't be made, nothing of hers has changed.
+        internal static Result Import(string file, ShardPlace place, string capri, DateTime now)
+        {
+            string backups = Path.Combine(place.Folder, BackupFolder);
+            string staging = Path.Combine(backups, "opening-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                ShardContents shard = Open(file, staging);
+                Result done = new Result { Backup = Path.Combine(backups, "before-import-" + now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture) + Extension) };
+                Export(place, done.Backup, capri);
+                try { done.Skipped = Wear(shard, place); }
+                catch (IOException error) { done.Problem = error.Message; }
+                catch (UnauthorizedAccessException error) { done.Problem = error.Message; }
+                return done;
+            }
+            finally
+            {
+                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+                catch (IOException error) { Brain.Log("shard", -1, error.GetType().Name); }
+                catch (UnauthorizedAccessException error) { Brain.Log("shard", -1, error.GetType().Name); }
+            }
+        }
+    }
+
+    internal sealed partial class Mods
+    {
+        // Her mods that travel in a shard: settings mods, skins and companion packs she was given, not the starters she comes with.
+        internal List<ShardMod> Travelling()
+        {
+            List<ShardMod> going = new List<ShardMod>();
+            foreach (Mod mod in All)
+                if (!mod.Starter && !mod.Code && !mod.Tool && !mod.Plugin && !mod.Skill && Shard.Travels(mod.Path) && System.IO.File.Exists(mod.Path))
+                    going.Add(new ShardMod { File = mod.Path, Id = mod.File.Id, On = mod.On });
+            return going;
+        }
+
+        // Takes off every mod that travels and puts the shard's on in their place, each on or off as it was. The shard's go in
+        // through the same import as any mod, so a broken skin or companion pack is refused the same way.
+        internal List<string> Wear(List<ShardMod> shard)
+        {
+            List<string> problems = new List<string>();
+            foreach (Mod mod in All.ToArray())
+                if (!mod.Starter && !mod.Code && !mod.Tool && !mod.Plugin && !mod.Skill && Shard.Travels(mod.Path))
+                {
+                    try { Remove(mod); }
+                    catch (IOException error) { problems.Add(mod.File.Name + " couldn't be taken off: " + error.Message); }
+                    catch (UnauthorizedAccessException error) { problems.Add(mod.File.Name + " couldn't be taken off: " + error.Message); }
+                }
+            List<ShardMod> inNow = new List<ShardMod>();
+            foreach (ShardMod mod in shard)
+            {
+                try
+                {
+                    // The id inside the mod is the one its on or off goes by, whatever the file in the shard was called.
+                    Mod made = Import(mod.File, null, new HashSet<string>());
+                    if (made != null) inNow.Add(new ShardMod { File = mod.File, Id = made.File.Id, On = mod.On });
+                }
+                catch (ModException error) { problems.Add(mod.Id + " didn't go in: " + error.Message); }
+            }
+            HashSet<string> off = Off();
+            bool companion = false;
+            foreach (ShardMod mod in inNow)
+            {
+                bool pack = string.Equals(Path.GetExtension(mod.File), CompanionExtension, StringComparison.OrdinalIgnoreCase);
+                bool on = mod.On && !(pack && companion);
+                if (on && pack) companion = true;
+                if (on) off.Remove(mod.Id); else off.Add(mod.Id);
+            }
+            WriteOff(off);
+            Load();
+            Reskin();
+            return problems;
+        }
+    }
+
+    internal sealed partial class Companion
+    {
+        private string CapriVersion { get { return Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
+
+        private ShardPlace HerShardPlace()
+        {
+            return new ShardPlace { Folder = herFolder, NotesFile = HerNotesFile, Settings = preferences, Mods = ModList.Travelling(), Keys = SavedKeys(), WearMods = ModList.Wear };
+        }
+
+        // Her own me.md, or the note in their Obsidian vault, found the way she finds it when she starts. Not Brain.MemoryPath,
+        // which a call points at a note of its own for a while.
+        private string HerNotesFile
+        {
+            get
+            {
+                string chosen = NotesIn(preferences.Vault);
+                return chosen != null && Directory.Exists(Path.GetDirectoryName(chosen)) ? chosen : Path.Combine(herFolder, "me.md");
+            }
+        }
+
+        // Export shard in Settings. Gives back what to tell them.
+        internal string ExportShard(string file)
+        {
+            try
+            {
+                List<string> skipped = Shard.Export(HerShardPlace(), file, CapriVersion);
+                return "Saved her shard to " + file + ". Your keys stayed on this PC." + (skipped.Count == 0 ? "" : " Left out: " + string.Join(" ", skipped.ToArray()));
+            }
+            catch (IOException error) { return "Couldn't save her shard: " + error.Message; }
+            catch (UnauthorizedAccessException error) { return "Couldn't save her shard: " + error.Message; }
+        }
+
+        // Import shard in Settings, after they've said yes. Her settings save and take effect straight away.
+        internal string ImportShard(string file)
+        {
+            Shard.Result done;
+            try { done = Shard.Import(file, HerShardPlace(), CapriVersion, DateTime.Now); }
+            catch (ShardException error) { return "That shard can't go in. " + error.Message + " Nothing changed."; }
+            catch (IOException error) { return "Couldn't put the shard on: " + error.Message + " Nothing changed."; }
+            catch (UnauthorizedAccessException error) { return "Couldn't put the shard on: " + error.Message + " Nothing changed."; }
+            WearShardSettings();
+            if (done.Problem != null) return "Only part of the shard went in: " + done.Problem + " Who she was before is saved in " + done.Backup + ". Import that to go back.";
+            return "Her shard is in. Who she was before is saved in " + done.Backup + "." + (done.Skipped.Count == 0 ? "" : " " + string.Join(" ", done.Skipped.ToArray()));
+        }
+
+        // Her settings from the shard are already in preferences; this hands them to everything that reads them while she runs,
+        // the same way she does when she starts.
+        private void WearShardSettings()
+        {
+            PersonalSettings.Make();
+            if (!File.Exists(Path.Combine(herFolder, "check-ins.md"))) careLines.Create();
+            Brain.Nickname = preferences.Nickname;
+            Brain.Wordiness = preferences.Wordiness;
+            Brain.ReplyLength = preferences.ReplyLength;
+            PointReplies();
+            brain.Forget();
+            PointEars();
+            Said.Warm();
+            if (!testing) Lingo.Use(Language == "English" ? null : Language);
+            kokoro.Style = CompanionPack.Style ?? LocalVoice.Find(preferences.VoiceStyle);
+            voice.VoiceId = preferences.VoiceId;
+            Voice.Loudness = preferences.Volume;
+            VoiceFx.Pitch = preferences.VoicePitch;
+            VoiceFx.Speed = preferences.VoiceSpeed;
+            VoiceFx.Robot = preferences.VoiceRobot;
+            VoiceFx.Glitch = preferences.VoiceGlitch;
+            VoiceFx.HdRobot = preferences.HdRobot;
+            VoiceFx.HdGlitch = preferences.HdVoiceGlitch;
+            VoiceFx.Layers = LayersOf(preferences);
+            SetCharacterSize(preferences.Size);
+            SetMainframeColours(preferences.MainframeColours);
+            SavePreferences();
+            ShowVoice(false);
+            mainframe.Sync();
+        }
+    }
+
+    internal sealed partial class Mainframe
+    {
+        internal const int ShardTall = 96;
+        private Key exportShardKey, importShardKey;
+
+        private void BuildShard(int y)
+        {
+            Section("SHARD >", 0, y);
+            exportShardKey = Make("Export shard", 28, y + 24, 160, 22, delegate { ExportShard(); });
+            exportShardKey.AccessibleName = "Export shard: save her personality, memories, voice and looks as one file, without your keys";
+            importShardKey = Make("Import shard", 196, y + 24, 160, 22, delegate { ImportShard(); });
+            importShardKey.AccessibleName = "Import shard: put a saved shard on her, after saving who she is now";
+            Label hint = Caption("Carry her to another PC, or keep a copy.\nYour keys never go in a shard.", 28, y + 54, Look.Mono(8.5f, FontStyle.Regular, GraphicsUnit.Point), Faint);
+            hint.AutoSize = false;
+            hint.Bounds = new Rectangle(28, y + 54, 328, 36);
+        }
+
+        internal string ShardShown { get { return exportShardKey == null || importShardKey == null ? "missing" : exportShardKey.Text + " | " + importShardKey.Text; } }
+
+        internal const string ShardAsk = "Put this shard on her?\n\nHer personality, memories, check-in lines, voice, looks, skins and companions are replaced with the shard's. Who she is now is saved first in her shards folder, so you can go back. Your keys and the rest of her settings stay as they are.";
+
+        private void ExportShard()
+        {
+            using (SaveFileDialog picker = new SaveFileDialog { Title = "Save her shard", Filter = "Capri shards (*" + Shard.Extension + ")|*" + Shard.Extension, DefaultExt = Shard.Extension.TrimStart('.'), AddExtension = true, FileName = Shard.Named(DateTime.Now), InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) })
+            {
+                if (picker.ShowDialog(this) != DialogResult.OK) return;
+                string said = capri.ExportShard(picker.FileName);
+                Notice.Tell(this, said, "Her shard", said.StartsWith("Couldn't", StringComparison.Ordinal));
+            }
+        }
+
+        private void ImportShard()
+        {
+            using (OpenFileDialog picker = new OpenFileDialog { Title = "Pick her shard", Filter = "Capri shards (*" + Shard.Extension + ")|*" + Shard.Extension })
+            {
+                if (picker.ShowDialog(this) != DialogResult.OK) return;
+                if (!Question.Ask(this, ShardAsk, "Import shard")) return;
+                string said = capri.ImportShard(picker.FileName);
+                Notice.Tell(this, said, "Her shard", !said.StartsWith("Her shard is in", StringComparison.Ordinal));
+            }
+        }
+    }
+}
