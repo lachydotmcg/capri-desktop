@@ -576,7 +576,7 @@ namespace CapriDesktop
             {
                 string picked = preferences.IntroPick;
                 if (picked == null || picked == Intros.FromMods) return ModList.WantsIntro ? Intros.FromMods : Intros.Default;
-                return Intros.Known(picked) && (!Intros.IsArt(picked) || ArtIntro.Frames(picked) > 0) ? picked : Intros.Default;
+                return Intros.Known(picked) && Intros.Offered(picked) ? picked : Intros.Default;
             }
         }
 
