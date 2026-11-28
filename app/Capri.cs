@@ -3702,6 +3702,7 @@ namespace CapriDesktop
             if (!testing) quietKey = ByMouse(preferences.QuietVk) || Native.RegisterHotKey(Handle, QuietKeyId, preferences.QuietMods | 0x4000, preferences.QuietVk);
             if (!testing) gameKey = ByMouse(preferences.GameVk) || Native.RegisterHotKey(Handle, GameKeyId, preferences.GameMods | 0x4000, preferences.GameVk);
             if (!testing) frameKey = ByMouse(preferences.FrameVk) || Native.RegisterHotKey(Handle, FrameKeyId, preferences.FrameMods | 0x4000, preferences.FrameVk);
+            StartScanner();
             mouseKeys.Tick += delegate { WatchMouseKeys(); };
             WatchMouse();
             mainframe.Hotkeys(TalkKeyName, MuteKeyName, TypeKeyName, HideKeyName, QuietKeyName, GameKeyName);
@@ -5399,6 +5400,7 @@ namespace CapriDesktop
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == QuietKeyId) { ToggleShush(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == GameKeyId) { ToggleGaming(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == FrameKeyId) { ToggleMainframe(); return; }
+            if (message.Msg == 0x0312 && message.WParam.ToInt32() == ScannerKeyId) { ScannerPressed(); return; }
             if (message.Msg == 0x0312 && ModHotkey(message.WParam.ToInt32())) return;
             if (message.Msg == 0x02E0) DpiChanged();
             base.WndProc(ref message);
@@ -8968,6 +8970,8 @@ namespace CapriDesktop
 
         internal string SetHotkey(int slot, int mods, int vk)
         {
+            string scanning = ScanKeyTaken(mods, vk);
+            if (scanning != null) return scanning;
             if (slot == PushSlot) return SetPushKey(mods, vk);
             if (slot == FrameSlot) return SetFrameKey(mods, vk);
             if (!Bindable(mods, vk)) return "Press a key, alone or with Ctrl, Alt, Shift or Win.";
@@ -16884,6 +16888,8 @@ namespace CapriDesktop
             if (herLine != null) { Answer(ticket, herLine, TalkState.Talking); return; }
             string liteLine = callReply == null && prompt == "> you: " ? LiteAnswer(input) : null;
             if (liteLine != null) { Answer(ticket, liteLine, TalkState.Talking); return; }
+            string scanLine = callReply == null && prompt == "> you: " ? ScannerAsk(input) : null;
+            if (scanLine != null) { Answer(ticket, scanLine, TalkState.Talking); return; }
             // Their answer while she's getting to know them goes to me.md, with or without a brain. Anything else ends it and goes on.
             if (prompt == "> you: ") chattedAt = DateTime.UtcNow;
             if (callReply == null && probe.Pending && !meeting.Asking && prompt == "> you: " && (typed == null || input.Length > 0))
@@ -25300,7 +25306,7 @@ namespace CapriDesktop
                             // SOUNDS is drawn by ChimeSettings.cs, another part of Mainframe, so its controls count as Mainframe's. Only
                             // the calls that make a control are taken, never any other string in that file.
                             if (selfEntry.File == "Mainframe.cs")
-                                foreach (string selfPartFile in new[] { "ChimeSettings.cs", "WeatherSettings.cs", "DoomscrollSettings.cs", "HerComputerSettings.cs", "UninstallSettings.cs" })
+                                foreach (string selfPartFile in new[] { "ChimeSettings.cs", "WeatherSettings.cs", "DoomscrollSettings.cs", "HerComputerSettings.cs", "UninstallSettings.cs", "Scanner.cs" })
                                     foreach (Match selfPart in Regex.Matches(File.ReadAllText(Path.Combine(selfRoot, "app", selfPartFile)), "(?<![\\w.])(?:Switch|Setting|Named|Make)\\(\"([^\"]+)\""))
                                         selfSource += "\n" + selfPart.Value;
                         }
@@ -48438,6 +48444,7 @@ namespace CapriDesktop
             Section(checks, "SmokeTalkLogic", delegate { SmokeTalkLogic(checks); });
             Section(checks, "SmokeOverlayDraw", delegate { SmokeOverlayDraw(checks); });
             Section(checks, "SmokeReader", delegate { SmokeReader(checks); });
+            Section(checks, "SmokeScanner", delegate { SmokeScanner(checks, Path.Combine(output, "scanner")); });
             Section(checks, "SmokeTalkSettings", delegate { SmokeTalkSettings(checks); });
             Section(checks, "SmokeTalkBrain", delegate { SmokeTalkBrain(checks, Path.Combine(output, "talk-checks")); });
             Section(checks, "SmokeClipToggle", delegate { SmokeClipToggle(checks); });
