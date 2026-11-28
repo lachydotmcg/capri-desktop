@@ -21,18 +21,18 @@ namespace CapriDesktop
         [DataMember(Name = "version")] public string Version;
         [DataMember(Name = "author")] public string Author;
         [DataMember(Name = "description")] public string Description;
-        [DataMember(Name = "wake_names")] public string[] WakeNames;
-        [DataMember(Name = "voice")] public CompanionVoice Voice;
-        [DataMember(Name = "greetings")] public string[] Greetings;
+        [DataMember(Name = "wake_names", EmitDefaultValue = false)] public string[] WakeNames;
+        [DataMember(Name = "voice", EmitDefaultValue = false)] public CompanionVoice Voice;
+        [DataMember(Name = "greetings", EmitDefaultValue = false)] public string[] Greetings;
     }
 
     [DataContract]
     internal sealed class CompanionVoice
     {
-        [DataMember(Name = "free_speaker")] public int? FreeSpeaker;
-        [DataMember(Name = "free_speed")] public double? FreeSpeed;
-        [DataMember(Name = "british")] public bool British;
-        [DataMember(Name = "elevenlabs")] public string ElevenLabs;
+        [DataMember(Name = "free_speaker", EmitDefaultValue = false)] public int? FreeSpeaker;
+        [DataMember(Name = "free_speed", EmitDefaultValue = false)] public double? FreeSpeed;
+        [DataMember(Name = "british", EmitDefaultValue = false)] public bool British;
+        [DataMember(Name = "elevenlabs", EmitDefaultValue = false)] public string ElevenLabs;
     }
 
     internal sealed class CompanionInfo
