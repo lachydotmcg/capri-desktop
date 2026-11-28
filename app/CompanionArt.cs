@@ -3,7 +3,6 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
-using System.Reflection;
 
 namespace CapriDesktop
 {
@@ -13,12 +12,6 @@ namespace CapriDesktop
     internal static class CompanionArt
     {
         internal static bool Hers { get { return !CompanionPack.On; } }
-
-        // One of her pictures from the app, or null while a companion is worn.
-        internal static Stream Own(string resource)
-        {
-            return Hers ? Assembly.GetExecutingAssembly().GetManifestResourceStream(resource) : null;
-        }
 
         // A picture in the worn pack, or null when there's no pack on or it has no such file.
         internal static Bitmap Pack(string file)
@@ -54,7 +47,7 @@ namespace CapriDesktop
                 {
                     if (strip == null) continue;
                     int cell = Math.Min(strip.Width, own.Width / count);
-                    Rectangle box = Opaque(strip, new Rectangle(0, 0, cell, strip.Height));
+                    Rectangle box = CompanionBody.AlphaBox(CompanionBody.Pixels(strip), strip.Width, strip.Height, new Rectangle(0, 0, cell, strip.Height));
                     if (box.Width <= 0) continue;
                     Bitmap square = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
                     float fit = Math.Min(side / (float)box.Width, side / (float)box.Height);
@@ -69,30 +62,6 @@ namespace CapriDesktop
                 }
             }
             return null;
-        }
-
-        private static Rectangle Opaque(Bitmap art, Rectangle within)
-        {
-            int left = within.Right, top = within.Bottom, right = within.Left - 1, bottom = within.Top - 1;
-            BitmapData data = art.LockBits(within, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try
-            {
-                int[] row = new int[within.Width];
-                for (int y = 0; y < within.Height; y++)
-                {
-                    System.Runtime.InteropServices.Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride), row, 0, row.Length);
-                    for (int x = 0; x < row.Length; x++)
-                    {
-                        if (((row[x] >> 24) & 255) <= 16) continue;
-                        left = Math.Min(left, within.Left + x);
-                        right = Math.Max(right, within.Left + x);
-                        top = Math.Min(top, within.Top + y);
-                        bottom = Math.Max(bottom, within.Top + y);
-                    }
-                }
-            }
-            finally { art.UnlockBits(data); }
-            return right < left ? Rectangle.Empty : Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
         }
     }
 }

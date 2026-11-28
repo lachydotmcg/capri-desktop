@@ -127,6 +127,18 @@ namespace CapriDesktop
             Func<string[]> temporaries = delegate { return Directory.GetDirectories(Path.GetTempPath(), "capri-companion-*"); };
             int temporaryBefore = temporaries().Length;
             Mod skin = null;
+            Dictionary<string, double> hersPink = new Dictionary<string, double>();
+            Dictionary<string, Bitmap> hers = WornPictures(output, "capri");
+            try
+            {
+                foreach (KeyValuePair<string, Bitmap> place in hers)
+                {
+                    // Her Holocall opening is mostly the call's own frame, so it only has to be there.
+                    if (place.Value == null || place.Key != "Holocall's opening" && Pink(place.Value) < 0.02) throw new Exception("Her art isn't in " + place.Key + " before a companion is on: " + Shares(hers));
+                    hersPink[place.Key] = Pink(place.Value);
+                }
+            }
+            finally { Free(hers); }
             try
             {
                 // A: every strip her body can draw is made, or her code covers it when a pack leaves it out.
@@ -335,6 +347,22 @@ namespace CapriDesktop
                     if (CompanionPack.Name != "Pip" || mods.All.FindAll(mod => mod.Pack != null && mod.File.Id == "pip").Count != 1) throw new Exception("Replacing Pip didn't leave one Pip on.");
                     checks.Add("PASS companion maker: Make and wear packs Pip, imports and wears them alone as their own art with their voice, greetings and names, leaves no temp files, asks once before replacing them, and her safety lines still come after their personality (" + replaced + ")");
 
+                    // M: none of her pictures show anywhere while Pip is worn, and Pip's own take their places.
+                    using (Bitmap pipFace = CompanionArt.Pack("face.png"))
+                        if (pipFace == null || Takeover.Face == null || !Equal(CompanionBody.Pixels(pipFace), CompanionBody.Pixels(Takeover.Face))) throw new Exception("The takeover face isn't Pip's face.png while Pip is on.");
+                    Dictionary<string, Bitmap> pipArt = WornPictures(output, "pip");
+                    string shares;
+                    try
+                    {
+                        // The HUD's own frame has a little pink in it, so each place only has to lose nearly all of hers.
+                        foreach (KeyValuePair<string, Bitmap> place in pipArt)
+                            if (place.Key == "Holocall's opening" ? place.Value != null : place.Value == null || Pink(place.Value) > Math.Min(0.01, hersPink[place.Key] / 20) || Mint(place.Value) < 0.05)
+                                throw new Exception("With Pip on, " + place.Key + " isn't Pip's own art: " + Shares(pipArt));
+                        shares = Shares(pipArt);
+                    }
+                    finally { Free(pipArt); }
+                    checks.Add("PASS companion maker: with Pip worn, the takeover face is their face.png and the HUD, Holocall and Capri Camera, her computer, the Discord page and code mods show Pip, with none of her art and no Holocall opening (" + shares + "); " + capri.WornIntrosAndEmotes(true));
+
                     // G: the samples, written out to share, and their text the same as the copies beside the code.
                     foreach (CompanionSamples.Sample sample in new[] { CompanionSamples.Pip, CompanionSamples.Bramble })
                     {
@@ -382,6 +410,17 @@ namespace CapriDesktop
             }
             if (CompanionPack.On || Brain.Persona != capriPersona || Directory.Exists(Path.Combine(mods.Folder, "pip-companion")) || Directory.Exists(Path.Combine(mods.Folder, "bramble-companion"))) throw new Exception("Taking the made companions off didn't bring Capri back.");
             checks.Add("PASS companion maker: taking the made companions off brings Capri back as she was");
+            Dictionary<string, Bitmap> back = WornPictures(output, "capri-again");
+            try
+            {
+                foreach (KeyValuePair<string, Bitmap> place in back)
+                {
+                    double was;
+                    if (place.Value == null || !hersPink.TryGetValue(place.Key, out was) || Math.Abs(Pink(place.Value) - was) > 0.001) throw new Exception("Her art didn't come back in " + place.Key + " after the companions came off: " + Shares(back));
+                }
+            }
+            finally { Free(back); }
+            checks.Add("PASS companion maker: with the companions off her own art is back in every one of those places as it was before, and " + capri.WornIntrosAndEmotes(false));
         }
 
         private static bool Equal(byte[] one, byte[] other)
@@ -396,6 +435,104 @@ namespace CapriDesktop
             if (one.Length != other.Length) return false;
             for (int i = 0; i < one.Length; i++) if (one[i] != other[i]) return false;
             return true;
+        }
+
+        // Every picture of her outside her body as it is now, by place: the companion's own art takes the same spots.
+        private Dictionary<string, Bitmap> WornPictures(string output, string tag)
+        {
+            Dictionary<string, Bitmap> shown = capri.WornPictures();
+            using (DiscordArtwork discord = new DiscordArtwork()) shown["the Discord page"] = discord.Shown == null ? null : new Bitmap(discord.Shown);
+            foreach (KeyValuePair<string, Bitmap> place in shown)
+                if (place.Value != null) place.Value.Save(Path.Combine(output, "worn-" + tag + "-" + place.Key.Replace("'", "").Replace(' ', '-') + ".png"), ImageFormat.Png);
+            return shown;
+        }
+
+        private static void Free(Dictionary<string, Bitmap> pictures) { foreach (Bitmap picture in pictures.Values) if (picture != null) picture.Dispose(); }
+
+        // How much of a picture's opaque pixels are near one colour: her hair's pink, or Pip's mint.
+        private static double Share(Bitmap art, Func<int, int, int, bool> near)
+        {
+            if (art == null) return 0;
+            int found = 0, seen = 0;
+            foreach (int pixel in CompanionBody.Pixels(art))
+            {
+                if (((pixel >> 24) & 255) < 128) continue;
+                seen++;
+                if (near((pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255)) found++;
+            }
+            return found / (double)Math.Max(1, seen);
+        }
+
+        private static double Pink(Bitmap art) { return Share(art, delegate(int r, int g, int b) { return r > 200 && g < 90 && b > 40 && b < 150; }); }
+
+        private static double Mint(Bitmap art) { return Share(art, delegate(int r, int g, int b) { return Math.Abs(r - 110) + Math.Abs(g - 214) + Math.Abs(b - 186) < 60; }); }
+
+        private static string Shares(Dictionary<string, Bitmap> pictures)
+        {
+            List<string> said = new List<string>();
+            foreach (KeyValuePair<string, Bitmap> place in pictures)
+                said.Add(place.Key + " " + (place.Value == null ? "none" : Pink(place.Value).ToString("P1") + " pink, " + Mint(place.Value).ToString("P1") + " mint"));
+            return string.Join("; ", said.ToArray());
+        }
+    }
+
+    internal sealed partial class Companion
+    {
+        // Her takeover face, her HUD talking, her Holocall, her computer's sitting art and avatar and the idle a code mod gets.
+        internal Dictionary<string, Bitmap> WornPictures()
+        {
+            Dictionary<string, Bitmap> shown = new Dictionary<string, Bitmap>();
+            shown["the takeover face"] = Takeover.Face == null ? null : new Bitmap(Takeover.Face);
+            using (HudPaint paint = new HudPaint(1))
+            {
+                Bitmap hud = new Bitmap(paint.Canvas.Width, paint.Canvas.Height, PixelFormat.Format32bppPArgb);
+                using (Graphics pen = Graphics.FromImage(hud)) paint.Draw(pen, new HudScene { Portrait = 1, Mood = HudMood.Talk, Mouth = 3 });
+                shown["the HUD"] = hud;
+            }
+            using (HoloArt holo = HoloArt.Worn())
+            {
+                shown["Holocall"] = new Bitmap(holo.Pose(HoloPose.Speaking));
+                shown["Holocall's opening"] = holo.IntroFrames == 0 ? null : new Bitmap(holo.Opening(1));
+            }
+            shown["her computer's perch"] = (Bitmap)HerComputerWindow.Perch();
+            shown["her computer's avatar"] = (Bitmap)HerComputerWindow.Avatar();
+            shown["a code mod's idle"] = CompanionArt.Sprite("Capri.Sprite.idle.png");
+            return shown;
+        }
+
+        // With a companion on: her drawn intros aren't offered or played, even when Peek is picked, and her chair and heart
+        // don't play. With her on, Peek is hers again.
+        internal string WornIntrosAndEmotes(bool worn)
+        {
+            string picked = preferences.IntroPick;
+            bool motion = preferences.Motion;
+            try
+            {
+                preferences.IntroPick = Intros.Peek;
+                bool peek = ArtIntro.Frames(Intros.Peek) > 0;
+                ICapriIntro preview = IntroPreview(Intros.Peek);
+                bool previewed = preview != null;
+                IDisposable done = preview as IDisposable;
+                if (done != null) done.Dispose();
+                if (!worn)
+                {
+                    if (peek && (IntroPick != Intros.Peek || !previewed || !Intros.Offered(Intros.Holocall))) throw new Exception("Peek isn't her intro again with her back on: " + IntroPick + ".");
+                    return "Peek is her picked intro again";
+                }
+                ArtIntro holocall = ArtIntro.Make(Intros.Holocall), close = ArtIntro.Make("up-close");
+                if (IntroPick != Intros.Classic || previewed || holocall != null || close != null || Intros.Offered(Intros.Peek) || !Intros.Offered(Intros.Classic) || !Intros.Offered(Intros.Door) || Intros.Default != Intros.Classic)
+                    throw new Exception("Her drawn intros are still offered with " + CompanionPack.Name + " on: picked " + IntroPick + ", Peek preview " + previewed + ".");
+                preferences.Motion = true;
+                string heart = PlayEmote("heart"), chair = PlayEmote("chair");
+                if (heart != "Sending love your way." || chair != "I don't have a chair to sit on." || emote != null && emote.Playing)
+                    throw new Exception("Her chair or heart played with " + CompanionPack.Name + " on: " + heart + " / " + chair);
+                return "with Peek picked the startup intro is Classic, Peek, Up close and Holocall aren't offered or made, and the heart and chair don't play (\"" + heart + "\", \"" + chair + "\")";
+            }
+            finally
+            {
+                preferences.IntroPick = picked;
+                preferences.Motion = motion;
+            }
         }
     }
 }
