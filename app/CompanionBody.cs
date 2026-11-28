@@ -24,6 +24,8 @@ namespace CapriDesktop
         internal Rectangle Cut;
         internal int SourceWide;
         internal bool Mirrored, Keyed;
+        // From what's drawn, so the same drawing always glitches the same way, whatever it's called.
+        internal int Seed;
 
         internal PointF MouthGuess { get { return new PointF(Art.Width / 2f, Art.Height * 0.22f); } }
 
@@ -68,6 +70,12 @@ namespace CapriDesktop
             made.Art = new Bitmap(cut.Width, cut.Height, PixelFormat.Format32bppArgb);
             CompanionBody.Put(made.Art, trimmed, new Rectangle(0, 0, cut.Width, cut.Height));
             made.Colours(trimmed);
+            unchecked
+            {
+                int hash = (int)2166136261;
+                foreach (int pixel in trimmed) hash = (hash ^ pixel) * 16777619;
+                made.Seed = (hash ^ cut.Width * 7919) & 0x7FFFFFFF;
+            }
             return made;
         }
 
@@ -355,7 +363,7 @@ namespace CapriDesktop
         // One frame: how the drawing is moved, and what's done to its face and on top of it.
         private sealed class Pose
         {
-            internal float ScaleX = 1, ScaleY = 1, Angle, Dx, Dy, Alpha = 1;
+            internal float ScaleX = 1, ScaleY = 1, Angle, Dy, Alpha = 1;
             internal PointF? ScaleAt, TurnAt;
             internal double Lid, Glitch;
             internal int Mouth;
@@ -625,7 +633,7 @@ namespace CapriDesktop
                                 PointF turn = pose.TurnAt ?? family.Support;
                                 move.RotateAt(pose.Angle, new PointF(turn.X + offset, turn.Y), MatrixOrder.Append);
                             }
-                            move.Translate(pose.Dx, pose.Dy, MatrixOrder.Append);
+                            move.Translate(0, pose.Dy, MatrixOrder.Append);
                             g.Transform = move;
                             using (ImageAttributes fade = new ImageAttributes())
                             {
@@ -833,12 +841,26 @@ namespace CapriDesktop
                 int w = drawing.Art.Width, h = drawing.Art.Height;
                 float side = Math.Max(h * 0.45f, Math.Min(w, h * 0.6f)), middle = drawing.Eyes.HasValue ? drawing.Eyes.Value.Left + drawing.Eyes.Value.Width / 2 : w / 2f;
                 const int margin = 9;
-                using (Graphics g = Graphics.FromImage(face))
+                // Cut onto a clear square first, so a crop past the drawing's sides stays clear instead of smearing its edge.
+                int square = Math.Max(1, (int)Math.Ceiling(side));
+                using (Bitmap cut = new Bitmap(square, square, PixelFormat.Format32bppArgb))
                 {
-                    g.Clear(Color.Transparent);
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.DrawImage(drawing.Art, new RectangleF(margin, margin, wide - 2 * margin, high - 2 * margin), new RectangleF(middle - side / 2, 0, side, side), GraphicsUnit.Pixel);
+                    using (Graphics g = Graphics.FromImage(cut))
+                    {
+                        g.Clear(Color.Transparent);
+                        g.DrawImage(drawing.Art, new Rectangle((int)Math.Round(square / 2f - middle), 0, w, h), 0, 0, w, h, GraphicsUnit.Pixel);
+                    }
+                    using (Graphics g = Graphics.FromImage(face))
+                    {
+                        g.Clear(Color.Transparent);
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        using (ImageAttributes edges = new ImageAttributes())
+                        {
+                            edges.SetWrapMode(WrapMode.TileFlipXY);
+                            g.DrawImage(cut, new Rectangle(margin, margin, wide - 2 * margin, high - 2 * margin), 0, 0, square, square, GraphicsUnit.Pixel, edges);
+                        }
+                    }
                 }
                 return face;
             }
