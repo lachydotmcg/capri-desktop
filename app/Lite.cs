@@ -207,7 +207,7 @@ namespace CapriDesktop
         internal SlowSigns ReadSlowSigns()
         {
             SlowSigns signs = FromWindow<SlowSigns>(SlowSignsHere) ?? new SlowSigns();
-            signs.Threads = Environment.ProcessorCount;
+            signs.Threads = Machine.Cores;
             signs.Processor = ProcessorName();
             bool card = signs.OnPc;
             try

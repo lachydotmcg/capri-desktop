@@ -1,4 +1,4 @@
-param([string]$OutputDirectory, [switch]$SmokeTest, [int]$SmokeSeconds = 60, [switch]$Store, [string[]]$Only, [string[]]$Group, [switch]$Steps, [int]$Step = -1, [switch]$Suggest)
+param([string]$OutputDirectory, [switch]$SmokeTest, [int]$SmokeSeconds = 60, [switch]$Store, [string[]]$Only, [string[]]$Group, [switch]$Steps, [int]$Step = -1, [switch]$Suggest, [string]$Machine)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -136,6 +136,7 @@ else
     if ($groupList.Count -gt 0) { $smokeArgs += @('--group', ($groupList -join ',')) }
     if ($onlyList.Count -gt 0) { $smokeArgs += @('--only', ($onlyList -join ',')) }
 }
+if ($Machine) { $smokeArgs += @('--machine', $Machine) }
 $check = Start-Process -FilePath $app -ArgumentList $smokeArgs -PassThru -WindowStyle Hidden
 if (-not $check.WaitForExit($SmokeSeconds * 1000)) { $check.Kill(); throw 'Runtime smoke test timed out.' }
 if (Test-Path -LiteralPath (Join-Path $runtime 'smoke-test.txt')) { Get-Content -LiteralPath (Join-Path $runtime 'smoke-test.txt') }
