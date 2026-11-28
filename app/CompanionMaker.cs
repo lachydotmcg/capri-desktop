@@ -186,9 +186,23 @@ namespace CapriDesktop
                 Description = Description,
                 WakeNames = Nicknames(),
                 Voice = voice,
-                Greetings = Array.ConvertAll(Greetings, line => (line ?? "").Trim())
+                Greetings = Array.ConvertAll(Greetings, line => (line ?? "").Trim()),
+                Palette = Drawing == null ? null : PaletteOf(Drawing)
             };
         }
+
+        // Their HUD colours from the drawing: its main colour as skin, its darkest as lines, and its bright colours as hair and
+        // eyes. Eyes are left out, and stay hers, when no bright colour stands apart from the rest.
+        internal static CompanionPalette PaletteOf(CompanionDrawing drawing)
+        {
+            System.Drawing.Color hair = Apart(drawing.Accent, drawing.Main) ? drawing.Accent : drawing.Accent2;
+            bool eyes = Apart(drawing.Accent2, hair) && Apart(drawing.Accent2, drawing.Main);
+            return new CompanionPalette { Skin = Hex(drawing.Main), Hair = Hex(hair), Eyes = eyes ? Hex(drawing.Accent2) : null, Lines = Hex(drawing.Ink) };
+        }
+
+        private static bool Apart(System.Drawing.Color one, System.Drawing.Color other) { return Math.Abs(one.R - other.R) + Math.Abs(one.G - other.G) + Math.Abs(one.B - other.B) > 90; }
+
+        private static string Hex(System.Drawing.Color colour) { return "#" + colour.R.ToString("X2") + colour.G.ToString("X2") + colour.B.ToString("X2"); }
 
         // The same checks as importing it, so nothing is written that Capri would refuse.
         internal CompanionFile Check()
