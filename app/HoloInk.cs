@@ -31,6 +31,7 @@ namespace CapriDesktop
         private readonly Dictionary<HoloPose, Bitmap> expressions = new Dictionary<HoloPose, Bitmap>();
         private ZipArchive intro;
         private int shown = -1;
+        private readonly bool still;
 
         internal HoloArt(Assembly source, bool withOpening = true) : this(delegate(string name) { return Open(source, name); }, withOpening) { }
 
@@ -53,6 +54,28 @@ namespace CapriDesktop
             {
                 Dispose();
                 throw;
+            }
+        }
+
+        // Her Holocall, or while a companion is worn its face.png held still in every pose, with no opening, on a clear frame
+        // her pictures' size. A companion with no face.png is just the frame.
+        internal static HoloArt Worn()
+        {
+            return CompanionArt.Hers ? new HoloArt(typeof(HoloArt).Assembly) : new HoloArt(CompanionArt.Face());
+        }
+
+        private HoloArt(Bitmap face)
+        {
+            still = true;
+            idle = new Bitmap(1920, 1080, PixelFormat.Format32bppPArgb);
+            if (face == null) return;
+            using (face)
+            using (Graphics canvas = Graphics.FromImage(idle))
+            {
+                canvas.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                canvas.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float side = idle.Height;
+                canvas.DrawImage(face, new RectangleF((idle.Width - side) / 2, 0, side, side));
             }
         }
 
@@ -88,7 +111,7 @@ namespace CapriDesktop
 
         internal Bitmap Pose(HoloPose pose)
         {
-            if (pose == HoloPose.Idle) return idle;
+            if (pose == HoloPose.Idle || still) return idle;
             if (pose == HoloPose.Speaking) return speaking;
             if (pose == HoloPose.Thinking) return thinking;
             Bitmap frame;

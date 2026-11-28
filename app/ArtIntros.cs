@@ -19,7 +19,10 @@ namespace CapriDesktop
         internal const string Classic = "classic", Peek = "peek", Door = "door", Holocall = "holocall", FromMods = "mods";
         private static readonly string[,] Art = { { Peek, "Peek" }, { "up-close", "Up close" }, { Holocall, "Holocall" } };
         internal static readonly string[] Built = { Classic, Peek, "up-close", Door, Holocall };
-        internal static string Default { get { return ArtIntro.Frames(Peek) > 0 ? Peek : Classic; } }
+        internal static string Default { get { return Offered(Peek) ? Peek : Classic; } }
+
+        // The drawn intros are her, so while a companion is worn only Classic and Door, which play its own strips, are offered.
+        internal static bool Offered(string id) { return !IsArt(id) || CompanionArt.Hers && ArtIntro.Frames(id) > 0; }
 
         internal static string AtStartup(string pick, bool doorDue) { return doorDue && pick != Peek && pick != Holocall ? Door : pick; }
 
@@ -78,7 +81,7 @@ namespace CapriDesktop
 
         internal static ArtIntro Make(string id)
         {
-            if (!Intros.IsArt(id)) return null;
+            if (!Intros.IsArt(id) || !Intros.Offered(id)) return null;
             int frames = Frames(id);
             return frames == 0 ? null : new ArtIntro(id, frames);
         }

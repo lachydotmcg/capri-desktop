@@ -308,6 +308,16 @@ exactly as she was. Only one companion is on at a time: turning one on turns the
 same as with your own. A line that tries to talk them out of those lines is dropped, and the Mods list says how many were.
 Every companion is also told its name and to say it's an AI if someone sincerely asks.
 
+### Make one in Capri
+
+**Mainframe > CAPRI > Mods > New companion** makes a pack from one drawing. Name them, pick a starting personality and edit
+it, set their greetings and voice, then pick a PNG (or JPG) of them standing and facing right. A plain background is taken
+away. Capri draws every strip of their body from that drawing on your PC, fitted to the same feet, seat and ledge as hers:
+breathing, sitting on windows, lying down, being held, walking, glitching in and out. Drag a box round their eyes so they
+blink, and click their mouth so it moves when they talk. **Make and wear** puts them on straight away, and **Save pack...**
+writes a `.capri-companion` to share. The pack holds only pictures and text, like any other. Pip and Bramble, two samples
+drawn in Capri's own code, are there to start from, and their text is in [`companions/`](companions/).
+
 ## Code mods
 
 A code mod is one C# 5 file (no `$"..."`, `?.` or `=>` members), starting with its details:

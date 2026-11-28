@@ -36,7 +36,7 @@ namespace CapriDesktop
             if (read == null) throw new ArgumentNullException("read");
             FullSize = fullSize;
             this.read = read;
-            art = new HoloArt(typeof(HoloWindow).Assembly);
+            art = HoloArt.Worn();
             Text = fullSize ? "Capri full size" : "Capri Holocall";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;

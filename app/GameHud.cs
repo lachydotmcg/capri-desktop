@@ -680,6 +680,7 @@ namespace CapriDesktop
         private void Draw()
         {
             if (paint == null) return;
+            if (paint.Worn != CompanionPack.Worn) Build(scale);
             Size used = paint.Draw(pen, life.Scene);
             Native.Point destination = new Native.Point(corner.X, corner.Y);
             Native.Point origin = new Native.Point(0, 0);
@@ -1239,12 +1240,17 @@ namespace CapriDesktop
         private string stripKey, boxKey;
         private int boxUsed;
         private readonly Font labelFont, smallFont;
+        // Her portrait and the eyes and mouth over it, or a worn companion's face.png with nothing over it.
+        internal readonly bool Hers;
+        internal readonly int Worn;
 
         internal static int Edge(float scale) { return (int)Math.Round(Bleed * scale); }
 
         internal HudPaint(float scale)
         {
             s = scale;
+            Worn = CompanionPack.Worn;
+            Hers = CompanionArt.Hers;
             line = Math.Max(1, (float)Math.Round(s));
             labelFont = Neon.Display(14f * s, GraphicsUnit.Pixel);
             smallFont = Neon.Display(12.5f * s, GraphicsUnit.Pixel);
@@ -1595,12 +1601,32 @@ namespace CapriDesktop
             using (GraphicsPath inner = Inner(art)) graphics.SetClip(inner);
             using (Pen hatch = new Pen(Color.FromArgb(70, CityLook.DeepEdge), line))
                 for (float x = art.Left - art.Height; x < art.Right; x += 9 * s) graphics.DrawLine(hatch, x, art.Bottom, x + art.Height, art.Top);
+            if (!Hers)
+            {
+                WornPortrait(graphics, art);
+                graphics.Restore(state);
+                return;
+            }
             using (Bitmap her = Snapped(Crop, (int)art.Width, (int)art.Height)) graphics.DrawImageUnscaled(her, (int)art.Left, (int)art.Top);
             Func<float, float, PointF> at = Places();
             float q = art.Width / Crop.Width;
             Disc(graphics, Ink, at(EyeLeftX, EyeLeftY), 7.2f * q);
             Disc(graphics, Ink, at(EyeRightX, EyeRightY), 9f * q);
             graphics.Restore(state);
+        }
+
+        // A companion's face.png isn't drawn in her few flat colours, so it's scaled smoothly, cut to her portrait's shape.
+        private static void WornPortrait(Graphics graphics, RectangleF art)
+        {
+            using (Bitmap face = CompanionArt.Face())
+            {
+                if (face == null) return;
+                float wide = Math.Min(face.Width, face.Height * Crop.Width / Crop.Height), tall = wide * Crop.Height / Crop.Width;
+                InterpolationMode was = graphics.InterpolationMode;
+                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                graphics.DrawImage(face, art, new RectangleF((face.Width - wide) / 2, (face.Height - tall) / 2, wide, tall), GraphicsUnit.Pixel);
+                graphics.InterpolationMode = was;
+            }
         }
 
         private Func<float, float, PointF> Places()
@@ -1982,7 +2008,7 @@ namespace CapriDesktop
             if (portrait)
             {
                 pen.DrawImageUnscaled(talkUnder, 0, 0);
-                Face(pen, scene);
+                if (Hers) Face(pen, scene);
                 pen.DrawImageUnscaled(talkOver, 0, 0);
             }
             else
