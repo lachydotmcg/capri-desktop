@@ -380,5 +380,47 @@ namespace CapriDesktop
                 using (StreamReader reading = new StreamReader(details.Open(), Encoding.UTF8)) return ReadCompanion(reading.ReadToEnd()).Version;
             }
         }
+
+        internal static byte[] CompanionJson(CompanionFile details)
+        {
+            using (MemoryStream json = new MemoryStream())
+            {
+                new DataContractJsonSerializer(typeof(CompanionFile)).WriteObject(json, details);
+                return json.ToArray();
+            }
+        }
+
+        // Writes a pack in the same shape UnpackCompanion reads, after the same checks, so a pack that import would
+        // refuse is never written.
+        internal static void PackCompanion(string file, CompanionFile details, string personality, IDictionary<string, byte[]> strips)
+        {
+            details.Format = Format;
+            byte[] json = CompanionJson(details);
+            ReadCompanion(Encoding.UTF8.GetString(json));
+            byte[] words = new UTF8Encoding(false).GetBytes(personality ?? "");
+            if (words.Length == 0 || words.Length > LargestPersonalityFile) throw new ModException("A personality has to be 1 byte to " + LargestPersonalityFile / 1024 + " KB.");
+            if (strips != null && strips.Count > MostEntries + HelloClips.Length) throw new ModException("That's too many files for one companion pack.");
+            if (strips != null)
+                foreach (string name in strips.Keys)
+                {
+                    bool clip = Array.IndexOf(HelloClips, name) >= 0, picture = name.EndsWith(".png", StringComparison.Ordinal) && Companion.HasArt("Capri.Sprite." + name);
+                    if (name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name.Contains("..") || (!clip && !picture)) throw new ModException("\"" + name + "\" can't be in a companion pack.");
+                }
+            string writing = file + ".new";
+            if (File.Exists(writing)) File.Delete(writing);
+            try
+            {
+                using (ZipArchive zip = ZipFile.Open(writing, ZipArchiveMode.Create))
+                {
+                    Put(zip, CompanionDetails, json);
+                    Put(zip, CompanionPersonality, words);
+                    if (strips != null) foreach (KeyValuePair<string, byte[]> strip in strips) Put(zip, strip.Key, strip.Value);
+                }
+                if (new FileInfo(writing).Length > LargestCompanion) throw new ModException("That companion pack came out too big. The limit is " + LargestCompanion / (1024 * 1024) + " MB.");
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(writing, file);
+            }
+            finally { if (File.Exists(writing)) File.Delete(writing); }
+        }
     }
 }
