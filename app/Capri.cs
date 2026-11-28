@@ -2972,9 +2972,13 @@ namespace CapriDesktop
         private double meetAt = -1;
         private bool voiceCheckDue;
         private const int BlinkFrom = 9;
-        private const int IdleBlinkFrom = 24;
+        internal const int IdleBlinkFrom = 24;
         // Her perch blinks where her artist drew it: loop frames 29 to 36 (index 28 on).
-        private const int PerchBlinkFrom = 28;
+        internal const int PerchBlinkFrom = 28;
+        // Where her seat and her ledge cross her perch and lay-down cells, in cell pixels: perch cells are 384 high at size 1,
+        // lay-down cells are 250 high at LieHeight. Companions made from one drawing are pinned to these rows.
+        internal const int SeatRow = (int)((SitY - PerchShiftY) * 384);
+        internal const int LedgeRow = (int)((SitY - 0.5f - LieShiftY + LieHeight / 2) / LieHeight * 250);
         // Her perch fps choices. The art is 30 fps: slower holds each frame longer, faster mixes in-betweens of neighbouring frames.
         internal static readonly int[] PerchRates = { 10, 15, 20, 30, 40, 50, 60 };
         internal bool TestFailed;
