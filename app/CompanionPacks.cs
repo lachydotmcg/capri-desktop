@@ -24,6 +24,20 @@ namespace CapriDesktop
         [DataMember(Name = "wake_names", EmitDefaultValue = false)] public string[] WakeNames;
         [DataMember(Name = "voice", EmitDefaultValue = false)] public CompanionVoice Voice;
         [DataMember(Name = "greetings", EmitDefaultValue = false)] public string[] Greetings;
+        [DataMember(Name = "palette", EmitDefaultValue = false)] public CompanionPalette Palette;
+    }
+
+    // The colours their HUD eyes are drawn in, each as #RRGGBB. Any left out stay hers.
+    [DataContract]
+    internal sealed class CompanionPalette
+    {
+        [DataMember(Name = "skin", EmitDefaultValue = false)] public string Skin;
+        [DataMember(Name = "hair", EmitDefaultValue = false)] public string Hair;
+        [DataMember(Name = "eyes", EmitDefaultValue = false)] public string Eyes;
+        [DataMember(Name = "lines", EmitDefaultValue = false)] public string Lines;
+        [DataMember(Name = "shadow", EmitDefaultValue = false)] public string Shadow;
+
+        internal string[] All { get { return new[] { Skin, Hair, Eyes, Lines, Shadow }; } }
     }
 
     [DataContract]
@@ -44,6 +58,7 @@ namespace CapriDesktop
         internal float Speed;
         internal bool British, Art;
         internal int Skipped;
+        internal CompanionPalette Palette;
     }
 
     internal static class CompanionPack
@@ -63,6 +78,8 @@ namespace CapriDesktop
         internal static bool Art { get { CompanionInfo pack = Active; return pack != null && pack.Art; } }
 
         internal static string ElevenLabs { get { CompanionInfo pack = Active; return pack == null ? null : pack.ElevenLabs; } }
+
+        internal static CompanionPalette Palette { get { CompanionInfo pack = Active; return pack == null ? null : pack.Palette; } }
 
 #if !CROSS
         internal static FreeStyle Style { get { CompanionInfo pack = Active; return pack == null || pack.Speaker < 0 ? null : new FreeStyle(pack.Name, pack.Speaker, pack.Speed, pack.British); } }
@@ -107,7 +124,10 @@ namespace CapriDesktop
         {
             if (one == null || other == null) return one == other;
             return one.Id == other.Id && one.Name == other.Name && one.Folder == other.Folder && one.Personality == other.Personality && one.ElevenLabs == other.ElevenLabs && one.Art == other.Art
-                && one.Speaker == other.Speaker && one.Speed == other.Speed && one.British == other.British;
+                && one.Speaker == other.Speaker && one.Speed == other.Speed && one.British == other.British && Colours(one) == Colours(other);
+        }
+
+        private static string Colours(CompanionInfo pack) { return pack.Palette == null ? "" : string.Join(",", pack.Palette.All);
         }
     }
 
@@ -122,6 +142,7 @@ namespace CapriDesktop
         private const int MostSpeakers = 200;
         internal static readonly string[] HelloClips = { "hello-morning.wav", "hello-late.wav", "hello-miss.wav" };
         private static readonly Regex GoodVoiceId = new Regex(@"^[A-Za-z0-9]{10,40}$");
+        private static readonly Regex GoodColour = new Regex(@"^#[0-9A-Fa-f]{6}$");
 
         private string CompanionHome(string id) { return Path.Combine(folder, id + "-companion"); }
 
@@ -158,6 +179,7 @@ namespace CapriDesktop
             foreach (string name in read.WakeNames) if (!string.Equals(name, read.Name, StringComparison.OrdinalIgnoreCase)) nicknames.Add(name);
             info.Nicknames = nicknames.ToArray();
             if (read.Greetings != null) info.Greetings = read.Greetings;
+            info.Palette = read.Palette;
             CompanionVoice voice = read.Voice;
             if (voice != null)
             {
@@ -231,6 +253,9 @@ namespace CapriDesktop
                 if (voice.FreeSpeed.HasValue && !voice.FreeSpeaker.HasValue) throw new ModException("free_speed needs a free_speaker.");
                 if (voice.ElevenLabs != null && !GoodVoiceId.IsMatch(voice.ElevenLabs)) throw new ModException("\"" + voice.ElevenLabs + "\" isn't an ElevenLabs voice ID.");
             }
+            if (read.Palette != null)
+                foreach (string colour in read.Palette.All)
+                    if (colour != null && !GoodColour.IsMatch(colour)) throw new ModException("\"" + colour + "\" isn't a palette colour. Write each one like #FF3366.");
             return read;
         }
 
