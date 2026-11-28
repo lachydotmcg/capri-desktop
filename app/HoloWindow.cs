@@ -16,7 +16,8 @@ namespace CapriDesktop
 
         private const double Fade = 0.3, ChipHold = 3.0;
         private readonly Func<HoloView> read;
-        private readonly HoloArt art;
+        private HoloArt art;
+        private int worn;
         private readonly Timer tick;
         private readonly ToolTip tip = new ToolTip { ShowAlways = true, InitialDelay = 0 };
         private readonly Stopwatch time = new Stopwatch();
@@ -36,6 +37,7 @@ namespace CapriDesktop
             if (read == null) throw new ArgumentNullException("read");
             FullSize = fullSize;
             this.read = read;
+            worn = CompanionPack.Worn;
             art = HoloArt.Worn();
             Text = fullSize ? "Capri full size" : "Capri Holocall";
             FormBorderStyle = FormBorderStyle.None;
@@ -114,9 +116,26 @@ namespace CapriDesktop
             return face;
         }
 
+        // A companion put on or taken off while the Holocall is open swaps its pictures, with no opening for theirs.
+        internal bool KeepWorn()
+        {
+            if (worn == CompanionPack.Worn) return false;
+            worn = CompanionPack.Worn;
+            HoloArt was = art;
+            art = HoloArt.Worn();
+            was.Dispose();
+            foreach (Bitmap face in faces.Values) face.Dispose();
+            faces.Clear();
+            drawn = null;
+            return true;
+        }
+
+        internal Bitmap Shown(HoloPose pose) { return art.Pose(pose); }
+
         private void Render()
         {
             if (IsDisposed || !IsHandleCreated || surface == null) return;
+            KeepWorn();
             HoloView view = read() ?? new HoloView();
             double now = time.Elapsed.TotalSeconds, opening = OpeningElapsed;
             bool introOn = view.Motion && opening < art.IntroSeconds;

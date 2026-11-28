@@ -381,7 +381,7 @@ namespace CapriDesktop
     {
         private const int Wide = 540, Tall = 142;
         internal event Action MicPressed, ExpandPressed, EndPressed, AgainPressed;
-        private readonly Bitmap face;
+        private Bitmap face;
         private readonly Func<CallView> read;
         private readonly float s;
         private readonly CallFonts fonts;
@@ -452,6 +452,16 @@ namespace CapriDesktop
             if (read != null) Take(read());
             Redraw();
         }
+
+        // The pill stays made between calls, so a companion put on while it's open takes its tile at once.
+        internal void Wear(Bitmap worn)
+        {
+            face = worn;
+            drawn = null;
+            if (Visible) Redraw();
+        }
+
+        internal Bitmap Face { get { return face; } }
 
         private void Redraw() { Present(Render(), Location); }
 
@@ -697,7 +707,7 @@ namespace CapriDesktop
         private int appsLook;
         private bool overApp;
         private readonly float s;
-        private readonly Bitmap face;
+        private Bitmap face;
         private readonly Func<CallView> read;
         private readonly CallFonts fonts;
         private readonly CallLive live = new CallLive();
@@ -749,6 +759,16 @@ namespace CapriDesktop
 
         private int Px(float value) { return (int)Math.Round(value * s); }
         internal float UnitScale { get { return s; } }
+        internal Bitmap Face { get { return face; } }
+
+        // The panel stays made between calls, so a companion put on while it's open takes its tile at once.
+        internal void Wear(Bitmap worn)
+        {
+            face = worn;
+            drawn = null;
+            Invalidate();
+        }
+
         internal bool Ended { get { return live.View.Ended; } }
         internal bool Animating { get { return animation.Enabled; } }
 
