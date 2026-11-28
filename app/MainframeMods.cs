@@ -101,11 +101,14 @@ namespace CapriDesktop
                 colourKeys[i].AccessibleName = "Change her " + ArtColors.Names[i].ToLowerInvariant() + " color";
                 Explain(colourKeys[i], "Her colors", "MainframeMods.cs", null, "Her colors");
             }
-            Key colourReset = Make("Reset colors", 28, colourRow + 32, 160, 24, delegate { ResetColours(); });
+            Key colourReset = Make("Reset colors", 28, colourRow + 32, 104, 24, delegate { ResetColours(); });
             Explain(colourReset, "Reset colors", "MainframeMods.cs");
-            Key animations = Make("Animations", 196, colourRow + 32, 160, 24, delegate { EditAnimations(); });
+            Key animations = Make("Animations", 138, colourRow + 32, 104, 24, delegate { EditAnimations(); });
             animations.AccessibleName = "Edit her animations";
             Explain(animations, "Animations", "MainframeMods.cs");
+            Key newCompanion = Make("New companion", 248, colourRow + 32, 108, 24, delegate { MakeCompanion(); });
+            newCompanion.AccessibleName = "Make a companion of your own from one drawing";
+            Explain(newCompanion, "New companion", "MainframeMods.cs");
             modScrolled.AddRange(mainScrolled);
             for (int i = first; i < Controls.Count; i++)
             {

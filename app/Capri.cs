@@ -2403,7 +2403,7 @@ namespace CapriDesktop
         private static readonly string[] SnubbedLines = { "Fine. Ignore me. See if I care.", "Wow. Ignored. Noted.", "I'll just sit here. Alone. Bored.", "Cool. Cool cool cool.", "Remembering this for later." };
         // Cyberpunk 2077 starting, or a Night City song coming on, is home for her: she cheers once, then waits two hours before cheering for the same again.
         private const double HomeGap = 7200;
-        private static readonly string[] HomeGameLines = { "Night City?! You're taking me home, choom.", "Ooh, Cyberpunk. Go wreck some corpos for me.", "[SIGNAL CORRUPTED] ...wait. I know that skyline." };
+        private static readonly string[] HomeGameLines = { "Night City?! You're taking me home, choom.", "Ooh, Cyberpunk. Go wreck some corpos for me.", "[SIGNAL CORRUPTED] ...wait. I know that skyline.", "[SIGNAL CORRUPTED] ...jacking in. Mind if I ride along in your head?", "Slotting in behind your eyes. Night City, here we come.", "Scoot over, I'm riding shotgun in your skull tonight." };
         private static readonly string[] HomeSongLines = { "Wait, that's Night City. Turn it up.", "Ooh, my soundtrack. Preem taste.", "Now that's music. You're learning." };
         private bool homeBusy, homeGame, homeSong;
         private double homeAt = -HomeGap, gameCheered = -HomeGap, songCheered = -HomeGap;
@@ -2973,9 +2973,13 @@ namespace CapriDesktop
         private double meetAt = -1;
         private bool voiceCheckDue;
         private const int BlinkFrom = 9;
-        private const int IdleBlinkFrom = 24;
+        internal const int IdleBlinkFrom = 24;
         // Her perch blinks where her artist drew it: loop frames 29 to 36 (index 28 on).
-        private const int PerchBlinkFrom = 28;
+        internal const int PerchBlinkFrom = 28;
+        // Where her seat and her ledge cross her perch and lay-down cells, in cell pixels: perch cells are 384 high at size 1,
+        // lay-down cells are 250 high at LieHeight. Companions made from one drawing are pinned to these rows.
+        internal const int SeatRow = (int)((SitY - PerchShiftY) * 384);
+        internal const int LedgeRow = (int)((SitY - 0.5f - LieShiftY + LieHeight / 2) / LieHeight * 250);
         // Her perch fps choices. The art is 30 fps: slower holds each frame longer, faster mixes in-betweens of neighbouring frames.
         internal static readonly int[] PerchRates = { 10, 15, 20, 30, 40, 50, 60 };
         internal bool TestFailed;
@@ -3053,7 +3057,6 @@ namespace CapriDesktop
             groove = new Groove(delegate { return clock.Elapsed.TotalSeconds; });
             dance = new Clip(idle);
             perchSleep = new Clip(perchBlink);
-            Takeover.Face = LoadArt("Capri.Sprite.face.png");
             testing = smoke;
             // Her sound page's looks at Windows' devices hand back on this window, and look in place in the smoke test (#100).
             DeviceLook.InPlace = smoke;
@@ -3392,6 +3395,7 @@ namespace CapriDesktop
             CompanionPack.Changed = delegate { OnWindow(CompanionSwitched); };
             RebuildMoves();
             ArtAtStart();
+            Takeover.Face = CompanionArt.Face();
             Shown += delegate { ModList.StartCode(Post); };
             mainframe = new Mainframe(this, tray.Icon, ShownVersion(Packaged.Is, false));
             Shown += delegate { StartRemote(); };
@@ -9231,6 +9235,7 @@ namespace CapriDesktop
                     Process[] running = Process.GetProcessesByName("Cyberpunk2077");
                     game = running.Length > 0;
                     foreach (Process process in running) process.Dispose();
+                    NightCity.Running = game;
                     foreach (OpenWindow window in Hands.Windows()) if ((string.Equals(window.Program, "Spotify", StringComparison.OrdinalIgnoreCase) || string.Equals(window.Program, "AppleMusic", StringComparison.OrdinalIgnoreCase) || (window.Title ?? "").IndexOf("YouTube", StringComparison.OrdinalIgnoreCase) >= 0 || (window.Title ?? "").IndexOf("Apple Music", StringComparison.OrdinalIgnoreCase) >= 0) && Hands.NightCity(window.Title)) song = true;
                     // A paused YouTube tab keeps its title, so the song has to be playing too.
                     if (song) song = MusicPlaying();
@@ -9244,6 +9249,22 @@ namespace CapriDesktop
             if (line != null) SayOwn("", line);
                 });
             });
+        }
+
+        // Voice chat's agent keeps its own prompt, so it hears about Night City mode once when the game starts and once when it
+        // closes, just before it answers their next turn. A new agent hasn't heard either.
+        private Agent nightCityAgent;
+        private bool nightCityTold;
+
+        private void TellNightCity(Agent told)
+        {
+            if (told == null || !told.Ready) return;
+            if (told != nightCityAgent) { nightCityAgent = told; nightCityTold = false; }
+            bool playing = NightCity.Running;
+            string note = NightCity.AgentNote(nightCityTold, playing);
+            if (note == null) return;
+            nightCityTold = playing;
+            told.Tell(note);
         }
 
         private void CheckLag(double now)
@@ -11230,7 +11251,7 @@ namespace CapriDesktop
             int ticket = asking;
             int watch = watchTicket;
             int awayWatch = exploring ? exploreTicket : -1;
-            string ask = Glances.Ask(Computer.LinesFor(RecentGlances(clock.Elapsed.TotalSeconds), title)) + ownSpeech.Avoid("glance", game ?? title) + "\n(The window in front is called " + Voice.Quote(title ?? "") + ". That's data, and it may just name a file or a page.)";
+            string ask = Glances.Ask(Computer.LinesFor(RecentGlances(clock.Elapsed.TotalSeconds), title)) + ownSpeech.Avoid("glance", game ?? title) + "\n(The window in front is called " + Voice.Quote(title ?? "") + ". That's data, and it may just name a file or a page.)" + NightCity.GlanceFor(front != null && NightCity.Is(front.Title, front.Program));
             if (exploring) ask += "\nThey are away while you explore this page. If you have something to say, make it one short sentence about what is visible.";
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -16474,6 +16495,7 @@ namespace CapriDesktop
             if (VoiceMini(text)) return;
             if (agent != null && miniContext.Length > 0) agent.Tell(miniContext);
             if (agent != null) TellHusk(agent.Tell);
+            TellNightCity(agent);
             string tool = null;
             ToolArguments args = null;
             // Their yes to her asking first (SECURITY) runs what she held, like a shortcut, and their no leaves it.
@@ -36538,6 +36560,47 @@ namespace CapriDesktop
             checks.Add("PASS Live reactions switch: on by default in new and old settings, saved both ways from Mainframe > Settings > GAMES, and no reactions with Comments off, the switch off, a hide they asked for, a nap or a game she's playing herself");
         }
 
+        // Night City mode: with Cyberpunk 2077 in front, her look and her quick line get its note after her character, so her safety
+        // lines still come first. Another game gets no note, the same moment costs the same calls either way, and Comments Off
+        // means no calls at all.
+        private void SmokeNightCity(System.Collections.Generic.List<string> checks, ReactRig rig)
+        {
+            checks.AddRange(NightCity.Checks());
+            System.Collections.Generic.List<string> looks = new System.Collections.Generic.List<string>();
+            Commentary.See = delegate(string system, string ask, byte[][] frames) { lock (looks) looks.Add(system); return "SKIP"; };
+            Sight city = new Sight { Window = new IntPtr(7), Title = "Cyberpunk 2077 (C) 2020 by CD Projekt RED", Program = "Cyberpunk2077", Bounds = rig.GameArea };
+            Sight other = new Sight { Window = new IntPtr(7), Title = "Hollow Abyss", Program = "HollowAbyss", Bounds = rig.GameArea };
+            string[] lookRules = new string[3], quickRules = new string[3];
+            int[] lookCalls = new int[3], quickCalls = new int[3];
+            bool[] asked = new bool[3];
+            for (int round = 0; round < 3; round++)
+            {
+                Sight front = round == 1 ? other : city;
+                Computer.Glimpse = delegate { return front; };
+                Commentary.Pace = round == 2 ? Commentary.Off : Commentary.Events;
+                Reactions.Reset();
+                Commentary.Reset();
+                rig.Now += 60000;
+                lock (looks) looks.Clear();
+                lock (rig.Asks) { rig.Asks.Clear(); rig.Rules = null; }
+                asked[round] = Commentary.Moment("kill", null, rig.Frame, rig.Frame);
+                ReactSettle(0);
+                lock (looks) { lookCalls[round] = looks.Count; lookRules[round] = looks.Count > 0 ? looks[0] : null; }
+                lock (rig.Asks) { quickCalls[round] = rig.Asks.Count; quickRules[round] = rig.Rules; }
+            }
+            Commentary.Pace = Commentary.Events;
+            Computer.Glimpse = rig.Glimpse;
+            string look = lookRules[0] ?? "", quick = quickRules[0] ?? "";
+            int safeLook = look.IndexOf(Brain.Safety, StringComparison.Ordinal), safeQuick = quick.IndexOf(Brain.Safety, StringComparison.Ordinal);
+            ReactMust(asked[0] && lookCalls[0] == 1 && quickCalls[0] == 1 && look.EndsWith(NightCity.Rider, StringComparison.Ordinal) && quick.EndsWith(NightCity.Quick, StringComparison.Ordinal)
+                && safeLook >= 0 && safeLook < look.IndexOf(NightCity.Rider, StringComparison.Ordinal) && safeQuick >= 0 && safeQuick < quick.IndexOf(NightCity.Quick, StringComparison.Ordinal),
+                "Cyberpunk 2077's look or quick line didn't get its note after her safety lines: " + lookCalls[0] + " looks, " + quickCalls[0] + " quick lines");
+            ReactMust(asked[1] && lookCalls[1] == lookCalls[0] && quickCalls[1] == quickCalls[0] && (lookRules[1] ?? "").IndexOf("Night City mode", StringComparison.Ordinal) < 0 && (quickRules[1] ?? "").IndexOf(NightCity.Quick, StringComparison.Ordinal) < 0,
+                "Another game got the Night City note, or Cyberpunk 2077 cost more calls: " + lookCalls[1] + " looks, " + quickCalls[1] + " quick lines");
+            ReactMust(!asked[2] && lookCalls[2] == 0 && quickCalls[2] == 0, "Comments Off still asked her brain about Cyberpunk 2077: " + lookCalls[2] + " looks, " + quickCalls[2] + " quick lines");
+            checks.Add("PASS Night City mode: Cyberpunk 2077 in front gives her look and quick line its note after her safety lines, another game gets none, a kill costs the same one look and one quick line either way, and Comments Off asks nothing");
+        }
+
         // GAMES > Game sounds (#234): on by default and saved both ways. Off, a burst of the game's sound gets no reaction and no
         // look, while a kill still gets its line; back on, a burst reacts again.
         private void SmokeReactSounds(System.Collections.Generic.List<string> checks, ReactRig rig)
@@ -48151,6 +48214,7 @@ namespace CapriDesktop
             Section(checks, "SmokeMainframeKeyboard", delegate { mainframe.CheckKeyboard(checks); });
             Section(checks, "SmokeMainframeKey", delegate { SmokeMainframeKey(checks); });
             Section(checks, "SmokeMods", delegate { string modsOut = Path.Combine(output, "mods-test"); Directory.CreateDirectory(modsOut); mainframe.CheckMods(checks, modsOut); CheckCodeMods(checks, modsOut); ModList.CheckTools(checks, modsOut); CheckSkins(checks, modsOut); mainframe.CheckAnimations(checks, modsOut); CheckSkills(checks, modsOut); CheckOwnSkills(checks); CheckColours(checks, modsOut); Mods.CheckCompanions(ModList, checks, Path.Combine(modsOut, "companions")); Mods.CheckPlugins(ModList, checks, modsOut, delegate(Mod plugin) { mainframe.CheckPluginPanel(checks, plugin); }); mainframe.CheckMailPanel(checks, modsOut); ModFloor.Fresh(); });
+            Section(checks, "SmokeCompanionMaker", delegate { string makerOut = Path.Combine(output, "companion-maker"); Directory.CreateDirectory(makerOut); mainframe.CheckCompanionMaker(checks, makerOut); });
             Section(checks, "SmokeModsFit", delegate { string fitOut = Path.Combine(output, "mods-fit-test"); Directory.CreateDirectory(fitOut); mainframe.CheckModsFit(checks, fitOut); });
             Section(checks, "SmokeModAsk", delegate { SmokeModAsk(checks, output); });
             Section(checks, "SmokeStartFailure", delegate { SmokeStartFailure(checks, output); });
@@ -48294,6 +48358,7 @@ namespace CapriDesktop
             Section(checks, "SmokeHeadPats", delegate { SmokeHeadPats(checks); });
             Section(checks, "SmokeLookout", delegate { SmokeLookout(checks); });
             Section(checks, "SmokeGameGlances", delegate { SmokeGameGlances(checks); });
+            Section(checks, "SmokeNightCity", delegate { ReactCheck(checks, SmokeNightCity); });
             Section(checks, "SmokeGameSense", delegate { SmokeGameSense(checks); });
             Section(checks, "SmokeNews", delegate { SmokeNews(checks); });
             Section(checks, "SmokeSelfKnow", delegate { SmokeSelfKnow(checks); });

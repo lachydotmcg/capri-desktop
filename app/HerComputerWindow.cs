@@ -215,8 +215,7 @@ namespace CapriDesktop
             KeyPreview = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             try { using (Stream chip = Assembly.GetExecutingAssembly().GetManifestResourceStream("Capri.Chip.ico")) if (chip != null) Icon = new Icon(chip); } catch (Exception) { }
-            perch = Load("Capri.Her.capri-perch.png", 0);
-            face = Load("Capri.Her.capri-avatar.png", 0);
+            Rewear();
             pointer = Load("Capri.Cursor.png", 80);
             foreach (string app in HerComputer.Apps) Art("app-" + app);
             foreach (string site in HerComputer.Sites) Art("site-" + site);
@@ -234,6 +233,25 @@ namespace CapriDesktop
             ticker.Tick += delegate { Tick(); };
             Layout += delegate { Place(); };
             Place();
+        }
+
+        private int worn;
+
+        // Her sitting picture and her avatar, or a worn companion's first perch frame and its face.png.
+        internal static Image Perch() { return CompanionArt.Hers ? Load("Capri.Her.capri-perch.png", 0) : CompanionArt.Sitting(300); }
+
+        internal static Image Avatar() { return CompanionArt.Hers ? Load("Capri.Her.capri-avatar.png", 0) : CompanionArt.Pack("face.png"); }
+
+        private void Rewear()
+        {
+            worn = CompanionPack.Worn;
+            Image sitting = Perch(), avatar = Avatar();
+            lock (gate)
+            {
+                foreach (Image old in new[] { perch, face }) if (old != null) old.Dispose();
+                perch = sitting;
+                face = avatar;
+            }
         }
 
         private static Image Load(string resource, int size)
@@ -919,6 +937,7 @@ namespace CapriDesktop
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
+            if (worn != CompanionPack.Worn) Rewear();
             if (backdrop == null || backdrop.Size != ClientSize)
             {
                 if (backdrop != null) backdrop.Dispose();
