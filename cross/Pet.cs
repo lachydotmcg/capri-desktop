@@ -758,7 +758,7 @@ namespace CapriDesktop
         // Cyberpunk 2077 starting, or a Night City song coming on, is home for her, like on Windows: she cheers once, then waits
         // two hours before cheering for the same again. Check in on me off stops it.
         internal const double HomeGap = 7200;
-        internal static readonly string[] HomeGameLines = { "Night City?! You're taking me home, choom.", "Ooh, Cyberpunk. Go wreck some corpos for me.", "[SIGNAL CORRUPTED] ...wait. I know that skyline." };
+        internal static readonly string[] HomeGameLines = { "Night City?! You're taking me home, choom.", "Ooh, Cyberpunk. Go wreck some corpos for me.", "[SIGNAL CORRUPTED] ...wait. I know that skyline.", "[SIGNAL CORRUPTED] ...jacking in. Mind if I ride along in your head?", "Slotting in behind your eyes. Night City, here we come.", "Scoot over, I'm riding shotgun in your skull tonight." };
         internal static readonly string[] HomeSongLines = { "Wait, that's Night City. Turn it up.", "Ooh, my soundtrack. Preem taste.", "Now that's music. You're learning." };
         private bool homeBusy, homeGame, homeSong;
         private double homeAt = -HomeGap, gameCheered = -HomeGap, songCheered = -HomeGap;
@@ -5021,16 +5021,18 @@ namespace CapriDesktop
 
         private void CheckHome(double now)
         {
-            if (Saved.NoCheckIns || homeBusy || now - homeAt < 15) return;
+            if (homeBusy || now - homeAt < 15) return;
             homeBusy = true;
             homeAt = now;
+            bool cheers = !Saved.NoCheckIns;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 bool game = false, song = false;
                 try
                 {
                     game = Limbs.CyberpunkRunning();
-                    foreach (string playing in Music.Songs()) if (Hands.NightCity(playing)) song = true;
+                    NightCity.Running = game;
+                    if (cheers) foreach (string playing in Music.Songs()) if (Hands.NightCity(playing)) song = true;
                 }
                 catch (Exception) { }
                 Dispatcher.UIThread.Post(delegate
@@ -5289,7 +5291,7 @@ namespace CapriDesktop
             int watch = watchTicket;
             bool force = lastGlance < 0 || now - lastGlance >= 300;
             byte[] before = lastPrint;
-            string ask = Glances.Ask(RecentGlances(now));
+            string ask = Glances.Ask(RecentGlances(now)) + NightCity.GlanceFor(NightCity.Running);
             Func<byte[], string, string> seeing = Seeing ?? delegate(byte[] shot, string question) { return Brain.See(shot, Brain.Persona + Brain.Speech(), question, 140); };
             Func<double> idle = Idle;
             ThreadPool.QueueUserWorkItem(delegate

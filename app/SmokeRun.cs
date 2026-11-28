@@ -106,7 +106,7 @@ namespace CapriDesktop
                 "SmokeClaims", "SmokeSighted", "SmokeActions", "SmokeActionEnds", "SmokeChoiceGates", "SmokeMixedAsks",
                 "SmokeFiles", "SmokeRequests", "SmokeCare", "SmokeReminders", "SmokeSavedLists",
                 "SmokeCalendarReminders", "SmokeNews", "SmokeSelfKnow", "SmokeToolKit", "SmokeUnreadableSettings",
-                "SmokeFetch", "SmokeSaveLog", "SmokeFolderNotices", "SmokeBrainNotes", "SmokeToolCallErrors",
+                "SmokeFetch", "SmokeSaveLog", "SmokeHeldSettings", "SmokeFolderNotices", "SmokeBrainNotes", "SmokeToolCallErrors",
                 "SmokeBrainOnlyText", "SmokeShownToYou", "SmokeJobPanelFixes", "SmokeRateLimits", "SmokeThinking",
                 "SmokeSpecialLetters", "SmokeWordingFixes", "SmokeHelpQuotes", "SmokeSmallWording", "SmokePrivacy",
                 "SmokeRedaction", "SmokeLiteUse", "SmokeLite", "SmokeWhySlow", "SmokeHeartbeat"
@@ -135,7 +135,7 @@ namespace CapriDesktop
                 "SmokeInternetStatus", "SmokeOpensOnce", "SmokeStoreLaunch", "SmokeClickStops",
                 "SmokeKeepsAppsOpen", "SmokeGameNotes", "SmokeLongJob", "SmokeFrames", "SmokeGameKeys",
                 "SmokeGameSpeed", "SmokeScanKeys", "SmokeGameCombo", "SmokeAntiCheat", "SmokeSameFrames",
-                "SmokeGameControls", "SmokePausedExplore", "SmokeMiniChoices", "SmokeLookout", "SmokeGameGlances",
+                "SmokeGameControls", "SmokePausedExplore", "SmokeMiniChoices", "SmokeLookout", "SmokeGameGlances", "SmokeNightCity",
                 "SmokeGameSense", "SmokeAsideTools", "SmokeAsideGame", "SmokeStores", "SmokeLauncherGames",
                 "SmokeBlockedEngine", "SmokeClips", "SmokeClipOptions", "SmokeClipPanel", "SmokeClipPopup",
                 "SmokeClipToggle", "SmokeGameEars", "SmokePlayJobs", "SmokeInk", "SmokeJobTeleport",

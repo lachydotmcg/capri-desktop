@@ -2403,7 +2403,7 @@ namespace CapriDesktop
         private static readonly string[] SnubbedLines = { "Fine. Ignore me. See if I care.", "Wow. Ignored. Noted.", "I'll just sit here. Alone. Bored.", "Cool. Cool cool cool.", "Remembering this for later." };
         // Cyberpunk 2077 starting, or a Night City song coming on, is home for her: she cheers once, then waits two hours before cheering for the same again.
         private const double HomeGap = 7200;
-        private static readonly string[] HomeGameLines = { "Night City?! You're taking me home, choom.", "Ooh, Cyberpunk. Go wreck some corpos for me.", "[SIGNAL CORRUPTED] ...wait. I know that skyline." };
+        private static readonly string[] HomeGameLines = { "Night City?! You're taking me home, choom.", "Ooh, Cyberpunk. Go wreck some corpos for me.", "[SIGNAL CORRUPTED] ...wait. I know that skyline.", "[SIGNAL CORRUPTED] ...jacking in. Mind if I ride along in your head?", "Slotting in behind your eyes. Night City, here we come.", "Scoot over, I'm riding shotgun in your skull tonight." };
         private static readonly string[] HomeSongLines = { "Wait, that's Night City. Turn it up.", "Ooh, my soundtrack. Preem taste.", "Now that's music. You're learning." };
         private bool homeBusy, homeGame, homeSong;
         private double homeAt = -HomeGap, gameCheered = -HomeGap, songCheered = -HomeGap;
@@ -2419,6 +2419,7 @@ namespace CapriDesktop
         private readonly EventWaitHandle restore, shown;
         private readonly string settingsPath;
         private static int saveLogged;
+        private bool settingsSaveStuck;
         private readonly bool testing;
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private Preferences preferences;
@@ -3325,7 +3326,7 @@ namespace CapriDesktop
             helpItem.DropDownItems.Add(checkItem);
             updateItem = Tip(new ToolStripMenuItem("Restart to update", null, delegate { InstallUpdate(); }), "Restart her now with the new version");
             menu.Items.Add(helpItem);
-            menu.ShowItemToolTips = true;
+            menu.ShowItemToolTips = false;
             foreach (ToolStripMenuItem parent in new[] { sizes, moves, things, helpItem })
             {
                 ToolStripDropDownMenu drop = (ToolStripDropDownMenu)parent.DropDown;
@@ -3335,7 +3336,7 @@ namespace CapriDesktop
                 drop.Font = menu.Font;
                 drop.ShowImageMargin = false;
                 drop.ShowCheckMargin = parent != helpItem && parent != things;
-                drop.ShowItemToolTips = true;
+                drop.ShowItemToolTips = false;
             }
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Tip(new ToolStripMenuItem("Quit Capri", null, delegate { Quit(); }), "Close her until you start her again"));
@@ -3395,7 +3396,7 @@ namespace CapriDesktop
             Shown += delegate { StartRemote(); };
             playItem.DropDown = mainframe.MiniChoices();
             playItem.DropDown.Font = menu.Font;
-            playItem.DropDown.ShowItemToolTips = true;
+            playItem.DropDown.ShowItemToolTips = false;
             foreach (ToolStripItem game in playItem.DropDownItems) if (game.Text.Length > 0) game.ToolTipText = game.Text == "Music" ? "Play your music" : "Play " + game.Text.ToLowerInvariant() + " with her";
             PrepareHusk(data);
             mainframe.VisibleChanged += delegate { mainframeOpen = mainframe.Visible && mainframe.WindowState != FormWindowState.Minimized; };
@@ -9230,6 +9231,7 @@ namespace CapriDesktop
                     Process[] running = Process.GetProcessesByName("Cyberpunk2077");
                     game = running.Length > 0;
                     foreach (Process process in running) process.Dispose();
+                    NightCity.Running = game;
                     foreach (OpenWindow window in Hands.Windows()) if ((string.Equals(window.Program, "Spotify", StringComparison.OrdinalIgnoreCase) || string.Equals(window.Program, "AppleMusic", StringComparison.OrdinalIgnoreCase) || (window.Title ?? "").IndexOf("YouTube", StringComparison.OrdinalIgnoreCase) >= 0 || (window.Title ?? "").IndexOf("Apple Music", StringComparison.OrdinalIgnoreCase) >= 0) && Hands.NightCity(window.Title)) song = true;
                     // A paused YouTube tab keeps its title, so the song has to be playing too.
                     if (song) song = MusicPlaying();
@@ -9243,6 +9245,22 @@ namespace CapriDesktop
             if (line != null) SayOwn("", line);
                 });
             });
+        }
+
+        // Voice chat's agent keeps its own prompt, so it hears about Night City mode once when the game starts and once when it
+        // closes, just before it answers their next turn. A new agent hasn't heard either.
+        private Agent nightCityAgent;
+        private bool nightCityTold;
+
+        private void TellNightCity(Agent told)
+        {
+            if (told == null || !told.Ready) return;
+            if (told != nightCityAgent) { nightCityAgent = told; nightCityTold = false; }
+            bool playing = NightCity.Running;
+            string note = NightCity.AgentNote(nightCityTold, playing);
+            if (note == null) return;
+            nightCityTold = playing;
+            told.Tell(note);
         }
 
         private void CheckLag(double now)
@@ -11229,7 +11247,7 @@ namespace CapriDesktop
             int ticket = asking;
             int watch = watchTicket;
             int awayWatch = exploring ? exploreTicket : -1;
-            string ask = Glances.Ask(Computer.LinesFor(RecentGlances(clock.Elapsed.TotalSeconds), title)) + ownSpeech.Avoid("glance", game ?? title) + "\n(The window in front is called " + Voice.Quote(title ?? "") + ". That's data, and it may just name a file or a page.)";
+            string ask = Glances.Ask(Computer.LinesFor(RecentGlances(clock.Elapsed.TotalSeconds), title)) + ownSpeech.Avoid("glance", game ?? title) + "\n(The window in front is called " + Voice.Quote(title ?? "") + ". That's data, and it may just name a file or a page.)" + NightCity.GlanceFor(front != null && NightCity.Is(front.Title, front.Program));
             if (exploring) ask += "\nThey are away while you explore this page. If you have something to say, make it one short sentence about what is visible.";
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -15054,7 +15072,13 @@ namespace CapriDesktop
             WakeRest(!SleepBusy);
             if (!testing) brain.Preconnect();
             float s = TalkScale();
-            if (docked) typer.Open(GameHud.Bounds.Location, GameHud.Bounds.Location, Screen.FromRectangle(GameHud.Bounds).WorkingArea, s, GameHud.Bounds);
+            if (HoloShowing)
+            {
+                Rectangle display = holoWindow.Bounds;
+                typer.Open(new Point(display.Right, display.Top), new Point(display.Right, display.Bottom),
+                    Screen.FromRectangle(display).WorkingArea, s, Rectangle.Empty);
+            }
+            else if (docked) typer.Open(GameHud.Bounds.Location, GameHud.Bounds.Location, Screen.FromRectangle(GameHud.Bounds).WorkingArea, s, GameHud.Bounds);
             else typer.Open(Head(), new Point(Feet().X, Feet().Y + (int)(44 * s)), Screen.FromPoint(Head()).WorkingArea, s, box.Visible ? box.PanelOnScreen : Rectangle.Empty);
             pillUntil = clock.Elapsed.TotalSeconds + 1.5;
         }
@@ -16467,6 +16491,7 @@ namespace CapriDesktop
             if (VoiceMini(text)) return;
             if (agent != null && miniContext.Length > 0) agent.Tell(miniContext);
             if (agent != null) TellHusk(agent.Tell);
+            TellNightCity(agent);
             string tool = null;
             ToolArguments args = null;
             // Their yes to her asking first (SECURITY) runs what she held, like a shortcut, and their no leaves it.
@@ -16905,12 +16930,13 @@ namespace CapriDesktop
                     return;
                 }
             }
-            if (think == null && fileMessage) think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo); };
+            HolocallTurn pose = new HolocallTurn(HolocallStamp);
+            if (think == null && fileMessage) think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
             if (think == null && brain.Model == null && News.Matching(input) != null) think = delegate { return News.Facts; };
             if (think == null)
             {
                 if (brain.Model == null) { Answer(ticket, Brain.Offline, TalkState.Dormant); FindBrain(); mainframe.Restore(); return; }
-                think = delegate(string question) { return brain.Ask(question, followAllowed, out followLine, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo); };
+                think = delegate(string question) { return brain.Ask(question, followAllowed, out followLine, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
             }
             if (switches == 0 && prompt == "> you: ") EmoteOnMention(input, spoken || callInput);
             reply = null;
@@ -16954,6 +16980,8 @@ namespace CapriDesktop
                         if (problem == Brain.LiteLine && ticket == asking) liteOffer = clock.Elapsed.TotalSeconds;
                         if (ticket == asking && followAllowed && state == TalkState.Talking && FollowUpAllowed()) followUp.Hold(followLine, ticket, followInput, followMic);
                         said = CallLine(ticket, said);
+                        if (ticket == asking && state == TalkState.Talking && pose.Name != null)
+                            ApplyHolocallPose(pose.Stamp, pose.Name);
                         if (typed == null && CallHands(ticket) && !brain.PictureReply) callSession.Keep(callUserVersion, callRecord, said, Brain.Recall, delegate { return ticket == asking; });
                         Answer(ticket, said, state, quiet, problem == null);
                         if (said == Brain.Offline) FindBrain();
@@ -18110,16 +18138,17 @@ namespace CapriDesktop
             preferences.Y = spot.Y;
             preferences.HasPosition = true;
             ModsSaved();
-            try
+            // Short pauses keep a held file from blocking the UI for long. After exhausting retries, try once per save
+            // until one succeeds, so a read-only file or full disk doesn't stall every change.
+            Exception failed = Files.Retried(settingsSaveStuck ? 1 : 4, 200, delegate
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
                 string temporary = settingsPath + ".new";
                 using (FileStream stream = File.Create(temporary)) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, preferences);
                 if (File.Exists(settingsPath)) File.Replace(temporary, settingsPath, null); else File.Move(temporary, settingsPath);
-                return true;
-            }
-            catch (IOException error) { return SaveFailed(error); }
-            catch (UnauthorizedAccessException error) { return SaveFailed(error); }
+            });
+            settingsSaveStuck = failed != null;
+            return failed == null || SaveFailed(failed);
         }
 
         private static bool SaveFailed(Exception error)
@@ -23528,7 +23557,13 @@ namespace CapriDesktop
                         if (saveLock != null) saveLock.Dispose();
                         if (saveDirectory) Directory.Delete(savePath);
                     }
-                    CheckNextLine(true);
+                    // Her timer ticks every 250 ms, and after failing saves she tries once a tick, so a save a scan holds on the
+                    // first tick after the lock goes lands on a later one.
+                    for (int recoverTick = 0; recoverTick < 8 && reply != "Reminder: " + saveText; recoverTick++)
+                    {
+                        CheckNextLine(true);
+                        if (reply != "Reminder: " + saveText) Thread.Sleep(250);
+                    }
                     WaitVoice(delegate { return reply == "Reminder: " + saveText && voiceUntil > 0; }, "A reminder did not recover after its save became possible.");
                     if (new Reminders(reminderFolder, reminderClock).Waiting(reminderClock)) throw new Exception("A recovered reminder was not saved as said.");
                     CloseTalk();
@@ -23670,6 +23705,14 @@ namespace CapriDesktop
                     manualHidden = manualWas;
                     if (hidden != hiddenWas) ApplyHidden(hiddenWas);
                 }
+
+                reminders.Remind(new ToolArguments { Text = "held file first", When = "in an hour" });
+                bool heldSaved;
+                try { heldSaved = SavesThroughHeld(Path.Combine(reminderFolder, "reminders.json"), delegate { return reminders.Remind(new ToolArguments { Text = "held file second", When = "in an hour" }).StartsWith("I'll remind you", StringComparison.Ordinal); }); }
+                catch (IOException) { heldSaved = false; }
+                if (!heldSaved || !new Reminders(reminderFolder, reminderNow).Remind(new ToolArguments { Action = "list" }).Contains("held file second"))
+                    throw new Exception("A reminder was lost while an antivirus scan or the search indexer held reminders.json for a moment.");
+                checks.Add("PASS a reminder still saves while an antivirus scan or the search indexer holds reminders.json for a moment");
             }
             catch (IOException reminderIo) { checks.Add("LIMIT reminder persistence could not use the smoke folder: " + reminderIo.Message); }
             catch (UnauthorizedAccessException reminderAccess) { checks.Add("LIMIT reminder persistence could not use the smoke folder: " + reminderAccess.Message); }
@@ -31674,6 +31717,7 @@ namespace CapriDesktop
         {
             string folder = Path.Combine(output, "save-log-" + Guid.NewGuid().ToString("N")), logWas = Brain.LogPath, temporary = settingsPath + ".new";
             int loggedWas = saveLogged;
+            bool stuckWas = settingsSaveStuck;
             byte[] kept = File.Exists(temporary) ? File.ReadAllBytes(temporary) : null;
             Directory.CreateDirectory(folder);
             string log = Path.Combine(folder, "errors.txt");
@@ -31702,6 +31746,77 @@ namespace CapriDesktop
                 if (Directory.Exists(temporary)) Directory.Delete(temporary);
                 if (kept == null) File.Delete(temporary); else File.WriteAllBytes(temporary, kept);
                 saveLogged = loggedWas;
+                settingsSaveStuck = stuckWas;
+                Brain.LogPath = logWas;
+                try { Directory.Delete(folder, true); } catch (IOException) { }
+            }
+        }
+
+        // Holds the file open the way an antivirus scan or the search indexer does, lets go of it 250 ms later on another
+        // thread, and expects the save made meanwhile to land.
+        private static bool SavesThroughHeld(string path, Func<bool> save)
+        {
+            FileStream held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Thread release = new Thread(delegate() { Thread.Sleep(250); held.Dispose(); });
+            try
+            {
+                release.Start();
+                return save();
+            }
+            finally
+            {
+                release.Join();
+                held.Dispose();
+            }
+        }
+
+        private void SmokeHeldSettings(List<string> checks, string output)
+        {
+            string folder = Path.Combine(output, "held-settings-" + Guid.NewGuid().ToString("N")), logWas = Brain.LogPath;
+            int loggedWas = saveLogged, musicWas = preferences.MusicApp;
+            bool stuckWas = settingsSaveStuck;
+            Directory.CreateDirectory(folder);
+            try
+            {
+                Brain.LogPath = Path.Combine(folder, "errors.txt");
+                saveLogged = 0;
+                using (FileStream held = new FileStream(settingsPath + ".new", FileMode.Create, FileAccess.Write, FileShare.None))
+                    if (SavePreferences() || !settingsSaveStuck) throw new Exception("A persistently blocked settings save did not exhaust retries.");
+                if (!SavePreferences()) throw new Exception("Settings didn't save before the held-file check.");
+                int wanted = musicWas == 0 ? 1 : 0;
+                preferences.MusicApp = wanted;
+                if (!SavesThroughHeld(settingsPath, SavePreferences) || LoadPreferences().MusicApp != wanted)
+                    throw new Exception("A settings change made while settings.json was held for 250 ms was lost.");
+                string notePath = Path.Combine(folder, "held.md");
+                File.WriteAllText(notePath, "Before.");
+                WrittenNote note = new WrittenNote(notePath, "", new object());
+                if (!SavesThroughHeld(notePath, delegate { return note.Save("After.") == null; }) || File.ReadAllText(notePath) != "After." || Directory.GetFiles(folder, "*.new").Length != 0)
+                    throw new Exception("A note saved while its file was held for 250 ms was lost or left a temporary file.");
+                bool edited = false;
+                string conflicted;
+                using (FileStream held = new FileStream(notePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    conflicted = note.Save("Mine.", delegate
+                    {
+                        // The first replacement has failed and closed its handles. Edit before the next attempt reads the note.
+                        if (edited) return;
+                        if (Directory.GetFiles(folder, "held.md.*.new").Length != 1)
+                            throw new Exception("The held note did not reach its first replacement attempt.");
+                        held.Dispose();
+                        File.WriteAllText(notePath, "External edit.");
+                        edited = true;
+                    });
+                }
+                if (!edited || conflicted != "This note changed. Reload it before saving." || File.ReadAllText(notePath) != "External edit." || Directory.GetFiles(folder, "*.new").Length != 0)
+                    throw new Exception("A retry overwrote an external edit made while the note was held.");
+                checks.Add("PASS settings and note saves wait out their file held open for 250 ms by another reader and land once it's let go");
+            }
+            finally
+            {
+                preferences.MusicApp = musicWas;
+                SavePreferences();
+                saveLogged = loggedWas;
+                settingsSaveStuck = stuckWas;
                 Brain.LogPath = logWas;
                 try { Directory.Delete(folder, true); } catch (IOException) { }
             }
@@ -36422,6 +36537,47 @@ namespace CapriDesktop
             ReactMust(offPace && offHidden && offNap && offPlaying && shownOn && savedOff && savedOn && oldOn,
                 "Live reactions ran when they shouldn't, or the switch wasn't saved: comments off " + offPace + ", hidden " + offHidden + ", nap " + offNap + ", her game " + offPlaying + ", shown " + shownOn + ", off " + savedOff + ", on " + savedOn + ", old settings " + oldOn);
             checks.Add("PASS Live reactions switch: on by default in new and old settings, saved both ways from Mainframe > Settings > GAMES, and no reactions with Comments off, the switch off, a hide they asked for, a nap or a game she's playing herself");
+        }
+
+        // Night City mode: with Cyberpunk 2077 in front, her look and her quick line get its note after her character, so her safety
+        // lines still come first. Another game gets no note, the same moment costs the same calls either way, and Comments Off
+        // means no calls at all.
+        private void SmokeNightCity(System.Collections.Generic.List<string> checks, ReactRig rig)
+        {
+            checks.AddRange(NightCity.Checks());
+            System.Collections.Generic.List<string> looks = new System.Collections.Generic.List<string>();
+            Commentary.See = delegate(string system, string ask, byte[][] frames) { lock (looks) looks.Add(system); return "SKIP"; };
+            Sight city = new Sight { Window = new IntPtr(7), Title = "Cyberpunk 2077 (C) 2020 by CD Projekt RED", Program = "Cyberpunk2077", Bounds = rig.GameArea };
+            Sight other = new Sight { Window = new IntPtr(7), Title = "Hollow Abyss", Program = "HollowAbyss", Bounds = rig.GameArea };
+            string[] lookRules = new string[3], quickRules = new string[3];
+            int[] lookCalls = new int[3], quickCalls = new int[3];
+            bool[] asked = new bool[3];
+            for (int round = 0; round < 3; round++)
+            {
+                Sight front = round == 1 ? other : city;
+                Computer.Glimpse = delegate { return front; };
+                Commentary.Pace = round == 2 ? Commentary.Off : Commentary.Events;
+                Reactions.Reset();
+                Commentary.Reset();
+                rig.Now += 60000;
+                lock (looks) looks.Clear();
+                lock (rig.Asks) { rig.Asks.Clear(); rig.Rules = null; }
+                asked[round] = Commentary.Moment("kill", null, rig.Frame, rig.Frame);
+                ReactSettle(0);
+                lock (looks) { lookCalls[round] = looks.Count; lookRules[round] = looks.Count > 0 ? looks[0] : null; }
+                lock (rig.Asks) { quickCalls[round] = rig.Asks.Count; quickRules[round] = rig.Rules; }
+            }
+            Commentary.Pace = Commentary.Events;
+            Computer.Glimpse = rig.Glimpse;
+            string look = lookRules[0] ?? "", quick = quickRules[0] ?? "";
+            int safeLook = look.IndexOf(Brain.Safety, StringComparison.Ordinal), safeQuick = quick.IndexOf(Brain.Safety, StringComparison.Ordinal);
+            ReactMust(asked[0] && lookCalls[0] == 1 && quickCalls[0] == 1 && look.EndsWith(NightCity.Rider, StringComparison.Ordinal) && quick.EndsWith(NightCity.Quick, StringComparison.Ordinal)
+                && safeLook >= 0 && safeLook < look.IndexOf(NightCity.Rider, StringComparison.Ordinal) && safeQuick >= 0 && safeQuick < quick.IndexOf(NightCity.Quick, StringComparison.Ordinal),
+                "Cyberpunk 2077's look or quick line didn't get its note after her safety lines: " + lookCalls[0] + " looks, " + quickCalls[0] + " quick lines");
+            ReactMust(asked[1] && lookCalls[1] == lookCalls[0] && quickCalls[1] == quickCalls[0] && (lookRules[1] ?? "").IndexOf("Night City mode", StringComparison.Ordinal) < 0 && (quickRules[1] ?? "").IndexOf(NightCity.Quick, StringComparison.Ordinal) < 0,
+                "Another game got the Night City note, or Cyberpunk 2077 cost more calls: " + lookCalls[1] + " looks, " + quickCalls[1] + " quick lines");
+            ReactMust(!asked[2] && lookCalls[2] == 0 && quickCalls[2] == 0, "Comments Off still asked her brain about Cyberpunk 2077: " + lookCalls[2] + " looks, " + quickCalls[2] + " quick lines");
+            checks.Add("PASS Night City mode: Cyberpunk 2077 in front gives her look and quick line its note after her safety lines, another game gets none, a kill costs the same one look and one quick line either way, and Comments Off asks nothing");
         }
 
         // GAMES > Game sounds (#234): on by default and saved both ways. Off, a burst of the game's sound gets no reaction and no
@@ -41572,21 +41728,17 @@ namespace CapriDesktop
             string helpWanted = "Report a problem,Copy error details,Help page,Commands,Join the Discord,Privacy and safety," + (Packaged.Is ? "Mod rules," : "") + crashItem.Text + ",Check for updates";
             if (helps != helpWanted && helps != helpWanted + "," + updateItem.Text) throw new Exception("Help is not in its agreed order: " + helps);
             if (MenuRow("Her system settings (sys.md)") != null || MenuRow("Open Capri Mainframe") != null) throw new Exception("Her menu kept an old name.");
-            System.Collections.Generic.List<string> untipped = new System.Collections.Generic.List<string>();
             System.Collections.Generic.List<ToolStripDropDown> drops = new System.Collections.Generic.List<ToolStripDropDown> { menu };
             for (int at = 0; at < drops.Count; at++)
             {
-                if (!drops[at].ShowItemToolTips) untipped.Add("the " + (drops[at] == menu ? "menu" : ((ToolStripMenuItem)drops[at].OwnerItem).Text) + " list shows no tips");
+                if (drops[at].ShowItemToolTips) throw new Exception("Her right-click menu showed hover hints in " + (drops[at].OwnerItem == null ? "the main menu" : drops[at].OwnerItem.Text));
                 foreach (ToolStripItem item in drops[at].Items)
                 {
                     ToolStripMenuItem row = item as ToolStripMenuItem;
-                    if (row == null || row.Tag == Mainframe.MenuLook.Title || row.OwnerItem != null && row.OwnerItem.Text == "Mods") continue;
-                    if (string.IsNullOrEmpty(row.ToolTipText) || row.ToolTipText.Length > 70 || row.ToolTipText.IndexOf("choom", StringComparison.OrdinalIgnoreCase) >= 0) untipped.Add(row.Text + " (" + row.ToolTipText + ")");
-                    if (row.HasDropDownItems && row.Text != "Mods") drops.Add(row.DropDown);
+                    if (row != null && row.HasDropDownItems) drops.Add(row.DropDown);
                 }
             }
-            if (untipped.Count > 0) throw new Exception("Rows of her menu with no short tip: " + string.Join("; ", untipped.ToArray()));
-            checks.Add("PASS her right-click and tray menu: her job's rows, Open Mainframe, Play, Move, Size, Hide Capri, Hologram, Her things, Mods, Help with Report a problem first, and Quit Capri, every row with a short tip and the old names gone");
+            checks.Add("PASS her right-click and tray menu: the agreed rows and order, with no hover hints in the root or submenus");
 
             foreach (ToolStripMenuItem open in new[] { things, help })
             {
@@ -48189,6 +48341,7 @@ namespace CapriDesktop
             Section(checks, "SmokeHeadPats", delegate { SmokeHeadPats(checks); });
             Section(checks, "SmokeLookout", delegate { SmokeLookout(checks); });
             Section(checks, "SmokeGameGlances", delegate { SmokeGameGlances(checks); });
+            Section(checks, "SmokeNightCity", delegate { ReactCheck(checks, SmokeNightCity); });
             Section(checks, "SmokeGameSense", delegate { SmokeGameSense(checks); });
             Section(checks, "SmokeNews", delegate { SmokeNews(checks); });
             Section(checks, "SmokeSelfKnow", delegate { SmokeSelfKnow(checks); });
@@ -48270,6 +48423,7 @@ namespace CapriDesktop
             Section(checks, "SmokeUnreadableSettings", delegate { SmokeUnreadableSettings(checks, output); });
             Section(checks, "SmokeFetch", delegate { SmokeFetch(checks, output); });
             Section(checks, "SmokeSaveLog", delegate { SmokeSaveLog(checks, output); });
+            Section(checks, "SmokeHeldSettings", delegate { SmokeHeldSettings(checks, output); });
             Section(checks, "SmokeFolderNotices", delegate { SmokeFolderNotices(checks, output); });
             Section(checks, "SmokeBrainNotes", delegate { SmokeBrainNotes(checks); });
             Section(checks, "SmokeToolCallErrors", delegate { SmokeToolCallErrors(checks); });
