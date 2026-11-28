@@ -325,12 +325,12 @@ namespace CapriDesktop
                     graphics.FillEllipse(glow, 11 * scale, rowY + rowH / 2 - 6 * scale, 12 * scale, 12 * scale);
                 using (SolidBrush core = new SolidBrush(dot))
                     graphics.FillEllipse(core, 14 * scale, rowY + rowH / 2 - 3 * scale, 6 * scale, 6 * scale);
-                string name = Reveal("CAPRI", reveal * 1.6f);
+                float right = (Portrait.Right + 1) * scale;
+                string name = Reveal(Label(graphics, title, mono, scale), reveal * 1.6f);
                 SizeF named = Write(graphics, name, title, Chalk, new PointF(26 * scale, rowY), rowH);
                 string tag = Reveal(view.InCall ? "// HOLOCALL" : "// HOLO", reveal * 1.3f - 0.3f);
                 Write(graphics, tag, mono, Quiet, new PointF(26 * scale + named.Width + 6 * scale, rowY), rowH);
 
-                float right = (Portrait.Right + 1) * scale;
                 if (view.InCall)
                 {
                     string clock = Clock(view.Elapsed);
@@ -507,10 +507,27 @@ namespace CapriDesktop
             }
         }
 
+        // Her name over the compact Holocall, or the worn companion's, stopping short of the tag and the call clock.
+        internal static string Label(Graphics graphics, Font title, Font mono, float scale)
+        {
+            float room = (Portrait.Right + 1) * scale - 44 * scale - graphics.MeasureString("// HOLOCALL", mono, PointF.Empty, StringFormat.GenericTypographic).Width
+                - graphics.MeasureString("00:00:00", mono, PointF.Empty, StringFormat.GenericTypographic).Width;
+            return CallInk.Name(graphics, title, room);
+        }
+
+        internal static string Label(Graphics graphics, float scale)
+        {
+            using (Font mono = MakeFont("mono", 12.5f * scale, FontStyle.Regular))
+            using (Font title = MakeFont("title", 15 * scale, FontStyle.Regular))
+                return Label(graphics, title, mono, scale);
+        }
+
+        internal static string SubtitleLead { get { return CompanionPack.Name + ":"; } }
+
         private static List<List<string>> SubtitleLines(Graphics graphics, Font font, StringFormat tight, float space, float limit, List<string> body, bool cut)
         {
             List<string> all = new List<string>();
-            all.Add("Capri:");
+            all.Add(SubtitleLead);
             for (int i = 0; i < body.Count; i++) all.Add(i == 0 && cut ? "\u2026" + body[i] : body[i]);
             List<List<string>> lines = new List<List<string>>();
             List<string> current = new List<string>();
@@ -626,7 +643,7 @@ namespace CapriDesktop
             {
                 case HoloAction.Exit: return fullSize ? "Exit full size" : "Close Holocall";
                 case HoloAction.Talk: return view.TalkOn ? "Stop voice chat" : "Start voice chat";
-                case HoloAction.Type: return "Type to Capri";
+                case HoloAction.Type: return "Type to " + CompanionPack.Name;
                 case HoloAction.Mic: return view.Muted ? "Unmute mic" : "Mute mic";
                 case HoloAction.FullSize: return "Full size";
                 case HoloAction.Camera: return view.CameraOn ? "Turn off Capri Camera" : "Turn on Capri Camera";
@@ -752,12 +769,13 @@ namespace CapriDesktop
             using (Font title = MakeFont("title", 11.5f * scale, FontStyle.Regular))
             {
                 float x = frame.Left + 10 * scale, y = frame.Bottom - 24 * scale, row = 14 * scale;
-                SizeF tag = canvas.MeasureString("CAPRI", title, PointF.Empty, StringFormat.GenericTypographic);
+                string name = CallInk.Name(canvas, title, frame.Width / 2);
+                SizeF tag = canvas.MeasureString(name, title, PointF.Empty, StringFormat.GenericTypographic);
                 SizeF sub = canvas.MeasureString("// HOLOCALL", mono, PointF.Empty, StringFormat.GenericTypographic);
                 using (SolidBrush plate = new SolidBrush(Color.FromArgb(200, 8, 9, 16)))
                     canvas.FillRectangle(plate, x - 6 * scale, y - 4 * scale, tag.Width + sub.Width + 34 * scale, row + 8 * scale);
                 using (SolidBrush dot = new SolidBrush(Green)) canvas.FillEllipse(dot, x, y + row / 2 - 2.5f * scale, 5 * scale, 5 * scale);
-                Write(canvas, "CAPRI", title, Chalk, new PointF(x + 10 * scale, y), row);
+                Write(canvas, name, title, Chalk, new PointF(x + 10 * scale, y), row);
                 Write(canvas, "// HOLOCALL", mono, Quiet, new PointF(x + 16 * scale + tag.Width, y), row);
             }
         }

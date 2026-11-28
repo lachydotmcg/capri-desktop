@@ -719,7 +719,7 @@ namespace CapriDesktop
             if (!CallModeOn || string.IsNullOrWhiteSpace(words)) return;
             if (callCaptions.Count > 0 || callCaptionRun && DateTime.UtcNow < callCaptionAt)
             {
-                callCaptions.Enqueue(new CallPart { FromCall = who == CallApps.Current.Caption, Who = who, Words = words.Trim(), At = who == "CAPRI" ? -1 : 0 });
+                callCaptions.Enqueue(new CallPart { FromCall = who == CallApps.Current.Caption, Who = who, Words = words.Trim(), At = who == CallInk.Her ? -1 : 0 });
                 return;
             }
             callWho = who;
@@ -750,7 +750,7 @@ namespace CapriDesktop
             }
             if (!first && now < callCaptionAt) return;
             CallPart part = callCaptions.Dequeue();
-            callWho = part.Who ?? (part.At < 0 ? "CAPRI" : part.FromCall ? CallApps.Current.Caption : "YOU");
+            callWho = part.Who ?? (part.At < 0 ? CallInk.Her : part.FromCall ? CallApps.Current.Caption : "YOU");
             callSaid = part.Words;
             callSaidAt = now;
             callCaptionAt = now.AddSeconds(Math.Max(1, Math.Min(4, part.Words.Length / 20.0)));
@@ -763,7 +763,7 @@ namespace CapriDesktop
             if (string.IsNullOrWhiteSpace(seen)) return;
             callCounted = ticket;
             callAnswers++;
-            CallSaid("CAPRI", seen);
+            CallSaid(CallInk.Her, seen);
         }
 
         private double CallHerLevel(double now)
@@ -886,7 +886,7 @@ namespace CapriDesktop
                     if (pose.Name != null) ApplyHolocallPose(pose.Stamp, pose.Name);
                     string seen = Brain.Visible(said);
                     callAnswers++;
-                    CallSaid("CAPRI", seen);
+                    CallSaid(CallInk.Her, seen);
                     if (!MidJob(running) || job != running) { AsideAfter(seen, 0); return; }
                     double now = clock.Elapsed.TotalSeconds;
                     asideShown = seen;
