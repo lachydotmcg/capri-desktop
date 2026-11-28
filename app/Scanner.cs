@@ -871,6 +871,9 @@ namespace CapriDesktop
 
     internal sealed partial class Mainframe
     {
+        // Room the SCANNER section takes on her Settings page.
+        internal const int ScannerTall = 128;
+
         private Toggle scannerSwitch;
         private Label scannerNote;
 
