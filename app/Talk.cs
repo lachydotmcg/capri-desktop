@@ -2283,6 +2283,7 @@ namespace CapriDesktop
             nextFlicker = Now + 4 + random.NextDouble() * 3;
             ticks.Start();
             Step();
+            Reader.Say(this, "Capri is controlling " + (string.IsNullOrWhiteSpace(name) ? "a window" : name) + ".", true);
         }
 
         internal void Release()
@@ -3137,6 +3138,7 @@ namespace CapriDesktop
         private string drawn;
         // Where they dragged it to, as the panel's bottom-left on screen, kept for later jobs. Null is the corner.
         private Point? corner;
+        private JobStep read;
         private bool grabbing;
         private Point grabbed;
         private Point grabbedAt;
@@ -3260,7 +3262,8 @@ namespace CapriDesktop
 
         internal void Begin(object job, string task, Rectangle screen)
         {
-            if (job != owner) { steps.Clear(); words = task ?? ""; }
+            bool fresh = job != owner;
+            if (fresh) { steps.Clear(); words = task ?? ""; }
             owner = job;
             outcome = null;
             ending = "";
@@ -3270,6 +3273,7 @@ namespace CapriDesktop
             using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, graphics.DpiX / 96f);
             ticks.Start();
             Step();
+            if (fresh) Reader.Say(this, "Working on your task.", true);
         }
 
         internal void Busy(object job, string what)
@@ -3294,6 +3298,7 @@ namespace CapriDesktop
             else steps.Add(step);
             busy = null;
             Step();
+            if (step.Finished && step != read) { read = step; Reader.Say(this, step.Label, true); }
         }
 
         internal void End(object job, string how, string said)
@@ -3305,6 +3310,7 @@ namespace CapriDesktop
             endedAt = Now;
             if (steps.Count > 0 && !steps[steps.Count - 1].Finished) steps.RemoveAt(steps.Count - 1);
             Step();
+            Reader.Say(this, ending.Length > 0 ? ending : outcome == "done" ? "Done." : "Stopped.");
         }
 
         internal void Stop()
