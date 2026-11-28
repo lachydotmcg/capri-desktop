@@ -869,7 +869,7 @@ namespace CapriDesktop
             public Bitmap Art(string art)
             {
                 if (art == null || !Regex.IsMatch(art, "^[a-z_]+$")) return null;
-                return LoadArt("Capri.Sprite." + art + ".png");
+                return CompanionArt.Sprite("Capri.Sprite." + art + ".png");
             }
 
             public void Sound(string sound) { ModsShared.Sound(sound); }
