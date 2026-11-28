@@ -135,7 +135,7 @@ namespace CapriDesktop
                 "SmokeInternetStatus", "SmokeOpensOnce", "SmokeStoreLaunch", "SmokeClickStops",
                 "SmokeKeepsAppsOpen", "SmokeGameNotes", "SmokeLongJob", "SmokeFrames", "SmokeGameKeys",
                 "SmokeGameSpeed", "SmokeScanKeys", "SmokeGameCombo", "SmokeAntiCheat", "SmokeSameFrames",
-                "SmokeGameControls", "SmokePausedExplore", "SmokeMiniChoices", "SmokeLookout", "SmokeGameGlances",
+                "SmokeGameControls", "SmokePausedExplore", "SmokeMiniChoices", "SmokeLookout", "SmokeGameGlances", "SmokeNightCity",
                 "SmokeGameSense", "SmokeAsideTools", "SmokeAsideGame", "SmokeStores", "SmokeLauncherGames",
                 "SmokeBlockedEngine", "SmokeClips", "SmokeClipOptions", "SmokeClipPanel", "SmokeClipPopup",
                 "SmokeClipToggle", "SmokeGameEars", "SmokePlayJobs", "SmokeInk", "SmokeJobTeleport",

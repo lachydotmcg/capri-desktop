@@ -502,7 +502,7 @@ namespace CapriDesktop
             {
                 if (!Running || Commentary.Game() != game) return;
                 asked = true;
-                line = Written(ask(Brain.Character + Rules, Prompt(game, what, detail, examples, Computer.LinesFor(recent, game))), examples, game);
+                line = Written(ask(Brain.Character + Rules + NightCity.QuickFor(game), Prompt(game, what, detail, examples, Computer.LinesFor(recent, game))), examples, game);
                 spent = took.ElapsedMilliseconds;
                 kept = line.Length > 0 && spent <= BrainLate && Running && Commentary.Game() == game && Post(line, false, true);
             }
