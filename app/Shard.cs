@@ -437,11 +437,16 @@ namespace CapriDesktop
             try
             {
                 ShardContents shard = Open(file, staging);
-                Result done = new Result { Backup = Path.Combine(backups, "before-import-" + now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture) + Extension) };
+                string stamp = BackupLead + now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture);
+                Result done = new Result { Backup = Path.Combine(backups, stamp + Extension) };
+                // A second import in the same second would write its backup over the first one, which can be the only copy of who
+                // she was before either of them.
+                for (int n = 2; File.Exists(done.Backup); n++) done.Backup = Path.Combine(backups, stamp + "-" + n.ToString(CultureInfo.InvariantCulture) + Extension);
                 Export(place, done.Backup, capri);
                 try { done.Skipped = Wear(shard, place); }
                 catch (IOException error) { done.Problem = error.Message; }
                 catch (UnauthorizedAccessException error) { done.Problem = error.Message; }
+                if (done.Problem == null) Prune(backups, done.Backup);
                 return done;
             }
             finally
@@ -450,6 +455,48 @@ namespace CapriDesktop
                 catch (IOException error) { Brain.Log("shard", -1, error.GetType().Name); }
                 catch (UnauthorizedAccessException error) { Brain.Log("shard", -1, error.GetType().Name); }
             }
+        }
+
+        // Only the backups she makes herself are tidied: before-import-, the time, a -2 if two landed in the same second, then
+        // .capri-shard, straight in her shards folder. A shard they saved there under any other name is theirs and stays.
+        internal const string BackupLead = "before-import-";
+        internal const int BackupsKept = 5;
+        private static readonly Regex BackupName = new Regex(@"^before-import-(\d{4}-\d{2}-\d{2}-\d{6})(?:-(\d{1,4}))?\.capri-shard$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // Keeps her newest backups and deletes the rest. The one just made always stays, even if the clock went back. Gives back
+        // what was deleted.
+        internal static List<string> Prune(string backups, string keep)
+        {
+            List<string> gone = new List<string>();
+            List<KeyValuePair<string, string>> found = new List<KeyValuePair<string, string>>();
+            string fresh = keep == null ? null : Path.GetFullPath(keep);
+            int room = BackupsKept;
+            try
+            {
+                if (!Directory.Exists(backups)) return gone;
+                foreach (string file in Directory.GetFiles(backups, BackupLead + "*" + Extension, SearchOption.TopDirectoryOnly))
+                {
+                    Match name = BackupName.Match(Path.GetFileName(file));
+                    if (!name.Success) continue;
+                    if (fresh != null && string.Equals(Path.GetFullPath(file), fresh, StringComparison.OrdinalIgnoreCase)) { room--; continue; }
+                    int second = name.Groups[2].Success ? int.Parse(name.Groups[2].Value, CultureInfo.InvariantCulture) : 1;
+                    found.Add(new KeyValuePair<string, string>(name.Groups[1].Value + "-" + second.ToString("D4", CultureInfo.InvariantCulture), file));
+                }
+            }
+            catch (IOException error) { Brain.Log("shard", -1, error.GetType().Name); return gone; }
+            catch (UnauthorizedAccessException error) { Brain.Log("shard", -1, error.GetType().Name); return gone; }
+            found.Sort(delegate(KeyValuePair<string, string> one, KeyValuePair<string, string> other) { return string.CompareOrdinal(other.Key, one.Key); });
+            for (int i = Math.Max(0, room); i < found.Count; i++)
+            {
+                try
+                {
+                    File.Delete(found[i].Value);
+                    gone.Add(found[i].Value);
+                }
+                catch (IOException error) { Brain.Log("shard", -1, error.GetType().Name); }
+                catch (UnauthorizedAccessException error) { Brain.Log("shard", -1, error.GetType().Name); }
+            }
+            return gone;
         }
     }
 
@@ -537,10 +584,13 @@ namespace CapriDesktop
         }
 
         // Import shard in Settings, after they've said yes. Her settings save and take effect straight away.
-        internal string ImportShard(string file)
+        internal string ImportShard(string file) { return ImportShard(file, DateTime.Now); }
+
+        // Her checks pass the time, so two imports can land in the same second on purpose.
+        internal string ImportShard(string file, DateTime now)
         {
             Shard.Result done;
-            try { done = Shard.Import(file, HerShardPlace(), CapriVersion, DateTime.Now); }
+            try { done = Shard.Import(file, HerShardPlace(), CapriVersion, now); }
             catch (ShardException error) { return "That shard can't go in. " + error.Message + " Nothing changed."; }
             catch (IOException error) { return "Couldn't put the shard on: " + error.Message + " Nothing changed."; }
             catch (UnauthorizedAccessException error) { return "Couldn't put the shard on: " + error.Message + " Nothing changed."; }
