@@ -889,7 +889,7 @@ namespace CapriDesktop
         {
             Clip.ReloadAll();
             RebuildMoves();
-            Takeover.Face = CompanionArt.Face();
+            WearFace();
             drawnClip = null;
             blinkWith = null;
             if (IsHandleCreated && !IsDisposed) RenderFrame();

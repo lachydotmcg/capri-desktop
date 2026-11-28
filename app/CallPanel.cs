@@ -95,6 +95,17 @@ namespace CapriDesktop
         internal static readonly Color Red = Color.FromArgb(216, 40, 63);
         internal static readonly StringFormat Left = Format(StringAlignment.Near);
         internal static readonly StringFormat Centre = Format(StringAlignment.Center);
+        // Who speaks for her in a call's captions, whoever she's wearing.
+        internal const string Her = "CAPRI";
+
+        // Her name on the call windows and Holocall, or the worn companion's, cut short with "..." when it won't fit `most`.
+        internal static string Name(Graphics graphics, Font font, float most)
+        {
+            string name = CompanionPack.Name.ToUpperInvariant();
+            if (CallCaption.Measure(graphics, name, font) <= most) return name;
+            while (name.Length > 1 && CallCaption.Measure(graphics, name.TrimEnd() + "...", font) > most) name = name.Substring(0, name.Length - 1);
+            return name.TrimEnd() + "...";
+        }
 
         private static StringFormat Format(StringAlignment align)
         {
@@ -306,13 +317,14 @@ namespace CapriDesktop
 
         internal void Draw(Graphics graphics, RectangleF box, CallView view, CallFonts fonts, float s, double fade)
         {
-            float nameWidth = NameWidth(graphics, view.Who, fonts.Name, s), pad = 12 * s;
+            string who = Speaker(graphics, view.Who, fonts.Name, s);
+            float nameWidth = NameWidth(graphics, who, fonts.Name, s), pad = 12 * s;
             RectangleF speaker = new RectangleF(box.Left + pad, box.Top + 9 * s, nameWidth, 18 * s);
             RectangleF words = new RectangleF(speaker.Right + 4 * s, speaker.Top, box.Width - nameWidth - pad * 2 - 4 * s, 18 * s);
             string text = string.IsNullOrEmpty(view.Said) ? "Captions show here." : view.Said;
             Fit(graphics, text, fonts.Mono, words.Width);
-            Color name = view.Who == "YOU" ? Neon.Rose : view.Who == "CAPRI" ? Neon.White : Neon.Cyan;
-            if (!string.IsNullOrEmpty(view.Said)) CallInk.Text(graphics, view.Who, fonts.Name, speaker, Color.FromArgb((int)(255 * fade), name));
+            Color name = view.Who == "YOU" ? Neon.Rose : view.Who == CallInk.Her ? Neon.White : Neon.Cyan;
+            if (!string.IsNullOrEmpty(view.Said)) CallInk.Text(graphics, who, fonts.Name, speaker, Color.FromArgb((int)(255 * fade), name));
             else words = new RectangleF(box.Left + pad, words.Top, box.Width - pad * 2, words.Height);
             for (int i = 0; i < Lines.Length; i++)
             {
@@ -320,6 +332,9 @@ namespace CapriDesktop
                 CallInk.Text(graphics, Lines[i], fonts.Mono, line, Color.FromArgb((int)(255 * fade), Neon.White));
             }
         }
+
+        // Who a caption names: her lines carry her name, or the worn companion's.
+        internal static string Speaker(Graphics graphics, string who, Font font, float scale) { return who == CallInk.Her ? CallInk.Name(graphics, font, 120 * scale) : who; }
 
         internal static float NameWidth(Graphics graphics, string who, Font font, float scale) { return Math.Max(64 * scale, Measure(graphics, who ?? "", font) + 2 * scale); }
     }
@@ -381,7 +396,7 @@ namespace CapriDesktop
     {
         private const int Wide = 540, Tall = 142;
         internal event Action MicPressed, ExpandPressed, EndPressed, AgainPressed;
-        private readonly Bitmap face;
+        private Bitmap face;
         private readonly Func<CallView> read;
         private readonly float s;
         private readonly CallFonts fonts;
@@ -452,6 +467,16 @@ namespace CapriDesktop
             if (read != null) Take(read());
             Redraw();
         }
+
+        // The pill stays made between calls, so a companion put on while it's open takes its tile at once.
+        internal void Wear(Bitmap worn)
+        {
+            face = worn;
+            drawn = null;
+            if (Visible) Redraw();
+        }
+
+        internal Bitmap Face { get { return face; } }
 
         private void Redraw() { Present(Render(), Location); }
 
@@ -697,7 +722,7 @@ namespace CapriDesktop
         private int appsLook;
         private bool overApp;
         private readonly float s;
-        private readonly Bitmap face;
+        private Bitmap face;
         private readonly Func<CallView> read;
         private readonly CallFonts fonts;
         private readonly CallLive live = new CallLive();
@@ -749,6 +774,18 @@ namespace CapriDesktop
 
         private int Px(float value) { return (int)Math.Round(value * s); }
         internal float UnitScale { get { return s; } }
+        internal Bitmap Face { get { return face; } }
+
+        internal string TileName(Graphics graphics, int index) { return index == 0 ? "YOU" : CallInk.Name(graphics, fonts.Name, TileWords(index, 132, 20).Width); }
+
+        // The panel stays made between calls, so a companion put on while it's open takes its tile at once.
+        internal void Wear(Bitmap worn)
+        {
+            face = worn;
+            drawn = null;
+            Invalidate();
+        }
+
         internal bool Ended { get { return live.View.Ended; } }
         internal bool Animating { get { return animation.Enabled; } }
 
@@ -1023,7 +1060,7 @@ namespace CapriDesktop
             }
             CallInk.Avatar(graphics, face, index, Art(index), dim, live.Level(index), lit, view.Motion, live.Ripple(index), s);
             if (index == 2) DrawPick(graphics, view.App.Caption);
-            else CallInk.Text(graphics, index == 0 ? "YOU" : "CAPRI", fonts.Name, TileWords(index, 132, 20), Neon.White, true);
+            else CallInk.Text(graphics, TileName(graphics, index), fonts.Name, TileWords(index, 132, 20), Neon.White, true);
             Color note = index == 0 && view.Listening && view.Muted || index == 2 && view.Discord && view.DiscordNote != null ? Neon.Hot : lit ? Neon.Cyan : Neon.Faint;
             CallInk.Text(graphics, Note(index), fonts.Note, TileWords(index, 154, 18), note, true);
             if (index != 1) return;

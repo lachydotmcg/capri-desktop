@@ -81,6 +81,11 @@ namespace CapriDesktop
                 {
                     string data = smoke || bench ? Path.GetFullPath(args[1]) : Packaged.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
                     Brain.LogPath = Path.Combine(data, "errors.txt");
+                    if (smokeOptions != null && smokeOptions.MachineRam > 0)
+                    {
+                        Machine real = Machine.Read();
+                        Machine.Pretend = new Machine { Ram = smokeOptions.MachineRam, Vram = smokeOptions.MachineVram >= 0 ? smokeOptions.MachineVram : real.Vram, Gpu = smokeOptions.MachineVram >= 0 ? "Stand-in graphics" : real.Gpu, Threads = smokeOptions.MachineThreads };
+                    }
                     if (!smoke && !bench) ThreadPool.QueueUserWorkItem(delegate { CableSetup.Clean(); });
                     // Whatever ends her, their own cursor comes back, and a crash goes in errors.txt.
                     AppDomain.CurrentDomain.ProcessExit += delegate { HerCursor.Off(); };
@@ -25303,7 +25308,7 @@ namespace CapriDesktop
                             // SOUNDS is drawn by ChimeSettings.cs, another part of Mainframe, so its controls count as Mainframe's. Only
                             // the calls that make a control are taken, never any other string in that file.
                             if (selfEntry.File == "Mainframe.cs")
-                                foreach (string selfPartFile in new[] { "ChimeSettings.cs", "WeatherSettings.cs", "DoomscrollSettings.cs", "HerComputerSettings.cs", "UninstallSettings.cs" })
+                                foreach (string selfPartFile in new[] { "ChimeSettings.cs", "WeatherSettings.cs", "DoomscrollSettings.cs", "HerComputerSettings.cs", "UninstallSettings.cs", "Shard.cs" })
                                     foreach (Match selfPart in Regex.Matches(File.ReadAllText(Path.Combine(selfRoot, "app", selfPartFile)), "(?<![\\w.])(?:Switch|Setting|Named|Make)\\(\"([^\"]+)\""))
                                         selfSource += "\n" + selfPart.Value;
                         }
@@ -48227,7 +48232,9 @@ namespace CapriDesktop
             Section(checks, "SmokeMainframeKeyboard", delegate { mainframe.CheckKeyboard(checks); });
             Section(checks, "SmokeMainframeKey", delegate { SmokeMainframeKey(checks); });
             Section(checks, "SmokeMods", delegate { string modsOut = Path.Combine(output, "mods-test"); Directory.CreateDirectory(modsOut); mainframe.CheckMods(checks, modsOut); CheckCodeMods(checks, modsOut); ModList.CheckTools(checks, modsOut); CheckSkins(checks, modsOut); mainframe.CheckAnimations(checks, modsOut); CheckSkills(checks, modsOut); CheckOwnSkills(checks); CheckColours(checks, modsOut); Mods.CheckCompanions(ModList, checks, Path.Combine(modsOut, "companions")); Mods.CheckPlugins(ModList, checks, modsOut, delegate(Mod plugin) { mainframe.CheckPluginPanel(checks, plugin); }); mainframe.CheckMailPanel(checks, modsOut); ModFloor.Fresh(); });
+            Section(checks, "SmokeShard", delegate { SmokeShard(checks, Path.Combine(output, "shard")); });
             Section(checks, "SmokeCompanionMaker", delegate { string makerOut = Path.Combine(output, "companion-maker"); Directory.CreateDirectory(makerOut); mainframe.CheckCompanionMaker(checks, makerOut); });
+            Section(checks, "SmokeCompanionLeftovers", delegate { CheckCompanionLeftovers(checks, Path.Combine(output, "companion-leftovers")); });
             Section(checks, "SmokeModsFit", delegate { string fitOut = Path.Combine(output, "mods-fit-test"); Directory.CreateDirectory(fitOut); mainframe.CheckModsFit(checks, fitOut); });
             Section(checks, "SmokeModAsk", delegate { SmokeModAsk(checks, output); });
             Section(checks, "SmokeStartFailure", delegate { SmokeStartFailure(checks, output); });
@@ -48433,6 +48440,7 @@ namespace CapriDesktop
             Section(checks, "SmokeLiteUse", delegate { SmokeLiteUse(checks, Path.Combine(output, "lite")); });
             Section(checks, "SmokeLite", delegate { SmokeLite(checks, Path.Combine(output, "lite")); });
             Section(checks, "SmokeWhySlow", delegate { SmokeWhySlow(checks); });
+            Section(checks, "SmokeWeakPc", delegate { SmokeWeakPc(checks); });
             Section(checks, "SmokeMusicApp", delegate { SmokeMusicApp(checks); });
             Section(checks, "SmokeHonestMusic", delegate { SmokeHonestMusic(checks); });
             Section(checks, "SmokePerf", delegate { SmokePerf(checks); });
@@ -56209,7 +56217,7 @@ namespace CapriDesktop
                                 {
                                     ProcessStartInfo launch = engine.StartInfo(Engine.Picks[0], eyes, cpu, 12345);
                                     string args = launch.Arguments;
-                                    foreach (string part in new[] { " --host 127.0.0.1 --port 12345 ", " -c 4096 -np 1 ", " -t " + Engine.Threads(Environment.ProcessorCount) + " -tb " + Engine.Threads(Environment.ProcessorCount) + " ", " -b 256 -ub 128 ", " --poll 0 --poll-batch 0", " --sleep-idle-seconds 900 " })
+                                    foreach (string part in new[] { " --host 127.0.0.1 --port 12345 ", " -c 4096 -np 1 ", " -t " + Engine.Threads(Machine.Cores) + " -tb " + Engine.Threads(Machine.Cores) + " ", " -b 256 -ub 128 ", " --poll 0 --poll-batch 0", " --sleep-idle-seconds 900 " })
                                         if (args.IndexOf(part, StringComparison.Ordinal) < 0) throw new Exception("The brain launch is missing " + part);
                                     if (launch.UseShellExecute || !launch.CreateNoWindow || Path.GetFileName(launch.FileName) != "llama-server.exe" || launch.WorkingDirectory != Path.GetDirectoryName(launch.FileName)) throw new Exception("The brain launch window changed.");
                                     if (eyes != args.Contains(" --mmproj \"") || cpu != args.Contains(" --device none -ngl 0 --no-mmproj-offload") || (!cpu && args.Contains(" -ngl "))) throw new Exception("The brain launch changed its eyes or GPU choice.");

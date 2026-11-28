@@ -53,6 +53,15 @@ namespace CapriDesktop
         internal long Ram;
         internal long Vram;
         internal string Gpu;
+        internal int Threads;
+
+        // The PC a smoke run with --machine stands in for, so the 8 GB lane sees a weak PC on any runner. Always null outside
+        // smoke runs.
+        internal static Machine Pretend;
+
+        internal static int Cores { get { Machine pretend = Pretend; return pretend != null && pretend.Threads > 0 ? pretend.Threads : Environment.ProcessorCount; } }
+
+        internal static long Physical(long real) { Machine pretend = Pretend; return pretend != null ? pretend.Ram : real; }
 
         [StructLayout(LayoutKind.Sequential)]
         private sealed class MemoryStatus
@@ -72,6 +81,8 @@ namespace CapriDesktop
 
         internal static Machine Read()
         {
+            Machine pretend = Pretend;
+            if (pretend != null) return new Machine { Ram = pretend.Ram, Vram = pretend.Vram, Gpu = pretend.Gpu, Threads = pretend.Threads };
             Machine machine = new Machine();
             MemoryStatus status = new MemoryStatus();
             if (GlobalMemoryStatusEx(status)) machine.Ram = (long)status.TotalPhysical;
@@ -393,7 +404,7 @@ namespace CapriDesktop
 
         internal ProcessStartInfo StartInfo(Pick pick, bool eyes, bool cpu, int number, int window = 4096, int limit = 0)
         {
-            int threads = Threads(Environment.ProcessorCount);
+            int threads = Threads(Machine.Cores);
             ProcessStartInfo info = new ProcessStartInfo(Server, "-m \"" + ModelPath(pick) + "\"" + (eyes ? " --mmproj \"" + EyesPath(pick) + "\"" : "") + " --host 127.0.0.1 --port " + number + " -c " + window + " -np 1 -a capri --jinja --reasoning off --no-webui --sleep-idle-seconds 900 --log-disable -t " + threads + " -tb " + threads + " -b 256 -ub 128 --poll 0 --poll-batch 0" + (cpu ? " --device none -ngl 0 --no-mmproj-offload" : Fit(limit, Interlocked.Read(ref Brain.Vram), eyes ? pick.EyesSize : 0)));
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
