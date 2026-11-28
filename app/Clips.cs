@@ -1551,6 +1551,15 @@ namespace CapriDesktop
             Redraw();
             ticks.Stop();
             ticks.Start();
+            Reader.Say(this, "Clip saved: " + Spoken(length) + " of " + game + ".", true);
+        }
+
+        internal static string Spoken(double seconds)
+        {
+            int whole = (int)Math.Round(seconds);
+            if (whole < 60) return whole + (whole == 1 ? " second" : " seconds");
+            if (whole % 60 == 0) return whole / 60 + (whole == 60 ? " minute" : " minutes");
+            return Length(seconds);
         }
 
         // Its life in milliseconds: it slides in from the right, holds for Shown or while hovered, then fades out and hides.

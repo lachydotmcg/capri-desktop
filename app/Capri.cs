@@ -17365,6 +17365,7 @@ namespace CapriDesktop
             hdSpeaking = -1;
             voiceUntil = 0;
             talkState = TalkState.Off;
+            talkRead.Clear();
             CheckEars(clock.Elapsed.TotalSeconds);
             thinkingSince = double.NaN;
             slowWarned = false;
