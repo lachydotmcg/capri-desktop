@@ -48400,6 +48400,7 @@ namespace CapriDesktop
             Section(checks, "SmokeLiteUse", delegate { SmokeLiteUse(checks, Path.Combine(output, "lite")); });
             Section(checks, "SmokeLite", delegate { SmokeLite(checks, Path.Combine(output, "lite")); });
             Section(checks, "SmokeWhySlow", delegate { SmokeWhySlow(checks); });
+            Section(checks, "SmokeWeakPc", delegate { SmokeWeakPc(checks); });
             Section(checks, "SmokeMusicApp", delegate { SmokeMusicApp(checks); });
             Section(checks, "SmokeHonestMusic", delegate { SmokeHonestMusic(checks); });
             Section(checks, "SmokePerf", delegate { SmokePerf(checks); });

@@ -123,7 +123,7 @@ namespace CapriDesktop
                 "SmokeFetch", "SmokeSaveLog", "SmokeHeldSettings", "SmokeFolderNotices", "SmokeBrainNotes", "SmokeToolCallErrors",
                 "SmokeBrainOnlyText", "SmokeShownToYou", "SmokeJobPanelFixes", "SmokeRateLimits", "SmokeThinking",
                 "SmokeSpecialLetters", "SmokeWordingFixes", "SmokeHelpQuotes", "SmokeSmallWording", "SmokePrivacy",
-                "SmokeRedaction", "SmokeLiteUse", "SmokeLite", "SmokeWhySlow", "SmokeHeartbeat"
+                "SmokeRedaction", "SmokeLiteUse", "SmokeLite", "SmokeWhySlow", "SmokeWeakPc", "SmokeHeartbeat"
             }),
             new KeyValuePair<string, string[]>("Voice", new[]
             {
