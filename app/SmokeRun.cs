@@ -125,7 +125,7 @@ namespace CapriDesktop
             }),
             new KeyValuePair<string, string[]>("Mods", new[]
             {
-                "SmokeMods", "SmokeCompanionMaker", "SmokeModsFit", "SmokeModAsk", "SmokeModDrop", "SmokeCapriCodes"
+                "SmokeMods", "SmokeCompanionMaker", "SmokeCompanionLeftovers", "SmokeModsFit", "SmokeModAsk", "SmokeModDrop", "SmokeCapriCodes"
             }),
             new KeyValuePair<string, string[]>("Games", new[]
             {
