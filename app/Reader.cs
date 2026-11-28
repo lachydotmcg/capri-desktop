@@ -2,7 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+#if CROSS
+using Avalonia.Controls;
+#else
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -13,7 +17,9 @@ namespace CapriDesktop
     //
     // NVDA only speaks notifications from the app that has focus, so lines she says while you're in another app reach Narrator
     // and JAWS but not NVDA. That's NVDA's rule and nothing a window can change.
-    internal static class Reader
+    //
+    // Mac and Linux share Say, Plain and ReaderLine from here; where their lines go is in cross/Reader.Cross.cs.
+    internal static partial class Reader
     {
         // The same words from two of her windows at once (her bubble and her task panel's ending, say) go out once.
         internal const int Echo = 2500;
@@ -21,14 +27,10 @@ namespace CapriDesktop
         // The smoke test hears each announcement here: the window's text and the line.
         internal static Action<string, string> Heard;
         internal static Func<long> Clock = delegate { return (long)(System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency); };
-        // What the last notification Windows was asked for returned, for the smoke test. 0 is S_OK.
-        internal static int LastResult = -1;
 
         private static readonly object gate = new object();
-        private static readonly Dictionary<IntPtr, ReaderHost> hosts = new Dictionary<IntPtr, ReaderHost>();
         private static string lastLine;
         private static long lastAt;
-        private static bool noNotifications;
 
         internal static string Plain(string text)
         {
@@ -50,7 +52,7 @@ namespace CapriDesktop
                 lastAt = now;
             }
             Action<string, string> heard = Heard;
-            if (heard != null) heard(window == null || window.IsDisposed ? "" : window.Text, line);
+            if (heard != null) heard(Where(window), line);
             Raise(window, line, status);
             return true;
         }
@@ -59,6 +61,18 @@ namespace CapriDesktop
         internal static void Forget()
         {
             lock (gate) { lastLine = null; lastAt = 0; }
+        }
+#if !CROSS
+
+        // What the last notification Windows was asked for returned, for the smoke test. 0 is S_OK.
+        internal static int LastResult = -1;
+
+        private static readonly Dictionary<IntPtr, ReaderHost> hosts = new Dictionary<IntPtr, ReaderHost>();
+        private static bool noNotifications;
+
+        private static string Where(Control window)
+        {
+            return window == null || window.IsDisposed ? "" : window.Text;
         }
 
         internal static ReaderHost HostOf(Control window)
@@ -100,6 +114,7 @@ namespace CapriDesktop
             catch (DllNotFoundException) { LastResult = -2; }
             catch (COMException error) { LastResult = error.ErrorCode; }
         }
+#endif
     }
 
     // One finished line at a time for a window that redraws the same words many times a second. A line that only grows
@@ -127,6 +142,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     // Answers WM_GETOBJECT for one of her windows with a provider that names the window after her last line there, so a
     // screen reader that looks at the window reads it too.
     internal sealed class ReaderHost : NativeWindow
@@ -222,4 +238,5 @@ namespace CapriDesktop
         [DllImport("UIAutomationCore.dll")] internal static extern int UiaDisconnectProvider(IRawElementProviderSimple provider);
         [DllImport("UIAutomationCore.dll")] internal static extern int UiaRaiseNotificationEvent(IRawElementProviderSimple provider, int kind, int processing, [MarshalAs(UnmanagedType.BStr)] string displayString, [MarshalAs(UnmanagedType.BStr)] string activityId);
     }
+#endif
 }
