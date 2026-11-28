@@ -46,8 +46,8 @@ namespace CapriDesktop
         private static readonly int[] Gaps = { 10, 15, 30, 60, 90, 120, 180, 300, 600 };
         private static readonly string[] GapNames = { "Off", "10 s", "15 s", "30 s", "1 min", "1.5 min", "2 min", "3 min", "5 min", "10 min" };
         private const int SetupHeight = 118;
-        // The left column is the taller one, and CLIPS' note at its foot sets this, with HER COMPUTER under Doomscroll guard and SHARD under that.
-        private const int PageTall = 2264 + ShardTall;
+        // The left column is the taller one, and CLIPS' note at its foot sets this, with HER COMPUTER under Doomscroll guard, then SHARD and SCANNER.
+        private const int PageTall = 2264 + ShardTall + ScannerTall;
         // Settings scrolls at this height rather than filling a tall screen (Lachy, 31 Oct).
         private const int MostView = 820;
         // Settings opens a second column to the right, so every setting shows at once.
@@ -303,7 +303,7 @@ namespace CapriDesktop
         private Key advancedKey;
         private int PageNow { get { return simple ? SimpleTall : PageTall; } }
         // The same for Simple Settings, with its hidden rows taken out.
-        private const int SimpleTall = 1554 + ShardTall;
+        private const int SimpleTall = 1554 + ShardTall + ScannerTall;
         private int wheel;
         // A wheel turn glides the page to where it's headed over a few frames, instead of jumping a row at a time (Lachy, 3 Nov).
         private const double GlideMs = 140;
@@ -1092,7 +1092,8 @@ namespace CapriDesktop
             BuildDoomscroll(1642);
             BuildHerComputer(1770);
             BuildShard(1898);
-            BuildUninstall(1898 + ShardTall);
+            BuildScanner(1898 + ShardTall);
+            BuildUninstall(1898 + ShardTall + ScannerTall);
             int gamesTo = Controls.Count;
             for (int belowHands = afterFastHands; belowHands < gamesTo; belowHands++) Controls[belowHands].Top -= 136;
             for (int talkSettingAt = afterWatchMemory; talkSettingAt < Controls.Count; talkSettingAt++)
@@ -3456,6 +3457,7 @@ namespace CapriDesktop
             SyncWeather();
             SyncDoomscroll();
             SyncHerComputer();
+            SyncScanner();
             syncing = false;
         }
 

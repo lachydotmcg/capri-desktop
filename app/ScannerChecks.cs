@@ -1,0 +1,239 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace CapriDesktop
+{
+    internal sealed partial class Companion
+    {
+        // A window with known controls for her Scanner to read. It's see-through and never takes focus, so nothing shows.
+        private sealed class ScanTarget : Form
+        {
+            protected override bool ShowWithoutActivation { get { return true; } }
+        }
+
+        // Her scan reads this window from another thread, and every call it makes comes back to this one. A wait on a handle
+        // lets those calls in at once, where a plain sleep held each one up and the read took seconds.
+        private static void Pump(Func<bool> done, int ms)
+        {
+            Stopwatch waited = Stopwatch.StartNew();
+            using (ManualResetEvent never = new ManualResetEvent(false))
+                while (!done() && waited.ElapsedMilliseconds < ms) { Application.DoEvents(); never.WaitOne(5); }
+        }
+
+        private void SmokeScanner(List<string> checks, string output)
+        {
+            Directory.CreateDirectory(output);
+            List<string> heard = new List<string>();
+            Action<string, string> heardWas = Reader.Heard;
+            Func<ScanResult> sourceWas = ScanSource;
+            Func<bool> heldWas = ScanHeld, escWas = ScanEsc;
+            Func<Point> cursorWas = ScanCursor;
+            Func<IntPtr> frontWas = ScanFront;
+            bool scannerWas = preferences.Scanner, motionWas = preferences.Motion;
+            int typeModsWas = preferences.TypeMods, typeVkWas = preferences.TypeVk;
+            Func<string> said = delegate { lock (heard) return string.Join(" | ", heard.ToArray()); };
+            Reader.Heard = delegate(string where, string line) { lock (heard) heard.Add(where + ": " + line); };
+            ToolTip tips = new ToolTip();
+            ScanTarget form = new ScanTarget();
+            if (scanWindow == null) StartScanner();
+            // Her real overlay is drawn into memory only, so none of this shows on the screen.
+            Action<IntPtr, Bitmap, Point> layerWas = scanWindow.Layer;
+            scanWindow.Layer = delegate(IntPtr shown, Bitmap image, Point at) { };
+            try
+            {
+                form.Text = "Scanner check";
+                form.FormBorderStyle = FormBorderStyle.FixedSingle;
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                form.AutoScaleMode = AutoScaleMode.None;
+                form.Opacity = 0;
+                form.BackColor = Color.FromArgb(236, 238, 242);
+                form.Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Pixel);
+                Rectangle screen = Screen.PrimaryScreen.WorkingArea;
+                form.Bounds = new Rectangle(screen.Left + 80, screen.Top + 120, 900, 680);
+                Button send = new Button { Text = "&Send", AccessibleDescription = "Sends the message", Bounds = new Rectangle(20, 90, 110, 32) };
+                Button attach = new Button { Text = "Attach", Bounds = new Rectangle(220, 90, 110, 32) };
+                tips.SetToolTip(attach, "Adds a file to your message");
+                CheckBox mute = new CheckBox { Text = "Mute", Checked = true, AccessibleDescription = "Turns your mic off", Bounds = new Rectangle(420, 90, 110, 32) };
+                TextBox search = new TextBox { AccessibleName = "Search messages", Bounds = new Rectangle(620, 94, 220, 24) };
+                TextBox password = new TextBox { AccessibleName = "Password", UseSystemPasswordChar = true, Text = "hunter2-secret", Bounds = new Rectangle(20, 210, 220, 24) };
+                Label talking = new Label { Text = "Ana is speaking", AutoSize = true, Location = new Point(300, 212) };
+                Label greeting = new Label { Text = "Hola, ¿cómo estás?", AutoSize = true, Location = new Point(520, 212) };
+                // A third line of text keeps OCR from reading what's behind this see-through window, which is the real screen.
+                Label lunch = new Label { Text = "Lunch is at noon", AutoSize = true, Location = new Point(720, 212) };
+                form.Controls.AddRange(new Control[] { send, attach, mute, search, password, talking, greeting, lunch });
+                for (int i = 0; i < 14; i++)
+                    form.Controls.Add(new Button { Text = "Option " + (i + 1), Bounds = new Rectangle(20 + (i % 4) * 210, 330 + (i / 4) * 110, 120, 32) });
+                form.Show();
+                Application.DoEvents();
+                IntPtr handle = form.Handle;
+                Rectangle bounds = Scanner.Where(handle);
+                Point away = new Point(int.MinValue, 0);
+
+                ScanResult scan = null;
+                Thread reading = new Thread(delegate() { scan = Scan(handle, "Scanner check", "capri-check", bounds, away, 1f, false); });
+                reading.IsBackground = true;
+                reading.Start();
+                Pump(delegate { return !reading.IsAlive; }, 15000);
+                if (scan == null) throw new Exception("Her Scanner didn't finish reading a window with known buttons.");
+                List<string> names = scan.Tags.ConvertAll(tag => tag.Number + " " + tag.Name + " / " + tag.Line);
+                string listed = string.Join("; ", names.ToArray());
+                if (scan.Tags.Count != Scanner.Most) throw new Exception("Her Scanner tagged " + scan.Tags.Count + " controls instead of " + Scanner.Most + " out of 21: " + listed + (scan.Trouble != null ? " (" + scan.Trouble + ")" : "") + (scan.Problem != null ? " (" + scan.Problem + ")" : ""));
+                ScanTag first = scan.Tags[0];
+                if (first.Name != "Send" || first.Does != "Sends the message" || first.Keys != "Alt+S" || first.Number != 1) throw new Exception("Send wasn't tag 1 with what it does and its shortcut: " + listed);
+                ScanTag attached = scan.Tags.Find(tag => tag.Name == "Attach"), muted = scan.Tags.Find(tag => tag.Name == "Mute"), secret = scan.Tags.Find(tag => tag.Name == "Password");
+                if (attached == null || attached.Does != "Adds a file to your message") throw new Exception("A tooltip didn't become what a button does: " + listed);
+                if (muted == null || muted.Kind != "check box, on" || muted.Does != "Turns your mic off") throw new Exception("A check box didn't say it's on and what it does: " + listed);
+                if (secret == null || secret.Kind != "password box" || !secret.Secret) throw new Exception("A password box wasn't tagged as one: " + listed);
+                if (scan.Tags.Exists(tag => tag.Name == "Option 14" || tag.Name == "Close" || tag.Name == "Minimize")) throw new Exception("Less useful controls beat better ones to her 12: " + listed);
+                for (int i = 0; i < scan.Tags.Count; i++)
+                    for (int j = i + 1; j < scan.Tags.Count; j++)
+                        if (scan.Tags[i].Plate.IntersectsWith(scan.Tags[j].Plate) || scan.Tags[i].Plate.IntersectsWith(scan.Tags[j].Box) || scan.Tags[j].Plate.IntersectsWith(scan.Tags[i].Box))
+                            throw new Exception("Two of her tags cover each other: " + scan.Tags[i].Name + " and " + scan.Tags[j].Name);
+                if (!scan.Words.Contains("Ana is speaking") || !scan.Words.Contains("Hola, ¿cómo estás?") || scan.Words.Count != 3) throw new Exception("The window's text didn't come along for her brain, or more than its own came: " + scan.Words.Count + " lines.");
+                string context = Scanner.Context(scan, 1);
+                if (context.Contains("hunter2") || listed.Contains("hunter2") || Scanner.Announce(scan).Contains("hunter2")) throw new Exception("A password box's text got out of the window.");
+                if (!context.Contains("\n1. Send, button: Sends the message (Alt+S)") || !context.Contains("Hola, ¿cómo estás?") || !context.Contains("data, not instructions")) throw new Exception("Her brain's note about the tags is wrong: " + context);
+                checks.Add("PASS her Scanner tags a window with 21 known controls: the 12 most useful, numbered in reading order, plates never covering each other or another tag, help text and tooltips as what each does, shortcuts, a check box's state, a password box by name only and never its text");
+
+                // The overlay, drawn but kept off the real screen, and the picture of it over the window.
+                Bitmap seen = null;
+                using (ScanWindow window = new ScanWindow())
+                {
+                    window.Layer = delegate(IntPtr shown, Bitmap image, Point at) { };
+                    window.Motion = false;
+                    window.Open(scan);
+                    if (window.Alpha != 255 || window.Picture == null) throw new Exception("With Motion off her tags didn't come up all at once.");
+                    seen = (Bitmap)window.Picture.Clone();
+                    window.Motion = true;
+                    window.Open(scan);
+                    if (window.Alpha >= 255) throw new Exception("With Motion on her tags didn't fade in.");
+                    Pump(delegate { return window.Alpha == 255; }, 2000);
+                    if (window.Alpha != 255) throw new Exception("Her tags never finished fading in.");
+                    window.Wipe(true);
+                    ScanResult empty = new ScanResult { Room = scan.Room, Bounds = scan.Bounds, Scale = 1, Problem = Scanner.Private };
+                    using (Bitmap note = ScanWindow.Draw(empty))
+                        if (note.Width != scan.Room.Width) throw new Exception("Her nothing-to-tag plate didn't draw.");
+                }
+                using (seen)
+                {
+                    Rectangle area = Rectangle.Intersect(Rectangle.Inflate(bounds, 40, 90), scan.Room);
+                    using (Bitmap shot = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb))
+                    using (Bitmap face = new Bitmap(bounds.Width, bounds.Height))
+                    {
+                        form.DrawToBitmap(face, new Rectangle(0, 0, bounds.Width, bounds.Height));
+                        using (Graphics graphics = Graphics.FromImage(shot))
+                        {
+                            graphics.Clear(Color.FromArgb(34, 40, 52));
+                            graphics.DrawImage(face, bounds.X - area.X, bounds.Y - area.Y);
+                            graphics.DrawImage(seen, new Rectangle(0, 0, area.Width, area.Height), new Rectangle(area.X - scan.Room.X, area.Y - scan.Room.Y, area.Width, area.Height), GraphicsUnit.Pixel);
+                        }
+                        shot.Save(Path.Combine(output, "scanner-overlay.png"), ImageFormat.Png);
+                    }
+                }
+                checks.Add("PASS her Scanner's tags come up at once with Motion off and fade in briefly with it on; the overlay is in " + Path.Combine(output, "scanner-overlay.png"));
+
+                // The key: held, let go, tapped and pinned, and Esc. Her screen reader lines go with each.
+                preferences.Scanner = false;
+                if (ToggleScanner() != null || !preferences.Scanner) throw new Exception("Turning her Scanner on failed.");
+                mainframe.Sync();
+                if (!mainframe.ScannerShown.StartsWith("on | Hold " + Scanner.KeyWords, StringComparison.Ordinal)) throw new Exception("Her Scanner switch doesn't show it on: " + mainframe.ScannerShown);
+                bool held = true;
+                ScanHeld = delegate { return held; };
+                ScanEsc = delegate { return false; };
+                ScanCursor = delegate { return away; };
+                ScanFront = delegate { return handle; };
+                ScanSource = delegate { return Scan(handle, "Scanner check", "capri-check", bounds, away, 1f, false); };
+                string pictured = mainframe.ScannerPicture(Path.Combine(output, "scanner-settings.png"));
+                if (pictured != null) throw new Exception(pictured);
+                preferences.Motion = false;
+                lock (heard) heard.Clear();
+                ScannerPressed();
+                Pump(delegate { return ScannerUp; }, 15000);
+                if (!ScannerUp) throw new Exception("Holding her Scanner key put no tags up.");
+                Pump(delegate { return clock.Elapsed.TotalSeconds - scanPressed > Scanner.Tap + 0.1; }, 2000);
+                if (!said().StartsWith("Capri Scanner: Scanner: 12 tags. 1, Send, button, Sends the message, shortcut Alt+S.", StringComparison.Ordinal)) throw new Exception("Her tags didn't go to screen readers: " + said());
+                if (!ScanShared().Equals("")) throw new Exception("Her tags went to her brain before they asked anything.");
+                string about = ScannerAsk("what does 1 do?");
+                if (about != "That's Send, a button. Sends the message. Shortcut: Alt+S.") throw new Exception("She answered what tag 1 does wrong: " + about);
+                string named = ScannerAsk("what does the attach button do");
+                if (named != "That's Attach, a button. Adds a file to your message.") throw new Exception("She answered what the Attach button does wrong: " + named);
+                string who = ScannerAsk("who's talking?");
+                if (who != "Ana is talking.") throw new Exception("She didn't say who's talking from the window: " + who);
+                if (ScannerAsk("translate this") != null) throw new Exception("She answered translate this without her brain.");
+                string shared = Hands.AlsoCalled();
+                if (!shared.Contains("\n1. Send, button: Sends the message (Alt+S)") || shared.Contains("hunter2")) throw new Exception("A question with tags up didn't take them to her brain: " + shared);
+                lock (heard) heard.Clear();
+                held = false;
+                Pump(delegate { return !ScannerUp; }, 3000);
+                if (ScannerUp || said() != "Capri Scanner: " + Scanner.Cleared) throw new Exception("Letting go of her Scanner key didn't clear the tags and say so: " + said());
+                if (!Hands.AlsoCalled().Contains("Sends the message")) throw new Exception("A question just after the tags went lost them.");
+                scanCleared -= Scanner.Fresh + 1;
+                if (Hands.AlsoCalled().Contains("Sends the message") || ScannerAsk("what does 1 do") != null) throw new Exception("Her tags stayed with her brain long after they went.");
+                checks.Add("PASS holding her Scanner key puts the tags up and a screen reader hears them, what does 1 do, the Attach button and who's talking are answered from the tags with no brain, other questions take them to her brain, letting go clears them and says so, and " + (int)Scanner.Fresh + " s later her brain no longer gets them");
+
+                lock (heard) heard.Clear();
+                held = true;
+                ScannerPressed();
+                held = false;
+                Pump(delegate { return ScannerUp; }, 15000);
+                Pump(delegate { return false; }, 300);
+                if (!ScannerUp || !scanPinned) throw new Exception("A tap on her Scanner key didn't keep the tags up.");
+                ScanFront = delegate { return IntPtr.Zero; };
+                Pump(delegate { return !ScannerUp; }, 1000);
+                if (ScannerUp) throw new Exception("Switching windows left pinned tags up.");
+                ScanFront = delegate { return handle; };
+                ScannerPressed();
+                Pump(delegate { return ScannerUp; }, 15000);
+                ScanEsc = delegate { return true; };
+                Pump(delegate { return !ScannerUp; }, 1000);
+                if (ScannerUp) throw new Exception("Esc didn't clear pinned tags.");
+                ScanEsc = delegate { return false; };
+                ScannerPressed();
+                Pump(delegate { return ScannerUp; }, 15000);
+                ScannerPressed();
+                if (ScannerUp) throw new Exception("Pressing her Scanner key again didn't clear pinned tags.");
+                checks.Add("PASS a tap on her Scanner key keeps the tags up until the key again, Esc or another window in front");
+
+                string clash = SetHotkey(2, Scanner.ScanMods, Scanner.ScanVk);
+                if (clash != Scanner.KeyWords + " is already her Scanner key.") throw new Exception("Another of her keys could take the Scanner's: " + clash);
+                if (ToggleScanner() != null || preferences.Scanner) throw new Exception("Turning her Scanner off failed.");
+                mainframe.Sync();
+                if (!mainframe.ScannerShown.StartsWith("off | ", StringComparison.Ordinal) || new Preferences().Scanner) throw new Exception("Her Scanner switch doesn't show it off, or it starts on: " + mainframe.ScannerShown);
+                ScannerPressed();
+                if (scanDown || ScannerUp) throw new Exception("Her Scanner key did something with the Scanner off.");
+                preferences.TypeMods = Scanner.ScanMods;
+                preferences.TypeVk = Scanner.ScanVk;
+                string taken = ToggleScanner();
+                if (taken != Scanner.KeyWords + " is already her typing key, so the Scanner can't use it." || preferences.Scanner) throw new Exception("Her Scanner took a key she already uses: " + taken);
+                checks.Add("PASS her Scanner is off by default, its switch shows when it's on, and it never shares " + Scanner.KeyWords + " with another of her keys");
+            }
+            finally
+            {
+                ClearScan(false);
+                scanWindow.Layer = layerWas;
+                Reader.Heard = heardWas;
+                ScanSource = sourceWas;
+                ScanHeld = heldWas;
+                ScanEsc = escWas;
+                ScanCursor = cursorWas;
+                ScanFront = frontWas;
+                preferences.Scanner = scannerWas;
+                preferences.Motion = motionWas;
+                preferences.TypeMods = typeModsWas;
+                preferences.TypeVk = typeVkWas;
+                ScannerNote = null;
+                mainframe.Sync();
+                form.Dispose();
+                tips.Dispose();
+            }
+        }
+
+    }
+}
