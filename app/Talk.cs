@@ -2215,7 +2215,7 @@ namespace CapriDesktop
         // Her face tearing through the window first is off for now (too intrusive, Lachy 27 Oct 2026); the badge and brackets still show.
         internal static bool HackIn;
         internal static Bitmap Face;
-        private static Bitmap painted, minted, bruised;
+        private static Bitmap painted, minted, bruised, paintedFace;
         private static RectangleF paintedFrom;
         private readonly Beat ticks = new Beat();
         private readonly System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
@@ -2440,12 +2440,13 @@ namespace CapriDesktop
             using (Brush red = new SolidBrush(Color.FromArgb(a, 236, 6, 68))) graphics.FillPolygon(red, rim);
             using (Brush dark = new SolidBrush(Color.FromArgb(a, 10, 8, 14))) graphics.FillPolygon(dark, edge);
             int span = Math.Max(2, (int)Math.Ceiling(side * 1.08f));
-            if (painted == null || painted.Width != span || paintedFrom != source)
+            if (painted == null || painted.Width != span || paintedFrom != source || paintedFace != face)
             {
                 foreach (Bitmap old in new[] { painted, minted, bruised }) if (old != null) old.Dispose();
                 painted = Baked(face, span, source, Color.Empty);
                 minted = bruised = null;
                 paintedFrom = source;
+                paintedFace = face;
             }
             Bitmap art = painted;
             if (slices > 0.01 || alpha < 0.999)

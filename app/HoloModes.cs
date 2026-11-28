@@ -328,7 +328,7 @@ namespace CapriDesktop
             try
             {
                 HoloInk.Family = HoloFamily;
-                holoCameraArt = new HoloArt(typeof(HoloWindow).Assembly);
+                holoCameraArt = HoloArt.Worn();
                 holoCameraFrames = new byte[(int)HoloPose.SpeakingHand + 1][];
                 for (int i = 0; i < holoCameraFrames.Length; i++)
                     holoCameraFrames[i] = HoloInk.CameraFrame(holoCameraArt.Pose((HoloPose)i));
