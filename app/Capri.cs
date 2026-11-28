@@ -2703,6 +2703,7 @@ namespace CapriDesktop
         private readonly System.Collections.Generic.HashSet<string> stalled = new System.Collections.Generic.HashSet<string>();
         private readonly TalkPill pill = new TalkPill();
         private readonly SpeechBox box = new SpeechBox();
+        private readonly ReaderLine talkRead = new ReaderLine();
         private readonly TypeBox typer = new TypeBox();
         private readonly TypeBox jobEditor = new TypeBox(true);
         private Job editingJob;
@@ -17391,6 +17392,7 @@ namespace CapriDesktop
             hdSpeaking = -1;
             voiceUntil = 0;
             talkState = TalkState.Off;
+            talkRead.Clear();
             CheckEars(clock.Elapsed.TotalSeconds);
             thinkingSince = double.NaN;
             slowWarned = false;
@@ -17410,7 +17412,7 @@ namespace CapriDesktop
 
         private void UpdateTalk(double now)
         {
-            if (talkState == TalkState.Off) { if (box.Visible) box.Hide(); return; }
+            if (talkState == TalkState.Off) { talkRead.Clear(); if (box.Visible) box.Hide(); return; }
             int revealed = reply == null ? 0 : (int)((now - replyStart) * pace);
             if (reply != null && revealed >= reply.Length && replyDone < 0)
             {
@@ -17421,12 +17423,13 @@ namespace CapriDesktop
             double hold = reply == null ? 0 : comment ? CommentHold(reply.Length, BubbleTime) : BubbleHold(reply.Length);
             if (jealousOffer == null && !box.Choosing && replyDone >= 0 && hdSpeaking != asking && (!reminderUp || answerVoice != asking) && box.Leaving < 0 && (comment || (!box.Scrollable && !typer.Visible && !(local && !earsReady && asking == earsNotice))) && now > voiceUntil && !voice.Busy && !speaker.Busy && !chatTail.Enabled && now > replyDone + hold) box.Leaving = now;
             if (box.Leaving >= 0 && now - box.Leaving > 0.25) { CloseTalk(false); return; }
+            if (HoloShowing && !docked) ReadTalk(holoWindow, BubbleLine(now), revealed);
             if (HoloShowing || hidden && !docked && !ReminderShown(now)) { if (box.Visible) box.Hide(); return; }
             if (docked) { DockTalk(); return; }
             if (!box.Visible && box.Opened < 0) box.Opened = now;
             box.State = talkState;
             box.Heard = box.Prompt == "> sys: " ? Said.Label(heard) : heard;
-            box.Reply = talkState == TalkState.Thinking ? (AsideNow(now) ?? working ?? (slowWarned ? (brain.Remote != null ? "Still thinking. Waiting for " + brain.Remote.Company + "." : SlowLocal) : null)) : reply;
+            box.Reply = BubbleLine(now);
             box.Revealed = revealed;
             float s = TalkScale();
             Point head = Head();
@@ -17435,7 +17438,29 @@ namespace CapriDesktop
             // A bubble that can't be drawn goes in errors.txt like any crash in a timer, and her body still gets its frame.
             try { box.Update(now, s, head, new Point(feet.X, feet.Y + (int)(44 * s)), area); }
             catch (Exception error) { if (testing) throw; Program.Crashed(error); }
+            if (box.Visible) ReadTalk(box, box.Reply, revealed);
             if (typer.Visible) typer.Follow(box.PanelOnScreen, area);
+        }
+
+        private string BubbleLine(double now)
+        {
+            if (talkState != TalkState.Thinking) return reply;
+            return AsideNow(now) ?? working ?? (slowWarned ? (brain.Remote != null ? "Still thinking. Waiting for " + brain.Remote.Company + "." : SlowLocal) : null);
+        }
+
+        // Her line goes to screen readers once it's all typed out, or straight away while she's thinking, with a yes or no
+        // she's asking for after it.
+        private void ReadTalk(Control window, string line, int revealed)
+        {
+            bool thinking = talkState == TalkState.Thinking;
+            if (window == null || line == null || !thinking && revealed < line.Length) return;
+            if (box.Choosing)
+            {
+                if (box.AskTitle != null) line += " " + box.AskTitle + ".";
+                foreach (string ask in box.AskLines) line += " " + ask;
+                line += " Yes or no?";
+            }
+            talkRead.Show(window, line, thinking ? (object)"thinking" : replyStart);
         }
 
         private void UpdateAnimation()
@@ -48411,6 +48436,7 @@ namespace CapriDesktop
             Section(checks, "SmokeListen", delegate { SmokeListen(checks); });
             Section(checks, "SmokeTalkLogic", delegate { SmokeTalkLogic(checks); });
             Section(checks, "SmokeOverlayDraw", delegate { SmokeOverlayDraw(checks); });
+            Section(checks, "SmokeReader", delegate { SmokeReader(checks); });
             Section(checks, "SmokeTalkSettings", delegate { SmokeTalkSettings(checks); });
             Section(checks, "SmokeTalkBrain", delegate { SmokeTalkBrain(checks, Path.Combine(output, "talk-checks")); });
             Section(checks, "SmokeClipToggle", delegate { SmokeClipToggle(checks); });
