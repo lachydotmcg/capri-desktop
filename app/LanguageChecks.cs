@@ -366,14 +366,14 @@ namespace CapriDesktop
                 string problem;
                 Brain.Language = "Polish";
                 byte[] made = Voiced(PickVoice(false, out free), free, "Cześć, jak się masz?", out problem);
-                if (made != wav || problem != null || ownCalls != 1 || tongueNotesTest.Count != 1 || tongueNotesTest[0] != "My free voice can't speak Polish yet, so you'll hear my English voice.")
+                if (made != wav || problem != null || ownCalls != 1 || tongueNotesTest.Count != 1 || tongueNotesTest[0] != Unspoken("Polish", false, PiperVoices.For("pl")))
                     throw new Exception("Polish didn't say once that her English voice is reading it: " + string.Join(" | ", tongueNotesTest.ToArray()));
                 made = Voiced(PickVoice(false, out free), free, "Dzięki!", out problem);
                 if (made != wav || ownCalls != 2 || tongueNotesTest.Count != 1) throw new Exception("Polish said its note twice in one run.");
                 tongueNoted = 0;
                 preferences.TextOnlyTongues = true;
                 made = Voiced(PickVoice(false, out free), free, "Cześć, jak się masz?", out problem);
-                if (made != null || problem != null || ownCalls != 2 || windowsCalls != 0 || tongueNotesTest.Count != 2 || tongueNotesTest[1] != "My free voice can't speak Polish yet, so I'll stick to text.")
+                if (made != null || problem != null || ownCalls != 2 || windowsCalls != 0 || tongueNotesTest.Count != 2 || tongueNotesTest[1] != Unspoken("Polish", true, PiperVoices.For("pl")))
                     throw new Exception("Text only in Polish didn't keep her quiet with one plain note.");
                 Brain.Language = "Spanish";
                 made = Voiced(PickVoice(false, out free), free, "Hola, ¿qué tal?", out problem);
