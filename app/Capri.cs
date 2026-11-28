@@ -3056,7 +3056,6 @@ namespace CapriDesktop
             groove = new Groove(delegate { return clock.Elapsed.TotalSeconds; });
             dance = new Clip(idle);
             perchSleep = new Clip(perchBlink);
-            Takeover.Face = LoadArt("Capri.Sprite.face.png");
             testing = smoke;
             // Her sound page's looks at Windows' devices hand back on this window, and look in place in the smoke test (#100).
             DeviceLook.InPlace = smoke;
@@ -3395,6 +3394,7 @@ namespace CapriDesktop
             CompanionPack.Changed = delegate { OnWindow(CompanionSwitched); };
             RebuildMoves();
             ArtAtStart();
+            Takeover.Face = CompanionArt.Face();
             Shown += delegate { ModList.StartCode(Post); };
             mainframe = new Mainframe(this, tray.Icon, ShownVersion(Packaged.Is, false));
             Shown += delegate { StartRemote(); };

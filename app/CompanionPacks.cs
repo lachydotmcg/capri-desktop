@@ -53,6 +53,8 @@ namespace CapriDesktop
         internal static volatile CompanionInfo[] Installed = new CompanionInfo[0];
         internal static readonly string[] PlainGreetings = { "Good morning.", "Isn't it late?", "Miss me?" };
         internal static Action Changed;
+        // Goes up each time a different companion is worn, so a window that kept one of their pictures knows it's stale.
+        internal static volatile int Worn;
 
         internal static string Name { get { CompanionInfo pack = Active; return pack == null ? Default : pack.Name; } }
 
@@ -96,6 +98,7 @@ namespace CapriDesktop
             CompanionInfo was = Active;
             Active = pack;
             if (Same(was, pack)) return;
+            Worn++;
             Action changed = Changed;
             if (changed != null) changed();
         }
