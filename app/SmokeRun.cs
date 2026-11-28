@@ -128,7 +128,7 @@ namespace CapriDesktop
             new KeyValuePair<string, string[]>("Voice", new[]
             {
                 "SmokeSounds", "SmokeVoiceWaits", "SmokeAnswerVoice", "SmokeVoiceCuts", "SmokeVoiceLanguages",
-                "SmokeVoiceBack", "SmokeQuietMic", "SmokeTongueVoices", "SmokeSound", "SmokeDeviceChoices",
+                "SmokeVoiceBack", "SmokeQuietMic", "SmokeTongueVoices", "SmokePiperVoices", "SmokePiperVoiceRun", "SmokeSound", "SmokeDeviceChoices",
                 "SmokeSlowDevices", "SmokeDucking", "SmokeVoiceInMic", "SmokeCallMic", "SmokeMicDelivery",
                 "SmokeMicSources", "SmokeMicTest", "SmokeHearingStatus", "SmokeSoundWarnings", "SmokeFreeze",
                 "SmokeListenCapri", "ListenCapriChecks", "SmokeAppVolume", "SmokeCallMode", "SmokeCallApps",

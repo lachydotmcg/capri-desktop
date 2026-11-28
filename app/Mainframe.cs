@@ -225,6 +225,8 @@ namespace CapriDesktop
         private readonly Key hearingChoice;
         private readonly ContextMenuStrip hearingMenu;
         private bool speechFix;
+        // The language whose voice clicking VOICE's note gets, while it offers one.
+        private string voiceOffer;
         private readonly Label keysNote;
         private readonly Label blackwallNote;
         private readonly Label updateNote;
@@ -630,7 +632,7 @@ namespace CapriDesktop
             muteShortcut.Click += delegate { ShowSettings(true); PickKeys(1); };
             Deactivate += delegate { CancelKeys(); };
             voiceNote = Lower(Caption("", 28, InstallAt, Font, Faint));
-            voiceNote.Click += delegate { if (speechFix) capri.OpenSpeechSettings(); };
+            voiceNote.Click += delegate { VoiceNoteClicked(); };
             installNote = Caption("", 28, InstallAt + 2, Font, White);
             installNote.Visible = false;
             int v = VoiceHeight;
@@ -4603,6 +4605,13 @@ namespace CapriDesktop
             }
             if (VoiceTongues.Knows(tongue) && capri.NativeVoice(tongue) >= 0)
                 freeMenu.Items.Add(Choice(AccentChoice, capri.OwnAccent, delegate { capri.ToggleOwnAccent(); }));
+            // A voice for their language, fetched only when they ask for it. It runs on her free voice, so it waits for that.
+            PiperVoice piper = PiperVoices.Offered(tongue);
+            if (piper != null && ready && capri.GettingTongue == null)
+            {
+                if (PiperVoices.Ready(tongue)) freeMenu.Items.Add(Choice(PiperVoices.RemoveChoice(piper), false, delegate { capri.RemoveTongueVoice(tongue); }));
+                else freeMenu.Items.Add(Choice(PiperVoices.GetChoice(piper), false, delegate { capri.GetTongueVoice(tongue); }));
+            }
             freeMenu.Items.Add(new ToolStripSeparator());
             // Capri ships no voice clip, so HD copies only a clip they pick: before there is one, HD asks for it.
             if (!yours && !kept)
@@ -5359,6 +5368,23 @@ namespace CapriDesktop
             voiceNote.Text = speechFix ? text + OpenSpeech : text;
             voiceNote.ForeColor = problem ? Hot : Faint;
             voiceNote.Cursor = speechFix ? Look.Hand : Cursors.Default;
+            voiceOffer = null;
+        }
+
+        // A note that offers a voice for a language her free voice can't speak; clicking it starts the download.
+        internal void VoiceOffer(string text, string code)
+        {
+            VoiceNote(text, false);
+            voiceOffer = code;
+            voiceNote.Cursor = Look.Hand;
+        }
+
+        internal string VoiceOffered { get { return voiceOffer; } }
+
+        internal void VoiceNoteClicked()
+        {
+            if (speechFix) capri.OpenSpeechSettings();
+            else if (voiceOffer != null) capri.GetTongueVoice(voiceOffer);
         }
 
         internal const string OpenSpeech = " Click to open it.";

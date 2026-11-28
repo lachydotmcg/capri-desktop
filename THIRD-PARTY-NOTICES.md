@@ -8,6 +8,16 @@ Took inspiration from Mochiiwuff's work when it was under an MIT Licence (capri-
 
 Her own ears run [NVIDIA Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) for English and Parakeet TDT 0.6B Ultra for her other 24 languages: Ultra's weights are by Moondream, trained from [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3). Both are licensed [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/), and the int8 ONNX exports are by sherpa-onnx (Apache-2.0). Neither NVIDIA nor Moondream endorses Capri.
 
+When you ask for one, her free voice fetches a [Piper](https://huggingface.co/rhasspy/piper-voices) voice for a language Kokoro can't speak, from [sherpa-onnx's packed copies](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) (Apache-2.0). Capri doesn't ship them. The Piper voice models are MIT; each voice's recordings keep their own licence:
+
+- CC0: Jirka (Czech), Nathalie (Dutch), Harri (Finnish), Thorsten (German), Anna (Hungarian), Aivars by Raivis Dejus (Latvian), Gosia (Polish), Mihai (Romanian), Lili (Slovak), Denis (Russian), Talesyntese (Norwegian), Chaowen (Chinese), Chitwan (Nepali), Ganji (Persian).
+- [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Artur by Peter Pisljar from the ARTUR studio recordings (Slovenian), Alma by yeagersthlm from Språkbanken's NST recordings (Swedish), Maider from itzune's recordings (Basque), VAIS-1000 (Vietnamese).
+- [CC BY-SA 3.0 ES](https://creativecommons.org/licenses/by-sa/3.0/es/): Ona from UPC's Festcat recordings (Catalan).
+- MIT: Fasih by Ihor Shevchuk (Urdu).
+- [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0): Lada from Yehor Smoliakov's ukrainian-tts-datasets (Ukrainian).
+
+Several are fine-tuned from Piper's hifi_tts_92 voice, from NVIDIA's [Hi-Fi TTS](https://www.openslr.org/109/) recordings of Cori Samuel (CC BY 4.0). None of their makers endorses Capri.
+
 ## QR codes
 
 Capri Remote's pairing QR code (app/RemoteQr.cs) is ported from Project Nayuki's [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library), Copyright (c) Project Nayuki, under the [MIT License](https://opensource.org/licenses/MIT). The licence text is in the file's header.
