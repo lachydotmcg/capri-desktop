@@ -28,6 +28,8 @@ namespace CapriDesktop
         internal bool Secret;
         internal bool Read;
         internal int Score;
+        // The control itself, so Enter can put focus on it. OCR lines have none.
+        internal AutomationElement Element;
 
         // The second line on its plate: what it does, or what kind of thing it is, and its shortcut.
         internal string Line
@@ -50,6 +52,15 @@ namespace CapriDesktop
                 if (Keys.Length > 0) said += ", shortcut " + Keys;
                 return said;
             }
+        }
+
+        // What a screen reader hears as the highlight lands on it: "3 of 12, Save button, saves the file, Ctrl+S".
+        internal string Heading(int count)
+        {
+            string said = Number + " of " + count + ", " + (Read ? "text, " + Name : Name + (Kind.Length > 0 ? " " + Kind : ""));
+            if (Does.Length > 0) said += ", " + Does;
+            if (Keys.Length > 0) said += ", " + Keys;
+            return said;
         }
     }
 
@@ -84,6 +95,10 @@ namespace CapriDesktop
         internal const string Private = "That window's on your never watch list.";
         internal const string Slow = "That window took too long to read.";
         internal const string Hint = "Hold " + KeyWords + " and I tag what's in the\nwindow in front. Tap it to keep the tags up.";
+        internal const string Steer = "Tab or a number picks a tag, Enter puts focus on it, Esc clears.";
+        internal const string PickFirst = "Tab to a tag first, or type its number.";
+        // How long a 1 waits for a second digit when there are 10 or more tags.
+        internal const double NumberWait = 0.8;
         private const int Longest = 32, LineLongest = 60, WordsKept = 40, ContextMost = 2400;
 
         private static readonly ControlType[] Kinds = { ControlType.Button, ControlType.SplitButton, ControlType.CheckBox, ControlType.RadioButton, ControlType.ComboBox, ControlType.Edit, ControlType.Hyperlink, ControlType.ListItem, ControlType.MenuItem, ControlType.TabItem, ControlType.TreeItem, ControlType.DataItem, ControlType.Slider, ControlType.Spinner };
@@ -152,7 +167,7 @@ namespace CapriDesktop
                 if (string.Equals(help, name, StringComparison.OrdinalIgnoreCase)) help = "";
                 if (name.Length == 0 && help.Length == 0) continue;
                 bool secret = info.IsPassword;
-                ScanTag tag = new ScanTag { Name = Cut(name.Length > 0 ? name : help, Longest), Does = name.Length > 0 ? help : "", Box = box, Focused = info.HasKeyboardFocus, Secret = secret };
+                ScanTag tag = new ScanTag { Name = Cut(name.Length > 0 ? name : help, Longest), Does = name.Length > 0 ? help : "", Box = box, Focused = info.HasKeyboardFocus, Secret = secret, Element = element };
                 tag.Kind = KindOf(info.ControlType, secret);
                 object state = element.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true);
                 if (state is ToggleState && info.ControlType == ControlType.CheckBox) tag.Kind += (ToggleState)state == ToggleState.On ? ", on" : (ToggleState)state == ToggleState.Off ? ", off" : "";
@@ -436,12 +451,19 @@ namespace CapriDesktop
     {
         internal bool Motion = true;
         private readonly System.Windows.Forms.Timer fade = new System.Windows.Forms.Timer { Interval = 40 };
-        private Bitmap whole;
+        private readonly System.Windows.Forms.Timer settle = new System.Windows.Forms.Timer { Interval = 40 };
+        private Bitmap whole, lit;
+        private ScanResult showing;
         private Point corner;
-        private int step;
+        private int step, settleStep;
         internal const int FadeSteps = 3;
+        // The ring on a picked tag starts this much wider and closes in, unless Motion is off.
+        internal const float RingFrom = 8;
         // The alpha of the last frame it was given, for the smoke test.
         internal int Alpha;
+        // The tag that's picked (0 for none) and how far its ring still has to close, for the smoke test.
+        internal int Marked;
+        internal float Ring;
 
         internal ScanWindow() : base("Capri Scanner")
         {
@@ -452,6 +474,12 @@ namespace CapriDesktop
                 if (step >= FadeSteps) { fade.Stop(); Frame(255); }
                 else Frame(255 * (step + 1) / FadeSteps);
             };
+            settle.Tick += delegate
+            {
+                settleStep++;
+                Light(settleStep >= 2 ? 0 : RingFrom / 2);
+                if (settleStep >= 2) settle.Stop();
+            };
         }
 
         protected override void WndProc(ref Message message)
@@ -461,7 +489,8 @@ namespace CapriDesktop
             base.WndProc(ref message);
         }
 
-        internal Bitmap Picture { get { return whole; } }
+        // What's on screen now: the tags, with the picked one lit when there is one.
+        internal Bitmap Picture { get { return lit ?? whole; } }
 
         internal void Open(ScanResult scan)
         {
@@ -469,6 +498,8 @@ namespace CapriDesktop
             Rectangle room = scan.Room;
             if (whole != null) whole.Dispose();
             whole = drawn;
+            showing = scan;
+            Unlight();
             corner = room.Location;
             fade.Stop();
             step = 0;
@@ -477,9 +508,46 @@ namespace CapriDesktop
             if (IsHandleCreated) Native.SetWindowPos(Handle, new IntPtr(-1), room.X, room.Y, room.Width, room.Height, 0x0010);
         }
 
+        // Lights one tag up by its number, or none with 0. Every other tag stays as it was.
+        internal void Mark(int number)
+        {
+            settle.Stop();
+            if (whole == null || showing == null || number <= 0 || !showing.Tags.Exists(tag => tag.Number == number))
+            {
+                Unlight();
+                if (!fade.Enabled) Frame(255);
+                return;
+            }
+            Marked = number;
+            settleStep = 0;
+            Light(Motion ? RingFrom : 0);
+            if (Motion) settle.Start();
+        }
+
+        private void Light(float ring)
+        {
+            ScanTag tag = showing == null ? null : showing.Tags.Find(one => one.Number == Marked);
+            if (whole == null || tag == null) return;
+            Bitmap drawn = Lit(whole, showing, tag, ring);
+            if (lit != null) lit.Dispose();
+            lit = drawn;
+            Ring = ring;
+            // A fade still coming in carries the lit picture on with it.
+            if (!fade.Enabled) Frame(255);
+        }
+
+        private void Unlight()
+        {
+            settle.Stop();
+            Marked = 0;
+            Ring = 0;
+            if (lit != null) { lit.Dispose(); lit = null; }
+        }
+
         internal void Wipe(bool forget)
         {
             fade.Stop();
+            Unlight();
             if (Visible) Hide();
             if (forget && whole != null) { whole.Dispose(); whole = null; }
             Forget();
@@ -487,8 +555,9 @@ namespace CapriDesktop
 
         private void Frame(int alpha)
         {
-            if (whole == null) return;
-            Bitmap frame = alpha >= 255 ? (Bitmap)whole.Clone() : Faded(whole, alpha / 255f);
+            Bitmap from = lit ?? whole;
+            if (from == null) return;
+            Bitmap frame = alpha >= 255 ? (Bitmap)from.Clone() : Faded(from, alpha / 255f);
             Alpha = alpha;
             Present(frame, corner);
         }
@@ -514,6 +583,41 @@ namespace CapriDesktop
         internal static Color EdgeColour { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Neon.Cyan; } }
         internal static Color BadgeColour { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Neon.Amber; } }
         internal static Color BadgeInk { get { return SystemInformation.HighContrast ? SystemColors.HighlightText : Color.Black; } }
+        // The picked tag turns inside out: an amber plate with black words and a black number block, and a full amber ring
+        // round its control. High Contrast does the same with its own highlight colours, so it never rests on colour alone.
+        internal static Color LitPlate { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Neon.Amber; } }
+        internal static Color LitInk { get { return SystemInformation.HighContrast ? SystemColors.HighlightText : Color.Black; } }
+        internal static Color LitBadge { get { return SystemInformation.HighContrast ? SystemColors.HighlightText : Color.FromArgb(10, 11, 16); } }
+        internal static Color LitBadgeInk { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Neon.Amber; } }
+        internal static Color LitEdge { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.White; } }
+        internal static Color RingColour { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Neon.Amber; } }
+        internal static Color RingInner { get { return SystemInformation.HighContrast ? SystemColors.HighlightText : Color.FromArgb(220, 0, 0, 0); } }
+
+        // The tags as drawn, with one of them lit on top. ring widens its ring for the moment it settles in.
+        internal static Bitmap Lit(Bitmap whole, ScanResult scan, ScanTag tag, float ring)
+        {
+            Bitmap canvas = (Bitmap)whole.Clone();
+            float s = scan.Scale;
+            using (Graphics graphics = Graphics.FromImage(canvas))
+            {
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                graphics.TranslateTransform(-scan.Room.X, -scan.Room.Y);
+                float width = Math.Max(3, 3.5f * s), spread = 4 * s + ring * s;
+                RectangleF r = new RectangleF(tag.Box.X - spread, tag.Box.Y - spread, tag.Box.Width + spread * 2, tag.Box.Height + spread * 2);
+                using (Pen dark = new Pen(Color.FromArgb(220, 0, 0, 0), width + 3 * s))
+                using (Pen pen = new Pen(RingColour, width))
+                using (Pen inner = new Pen(RingInner, Math.Max(1, 1.5f * s)))
+                {
+                    graphics.DrawRectangle(dark, r.X, r.Y, r.Width, r.Height);
+                    graphics.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+                    float gap = width / 2 + inner.Width;
+                    graphics.DrawRectangle(inner, r.X + gap, r.Y + gap, r.Width - gap * 2, r.Height - gap * 2);
+                }
+                Plate(graphics, tag, s, true, true);
+            }
+            return canvas;
+        }
 
         internal static Bitmap Draw(ScanResult scan)
         {
@@ -564,7 +668,7 @@ namespace CapriDesktop
 
         // Her plate: cut top-right corner like her bubbles, a cyan edge, the number on an amber block, the name big and what
         // it does under it.
-        private static void Plate(Graphics graphics, ScanTag tag, float s, bool numbered)
+        private static void Plate(Graphics graphics, ScanTag tag, float s, bool numbered, bool picked = false)
         {
             Rectangle plate = tag.Plate;
             float cut = 10 * s, pad = 8 * s;
@@ -572,8 +676,8 @@ namespace CapriDesktop
             {
                 shape.AddLines(new[] { new PointF(plate.Left, plate.Top), new PointF(plate.Right - cut, plate.Top), new PointF(plate.Right, plate.Top + cut), new PointF(plate.Right, plate.Bottom), new PointF(plate.Left, plate.Bottom) });
                 shape.CloseFigure();
-                using (Brush fill = new SolidBrush(PlateColour)) graphics.FillPath(fill, shape);
-                using (Pen edge = new Pen(EdgeColour, Math.Max(1.5f, 2 * s))) graphics.DrawPath(edge, shape);
+                using (Brush fill = new SolidBrush(picked ? LitPlate : PlateColour)) graphics.FillPath(fill, shape);
+                using (Pen edge = new Pen(picked ? LitEdge : EdgeColour, Math.Max(picked ? 2.5f : 1.5f, (picked ? 3 : 2) * s))) graphics.DrawPath(edge, shape);
             }
             float x = plate.Left + pad;
             using (Font big = Scanner.NameFont(s, tag.Name))
@@ -585,20 +689,20 @@ namespace CapriDesktop
                     string number = tag.Number.ToString();
                     SizeF wide = graphics.MeasureString(number, big, PointF.Empty, StringFormat.GenericTypographic);
                     RectangleF badge = new RectangleF(plate.Left + 3 * s, plate.Top + 3 * s, wide.Width + pad * 2 - 3 * s, plate.Height - 6 * s);
-                    using (Brush block = new SolidBrush(BadgeColour)) graphics.FillRectangle(block, badge);
-                    using (Brush ink = new SolidBrush(BadgeInk)) graphics.DrawString(number, big, ink, badge.Left + (badge.Width - wide.Width) / 2, badge.Top + (badge.Height - big.GetHeight()) / 2, StringFormat.GenericTypographic);
+                    using (Brush block = new SolidBrush(picked ? LitBadge : BadgeColour)) graphics.FillRectangle(block, badge);
+                    using (Brush ink = new SolidBrush(picked ? LitBadgeInk : BadgeInk)) graphics.DrawString(number, big, ink, badge.Left + (badge.Width - wide.Width) / 2, badge.Top + (badge.Height - big.GetHeight()) / 2, StringFormat.GenericTypographic);
                     x = badge.Right + pad;
                 }
                 float room = plate.Right - x - pad;
-                using (Brush ink = new SolidBrush(InkColour)) graphics.DrawString(tag.Name, big, ink, new RectangleF(x, plate.Top + pad, room, big.GetHeight() + 2), format);
+                using (Brush ink = new SolidBrush(picked ? LitInk : InkColour)) graphics.DrawString(tag.Name, big, ink, new RectangleF(x, plate.Top + pad, room, big.GetHeight() + 2), format);
                 if (tag.Line.Length > 0)
-                    using (Brush ink = new SolidBrush(LineColour)) graphics.DrawString(tag.Line, small, ink, new RectangleF(x, plate.Top + pad + big.GetHeight(), room, small.GetHeight() + 2), format);
+                    using (Brush ink = new SolidBrush(picked ? LitInk : LineColour)) graphics.DrawString(tag.Line, small, ink, new RectangleF(x, plate.Top + pad + big.GetHeight(), room, small.GetHeight() + 2), format);
             }
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { fade.Dispose(); if (whole != null) { whole.Dispose(); whole = null; } }
+            if (disposing) { fade.Dispose(); settle.Dispose(); if (whole != null) { whole.Dispose(); whole = null; } if (lit != null) { lit.Dispose(); lit = null; } }
             base.Dispose(disposing);
         }
     }
@@ -627,6 +731,25 @@ namespace CapriDesktop
         internal Func<Point> ScanCursor = delegate { return Cursor.Position; };
         internal Func<IntPtr> ScanFront = delegate { return Native.GetForegroundWindow(); };
         internal Func<ScanResult> ScanSource;
+        internal Func<int, bool> ScanKeyDown = delegate(int vk) { return KeyHeld(vk); };
+        private const int ScanNavBase = 0x5300;
+        // Tab, Shift+Tab, the four arrows, Enter, then 0-9 on the top row and the number pad.
+        private static readonly int[][] ScanNav = SteeringKeys();
+        private readonly List<int> scanGrabbed = new List<int>();
+        private int scanMarked, scanDigit, scanRepeat;
+        private double scanDigitAt;
+        private bool scanEnter, scanFocusing;
+
+        private static int[][] SteeringKeys()
+        {
+            List<int[]> keys = new List<int[]> { new[] { 0, 0x09 }, new[] { 4, 0x09 }, new[] { 0, 0x25 }, new[] { 0, 0x26 }, new[] { 0, 0x27 }, new[] { 0, 0x28 }, new[] { 0, 0x0D } };
+            for (int digit = 0; digit < 10; digit++) { keys.Add(new[] { 0, 0x30 + digit }); keys.Add(new[] { 0, 0x60 + digit }); }
+            return keys.ToArray();
+        }
+
+        internal int ScanKeysHeld { get { return scanGrabbed.Count; } }
+        internal static int ScanKeysAll { get { return ScanNav.Length; } }
+        internal int ScanMarked { get { return scanMarked; } }
 
         internal bool ScannerOn { get { return preferences.Scanner; } }
         internal bool ScannerUp { get { return scanUp; } }
@@ -750,6 +873,7 @@ namespace CapriDesktop
             scanUp = true;
             Reader.Forget();
             Reader.Say(scanWindow, Scanner.Announce(scan));
+            if (ScanSteering) Reader.Say(scanWindow, Scanner.Steer);
         }
 
         private void WatchScanner()
@@ -759,7 +883,11 @@ namespace CapriDesktop
             {
                 scanDown = false;
                 // A tap keeps them up, and so does letting go to type a question about them.
-                if (now - scanPressed < Scanner.Tap || typer.Visible) scanPinned = true;
+                if (now - scanPressed < Scanner.Tap || typer.Visible)
+                {
+                    scanPinned = true;
+                    if (ScanSteering) Reader.Say(scanWindow, Scanner.Steer);
+                }
                 else { ClearScan(true); return; }
             }
             if (scanPinned)
@@ -772,7 +900,12 @@ namespace CapriDesktop
                     bool hers = front != IntPtr.Zero && Control.FromHandle(front) != null;
                     if (front != scan.Window && !hers || Scanner.Where(scan.Window) != scan.Bounds) { ClearScan(true); return; }
                 }
+                if (scanRepeat != 0 && !ScanKeyDown(scanRepeat)) scanRepeat = 0;
+                if (scanDigit == 1 && now - scanDigitAt >= Scanner.NumberWait) ScanSettleDigit();
+                // Focus moves only once Enter is let go, so a held Enter can't repeat into the control and press it.
+                if (scanEnter && !ScanKeyDown(0x0D)) { scanEnter = false; ScanFocus(); }
             }
+            SyncScanKeys();
             if (!scanDown && !scanPinned && !scanning) scanTicks.Stop();
         }
 
@@ -783,6 +916,9 @@ namespace CapriDesktop
             scanning = false;
             scanTurn++;
             scanTicks.Stop();
+            LetGoScanKeys();
+            scanMarked = scanDigit = scanRepeat = 0;
+            scanEnter = scanFocusing = false;
             if (scanWindow == null) return;
             if (was)
             {
@@ -791,6 +927,172 @@ namespace CapriDesktop
             }
             scanWindow.Wipe(false);
             scanUp = false;
+        }
+
+        // Pinned tags can be stepped through from the keyboard. Only while they're up over the window they came from does
+        // she take these keys from the rest of the PC, and every one goes back the moment they clear or another window
+        // (her own typing box, say) comes to the front.
+        private bool ScanSteering
+        {
+            get
+            {
+                ScanResult scan = scanShown;
+                if (!scanPinned || !scanUp || scanning || scan == null || scan.Tags.Count == 0 || scan.Window == IntPtr.Zero) return false;
+                return ScanFront() == scan.Window;
+            }
+        }
+
+        private void SyncScanKeys()
+        {
+            if (ScanSteering) GrabScanKeys();
+            else LetGoScanKeys();
+        }
+
+        private void GrabScanKeys()
+        {
+            if (scanGrabbed.Count > 0 || !IsHandleCreated) return;
+            // No MOD_NOREPEAT anywhere: a held key's repeats have to land here too, or they'd leak into the app underneath.
+            // Tab and the arrows run along the tags when held; digits and Enter ignore their own repeats.
+            for (int i = 0; i < ScanNav.Length; i++)
+                if (testing || Native.RegisterHotKey(Handle, ScanNavBase + i, ScanNav[i][0], ScanNav[i][1])) scanGrabbed.Add(ScanNavBase + i);
+        }
+
+        private void LetGoScanKeys()
+        {
+            if (scanGrabbed.Count == 0) return;
+            if (!testing && IsHandleCreated) foreach (int id in scanGrabbed) Native.UnregisterHotKey(Handle, id);
+            scanGrabbed.Clear();
+        }
+
+        // The hotkey id she uses for one of the steering keys, for the smoke test to press. -1 when it isn't one.
+        internal static int ScanKeyId(int mods, int vk)
+        {
+            for (int i = 0; i < ScanNav.Length; i++)
+                if (ScanNav[i][0] == mods && ScanNav[i][1] == vk) return ScanNavBase + i;
+            return -1;
+        }
+
+        // A steering key came in. True when the id is one of hers, handled or not.
+        internal bool ScannerKey(int id)
+        {
+            int index = id - ScanNavBase;
+            if (index < 0 || index >= ScanNav.Length) return false;
+            if (!scanGrabbed.Contains(id) || scanFocusing || !ScanSteering) return true;
+            int mods = ScanNav[index][0], vk = ScanNav[index][1];
+            if (vk == scanRepeat) return true;
+            if (vk >= 0x30 && vk <= 0x39 || vk >= 0x60 && vk <= 0x69)
+            {
+                scanRepeat = vk;
+                ScanDigit(vk >= 0x60 ? vk - 0x60 : vk - 0x30);
+                return true;
+            }
+            ScanSettleDigit();
+            if (vk == 0x0D)
+            {
+                scanRepeat = vk;
+                if (!scanEnter) ScanEnterPressed();
+                return true;
+            }
+            bool back = vk == 0x09 ? (mods & 4) != 0 : vk == 0x25 || vk == 0x26;
+            ScanStep(back ? -1 : 1);
+            return true;
+        }
+
+        private ScanTag ScanLit
+        {
+            get
+            {
+                ScanResult scan = scanShown;
+                int marked = scanMarked;
+                return scan == null || marked == 0 ? null : scan.Tags.Find(tag => tag.Number == marked);
+            }
+        }
+
+        // Next or back in number order, round from the last to the first. The first Tab lands on 1, the first Shift+Tab on
+        // the last one.
+        private void ScanStep(int by)
+        {
+            ScanResult scan = scanShown;
+            int count = scan.Tags.Count;
+            int next = scanMarked == 0 ? (by > 0 ? 1 : count) : ((scanMarked - 1 + by) % count + count) % count + 1;
+            ScanJump(next);
+        }
+
+        private void ScanJump(int number)
+        {
+            ScanResult scan = scanShown;
+            ScanTag tag = scan == null ? null : scan.Tags.Find(one => one.Number == number);
+            if (tag == null) return;
+            scanMarked = number;
+            scanWindow.Motion = preferences.Motion;
+            try { scanWindow.Mark(number); }
+            catch (Exception) { }
+            Reader.Forget();
+            Reader.Say(scanWindow, tag.Heading(scan.Tags.Count));
+        }
+
+        // A 1 with ten or more tags up might be the start of 10, 11 or 12, so it waits a moment for the next digit.
+        private void ScanDigit(int digit)
+        {
+            int count = scanShown.Tags.Count;
+            if (scanDigit == 1)
+            {
+                scanDigit = 0;
+                if (10 + digit <= count) { ScanJump(10 + digit); return; }
+                ScanJump(1);
+            }
+            if (digit == 1 && count >= 10) { scanDigit = 1; scanDigitAt = clock.Elapsed.TotalSeconds; return; }
+            if (digit >= 1 && digit <= count) { ScanJump(digit); return; }
+            Reader.Forget();
+            Reader.Say(scanWindow, "No tag " + digit + ". There " + (count == 1 ? "is 1." : "are " + count + "."));
+        }
+
+        private void ScanSettleDigit()
+        {
+            if (scanDigit != 1) return;
+            scanDigit = 0;
+            ScanJump(1);
+        }
+
+        private void ScanEnterPressed()
+        {
+            ScanTag tag = ScanLit;
+            Reader.Forget();
+            if (tag == null) { Reader.Say(scanWindow, Scanner.PickFirst); return; }
+            if (tag.Element == null) { Reader.Say(scanWindow, "Tag " + tag.Number + " is text I read off the screen, so there's nothing there to focus."); return; }
+            scanEnter = true;
+        }
+
+        // Real keyboard focus on the picked control, through UI Automation. It's only focused, never clicked or invoked.
+        private void ScanFocus()
+        {
+            ScanTag tag = ScanLit;
+            if (tag == null || tag.Element == null) return;
+            scanFocusing = true;
+            int turn = scanTurn;
+            AutomationElement element = tag.Element;
+            Thread focusing = new Thread(delegate()
+            {
+                bool done;
+                try { element.SetFocus(); done = true; }
+                catch (Exception) { done = false; }
+                Post(delegate { ScanFocused(turn, tag, done); });
+            });
+            focusing.IsBackground = true;
+            focusing.Name = "Capri scanner focus";
+            focusing.SetApartmentState(ApartmentState.MTA);
+            focusing.Start();
+        }
+
+        private void ScanFocused(int turn, ScanTag tag, bool done)
+        {
+            if (turn != scanTurn) return;
+            scanFocusing = false;
+            Reader.Forget();
+            if (!done) { Reader.Say(scanWindow, "I couldn't put focus on " + tag.Name + "."); return; }
+            // The tags go once focus is there, so the keys are free again for whatever they do in that control.
+            Reader.Say(scanWindow, "Focus on " + tag.Name + (tag.Kind.Length > 0 ? " " + tag.Kind : "") + ".");
+            ClearScan(false);
         }
 
         // The window in front, read through its accessibility tree, with OCR for one that has next to nothing in it.
@@ -881,7 +1183,7 @@ namespace CapriDesktop
         {
             Section("SCANNER >", 0, y);
             scannerSwitch = Switch("Scanner", 0, y + 24, delegate { if (!syncing) ShowScannerNote(capri.ToggleScanner()); });
-            scannerSwitch.AccessibleName = "Scanner. Off by default. Hold " + Scanner.KeyWords + " and she tags the controls in the window in front with what they do, and a screen reader hears them. Tap it to keep the tags up; Esc clears them. It all stays on this PC";
+            scannerSwitch.AccessibleName = "Scanner. Off by default. Hold " + Scanner.KeyWords + " and she tags the controls in the window in front with what they do, and a screen reader hears them. Tap it to keep the tags up, then Tab, the arrow keys or a tag's number picks one and Enter puts keyboard focus on it; Esc clears them. It all stays on this PC";
             scannerNote = Caption(Scanner.Hint, 28, y + 56, Look.Mono(8.5f, FontStyle.Regular, GraphicsUnit.Point), Faint);
             scannerNote.AutoSize = false;
             scannerNote.Bounds = new Rectangle(28, y + 56, 328, 36);
