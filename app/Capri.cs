@@ -48365,6 +48365,7 @@ namespace CapriDesktop
             Section(checks, "SmokeListen", delegate { SmokeListen(checks); });
             Section(checks, "SmokeTalkLogic", delegate { SmokeTalkLogic(checks); });
             Section(checks, "SmokeOverlayDraw", delegate { SmokeOverlayDraw(checks); });
+            Section(checks, "SmokeReader", delegate { SmokeReader(checks); });
             Section(checks, "SmokeTalkSettings", delegate { SmokeTalkSettings(checks); });
             Section(checks, "SmokeTalkBrain", delegate { SmokeTalkBrain(checks, Path.Combine(output, "talk-checks")); });
             Section(checks, "SmokeClipToggle", delegate { SmokeClipToggle(checks); });
