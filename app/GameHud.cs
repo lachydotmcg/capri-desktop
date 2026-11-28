@@ -51,6 +51,7 @@ namespace CapriDesktop
         {
             if (life == null) life = new HudLife();
             if (window == null || window.IsDisposed) window = new HudWindow(life);
+            life.Window = window;
         }
 
         internal static void Show(Rectangle gameBounds)
@@ -159,6 +160,10 @@ namespace CapriDesktop
         private HudMood calm = HudMood.Idle;
         private int mouth = -1;
         private bool awake, changed;
+        // Where her finished lines and job notes go to screen readers from.
+        internal Control Window;
+        private readonly ReaderLine read = new ReaderLine();
+        private object saying;
 
         internal void Start(double now)
         {
@@ -218,6 +223,7 @@ namespace CapriDesktop
             if (Scene.Box != HudBox.Listening && Scene.Box != HudBox.Thinking) Scene.Words = "";
             Scene.Line = text;
             Scene.Revealed = 0;
+            saying = new object();
             Scene.Box = HudBox.Reply;
             changed = true;
             Scene.Fade = 1;
@@ -257,6 +263,7 @@ namespace CapriDesktop
             Scene.Box = HudBox.Job;
             Scene.Line = text;
             Scene.Revealed = text.Length;
+            read.Show(Window, text, "job", true);
             Scene.Fade = 1;
             fadeFrom = -1;
             lineUntil = Now + 30;
@@ -368,6 +375,7 @@ namespace CapriDesktop
                 }
                 bool caret = shown < Scene.Line.Length;
                 if (caret != Scene.Caret) { Scene.Caret = caret; moved = true; }
+                if (!caret) read.Show(Window, Scene.Line, saying);
             }
             if (Scene.Box == HudBox.Listening || Scene.Box == HudBox.Thinking || Scene.Box == HudBox.Job)
             {
