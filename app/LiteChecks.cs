@@ -582,7 +582,7 @@ namespace CapriDesktop
 
             SlowSigns here = ReadSlowSigns();
             List<string[]> found = SlowReasons(here);
-            if (here.RamTotal <= 0 || here.RamFree < 0 || here.RamFree > here.RamTotal || here.Threads != Environment.ProcessorCount || here.Busy > 100)
+            if (here.RamTotal <= 0 || here.RamFree < 0 || here.RamFree > here.RamTotal || here.Threads != Machine.Cores || here.Busy > 100)
                 throw new Exception("Why slow couldn't read this PC: " + here.RamFree + " of " + here.RamTotal + ", " + here.Threads + " threads, CPU " + here.Busy);
             checks.Add(string.Format(CultureInfo.InvariantCulture, "PASS why slow on this PC: {0} threads{1}, {2} of {3} RAM free, CPU {4}, graphics card {5}{6}, her brain {7}; found {8}",
                 here.Threads, here.Processor == null ? "" : " (" + here.Processor + ")", UseView.Bytes(here.RamFree), UseView.Bytes(here.RamTotal), UseView.Percent(here.Busy), here.CardTotal > 0 ? UseView.Bytes(here.CardTotal) : "unknown",

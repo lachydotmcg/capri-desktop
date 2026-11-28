@@ -81,6 +81,11 @@ namespace CapriDesktop
                 {
                     string data = smoke || bench ? Path.GetFullPath(args[1]) : Packaged.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
                     Brain.LogPath = Path.Combine(data, "errors.txt");
+                    if (smokeOptions != null && smokeOptions.MachineRam > 0)
+                    {
+                        Machine real = Machine.Read();
+                        Machine.Pretend = new Machine { Ram = smokeOptions.MachineRam, Vram = smokeOptions.MachineVram >= 0 ? smokeOptions.MachineVram : real.Vram, Gpu = smokeOptions.MachineVram >= 0 ? "Stand-in graphics" : real.Gpu, Threads = smokeOptions.MachineThreads };
+                    }
                     if (!smoke && !bench) ThreadPool.QueueUserWorkItem(delegate { CableSetup.Clean(); });
                     // Whatever ends her, their own cursor comes back, and a crash goes in errors.txt.
                     AppDomain.CurrentDomain.ProcessExit += delegate { HerCursor.Off(); };
@@ -56170,7 +56175,7 @@ namespace CapriDesktop
                                 {
                                     ProcessStartInfo launch = engine.StartInfo(Engine.Picks[0], eyes, cpu, 12345);
                                     string args = launch.Arguments;
-                                    foreach (string part in new[] { " --host 127.0.0.1 --port 12345 ", " -c 4096 -np 1 ", " -t " + Engine.Threads(Environment.ProcessorCount) + " -tb " + Engine.Threads(Environment.ProcessorCount) + " ", " -b 256 -ub 128 ", " --poll 0 --poll-batch 0", " --sleep-idle-seconds 900 " })
+                                    foreach (string part in new[] { " --host 127.0.0.1 --port 12345 ", " -c 4096 -np 1 ", " -t " + Engine.Threads(Machine.Cores) + " -tb " + Engine.Threads(Machine.Cores) + " ", " -b 256 -ub 128 ", " --poll 0 --poll-batch 0", " --sleep-idle-seconds 900 " })
                                         if (args.IndexOf(part, StringComparison.Ordinal) < 0) throw new Exception("The brain launch is missing " + part);
                                     if (launch.UseShellExecute || !launch.CreateNoWindow || Path.GetFileName(launch.FileName) != "llama-server.exe" || launch.WorkingDirectory != Path.GetDirectoryName(launch.FileName)) throw new Exception("The brain launch window changed.");
                                     if (eyes != args.Contains(" --mmproj \"") || cpu != args.Contains(" --device none -ngl 0 --no-mmproj-offload") || (!cpu && args.Contains(" -ngl "))) throw new Exception("The brain launch changed its eyes or GPU choice.");

@@ -102,8 +102,8 @@ namespace CapriDesktop
             used = total = 0;
             MemoryStatus status = new MemoryStatus();
             if (!GlobalMemoryStatusEx(status)) return;
-            total = (long)status.TotalPhysical;
-            used = total - (long)status.AvailablePhysical;
+            total = Machine.Physical((long)status.TotalPhysical);
+            used = Math.Min(total, (long)status.TotalPhysical - (long)status.AvailablePhysical);
         }
 
         internal double TotalCpu()

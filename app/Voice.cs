@@ -2906,7 +2906,7 @@ namespace CapriDesktop
             try
             {
                 Config config = new Config();
-                config.Model.Threads = Math.Max(1, Math.Min(6, Environment.ProcessorCount / 2));
+                config.Model.Threads = Math.Max(1, Math.Min(6, Machine.Cores / 2));
                 config.Model.Provider = keep("cpu");
                 config.Model.Kokoro.Model = keep(Path.Combine(folder, "model.onnx"));
                 config.Model.Kokoro.Voices = keep(Path.Combine(folder, "voices.bin"));
@@ -3488,7 +3488,7 @@ namespace CapriDesktop
             try
             {
                 LocalVoice.Config config = new LocalVoice.Config();
-                config.Model.Threads = Math.Max(1, Math.Min(6, Environment.ProcessorCount / 2));
+                config.Model.Threads = Math.Max(1, Math.Min(6, Machine.Cores / 2));
                 config.Model.Provider = keep("cpu");
                 if (kind == "vits")
                 {

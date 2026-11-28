@@ -81,8 +81,8 @@ namespace CapriDesktop
             MemoryStatus memoryNow = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
             if (GlobalMemoryStatusEx(ref memoryNow))
             {
-                use.MemoryTotal = (long)memoryNow.TotalPhys;
-                use.MemoryUsed = (long)(memoryNow.TotalPhys - memoryNow.AvailPhys);
+                use.MemoryTotal = Machine.Physical((long)memoryNow.TotalPhys);
+                use.MemoryUsed = Math.Min(use.MemoryTotal, (long)(memoryNow.TotalPhys - memoryNow.AvailPhys));
             }
             foreach (DriveInfo drive in DriveInfo.GetDrives())
             {
