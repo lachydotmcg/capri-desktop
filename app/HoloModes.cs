@@ -27,7 +27,7 @@ namespace CapriDesktop
         private byte[][] holoCameraFrames;
         private HoloArt holoCameraArt;
         private System.Diagnostics.Stopwatch holoCameraClock;
-        private int holoCameraSent = -1, holoCameraSentAt;
+        private int holoCameraSent = -1, holoCameraSentAt, holoCameraWorn;
 
         private static FontFamily HoloFamily(string role)
         {
@@ -328,10 +328,9 @@ namespace CapriDesktop
             try
             {
                 HoloInk.Family = HoloFamily;
+                holoCameraWorn = CompanionPack.Worn;
                 holoCameraArt = HoloArt.Worn();
-                holoCameraFrames = new byte[(int)HoloPose.SpeakingHand + 1][];
-                for (int i = 0; i < holoCameraFrames.Length; i++)
-                    holoCameraFrames[i] = HoloInk.CameraFrame(holoCameraArt.Pose((HoloPose)i));
+                holoCameraFrames = HoloCameraFrames(holoCameraArt);
                 holoCameraClock = System.Diagnostics.Stopwatch.StartNew();
                 holoCameraSent = -1;
                 if (!preferences.Motion) { holoCameraArt.Dispose(); holoCameraArt = null; }
@@ -346,6 +345,29 @@ namespace CapriDesktop
                 Brain.Log("capri camera", -1, error.GetType().Name + ": " + error.Message);
                 Notice.Tell(HoloOwner, "Capri's portrait could not open for the virtual camera.", "Capri Camera", true);
             }
+        }
+
+        private static byte[][] HoloCameraFrames(HoloArt art)
+        {
+            byte[][] frames = new byte[(int)HoloPose.SpeakingHand + 1][];
+            for (int i = 0; i < frames.Length; i++) frames[i] = HoloInk.CameraFrame(art.Pose((HoloPose)i));
+            return frames;
+        }
+
+        // A companion put on or taken off while the camera's on: its poses are drawn again, and any opening still playing stops.
+        private bool KeepHoloCameraWorn()
+        {
+            if (holoCameraWorn == CompanionPack.Worn) return false;
+            holoCameraWorn = CompanionPack.Worn;
+            if (holoCameraArt != null)
+            {
+                holoCameraArt.Dispose();
+                holoCameraArt = null;
+                if (holoCameraTimer != null) holoCameraTimer.Interval = 66;
+            }
+            using (HoloArt art = HoloArt.Worn()) holoCameraFrames = HoloCameraFrames(art);
+            holoCameraSent = -1;
+            return true;
         }
 
         private void BindHoloCameraCall(HoloCallSource call)
@@ -370,6 +392,7 @@ namespace CapriDesktop
                 Notice.Tell(HoloOwner, "Capri Camera could not start its portrait feed. Close other video senders and try again.", "Capri Camera", true);
                 return;
             }
+            KeepHoloCameraWorn();
             double now = holoCameraClock.Elapsed.TotalSeconds;
             if (holoCameraArt != null && now < holoCameraArt.IntroSeconds)
             {

@@ -1215,6 +1215,35 @@ namespace CapriDesktop
         }
     }
 
+    // The eye panel's colours: hers, or a worn companion's palette where it gives them. A palette's eye colour is shaded and lit
+    // for the iris the way her blue is.
+    internal sealed class HudLook
+    {
+        internal readonly Color Skin = HudPaint.Skin, Hair = HudPaint.Hair, Ink = HudPaint.Ink, Fringe = HudPaint.Fringe;
+        internal readonly Color IrisDeep = HudPaint.IrisDeep, Iris = HudPaint.Iris, IrisLit = HudPaint.IrisLit;
+
+        internal HudLook(CompanionPalette palette)
+        {
+            if (palette == null) return;
+            Skin = Colour(palette.Skin, Skin);
+            Hair = Colour(palette.Hair, Hair);
+            Ink = Colour(palette.Lines, Ink);
+            Fringe = Colour(palette.Shadow, Fringe);
+            if (palette.Eyes == null) return;
+            Iris = Colour(palette.Eyes, Iris);
+            IrisDeep = Color.FromArgb(Iris.R * 2 / 5, Iris.G * 2 / 5, Iris.B * 2 / 5);
+            IrisLit = Color.FromArgb(Iris.R + (255 - Iris.R) / 6, Iris.G + (255 - Iris.G) / 6, Iris.B + (255 - Iris.B) / 6);
+        }
+
+        private static Color Colour(string hex, Color fallback)
+        {
+            if (hex == null || hex.Length != 7) return fallback;
+            int value;
+            if (!int.TryParse(hex.Substring(1), System.Globalization.NumberStyles.HexNumber, null, out value)) return fallback;
+            return Color.FromArgb((value >> 16) & 255, (value >> 8) & 255, value & 255);
+        }
+    }
+
     // Everything drawn. What never moves is drawn once per scale into layers, and each frame lays her eyes between them, so
     // an idle frame is two blits and a few paths.
     internal sealed class HudPaint : IDisposable
@@ -1251,6 +1280,9 @@ namespace CapriDesktop
         // Her portrait and the eyes and mouth over it, or a worn companion's face.png with nothing over it.
         internal readonly bool Hers;
         internal readonly int Worn;
+        // Who the strip and box name, and the colours the eye panel is drawn in.
+        internal readonly string Title;
+        private readonly HudLook look;
 
         internal static int Edge(float scale) { return (int)Math.Round(Bleed * scale); }
 
@@ -1259,6 +1291,8 @@ namespace CapriDesktop
             s = scale;
             Worn = CompanionPack.Worn;
             Hers = CompanionArt.Hers;
+            Title = CompanionPack.Name.ToUpperInvariant();
+            look = new HudLook(CompanionPack.Palette);
             line = Math.Max(1, (float)Math.Round(s));
             labelFont = Neon.Display(14f * s, GraphicsUnit.Pixel);
             smallFont = Neon.Display(12.5f * s, GraphicsUnit.Pixel);
@@ -1319,7 +1353,7 @@ namespace CapriDesktop
                 using (Brush ground = new SolidBrush(Color.FromArgb(250, CityLook.Ground))) graphics.FillPath(ground, shape);
             }
             using (GraphicsPath inner = Inner(Screen(wide, tall)))
-            using (Brush fill = new SolidBrush(portrait ? CityLook.Deep : Skin))
+            using (Brush fill = new SolidBrush(portrait ? CityLook.Deep : look.Skin))
                 graphics.FillPath(fill, inner);
         }
 
@@ -1341,8 +1375,8 @@ namespace CapriDesktop
                 using (Brush fill = new SolidBrush(colour)) graphics.FillPolygon(fill, corners(points, dx, dy));
             };
             float[] jaw = { -10, 490, 1010, 436, 1010, 560, -10, 560 };
-            shard(Fringe, 0, -5, jaw);
-            shard(Ink, 0, 0, jaw);
+            shard(look.Fringe, 0, -5, jaw);
+            shard(look.Ink, 0, 0, jaw);
             float[] teeth = new float[26];
             for (int i = 0; i < 13; i++)
             {
@@ -1352,16 +1386,16 @@ namespace CapriDesktop
             }
             shard(Spark, 0, 0, teeth);
             float[] crest = { 766, -10, 1010, -10, 1010, 96, 950, 42, 962, 112, 880, 48, 884, 92, 812, 28 };
-            shard(Fringe, -5, 5, crest);
-            shard(Ink, 0, 0, crest);
+            shard(look.Fringe, -5, 5, crest);
+            shard(look.Ink, 0, 0, crest);
             float[] tip = { 906, -10, 1010, -10, 1010, 50 };
             float[] mass = { -10, -10, 404, -10, 332, 46, 352, 60, 214, 114, 230, 132, 116, 152, 64, 238, 40, 178, -10, 256 };
             float[] bang = { 452, -10, 644, -10, 568, 58, 532, 134, 494, 304, 464, 162, 424, 112 };
-            shard(Ink, 13, 11, mass);
-            shard(Ink, 12, 9, bang);
-            shard(Hair, 0, 0, mass);
-            shard(Hair, 0, 0, bang);
-            shard(Hair, 0, 0, tip);
+            shard(look.Ink, 13, 11, mass);
+            shard(look.Ink, 12, 9, bang);
+            shard(look.Hair, 0, 0, mass);
+            shard(look.Hair, 0, 0, bang);
+            shard(look.Hair, 0, 0, tip);
             using (GraphicsPath hair = new GraphicsPath())
             {
                 hair.AddPolygon(corners(mass, 0, 0));
@@ -1470,13 +1504,13 @@ namespace CapriDesktop
                 {
                     slip.Translate(-2.2f * s, 2.2f * s);
                     using (GraphicsPath ghost = (GraphicsPath)socket.Clone())
-                    using (Brush fringe = new SolidBrush(Fringe))
+                    using (Brush fringe = new SolidBrush(look.Fringe))
                     {
                         ghost.Transform(slip);
                         graphics.FillPath(fringe, ghost);
                     }
                 }
-                using (Brush ink = new SolidBrush(Ink)) graphics.FillPath(ink, socket);
+                using (Brush ink = new SolidBrush(look.Ink)) graphics.FillPath(ink, socket);
             }
             float radius = b * 0.56f * (1 - 0.26f * wide + 0.04f * narrow);
             float lookX = scene.LookX * a * 0.44f, lookY = scene.LookY * b * 0.30f;
@@ -1484,7 +1518,7 @@ namespace CapriDesktop
             PointF iris = new PointF(centre.X + lookX, centre.Y + lookY);
             Pupil(graphics, ring, iris, radius, radius * (1.44f + 0.26f * wide), narrow);
             using (GraphicsPath lid = new GraphicsPath())
-            using (Brush skin = new SolidBrush(Skin))
+            using (Brush skin = new SolidBrush(look.Skin))
             {
                 lid.AddBezier(tipIn, up1, up2, tipOut);
                 lid.AddLine(tipOut, at(1.7f, -3.4f));
@@ -1498,7 +1532,7 @@ namespace CapriDesktop
                 lid.CloseFigure();
                 graphics.FillPath(skin, lid);
             }
-            using (Brush ink = new SolidBrush(Ink))
+            using (Brush ink = new SolidBrush(look.Ink))
             {
                 float reach = Math.Max(0.25f, Math.Min(1, open * 1.1f)) * (1 - 0.45f * narrow);
                 PointF topOne = Curve(tipIn, up1, up2, tipOut, 0.215f), topTwo = Curve(tipIn, up1, up2, tipOut, 0.285f), topMid = Curve(tipIn, up1, up2, tipOut, 0.25f);
@@ -1511,7 +1545,7 @@ namespace CapriDesktop
         // Her ring, iris and spark. Focused, four ticks close in round the ring.
         private void Pupil(Graphics graphics, PointF ring, PointF iris, float radius, float hoop, float narrow)
         {
-            using (Pen pen = new Pen(Skin, Math.Max(1.2f, 1.6f * s)))
+            using (Pen pen = new Pen(look.Skin, Math.Max(1.2f, 1.6f * s)))
             {
                 graphics.DrawEllipse(pen, ring.X - hoop, ring.Y - hoop, hoop * 2, hoop * 2);
                 if (narrow > 0.5f)
@@ -1525,11 +1559,11 @@ namespace CapriDesktop
         }
 
         // Her iris in its three blues with the white spark on top.
-        private static void Blue(Graphics graphics, PointF iris, float radius, float spark)
+        private void Blue(Graphics graphics, PointF iris, float radius, float spark)
         {
-            Disc(graphics, IrisDeep, iris, radius);
-            Disc(graphics, Iris, iris, radius * 0.86f);
-            Disc(graphics, IrisLit, iris, radius * 0.60f);
+            Disc(graphics, look.IrisDeep, iris, radius);
+            Disc(graphics, look.Iris, iris, radius * 0.86f);
+            Disc(graphics, look.IrisLit, iris, radius * 0.60f);
             Disc(graphics, Spark, new PointF(iris.X - radius * 0.06f, iris.Y - radius * 0.08f), radius * spark);
             Disc(graphics, Color.FromArgb(200, Spark), new PointF(iris.X + radius * 0.42f, iris.Y + radius * 0.40f), Math.Max(0.8f, radius * 0.075f));
         }
@@ -1754,7 +1788,7 @@ namespace CapriDesktop
             double angle = degrees * Math.PI / 180;
             float cos = (float)Math.Cos(angle), sin = (float)Math.Sin(angle), high = size * 0.52f * open;
             using (GraphicsPath shape = new GraphicsPath())
-            using (Brush ink = new SolidBrush(Ink))
+            using (Brush ink = new SolidBrush(look.Ink))
             {
                 PointF inner = Turn(-size * 1.3f, 0, cos, sin, centre), outer = Turn(size * 1.3f, 0, cos, sin, centre);
                 shape.AddBezier(inner, Turn(-size * 0.5f, -high * 1.5f, cos, sin, centre), Turn(size * 0.5f, -high * 1.5f, cos, sin, centre), outer);
@@ -1764,7 +1798,7 @@ namespace CapriDesktop
             }
             if (open < 0.3f) return;
             float radius = Math.Min(size * 0.42f, high * 0.72f);
-            Disc(graphics, Iris, centre, radius);
+            Disc(graphics, look.Iris, centre, radius);
             Disc(graphics, Spark, new PointF(centre.X - radius * 0.1f, centre.Y - radius * 0.12f), radius * 0.36f);
         }
 
@@ -1833,7 +1867,7 @@ namespace CapriDesktop
             graphics.SetClip(hull);
             float hitX = hull.Left + (float)shards.NextDouble() * hull.Width, hitY = hull.Top + (float)shards.NextDouble() * hull.Height;
             using (Brush white = new SolidBrush(Color.FromArgb((int)(245 * Math.Min(1, amount * 1.6f)), Spark)))
-            using (Brush hair = new SolidBrush(Color.FromArgb((int)(245 * Math.Min(1, amount * 1.6f)), Hair)))
+            using (Brush hair = new SolidBrush(Color.FromArgb((int)(245 * Math.Min(1, amount * 1.6f)), look.Hair)))
                 for (int i = 0; i < 8; i++)
                 {
                     double angle = shards.NextDouble() * Math.PI * 2, spread = 0.06 + shards.NextDouble() * 0.12;
@@ -1849,7 +1883,7 @@ namespace CapriDesktop
                 }
             graphics.Restore(state);
             using (GraphicsPath edge = Outer(hull))
-            using (Pen flash = new Pen(Color.FromArgb((int)(255 * amount), Hair), 3 * s))
+            using (Pen flash = new Pen(Color.FromArgb((int)(255 * amount), look.Hair), 3 * s))
                 graphics.DrawPath(flash, edge);
         }
 
@@ -1871,11 +1905,12 @@ namespace CapriDesktop
                     using (Pen edge = new Pen(CityLook.DeepEdge, line)) graphics.DrawPath(edge, shape);
                 }
                 float high = bar.Height, y = bar.Top + (high - smallFont.GetHeight(graphics)) / 2, x = bar.Left + Px(5);
-                RectangleF chip = new RectangleF(x, bar.Top + Px(4), Px(50), high - Px(8));
+                string name = Shortened(graphics, Title, ChipRoom(graphics));
+                RectangleF chip = new RectangleF(x, bar.Top + Px(4), Math.Max(Px(50), Wide(graphics, name) + Px(14)), high - Px(8));
                 using (GraphicsPath plate = Neon.Cut(chip, 0, 0, 4 * s, 0))
                 using (Brush fill = new SolidBrush(CityLook.Rose))
                     graphics.FillPath(fill, plate);
-                Words(graphics, "CAPRI", CityLook.OnInk, chip.Left + Px(7), y);
+                Words(graphics, name, CityLook.OnInk, chip.Left + Px(7), y);
                 x = chip.Right + Px(9);
                 x = Words(graphics, "GAMING MODE", CityLook.White, x, y) + Px(9);
                 Disc(graphics, CityLook.Cyan, new PointF(x, bar.Top + high / 2), 2.6f * s);
@@ -1889,6 +1924,32 @@ namespace CapriDesktop
                     float quiet = graphics.MeasureString("QUIET", smallFont, PointF.Empty, StringFormat.GenericTypographic).Width;
                     Words(graphics, "QUIET", CityLook.Rose, right - Px(12) - quiet, y);
                 }
+            }
+        }
+
+        private float Wide(Graphics graphics, string text) { return graphics.MeasureString(text, smallFont, PointF.Empty, StringFormat.GenericTypographic).Width; }
+
+        // The widest the chip's name can be with the mode and her voice beside it. A long companion name is cut short to fit.
+        private float ChipRoom(Graphics graphics)
+        {
+            return Px(PanelWide) - Px(5 + 14 + 9 + 16 + 14 + 12 + 9) - Wide(graphics, "GAMING MODE") - Wide(graphics, "ON") - Wide(graphics, "VOICE OFF") - Wide(graphics, "QUIET");
+        }
+
+        private string Shortened(Graphics graphics, string text, float most)
+        {
+            if (Wide(graphics, text) <= most) return text;
+            string cut = text;
+            while (cut.Length > 1 && Wide(graphics, cut.TrimEnd() + "...") > most) cut = cut.Substring(0, cut.Length - 1);
+            return cut.TrimEnd() + "...";
+        }
+
+        // The name in the strip's chip as it's drawn, for her checks.
+        internal string ChipName()
+        {
+            using (Graphics graphics = Graphics.FromImage(strip))
+            {
+                Fine(graphics);
+                return Shortened(graphics, Title, ChipRoom(graphics));
             }
         }
 
@@ -1969,7 +2030,7 @@ namespace CapriDesktop
 
         private void Header(Graphics graphics, HudScene scene, float x, float y, RectangleF panel)
         {
-            string title = scene.Box == HudBox.Listening ? "LISTENING" : scene.Box == HudBox.Thinking ? "THINKING" : scene.Box == HudBox.Job ? "ON A JOB" : "CAPRI";
+            string title = scene.Box == HudBox.Listening ? "LISTENING" : scene.Box == HudBox.Thinking ? "THINKING" : scene.Box == HudBox.Job ? "ON A JOB" : Title;
             Color colour = scene.Box == HudBox.Listening || scene.Box == HudBox.Job ? CityLook.Cyan : CityLook.Rose;
             if (scene.Box == HudBox.Listening) { Disc(graphics, Look.Red, new PointF(x + 4 * s, y + 8 * s), 4 * s); x += Px(14); }
             using (Brush ink = new SolidBrush(colour)) graphics.DrawString(title, labelFont, ink, x, y, StringFormat.GenericTypographic);

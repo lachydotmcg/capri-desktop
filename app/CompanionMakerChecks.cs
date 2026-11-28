@@ -535,4 +535,211 @@ namespace CapriDesktop
             }
         }
     }
+
+    internal sealed partial class Mods
+    {
+        // A pack with a face.png of one flat colour, or none, for checks of the places that show who's on.
+        internal static string FacePack(string output, string id, string name, string extra, Color face)
+        {
+            Size size = Companion.ArtSize("Capri.Sprite.face.png");
+            Dictionary<string, byte[]> files = new Dictionary<string, byte[]>
+            {
+                { CompanionDetails, Utf8(Details(id, name, extra)) },
+                { CompanionPersonality, Utf8("You are " + name + ", a small friend on their desktop.") }
+            };
+            if (face != Color.Empty) files["face.png"] = SolidPng(size.Width, size.Height, face.R, face.G, face.B);
+            return Pack(output, id, files);
+        }
+    }
+
+    internal sealed partial class Companion
+    {
+        // The HUD's name and eye colours, her Discord card's words, and the call windows and Holocall that stay open while a
+        // companion is put on or taken off.
+        internal void CheckCompanionLeftovers(List<string> checks, string output)
+        {
+            Directory.CreateDirectory(output);
+            Mods mods = ModList;
+            if (CompanionPack.On) throw new Exception("A companion was on before the companion leftovers check.");
+            Color wrenFace = Color.FromArgb(200, 120, 40), wrenSkin = Color.FromArgb(255, 136, 0), herSkin = HudPaint.Skin;
+            string wren = Mods.FacePack(output, "smoke-wren", "Wren", ",\"palette\":{\"skin\":\"#FF8800\",\"hair\":\"#6633CC\",\"eyes\":\"#22AA22\",\"lines\":\"#101830\"}", wrenFace);
+            string plain = Mods.FacePack(output, "smoke-long", "Bartholomew Fizzlewick the Third", "", Color.Empty);
+            string badPalette = Mods.FacePack(output, "smoke-bad-palette", "Gray", ",\"palette\":{\"skin\":\"orange\"}", Color.Empty);
+            bool madeCall = callPanel == null;
+            if (madeCall)
+            {
+                callPanel = new CallPanel(Takeover.Face, null, 1);
+                callPill = new CallPill(Takeover.Face, null, 1);
+            }
+            HoloWindow holo = new HoloWindow(false, delegate { return new HoloView(); });
+            byte[][] cameraWas = holoCameraFrames;
+            int cameraWornWas = holoCameraWorn;
+            bool cameraOff = holoCameraTurn == 0;
+            if (cameraOff)
+                using (HoloArt art = HoloArt.Worn())
+                {
+                    holoCameraFrames = HoloCameraFrames(art);
+                    holoCameraWorn = CompanionPack.Worn;
+                }
+            double herOwn = EyeShare(herSkin);
+            try
+            {
+                using (HudPaint paint = new HudPaint(1))
+                    if (paint.ChipName() != "CAPRI" || herOwn < 0.1) throw new Exception("Her own HUD wasn't hers to start: " + paint.ChipName() + ", " + herOwn.ToString("P1") + " her skin.");
+                string herCard = Presence.Json(new Presence("9.9.9").Activity("Chatting", false));
+                if (herCard.Contains("\"state\"") || !herCard.Contains("\"large_text\":\"Capri 9.9.9\"")) throw new Exception("Her own Discord card changed: " + herCard);
+                string herNames = CallNames(output, "capri");
+                if (herNames != "CAPRI|CAPRI|CAPRI|Type to Capri|Capri:") throw new Exception("Her own call and Holocall names changed: " + herNames);
+
+                bool refused = false;
+                try { mods.Import(badPalette, null); }
+                catch (ModException) { refused = true; }
+                if (!refused || CompanionPack.On) throw new Exception("A pack with a palette colour that isn't #RRGGBB was let in.");
+
+                mods.Import(wren, null);
+                if (CompanionPack.Name != "Wren" || CompanionPack.Palette == null) throw new Exception("Wren wasn't worn with their palette.");
+                string chip;
+                using (HudPaint paint = new HudPaint(1))
+                {
+                    chip = paint.ChipName();
+                    if (paint.Title != "WREN" || chip != "WREN") throw new Exception("The HUD still names her with Wren on: " + paint.Title + " / " + chip);
+                    HudPicture(paint, Path.Combine(output, "hud-wren.png"));
+                }
+                double wrenEyes = EyeShare(wrenSkin), herLeft = EyeShare(herSkin);
+                if (wrenEyes < 0.1 || herLeft > 0.002) throw new Exception("The eye panel isn't in Wren's palette: " + wrenEyes.ToString("P1") + " their skin, " + herLeft.ToString("P1") + " hers.");
+                string wrenCard = Presence.Json(new Presence("9.9.9").Activity("Chatting", false));
+                if (!wrenCard.Contains("\"state\":\"Companion: Wren\"") || !wrenCard.Contains("\"large_text\":\"Wren on Capri 9.9.9\"") || !wrenCard.Contains("\"large_image\":\"capri\""))
+                    throw new Exception("Her Discord card doesn't name Wren: " + wrenCard);
+                if (Takeover.Face == null || !Near(Middle(Takeover.Face), wrenFace) || callPanel.Face != Takeover.Face || callPill.Face != Takeover.Face)
+                    throw new Exception("The open call panel or pill kept her face with Wren on.");
+                if (!holo.KeepWorn() || !Near(Middle(holo.Shown(HoloPose.Speaking)), wrenFace) || holo.OpeningRemaining > 0)
+                    throw new Exception("The open Holocall kept her art with Wren on.");
+                string wrenNames = CallNames(output, "wren");
+                if (wrenNames != "WREN|WREN|WREN|Type to Wren|Wren:") throw new Exception("The call tile, captions or Holocall don't name Wren: " + wrenNames);
+                if (cameraOff)
+                {
+                    byte[] herCamera = holoCameraFrames[(int)HoloPose.Speaking];
+                    if (!KeepHoloCameraWorn() || holoCameraFrames[(int)HoloPose.Speaking] == herCamera) throw new Exception("Capri Camera kept her frames with Wren on.");
+                    using (MemoryStream jpeg = new MemoryStream(holoCameraFrames[(int)HoloPose.Speaking]))
+                    using (Bitmap frame = new Bitmap(jpeg))
+                    {
+                        frame.Save(Path.Combine(output, "camera-wren.png"), ImageFormat.Png);
+                        if (!Near(Middle(frame), wrenFace, 90)) throw new Exception("Capri Camera's new frames aren't Wren's face: " + Middle(frame));
+                    }
+                }
+                checks.Add("PASS companion leftovers: with Wren on, the HUD chip and box say WREN, the eye panel is in their palette (" + wrenEyes.ToString("P1") + " their skin, " + herLeft.ToString("P1") + " hers), her Discord card says \"Companion: Wren\" and \"Wren on Capri\", and the open call panel, pill, Holocall and Capri Camera show Wren's face at once, and the call tile, captions, Holocall label, subtitles and Type tooltip say Wren; a palette colour that isn't #RRGGBB is refused");
+
+                mods.Import(plain, null);
+                using (HudPaint paint = new HudPaint(1))
+                {
+                    chip = paint.ChipName();
+                    HudPicture(paint, Path.Combine(output, "hud-long-name.png"));
+                    if (paint.Title != "BARTHOLOMEW FIZZLEWICK THE THIRD" || !chip.EndsWith("...", StringComparison.Ordinal) || !paint.Title.StartsWith(chip.Substring(0, chip.Length - 3), StringComparison.Ordinal))
+                        throw new Exception("A long companion name wasn't cut to fit the HUD chip: " + chip);
+                }
+                string longNames = CallNames(output, "long-name");
+                string[] cut = longNames.Split('|');
+                for (int i = 0; i < 3; i++)
+                    if (!cut[i].EndsWith("...", StringComparison.Ordinal) || !"BARTHOLOMEW FIZZLEWICK THE THIRD".StartsWith(cut[i].Substring(0, cut[i].Length - 3), StringComparison.Ordinal))
+                        throw new Exception("A long companion name wasn't cut to fit the call tile, captions or Holocall label: " + longNames);
+                double plainOwn = EyeShare(herSkin), plainWren = EyeShare(wrenSkin);
+                if (Math.Abs(plainOwn - herOwn) > 0.001 || plainWren > 0.002) throw new Exception("A pack with no palette didn't keep her eye colours: " + plainOwn.ToString("P1") + " her skin, " + herOwn.ToString("P1") + " before.");
+                if (Takeover.Face != null || callPanel.Face != null || callPill.Face != null || !holo.KeepWorn() || Near(Middle(holo.Shown(HoloPose.Speaking)), wrenFace))
+                    throw new Exception("A pack with no face.png left Wren's face on the call windows or Holocall.");
+                checks.Add("PASS companion leftovers: a long name is cut to " + chip + " in the chip and to fit the call tile, captions and Holocall label, a pack with no palette keeps her eye colours, and one with no face.png clears the last one's from the call windows and Holocall");
+            }
+            finally
+            {
+                foreach (Mod mod in mods.All.FindAll(mod => mod.Pack != null && mod.File.Id.StartsWith("smoke-", StringComparison.Ordinal))) mods.Remove(mod);
+                holo.Dispose();
+                if (cameraOff)
+                {
+                    holoCameraFrames = cameraWas;
+                    holoCameraWorn = cameraWornWas;
+                }
+                if (madeCall)
+                {
+                    callPanel.Dispose();
+                    callPill.Dispose();
+                    callPanel = null;
+                    callPill = null;
+                }
+            }
+            using (HudPaint paint = new HudPaint(1))
+                if (CompanionPack.On || paint.ChipName() != "CAPRI" || Math.Abs(EyeShare(herSkin) - herOwn) > 0.001) throw new Exception("Her HUD didn't come back after the companions came off.");
+            checks.Add("PASS companion leftovers: taking them off puts CAPRI and her colours back on the HUD");
+        }
+
+        // How much of the HUD, eye panel up, is near one colour.
+        private static double EyeShare(Color colour)
+        {
+            using (HudPaint paint = new HudPaint(1))
+            using (Bitmap hud = new Bitmap(paint.Canvas.Width, paint.Canvas.Height, PixelFormat.Format32bppPArgb))
+            {
+                using (Graphics pen = Graphics.FromImage(hud)) paint.Draw(pen, new HudScene { Portrait = 0, Box = HudBox.None });
+                int found = 0, seen = 0;
+                foreach (int pixel in CompanionBody.Pixels(hud))
+                {
+                    if (((pixel >> 24) & 255) < 128) continue;
+                    seen++;
+                    if (Near(Color.FromArgb(pixel), colour)) found++;
+                }
+                return found / (double)Math.Max(1, seen);
+            }
+        }
+
+        // The eye panel and a reply box, saved for looking over by eye.
+        private static void HudPicture(HudPaint paint, string file)
+        {
+            using (Bitmap hud = new Bitmap(paint.Canvas.Width, paint.Canvas.Height, PixelFormat.Format32bppPArgb))
+            {
+                using (Graphics pen = Graphics.FromImage(hud))
+                {
+                    pen.Clear(Color.FromArgb(40, 40, 48));
+                    paint.Draw(pen, new HudScene { Portrait = 0, Box = HudBox.Reply, Line = "Hi there.", Revealed = 9 });
+                }
+                hud.Save(file, ImageFormat.Png);
+            }
+        }
+
+        private static Color Middle(Bitmap art) { return art.GetPixel(art.Width / 2, art.Height / 2); }
+
+        private static bool Near(Color one, Color other, int within = 40) { return Math.Abs(one.R - other.R) + Math.Abs(one.G - other.G) + Math.Abs(one.B - other.B) < within; }
+
+        // The names the call panel's tile, a caption of hers, the Holocall label, its Type tooltip and its subtitles show as
+        // she's worn now, with pictures of the panel and Holocall saved by `tag`.
+        private static string CallNames(string output, string tag)
+        {
+            List<string> names = new List<string>();
+            CallView talking = new CallView { Listening = true, Discord = true, Talking = true, Her = 0.9, Who = CallInk.Her, Said = "Hello from the call.", SaidAt = DateTime.UtcNow, Length = TimeSpan.FromSeconds(75) };
+            using (CallPanel panel = new CallPanel(Takeover.Face, null, 1))
+            using (CallFonts fonts = new CallFonts(1))
+            {
+                panel.Take(talking);
+                using (Bitmap shot = new Bitmap(panel.Width, panel.Height))
+                {
+                    panel.DrawToBitmap(shot, new Rectangle(0, 0, shot.Width, shot.Height));
+                    shot.Save(Path.Combine(output, "call-panel-" + tag + ".png"), ImageFormat.Png);
+                    using (Graphics graphics = Graphics.FromImage(shot))
+                    {
+                        names.Add(panel.TileName(graphics, 1));
+                        names.Add(CallCaption.Speaker(graphics, CallInk.Her, fonts.Name, 1));
+                    }
+                }
+            }
+            HoloView view = new HoloView { InCall = true, Elapsed = TimeSpan.FromSeconds(75), Captions = true, Caption = "Hello from the Holocall.", Speaking = true };
+            Size size = HoloInk.CompactSize(1);
+            using (Bitmap holo = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb))
+            using (Graphics graphics = Graphics.FromImage(holo))
+            {
+                graphics.Clear(Color.FromArgb(20, 20, 28));
+                HoloInk.DrawCompact(graphics, 1, new HoloScene { View = view, Face = Takeover.Face });
+                holo.Save(Path.Combine(output, "holocall-" + tag + ".png"), ImageFormat.Png);
+                names.Add(HoloInk.Label(graphics, 1));
+            }
+            names.Add(HoloInk.ActionText(HoloAction.Type, view, false));
+            names.Add(HoloInk.SubtitleLead);
+            return string.Join("|", names.ToArray());
+        }
+    }
 }
