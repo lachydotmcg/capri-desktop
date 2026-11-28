@@ -24,6 +24,8 @@ Press **Y** to open her settings, then point with the laser and pull the trigger
 | **BRAIN** | Pick an AI (NVIDIA free key, OpenAI, Claude or DeepSeek) and paste its key. |
 | **VOICE** | **Hearing:** Groq (free key from [console.groq.com](https://console.groq.com)). **Voice:** Fish Audio with your key and a voice from [fish.audio](https://fish.audio). |
 
+Her Fish model starts as `s2.1-pro-free`, whose free window Fish Audio advertises through 30 November 2026. If Fish Audio turns it down, she types her replies and tells you once, with no switch to a paid model. Change **Fish model** under VOICE to try again.
+
 Keys stay on your headset and only go to the service they belong to. Paste them with her keyboard's **Paste** button after copying them in the Quest browser.
 
 Capri prohibits cloning or impersonating a living person's voice without explicit, informed consent. Make your own voice with Fish Audio's Voice Design.
