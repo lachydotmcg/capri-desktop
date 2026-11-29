@@ -83,8 +83,15 @@ namespace CapriDesktop
             Func<bool> heldWas = ScanHeld, escWas = ScanEsc;
             Func<Point> cursorWas = ScanCursor;
             Func<IntPtr> frontWas = ScanFront;
-            bool scannerWas = preferences.Scanner, motionWas = preferences.Motion;
-            int typeModsWas = preferences.TypeMods, typeVkWas = preferences.TypeVk;
+            bool scannerWas = preferences.Scanner, motionWas = preferences.Motion, noAiWas = preferences.NoAi;
+            int typeModsWas = preferences.TypeMods, typeVkWas = preferences.TypeVk, scanModsWas = preferences.ScanMods, scanVkWas = preferences.ScanVk;
+            Func<bool> mouseWas = ScanMouse;
+            Func<string, string> thinkWas = Think;
+            Func<int, int, string> typesWas = Scanner.Types;
+            bool pagedWas = mainframe.SettingsShown;
+            // This PC's own keyboard layout and mouse stay out of it until the checks ask for them.
+            Scanner.Types = delegate { return null; };
+            ScanMouse = delegate { return false; };
             Func<string> said = delegate { lock (heard) return string.Join(" | ", heard.ToArray()); };
             Reader.Heard = delegate(string where, string line) { lock (heard) heard.Add(where + ": " + line); };
             ToolTip tips = new ToolTip();
@@ -154,6 +161,12 @@ namespace CapriDesktop
                 if (ToggleScanner() != null || !preferences.Scanner) throw new Exception("Turning her Scanner on failed.");
                 mainframe.Sync();
                 if (!mainframe.ScannerShown.StartsWith("on | Hold " + Scanner.KeyWords, StringComparison.Ordinal)) throw new Exception("Her Scanner switch doesn't show it on: " + mainframe.ScannerShown);
+                string switchName = mainframe.ScannerSwitchName;
+                SelfKnow.Topic scannerTopic = SelfKnow.Setting("Mainframe.cs", "Scanner");
+                if (switchName.Contains("stays on this PC") || !switchName.Contains("The tags are made on this PC. When you ask her a question about them, the tag text goes to her brain for that answer")
+                    || scannerTopic == null || scannerTopic.Facts.Contains("Nothing leaves this PC") || !scannerTopic.Facts.Contains("go to her brain for that one answer") || !scannerTopic.Facts.Contains("nothing else she says gets them"))
+                    throw new Exception("Her Scanner doesn't say plainly what goes to her brain: " + switchName + " / " + (scannerTopic == null ? "no topic" : scannerTopic.Facts));
+                checks.Add("PASS her Scanner switch and help say the tags are made on this PC and their text goes to her brain only for the answer to a question about them");
                 bool held = true;
                 ScanHeld = delegate { return held; };
                 ScanEsc = delegate { return false; };
@@ -169,24 +182,58 @@ namespace CapriDesktop
                 if (!ScannerUp) throw new Exception("Holding her Scanner key put no tags up.");
                 Pump(delegate { return clock.Elapsed.TotalSeconds - scanPressed > Scanner.Tap + 0.1; }, 2000);
                 if (!said().StartsWith("Capri Scanner: Scanner: 12 tags. 1, Send, button, Sends the message, shortcut Alt+S.", StringComparison.Ordinal)) throw new Exception("Her tags didn't go to screen readers: " + said());
-                if (!ScanShared().Equals("")) throw new Exception("Her tags went to her brain before they asked anything.");
-                string about = ScannerAsk("what does 1 do?");
-                if (about != "That's Send, a button. Sends the message. Shortcut: Alt+S.") throw new Exception("She answered what tag 1 does wrong: " + about);
-                string named = ScannerAsk("what does the attach button do");
-                if (named != "That's Attach, a button. Adds a file to your message.") throw new Exception("She answered what the Attach button does wrong: " + named);
-                string who = ScannerAsk("who's talking?");
-                if (who != "Ana is talking.") throw new Exception("She didn't say who's talking from the window: " + who);
-                if (ScannerAsk("translate this") != null) throw new Exception("She answered translate this without her brain.");
-                string shared = Hands.AlsoCalled();
-                if (!shared.Contains("\n1. Send, button: Sends the message (Alt+S)") || shared.Contains("hunter2")) throw new Exception("A question with tags up didn't take them to her brain: " + shared);
+                if (!ScanShared().Equals("") || Hands.AlsoCalled().Contains("Sends the message")) throw new Exception("Her tags went to her brain before they asked anything.");
+                string brainNote;
+                string about = ScannerAsk("what does 1 do?", out brainNote);
+                if (about != "That's Send, a button. Sends the message. Shortcut: Alt+S." || brainNote != null) throw new Exception("She answered what tag 1 does wrong: " + about);
+                string named = ScannerAsk("what does the attach button do", out brainNote);
+                if (named != "That's Attach, a button. Adds a file to your message." || brainNote != null) throw new Exception("She answered what the Attach button does wrong: " + named);
+                string who = ScannerAsk("who's talking?", out brainNote);
+                if (who != "Ana is talking." || brainNote != null) throw new Exception("She didn't say who's talking from the window: " + who);
+
+                // A question for her brain, the way a typed one goes: the tags ride along with that answer only. Her asides and
+                // her own lines run on other threads and never see them, and the next question doesn't get them either.
+                List<string> brainSaw = new List<string>(), asideSaw = new List<string>();
+                preferences.NoAi = false;
+                Think = delegate(string question)
+                {
+                    lock (brainSaw) brainSaw.Add(Hands.AlsoCalled());
+                    Thread aside = new Thread(delegate() { string besideIt = Hands.AlsoCalled(); lock (asideSaw) asideSaw.Add(besideIt); });
+                    aside.Start();
+                    aside.Join();
+                    return "Here's that in English.";
+                };
+                Func<string, string> ask = delegate(string question)
+                {
+                    reply = null;
+                    Hear(question);
+                    Pump(delegate { return reply != null; }, 5000);
+                    string got = reply;
+                    CloseTalk();
+                    return got;
+                };
+                string firstReply = ask("translate this");
+                string firstSaw, firstAside;
+                lock (brainSaw) firstSaw = brainSaw.Count == 1 ? brainSaw[0] : "asked " + brainSaw.Count + " times";
+                lock (asideSaw) firstAside = asideSaw.Count == 1 ? asideSaw[0] : "asked " + asideSaw.Count + " times";
+                if (firstReply == null || firstAside.StartsWith("asked ", StringComparison.Ordinal) || !firstSaw.Contains("\n1. Send, button: Sends the message (Alt+S)") || !firstSaw.Contains("Hola, ¿cómo estás?") || firstSaw.Contains("hunter2")) throw new Exception("A question with tags up didn't take them to her brain: " + firstReply + " / " + firstSaw);
+                if (firstAside.Contains("Sends the message") || Hands.AlsoCalled().Contains("Sends the message")) throw new Exception("Her tags reached an aside or a line of her own: " + firstAside);
+                string second = ask("and the next line?");
+                string secondSaw;
+                int asked;
+                lock (brainSaw) { asked = brainSaw.Count; secondSaw = asked == 2 ? brainSaw[1] : "asked " + asked + " times"; }
+                if (second == null || asked != 2 || secondSaw.Contains("Sends the message")) throw new Exception("Her tags rode along with the next question too: " + secondSaw);
+                if (ScannerAsk("translate it again", out brainNote) != null || brainNote != null) throw new Exception("A third question got the tags from the same scan.");
+                checks.Add("PASS a question for her brain asked while the tags are up takes them along for that one answer only: not to an aside running beside it, not to her own lines, and not to the next question");
+
                 lock (heard) heard.Clear();
                 held = false;
                 Pump(delegate { return !ScannerUp; }, 3000);
                 if (ScannerUp || said() != "Capri Scanner: " + Scanner.Cleared) throw new Exception("Letting go of her Scanner key didn't clear the tags and say so: " + said());
-                if (!Hands.AlsoCalled().Contains("Sends the message")) throw new Exception("A question just after the tags went lost them.");
+                if (ScannerAsk("what does 1 do", out brainNote) == null) throw new Exception("A question just after the tags went lost them.");
                 scanCleared -= Scanner.Fresh + 1;
-                if (Hands.AlsoCalled().Contains("Sends the message") || ScannerAsk("what does 1 do") != null) throw new Exception("Her tags stayed with her brain long after they went.");
-                checks.Add("PASS holding her Scanner key puts the tags up and a screen reader hears them, what does 1 do, the Attach button and who's talking are answered from the tags with no brain, other questions take them to her brain, letting go clears them and says so, and " + (int)Scanner.Fresh + " s later her brain no longer gets them");
+                if (ScannerAsk("what does 1 do", out brainNote) != null || brainNote != null) throw new Exception("Her tags stayed for questions long after they went.");
+                checks.Add("PASS holding her Scanner key puts the tags up and a screen reader hears them, what does 1 do, the Attach button and who's talking are answered from the tags with no brain, letting go clears them and says so, and " + (int)Scanner.Fresh + " s later questions are no longer about them");
 
                 lock (heard) heard.Clear();
                 held = true;
@@ -195,6 +242,7 @@ namespace CapriDesktop
                 Pump(delegate { return ScannerUp; }, 15000);
                 Pump(delegate { return false; }, 300);
                 if (!ScannerUp || !scanPinned) throw new Exception("A tap on her Scanner key didn't keep the tags up.");
+                if (ScannerAsk("translate this", out brainNote) != null || brainNote == null || !brainNote.Contains("Sends the message")) throw new Exception("A new scan didn't let one more question take its tags to her brain.");
                 ScanFront = delegate { return IntPtr.Zero; };
                 Pump(delegate { return !ScannerUp; }, 1000);
                 if (ScannerUp) throw new Exception("Switching windows left pinned tags up.");
@@ -223,10 +271,65 @@ namespace CapriDesktop
                 string taken = ToggleScanner();
                 if (taken != Scanner.KeyWords + " is already her typing key, so the Scanner can't use it." || preferences.Scanner) throw new Exception("Her Scanner took a key she already uses: " + taken);
                 checks.Add("PASS her Scanner is off by default, its switch shows when it's on, and it never shares " + Scanner.KeyWords + " with another of her keys");
+
+                // The Scanner key is one of her KEYS like the rest.
+                preferences.TypeMods = typeModsWas;
+                preferences.TypeVk = typeVkWas;
+                string moved = SetHotkey(ScanSlot, 3, 0x4B);
+                string movedShown = mainframe.ScanKeyShown;
+                string steering = SetHotkey(ScanSlot, 0, 0x09), digit = SetHotkey(ScanSlot, 0, 0x33), escape = SetHotkey(ScanSlot, 0, 0x1B), mouse = SetHotkey(ScanSlot, 0, 0x04);
+                string talking = SetHotkey(ScanSlot, preferences.TalkMods, preferences.TalkVk);
+                if (moved != null || preferences.ScanMods != 3 || preferences.ScanVk != 0x4B || movedShown != "Scanner: Ctrl + Alt + K" || ScanKeyName != "Ctrl + Alt + K")
+                    throw new Exception("Her Scanner key didn't move to Ctrl + Alt + K: " + moved + " / " + movedShown);
+                if (steering != "Tab picks and clears her Scanner tags, so it can't be the Scanner key." || digit == null || escape == null || mouse == null || talking != KeyName(preferences.TalkMods, preferences.TalkVk) + " is already her talk key.")
+                    throw new Exception("Her Scanner key took a key it can't have: " + steering + " / " + digit + " / " + escape + " / " + mouse + " / " + talking);
+                if (ToggleScanner() != null || !preferences.Scanner) throw new Exception("Her Scanner didn't turn on with its new key.");
+                mainframe.Sync();
+                string kHint = mainframe.ScannerShown, kName = mainframe.ScannerSwitchName;
+                string kTaken = SetHotkey(2, 3, 0x4B);
+                if (!kHint.StartsWith("on | Hold Ctrl + Alt + K and I tag", StringComparison.Ordinal) || !kName.Contains("Hold Ctrl + Alt + K and she tags") || kTaken != "Ctrl + Alt + K is already her Scanner key.")
+                    throw new Exception("Her Scanner's new key didn't reach its switch or her other keys: " + kHint + " / " + kName + " / " + kTaken);
+                mainframe.ShowSettings(true);
+                mainframe.PickKeys(ScanSlot);
+                mainframe.TakeKeys(Keys.Control | Keys.Alt | Keys.S);
+                mainframe.ConfirmKeys();
+                string savedBack = mainframe.KeysNoteText, shownBack = mainframe.ScanKeyShown;
+                mainframe.ShowSettings(pagedWas);
+                if (savedBack != "Saved. Hold Ctrl + Alt + S to tag the window in front while the Scanner is on." || shownBack != "Scanner: Ctrl + Alt + S" || preferences.ScanVk != Scanner.ScanVk || preferences.ScanMods != Scanner.ScanMods)
+                    throw new Exception("Picking her Scanner key in KEYS went wrong: " + savedBack + " / " + shownBack);
+                Preferences fresh = new Preferences(), broken = new Preferences { ScanMods = 0, ScanVk = 0x09 };
+                Preferences older = (Preferences)new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Preferences)).ReadObject(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{\"Size\":240}")));
+                CheckKeys(broken);
+                if (fresh.ScanMods != 3 || fresh.ScanVk != 0x53 || older.ScanMods != 3 || older.ScanVk != 0x53 || broken.ScanMods != 3 || broken.ScanVk != 0x53) throw new Exception("Her Scanner key doesn't start as Ctrl + Alt + S, or a saved one it can't use stuck.");
+                checks.Add("PASS her Scanner key changes in KEYS like her other keys, from " + Scanner.KeyWords + ": Tab, the digits, Esc, a mouse button or one of her keys are refused, the switch and her other keys follow the new one, and old or broken settings start on " + Scanner.KeyWords);
+
+                // A layout where Ctrl + Alt + S types a letter, like Polish: she stays on and says to pick another key.
+                Scanner.Types = delegate(int mods, int vk) { return mods == 3 && vk == 0x53 ? "ś" : null; };
+                if (ToggleScanner() != null || preferences.Scanner) throw new Exception("Turning her Scanner off failed.");
+                string polish = ToggleScanner();
+                mainframe.Sync();
+                string polishShown = mainframe.ScannerShown;
+                string polishHeard = said();
+                if (polish != "Ctrl + Alt + S types ś on this keyboard.\nPick another Scanner key in KEYS." || !preferences.Scanner || polishShown != "on | Ctrl + Alt + S types ś on this keyboard. Pick another Scanner key in KEYS." || !polishHeard.EndsWith("Capri Scanner: Ctrl + Alt + S types ś on this keyboard. Pick another Scanner key in KEYS.", StringComparison.Ordinal))
+                    throw new Exception("A layout with ś on Ctrl + Alt + S didn't get a plain note: " + polish + " / " + polishShown + " / " + polishHeard);
+                string calm = SetHotkey(ScanSlot, 3, 0x4B);
+                mainframe.Sync();
+                string calmShown = mainframe.ScannerShown;
+                SetHotkey(ScanSlot, 3, 0x53);
+                string backNote = ScannerNote;
+                Scanner.Types = delegate { return null; };
+                if (ToggleScanner() != null || ToggleScanner() != null || ScannerNote != null) throw new Exception("A layout without a letter there still got the note: " + ScannerNote);
+                string here = Scanner.TypedHere(3, 0x53), plain = Scanner.TypedHere(0, 0x53);
+                if (calm != null || !calmShown.StartsWith("on | Hold Ctrl + Alt + K", StringComparison.Ordinal) || backNote == null || plain != null)
+                    throw new Exception("The layout note didn't follow her Scanner key: " + calmShown + " / " + backNote + " / " + plain);
+                checks.Add("PASS with a stubbed layout where Ctrl + Alt + S types ś, turning the Scanner on keeps it on and says so in plain words, to the switch and a screen reader, and points to KEYS; a key that types nothing has no note. This PC's own layout types " + (here == null ? "nothing" : "'" + here + "'") + " on Ctrl + Alt + S");
             }
             finally
             {
                 ClearScan(false);
+                mainframe.CancelKeys();
+                mainframe.ForgetKeysNote();
+                mainframe.ShowSettings(pagedWas);
                 scanWindow.Layer = layerWas;
                 Reader.Heard = heardWas;
                 ScanSource = sourceWas;
@@ -234,10 +337,15 @@ namespace CapriDesktop
                 ScanEsc = escWas;
                 ScanCursor = cursorWas;
                 ScanFront = frontWas;
+                ScanMouse = mouseWas;
+                Think = thinkWas;
+                Scanner.Types = typesWas;
                 preferences.Scanner = scannerWas;
                 preferences.Motion = motionWas;
+                preferences.NoAi = noAiWas;
                 preferences.TypeMods = typeModsWas;
                 preferences.TypeVk = typeVkWas;
+                if (preferences.ScanMods != scanModsWas || preferences.ScanVk != scanVkWas) SetHotkey(ScanSlot, scanModsWas, scanVkWas);
                 ScannerNote = null;
                 mainframe.Sync();
                 form.Dispose();
@@ -255,7 +363,12 @@ namespace CapriDesktop
             Func<Point> cursorWas = ScanCursor;
             Func<IntPtr> frontWas = ScanFront;
             Func<int, bool> keyDownWas = ScanKeyDown;
+            Func<bool> mouseWas = ScanMouse;
+            Func<int, int, string> typesWas = Scanner.Types;
             bool scannerWas = preferences.Scanner, motionWas = preferences.Motion;
+            bool clicking = false;
+            ScanMouse = delegate { return clicking; };
+            Scanner.Types = delegate { return null; };
             Func<string> said = delegate { lock (heard) return string.Join(" | ", heard.ToArray()); };
             Func<string> last = delegate { lock (heard) return heard.Count == 0 ? "" : heard[heard.Count - 1]; };
             Reader.Heard = delegate(string where, string line) { lock (heard) heard.Add(where + ": " + line); };
@@ -436,6 +549,75 @@ namespace CapriDesktop
                 ScanEsc = delegate { return false; };
                 if (clicks != 0) throw new Exception("Something in the check window got pressed: " + clicks);
                 checks.Add("PASS Esc clears pinned tags and their highlight and gives every key back, and Enter with nothing picked says to pick one first");
+
+                // A click: in her own window it leaves them, anywhere else it clears them and gives the keys back.
+                Action pin = delegate
+                {
+                    lock (heard) heard.Clear();
+                    held = true;
+                    ScannerPressed();
+                    held = false;
+                    Pump(delegate { return ScannerUp && scanPinned && ScanKeysHeld == ScanKeysAll; }, 15000);
+                    if (!scanPinned || ScanKeysHeld != ScanKeysAll) throw new Exception("A tap didn't pin the tags with her keys: " + ScanKeysHeld);
+                };
+                pin();
+                ScanFront = delegate { return mainframe.Handle; };
+                clicking = true;
+                Pump(delegate { return false; }, 200);
+                clicking = false;
+                Pump(delegate { return false; }, 100);
+                bool keptForHer = ScannerUp && scanPinned;
+                ScanFront = delegate { return handle; };
+                Pump(delegate { return ScanKeysHeld == ScanKeysAll; }, 1000);
+                if (!keptForHer || ScanKeysHeld != ScanKeysAll) throw new Exception("A click in her own window cleared the tags.");
+                clicking = true;
+                Pump(delegate { return !ScannerUp; }, 1000);
+                clicking = false;
+                if (ScannerUp || scanPinned || ScanKeysHeld != 0 || last() != "Capri Scanner: " + Scanner.Cleared) throw new Exception("A click didn't clear pinned tags, give the keys back and say so: " + ScanKeysHeld + " " + said());
+                checks.Add("PASS a mouse click clears pinned Scanner tags, says so and gives every key back; a click in her own window, like her typing box, leaves them");
+
+                // 20 s without a Scanner key: they clear, and the keys go back. Any steering key starts the wait again.
+                pin();
+                scanUsed -= Scanner.Idle - 2;
+                press(0, 0x09);
+                Pump(delegate { return false; }, 200);
+                if (!ScannerUp || ScanMarked != 1) throw new Exception("A Scanner key used didn't keep the tags up: " + ScanMarked);
+                scanUsed -= Scanner.Idle - 2;
+                Pump(delegate { return false; }, 200);
+                if (!ScannerUp || ScanKeysHeld != ScanKeysAll) throw new Exception("Pinned tags cleared before " + (int)Scanner.Idle + " s without a key.");
+                scanUsed -= 3;
+                Pump(delegate { return !ScannerUp; }, 1000);
+                if (ScannerUp || ScanKeysHeld != 0 || ScanMarked != 0 || last() != "Capri Scanner: " + Scanner.Cleared) throw new Exception("Pinned tags didn't clear after " + (int)Scanner.Idle + " s without a Scanner key: " + ScanKeysHeld + " " + said());
+                press(0, 0x09);
+                if (ScanMarked != 0) throw new Exception("Tab did something after the tags timed out.");
+                checks.Add("PASS pinned Scanner tags clear after " + (int)Scanner.Idle + " s with no Scanner key used, say so and give every key back; a key used starts the wait again");
+
+                // Full screen: a tap doesn't pin them, so a game never loses its keys. Holding still shows them.
+                Rectangle windowed = form.Bounds;
+                form.Bounds = Screen.FromHandle(handle).Bounds;
+                Application.DoEvents();
+                bool covers = Scanner.FullScreen(handle);
+                if (!covers) throw new Exception("A window over its whole monitor didn't count as full screen: " + Scanner.Where(handle) + " on " + Screen.FromHandle(handle).Bounds);
+                lock (heard) heard.Clear();
+                held = true;
+                ScannerPressed();
+                Pump(delegate { return ScannerUp; }, 15000);
+                Pump(delegate { return clock.Elapsed.TotalSeconds - scanPressed > Scanner.Tap + 0.1; }, 2000);
+                bool heldUp = ScannerUp && ScanKeysHeld == 0;
+                held = false;
+                Pump(delegate { return !ScannerUp; }, 3000);
+                if (!heldUp || ScannerUp) throw new Exception("Over a full-screen window, holding her Scanner key didn't show the tags, or letting go left them: " + said());
+                held = true;
+                ScannerPressed();
+                held = false;
+                Pump(delegate { return false; }, 600);
+                Pump(delegate { return !scanning; }, 15000);
+                Pump(delegate { return false; }, 100);
+                if (scanPinned || ScannerUp || ScanKeysHeld != 0) throw new Exception("A tap pinned her tags over a full-screen window: " + ScanKeysHeld);
+                form.Bounds = windowed;
+                Application.DoEvents();
+                if (Scanner.FullScreen(handle)) throw new Exception("A normal window counted as full screen.");
+                checks.Add("PASS over a window that covers its whole monitor her Scanner tags show only while the key is held: a tap doesn't pin them and none of the steering keys are taken");
             }
             finally
             {
@@ -448,6 +630,8 @@ namespace CapriDesktop
                 ScanCursor = cursorWas;
                 ScanFront = frontWas;
                 ScanKeyDown = keyDownWas;
+                ScanMouse = mouseWas;
+                Scanner.Types = typesWas;
                 preferences.Scanner = scannerWas;
                 preferences.Motion = motionWas;
                 ScannerNote = null;
