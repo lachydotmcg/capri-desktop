@@ -47,12 +47,14 @@ namespace CapriDesktop
             return seen;
         }
 
-        private static Func<List<ShardMod>, List<string>> Wearing(string home, Action<List<ShardMod>> worn)
+        // Swaps a sandbox profile's mods for the shard's the way her own mod list does: a mod her backup doesn't hold stops it.
+        private static Func<List<ShardMod>, ICollection<string>, List<string>> Wearing(string home, Action<List<ShardMod>> worn)
         {
-            return delegate(List<ShardMod> mods)
+            return delegate(List<ShardMod> mods, ICollection<string> backedUp)
             {
                 string folder = Path.Combine(home, "mods");
                 Directory.CreateDirectory(folder);
+                foreach (string old in Directory.GetFiles(folder)) if (!backedUp.Contains(Shard.Full(old))) throw new ShardException(Path.GetFileName(old) + " isn't in the backup.");
                 foreach (string old in Directory.GetFiles(folder)) File.Delete(old);
                 foreach (ShardMod mod in mods) File.Copy(mod.File, Path.Combine(folder, Path.GetFileName(mod.File)));
                 worn(mods);
@@ -159,8 +161,41 @@ namespace CapriDesktop
                 throw new Exception("The backup isn't who she was before the import.");
             checks.Add("PASS Shard round trip on Mac and Linux: personality, notes, memories, sys.md, nickname, replies, answer language, ElevenLabs voice, pitch, pace, robot, glitch, layers, volume, size, Mainframe colours and mods on or off carry to a second profile; a part the shard lacks is cleared, not merged; that profile's key files, brain, provider, voice service and Security stay; and who she was is backed up first as a shard");
 
+            KeepsTheirLists(checks, folder);
             WindowsShard(checks, folder);
             Refusals(checks, folder, shardFile, to, second);
+        }
+
+        // A shard whose never-watch list is empty goes onto a Mac profile that never watches two apps and times its own
+        // Doomscroll sites: both lists keep what the Mac had, and going back to the backup brings sys.md back byte for byte.
+        private static void KeepsTheirLists(List<string> checks, string folder)
+        {
+            string giver = Path.Combine(folder, "lists-giver"), mac = Path.Combine(folder, "lists-mac");
+            string giverSys = Path.Combine(Path.Combine(giver, PersonalSettings.FolderName), PersonalSettings.SysName), macSys = Path.Combine(Path.Combine(mac, PersonalSettings.FolderName), PersonalSettings.SysName);
+            Directory.CreateDirectory(Path.GetDirectoryName(giverSys));
+            Directory.CreateDirectory(Path.GetDirectoryName(macSys));
+            File.WriteAllText(Path.Combine(giver, "personality.md"), "You are Capri, from a PC that watches everything.\n");
+            File.WriteAllText(giverSys, "never watch: \nask about me: 0\n");
+            string empty = Path.Combine(folder, "lists-empty" + Shard.Extension);
+            Shard.Export(new ShardPlace { Folder = giver, NotesFile = Path.Combine(giver, "me.md"), Settings = new Settings() }, empty, "9.9.9");
+            byte[] macWas = Encoding.UTF8.GetBytes("never watch: 1password, Signal\r\ndoomscroll sites: reddit\r\nask about me: 1\r\n");
+            File.WriteAllBytes(macSys, macWas);
+            ShardPlace place = new ShardPlace { Folder = mac, NotesFile = Path.Combine(mac, "me.md"), Settings = new Settings(), WearMods = Wearing(mac, mods => { }) };
+            Shard.Result done = Shard.Import(empty, place, "9.9.9", new DateTime(2026, 11, 29, 6, 0, 0));
+            Dictionary<string, string> now = PersonalSettings.Parse(Read(macSys));
+            string never, doom, ask;
+            now.TryGetValue(PersonalSettings.NeverWatchKey, out never);
+            now.TryGetValue(Doomscroll.ListKey, out doom);
+            now.TryGetValue(PersonalSettings.AskKey, out ask);
+            if (never == null || never.IndexOf("1password", StringComparison.Ordinal) < 0 || never.IndexOf("Signal", StringComparison.Ordinal) < 0 || doom == null || doom.IndexOf("reddit", StringComparison.Ordinal) < 0 || ask != "0")
+                throw new Exception("A shard with an empty never-watch list emptied the Mac's lists, or didn't bring its own ask-about-me: " + Read(macSys));
+            if (Shard.ImportSays(done).IndexOf(Shard.BackupIsLocal, StringComparison.Ordinal) < 0) throw new Exception("Her result doesn't say the backup is for this PC only.");
+            Shard.Import(done.Backup, new ShardPlace { Folder = mac, NotesFile = Path.Combine(mac, "me.md"), Settings = new Settings(), WearMods = Wearing(mac, mods => { }) }, "9.9.9", new DateTime(2026, 11, 29, 6, 1, 0));
+            byte[] back = File.ReadAllBytes(macSys);
+            bool same = back.Length == macWas.Length;
+            for (int i = 0; same && i < back.Length; i++) same = back[i] == macWas[i];
+            if (!same) throw new Exception("Going back didn't bring the Mac's sys.md back byte for byte: " + Read(macSys));
+            checks.Add("PASS Shard keeps this PC's lists on Mac and Linux: a shard with an empty never-watch list keeps the apps the Mac never watches and its Doomscroll sites while its ask-about-me comes across, the result says the backup is for this PC only, and going back brings sys.md back byte for byte");
         }
 
         // A shard as Windows makes one: its settings.json is the one Windows' exporter wrote for its own smoke profile, with the
