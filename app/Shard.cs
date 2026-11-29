@@ -265,11 +265,17 @@ namespace CapriDesktop
         internal static readonly string[] ModKinds = { Mods.Extension, Mods.SkinExtension, Mods.CompanionExtension };
         private static readonly Regex ModName = new Regex(@"^mods/([a-z0-9][a-z0-9-]{0,47})(\.capri-mod|\.capri-skin|\.capri-companion)$");
         private const long LargestText = 8L * 1024 * 1024;
-        // A backup keeps her texts whatever their size, so reading takes more than a shard for sharing ever holds.
-        private const long LargestReadText = 64L * 1024 * 1024;
         private const long LargestMod = 100L * 1024 * 1024;
         private const long LargestShard = 512L * 1024 * 1024;
         private const int MostEntries = 200;
+        // Her own backups hold this PC's words and mods whatever their size and however many, so a shard from her shards
+        // folder gets roomier limits. They still stop somewhere, in case something else was dropped in there under her name.
+        private const long LargestBackupText = 64L * 1024 * 1024;
+        private const long LargestBackupMod = int.MaxValue;
+        private const long LargestBackup = 16L * 1024 * 1024 * 1024;
+        private const int MostBackupEntries = 20000;
+        // Left free on the disk when a backup is unpacked, so opening one never fills it.
+        private const long Headroom = 256L * 1024 * 1024;
 
         // Key shapes worth catching even when she never saved them, like one pasted into a chat she remembered.
         private static readonly Regex KeyShaped = new Regex(
@@ -444,17 +450,22 @@ namespace CapriDesktop
 
         // Reads a shard and checks every part of it, without changing anything of hers. Mod files go into staging, which the
         // caller deletes when it's done. Anything off about the file refuses the whole shard, with the reason.
-        internal static ShardContents Open(string file, string staging)
+        internal static ShardContents Open(string file, string staging) { return Open(file, staging, null); }
+
+        // The same, knowing her shards folder, so one of her own before-import backups there opens with a backup's limits.
+        internal static ShardContents Open(string file, string staging, string backups)
         {
             ShardContents read = new ShardContents { Staging = staging };
             FileInfo info = new FileInfo(file);
             if (!info.Exists) throw new ShardException("That file isn't there any more.");
-            if (info.Length > LargestShard) throw new ShardException("That file is too big to be a shard.");
+            bool own = IsBackup(file, backups);
+            long room = own ? Math.Min(LargestBackup, RoomAt(staging) - Headroom) : LargestShard;
+            if (!own && info.Length > LargestShard) throw new ShardException("That file is too big to be a shard.");
             try
             {
                 using (ZipArchive zip = ZipFile.OpenRead(file))
                 {
-                    if (zip.Entries.Count > MostEntries) throw new ShardException("It has more files in it than a shard can.");
+                    if (zip.Entries.Count > (own ? MostBackupEntries : MostEntries)) throw new ShardException("It has more files in it than a shard can (" + zip.Entries.Count.ToString(CultureInfo.InvariantCulture) + ").");
                     ZipArchiveEntry head = zip.GetEntry(ManifestName);
                     if (head == null) throw new ShardException("It isn't a Capri shard.");
                     read.Manifest = FromJson<ShardManifest>(Bytes(head, 64 * 1024), "shard.json");
@@ -469,13 +480,14 @@ namespace CapriDesktop
                         string name = entry.FullName;
                         if (!seen.Add(name)) throw new ShardException("It has " + name + " in it twice.");
                         total += entry.Length;
-                        if (total > LargestShard) throw new ShardException("It unpacks too big for a shard.");
+                        if (total > room)
+                            throw new ShardException(own ? "There isn't room on this PC to open it. It ran out at " + Called(name) + "." : "It unpacks too big for a shard, from " + Called(name) + " on.");
                         if (name == ManifestName) continue;
                         if (name == SettingsName) { read.Settings = FromJson<ShardSettings>(Bytes(entry, 64 * 1024), "settings.json"); continue; }
                         if (name == ModsOnName) { onList = Encoding.UTF8.GetString(Bytes(entry, 64 * 1024)); continue; }
                         if (Array.IndexOf(TextNames, name) >= 0)
                         {
-                            byte[] text = Bytes(entry, LargestReadText);
+                            byte[] text = Bytes(entry, own ? LargestBackupText : LargestText);
                             read.Raw[name] = text;
                             read.Texts[name] = Encoding.UTF8.GetString(text);
                             continue;
@@ -484,7 +496,7 @@ namespace CapriDesktop
                         if (!mod.Success) throw new ShardException("It has a file Capri doesn't take in a shard: " + name + ".");
                         Directory.CreateDirectory(staging);
                         string kept = Path.Combine(staging, mod.Groups[1].Value + mod.Groups[2].Value);
-                        File.WriteAllBytes(kept, Bytes(entry, LargestMod));
+                        Save(entry, kept, own ? LargestBackupMod : LargestMod);
                         read.Mods.Add(new ShardMod { File = kept, Id = mod.Groups[1].Value });
                     }
                     if (read.Settings == null) throw new ShardException("It's missing settings.json, so it may be damaged.");
@@ -494,6 +506,70 @@ namespace CapriDesktop
             }
             catch (InvalidDataException) { throw new ShardException("It's damaged or isn't a Capri shard."); }
             return read;
+        }
+
+        // One of her own before-import backups: named the way she names them, straight in her shards folder.
+        internal static bool IsBackup(string file, string backups)
+        {
+            if (string.IsNullOrEmpty(file) || string.IsNullOrEmpty(backups) || !BackupName.IsMatch(Path.GetFileName(file))) return false;
+            try
+            {
+                char[] ends = { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
+                string from = Path.GetDirectoryName(Path.GetFullPath(file)), folder = Path.GetFullPath(backups);
+                return from != null && string.Equals(from.TrimEnd(ends), folder.TrimEnd(ends), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (ArgumentException) { return false; }
+            catch (NotSupportedException) { return false; }
+            catch (PathTooLongException) { return false; }
+        }
+
+        // Free space on the disk a folder is on, or the most a backup can unpack to when that can't be told.
+        private static long RoomAt(string folder)
+        {
+            try
+            {
+                string full = Path.GetFullPath(folder);
+                DriveInfo best = null;
+                foreach (DriveInfo drive in DriveInfo.GetDrives())
+                {
+                    string root = drive.RootDirectory.FullName;
+                    bool under = full.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                        && (full.Length == root.Length || root.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal) || full[root.Length] == Path.DirectorySeparatorChar);
+                    if (under && (best == null || root.Length > best.RootDirectory.FullName.Length)) best = drive;
+                }
+                if (best != null && best.IsReady) return best.AvailableFreeSpace;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (ArgumentException) { }
+            return LargestBackup + Headroom;
+        }
+
+        // What an entry is, for saying which one stopped a shard: a mod by its id, anything else by its name.
+        private static string Called(string name)
+        {
+            Match mod = ModName.Match(name ?? "");
+            return mod.Success ? "the mod " + mod.Groups[1].Value : name;
+        }
+
+        // A mod straight from the shard into staging, refusing one that holds more than it says or more than a mod should.
+        private static void Save(ZipArchiveEntry entry, string target, long most)
+        {
+            string too = Called(entry.FullName) + " is too big for a shard.";
+            if (entry.Length > most) throw new ShardException(char.ToUpperInvariant(too[0]) + too.Substring(1));
+            using (Stream from = entry.Open())
+            using (FileStream into = File.Create(target))
+            {
+                byte[] buffer = new byte[81920];
+                long written = 0;
+                int got;
+                while ((got = from.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    written += got;
+                    if (written > most) throw new ShardException(char.ToUpperInvariant(too[0]) + too.Substring(1));
+                    into.Write(buffer, 0, got);
+                }
+            }
         }
 
         // An entry's bytes, refusing one that holds more than it says or more than its kind should.
@@ -551,7 +627,10 @@ namespace CapriDesktop
             if (File.Exists(path)) File.Replace(writing, path, null); else File.Move(writing, path);
         }
 
-        internal const string Ask = "Put this shard on her?\n\nHer personality, memories, check-in lines, voice, looks, skins and companions are replaced with the shard's, and so is whether she asks about you. The apps she never watches and the sites Doomscroll guard keeps time on stay as this PC has them, with the shard's added. Who she is now is saved first in her shards folder, so you can go back. Your keys and the rest of her settings stay as they are.";
+        internal const string Ask = "Put this shard on her?\n\nHer personality, memories, check-in lines, voice, looks, skins and companions are replaced with the shard's, and so is whether she asks about you. The apps she never watches and the sites Doomscroll guard keeps time on stay as this PC has them, with the shard's added. Who she is now is saved first in her shards folder, so you can go back. " + ListsStay + " Your keys and the rest of her settings stay as they are.";
+
+        // Going back never takes an app off her never-watch list, since that would quietly let her watch it again.
+        internal const string ListsStay = "Going back keeps anything a shard added to your never-watch and Doomscroll lists; take them off in sys.md in her personalSettings folder if you don't want them.";
 
         internal static string ExportSays(string file, List<string> skipped)
         {
@@ -585,7 +664,7 @@ namespace CapriDesktop
             string staging = Path.Combine(backups, "opening-" + Guid.NewGuid().ToString("N"));
             try
             {
-                ShardContents shard = Open(file, staging);
+                ShardContents shard = Open(file, staging, backups);
                 string stamp = BackupLead + now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture);
                 Result done = new Result { Backup = Path.Combine(backups, stamp + Extension) };
                 // A second import in the same second would write its backup over the first one, which can be the only copy of who
@@ -594,7 +673,7 @@ namespace CapriDesktop
                 HashSet<string> backedUp = Backup(place, done.Backup, capri);
                 // The backup is the only way back, so it has to open again as a shard before anything of hers changes.
                 string checking = Path.Combine(backups, "checking-" + Guid.NewGuid().ToString("N"));
-                try { Open(done.Backup, checking); }
+                try { Open(done.Backup, checking, backups); }
                 catch (ShardException error)
                 {
                     Gone(done.Backup);
@@ -715,6 +794,15 @@ namespace CapriDesktop
             {
                 // A mod that stayed comes back in her own backup just as it is; trying it again would only fail the same way.
                 if (staying.Exists(kept => Same(kept.Path, mod.File))) continue;
+                // A different mod of the same kind and id would go in over the one that stayed, and that one can't be put back.
+                string kind = Path.GetExtension(mod.File), inside = IdInside(mod.File);
+                Mod clash = staying.Find(kept => string.Equals(Path.GetExtension(kept.Path), kind, StringComparison.OrdinalIgnoreCase)
+                    && (kept.File.Id == mod.Id || kept.File.Id == inside));
+                if (clash != null)
+                {
+                    problems.Add("The shard's " + mod.Id + " didn't go in, because it would have replaced " + clash.File.Name + ", which stayed on this PC.");
+                    continue;
+                }
                 try
                 {
                     // The id inside the mod is the one its on or off goes by, whatever the file in the shard was called.
@@ -779,6 +867,32 @@ namespace CapriDesktop
                 catch (IOException error) { Brain.Log("mods", -1, error.Message); }
                 catch (UnauthorizedAccessException error) { Brain.Log("mods", -1, error.Message); }
             }
+        }
+
+        // The id a travelling mod goes in under, read from it the way its import reads it, or null when it can't be read. A
+        // mod that can't be read here is turned down by its import anyway.
+        private static string IdInside(string file)
+        {
+            try
+            {
+                string kind = Path.GetExtension(file);
+                if (string.Equals(kind, Extension, StringComparison.OrdinalIgnoreCase))
+                    return new FileInfo(file).Length > Largest ? null : Read(File.ReadAllText(file)).Id;
+                bool skin = string.Equals(kind, SkinExtension, StringComparison.OrdinalIgnoreCase);
+                if (!skin && !IsCompanionFile(file)) return null;
+                using (ZipArchive zip = ZipFile.OpenRead(file))
+                {
+                    ZipArchiveEntry details = zip.GetEntry(skin ? SkinDetails : CompanionDetails);
+                    if (details == null || details.Length > Largest) return null;
+                    string text;
+                    using (StreamReader reading = new StreamReader(details.Open(), Encoding.UTF8)) text = reading.ReadToEnd();
+                    return skin ? ReadSkin(text).Id : ReadCompanion(text).Id;
+                }
+            }
+            catch (ModException) { return null; }
+            catch (InvalidDataException) { return null; }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
         }
 
         private static bool Same(string one, string other)
@@ -887,7 +1001,7 @@ namespace CapriDesktop
             exportShardKey.AccessibleName = "Export shard: save her personality, memories, voice and looks as one file, without your keys";
             importShardKey = Make("Import shard", 196, y + 24, 160, 22, delegate { ImportShard(); });
             importShardKey.AccessibleName = "Import shard: put a saved shard on her, after saving who she is now";
-            Label hint = Caption("Carry her to another PC, or keep a copy.\nYour keys never go in a shard.", 28, y + 54, Look.Mono(8.5f, FontStyle.Regular, GraphicsUnit.Point), Faint);
+            Label hint = Caption("Carry her to another PC, or keep a copy.\nExports leave your keys out; backups don't.", 28, y + 54, Look.Mono(8.5f, FontStyle.Regular, GraphicsUnit.Point), Faint);
             hint.AutoSize = false;
             hint.Bounds = new Rectangle(28, y + 54, 328, 36);
         }

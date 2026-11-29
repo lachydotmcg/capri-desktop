@@ -22,7 +22,7 @@ namespace CapriDesktop
             AutomationProperties.SetName(export, "Export shard: save her personality, memories, voice and looks as one file, without your keys");
             var import = Key("Import shard", 196, y + 27, 160, 22, ImportShard);
             AutomationProperties.SetName(import, "Import shard: put a saved shard on her, after saving who she is now");
-            Caption("Carry her to another PC or keep a copy. Keys never go in.", 28, y + 57, 328, 18, MainframeTheme.Faint, 34.0 / 3).Ellipsis = true;
+            Caption("Exports leave your keys out; backups don't.", 28, y + 57, 328, 18, MainframeTheme.Faint, 34.0 / 3).Ellipsis = true;
         }
 
         private async void ExportShard()
