@@ -421,6 +421,12 @@ namespace CapriDesktop
                 set { if (image != value) { image = value; Cursor = value != null ? Look.Hand : Cursors.Default; Invalidate(); } }
             }
 
+            private bool over;
+
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); over = true; Invalidate(); }
+
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); over = false; Invalidate(); }
+
             protected override void OnPaint(PaintEventArgs e)
             {
                 Graphics graphics = e.Graphics;
@@ -432,21 +438,41 @@ namespace CapriDesktop
                     graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     graphics.DrawImage(image, (Width - wide) / 2, (Height - tall) / 2, wide, tall);
+                    // A magnifying glass in the corner says the picture opens bigger; hovering it says so in words.
+                    float s = ScaleOf(this), size = 20 * s, x = Width - size - 5 * s, y = Height - size - 5 * s;
+                    if (over)
+                    {
+                        float bar = 22 * s;
+                        using (Brush shade = new SolidBrush(Color.FromArgb(200, 10, 5, 10))) graphics.FillRectangle(shade, 0, Height - bar, Width, bar);
+                        TextRenderer.DrawText(graphics, Lingo.Of("CLICK TO ENLARGE"), Font, new Rectangle(0, (int)(Height - bar), Width, (int)bar), Cyan, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                    }
+                    else
+                    {
+                        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                        using (Brush plate = new SolidBrush(Color.FromArgb(190, 10, 5, 10))) graphics.FillEllipse(plate, x, y, size, size);
+                        using (Pen pen = new Pen(Cyan, 1.6f * s))
+                        {
+                            graphics.DrawEllipse(pen, x + 4.5f * s, y + 4.5f * s, 8 * s, 8 * s);
+                            graphics.DrawLine(pen, x + 11.5f * s, y + 11.5f * s, x + 15.5f * s, y + 15.5f * s);
+                        }
+                    }
                 }
                 else TextRenderer.DrawText(graphics, Lingo.Of("NO PREVIEW"), Font, ClientRectangle, Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                using (Pen rim = new Pen(WellEdge)) graphics.DrawRectangle(rim, 0, 0, Width - 1, Height - 1);
+                using (Pen rim = new Pen(over && image != null ? Cyan : WellEdge)) graphics.DrawRectangle(rim, 0, 0, Width - 1, Height - 1);
             }
         }
 
-        // A mod's picture shown big over the whole screen, so it's easy to see. It borrows the card's picture, which the
-        // mods window keeps and disposes.
+        // A mod's picture in a pop-up three times the size of its card's, centred over the mods window. It borrows the card's
+        // picture, which the mods window keeps and disposes. A click anywhere closes it.
         private sealed class PictureSheet : Form
         {
             private readonly Image picture;
             private readonly string title;
             private readonly float zoom;
+            private Rectangle shown;
+            private readonly float line;
 
-            internal PictureSheet(Image picture, string title, Rectangle area, float zoom)
+            internal PictureSheet(Image picture, string title, Size card, Rectangle over, float zoom, float unit)
             {
                 this.picture = picture;
                 this.title = title;
@@ -457,25 +483,31 @@ namespace CapriDesktop
                 ShowInTaskbar = false;
                 KeyPreview = true;
                 DoubleBuffered = true;
-                BackColor = Color.FromArgb(10, 5, 10);
-                Bounds = area;
+                BackColor = Ground;
                 Cursor = Look.Hand;
                 AccessibleName = title + " picture";
+                Rectangle screen = Screen.FromRectangle(over).WorkingArea;
+                int pad = (int)(14 * unit), top = (int)(42 * unit), foot = (int)(34 * unit);
+                line = Math.Max(1f, 2 * unit);
+                float room = Math.Min(Math.Min(card.Width * 3f, screen.Width * 0.92f - 2 * pad) / picture.Width, Math.Min(card.Height * 3f, screen.Height * 0.92f - top - foot) / picture.Height);
+                int wide = Math.Max(1, (int)(picture.Width * room)), tall = Math.Max(1, (int)(picture.Height * room));
+                shown = new Rectangle(pad, top, wide, tall);
+                Size size = new Size(wide + 2 * pad, tall + top + foot);
+                int x = over.Left + (over.Width - size.Width) / 2, y = over.Top + (over.Height - size.Height) / 2;
+                Bounds = new Rectangle(Math.Max(screen.Left, Math.Min(screen.Right - size.Width, x)), Math.Max(screen.Top, Math.Min(screen.Bottom - size.Height, y)), size.Width, size.Height);
             }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 Graphics graphics = e.Graphics;
-                float room = Math.Min(Width * 0.88f / picture.Width, (Height - 120 * zoom) / picture.Height);
-                float wide = picture.Width * room, tall = picture.Height * room, x = (Width - wide) / 2, y = (Height - tall) / 2;
                 graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                graphics.DrawImage(picture, x, y, wide, tall);
-                using (Pen rim = new Pen(Rose, Math.Max(1f, 2 * zoom))) graphics.DrawRectangle(rim, x - 1, y - 1, wide + 1, tall + 1);
-                using (Font big = Display(15f * zoom))
-                    TextRenderer.DrawText(graphics, title, big, new Rectangle((int)x, (int)(y - 40 * zoom), (int)wide, (int)(34 * zoom)), White, TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                using (Font small = Look.Mono(9f * zoom, FontStyle.Regular, GraphicsUnit.Point))
-                    TextRenderer.DrawText(graphics, Lingo.Of("Click anywhere or press Esc to close"), small, new Rectangle(0, (int)(y + tall + 12 * zoom), Width, (int)(24 * zoom)), Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                graphics.DrawImage(picture, shown);
+                using (Pen rim = new Pen(Rose, line)) graphics.DrawRectangle(rim, line / 2, line / 2, Width - line, Height - line);
+                using (Font big = Display(13f * zoom))
+                    TextRenderer.DrawText(graphics, title, big, new Rectangle(shown.Left, 0, shown.Width, shown.Top - (int)(line * 3)), White, TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                using (Font small = Look.Mono(8.5f * zoom, FontStyle.Regular, GraphicsUnit.Point))
+                    TextRenderer.DrawText(graphics, Lingo.Of("Click anywhere to close"), small, new Rectangle(0, shown.Bottom, Width, Height - shown.Bottom), Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
 
             protected override void OnMouseClick(MouseEventArgs e) { base.OnMouseClick(e); Close(); }
@@ -694,7 +726,7 @@ namespace CapriDesktop
                 ModListing listing = At(card);
                 Image picture = previews[card].Image;
                 if (listing == null || picture == null) return;
-                PictureSheet big = new PictureSheet(picture, listing.Title + (listing.Author.Length > 0 ? "  by " + listing.Author : ""), Screen.FromControl(this).Bounds, Zoom);
+                PictureSheet big = new PictureSheet(picture, listing.Title + (listing.Author.Length > 0 ? "  by " + listing.Author : ""), previews[card].Size, Bounds, Zoom, ScaleOf(this));
                 big.Show(this);
             }
 
