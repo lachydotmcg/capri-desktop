@@ -16957,13 +16957,20 @@ namespace CapriDesktop
                 }
             }
             HolocallTurn pose = new HolocallTurn(HolocallStamp);
-            if (think == null && fileMessage) think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
+            // Whether her brain works this one out. Her hands' quick moves, the news, the slow line and the rest above don't.
+            bool toBrain = plain || think != null && think == firstThink && planned.Key == null;
+            if (think == null && fileMessage) { toBrain = true; think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); }; }
             if (think == null && brain.Model == null && News.Matching(input) != null) think = delegate { return News.Facts; };
             if (think == null)
             {
                 if (brain.Model == null) { Answer(ticket, Brain.Offline, TalkState.Dormant); FindBrain(); mainframe.Restore(); return; }
+                toBrain = true;
                 think = delegate(string question) { return brain.Ask(question, followAllowed, out followLine, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
             }
+            // The scan's one question is used up only by a turn that really takes its tags to her brain. Anything that
+            // answered or turned back earlier leaves it for the next question.
+            if (!toBrain) scanNote = null;
+            else if (scanNote != null) scanSpent = true;
             if (switches == 0 && prompt == "> you: ") EmoteOnMention(input, spoken || callInput);
             reply = null;
             replyDone = -1;

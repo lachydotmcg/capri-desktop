@@ -163,10 +163,13 @@ namespace CapriDesktop
                 if (!mainframe.ScannerShown.StartsWith("on | Hold " + Scanner.KeyWords, StringComparison.Ordinal)) throw new Exception("Her Scanner switch doesn't show it on: " + mainframe.ScannerShown);
                 string switchName = mainframe.ScannerSwitchName;
                 SelfKnow.Topic scannerTopic = SelfKnow.Setting("Mainframe.cs", "Scanner");
-                if (switchName.Contains("stays on this PC") || !switchName.Contains("The tags are made on this PC. When you ask her a question about them, the tag text goes to her brain for that answer")
-                    || scannerTopic == null || scannerTopic.Facts.Contains("Nothing leaves this PC") || !scannerTopic.Facts.Contains("go to her brain for that one answer") || !scannerTopic.Facts.Contains("nothing else she says gets them"))
+                const string leaves = "The tags are made on this PC. The first question you ask her while they're up, or in the 30 seconds after, takes the tag text and the window's text to her brain for that answer, a cloud brain too";
+                if (switchName.Contains("stays on this PC") || switchName.Contains("a question about them") || !switchName.EndsWith(" seconds without a Scanner key clears them. " + leaves, StringComparison.Ordinal) || Scanner.Leaves != leaves
+                    || scannerTopic == null || scannerTopic.Facts.Contains("Nothing leaves this PC") || scannerTopic.Facts.Contains("a question about them")
+                    || !scannerTopic.Facts.Contains("The tags are made on this PC. The first question you ask her while they're up, or in the 30 seconds after, that she can't answer from the tags herself takes the tag text and the window's text to her brain for that one answer, whatever it's about and typed from your phone in Capri Remote too")
+                    || !scannerTopic.Facts.Contains("nothing else she says gets them") || !scannerTopic.Facts.Contains("typing a question in her box keeps them up"))
                     throw new Exception("Her Scanner doesn't say plainly what goes to her brain: " + switchName + " / " + (scannerTopic == null ? "no topic" : scannerTopic.Facts));
-                checks.Add("PASS her Scanner switch and help say the tags are made on this PC and their text goes to her brain only for the answer to a question about them");
+                checks.Add("PASS her Scanner switch and help say the tags are made on this PC and the first question asked while they're up or in the " + (int)Scanner.Fresh + " s after takes their text to her brain for that answer, whatever it's about");
                 bool held = true;
                 ScanHeld = delegate { return held; };
                 ScanEsc = delegate { return false; };
@@ -243,6 +246,33 @@ namespace CapriDesktop
                 Pump(delegate { return false; }, 300);
                 if (!ScannerUp || !scanPinned) throw new Exception("A tap on her Scanner key didn't keep the tags up.");
                 if (ScannerAsk("translate this", out brainNote) != null || brainNote == null || !brainNote.Contains("Sends the message")) throw new Exception("A new scan didn't let one more question take its tags to her brain.");
+                if (scanSpent) throw new Exception("Asking about the tags used up the scan's question before her brain got it.");
+
+                // Turns her brain never sees leave that question alone: her No AI line, and a heart her hands answer for
+                // themselves (with Motion off here, that she won't do one).
+                int brainAsked;
+                lock (brainSaw) brainAsked = brainSaw.Count;
+                preferences.NoAi = true;
+                Hear("translate this");
+                Pump(delegate { return false; }, 200);
+                CloseTalk();
+                preferences.NoAi = false;
+                bool noAiSpent = scanSpent;
+                reply = null;
+                Hear("make a heart");
+                Pump(delegate { return reply != null; }, 5000);
+                string heartReply = reply;
+                CloseTalk();
+                if (emote != null) emote.Stop();
+                int brainAskedAfter;
+                lock (brainSaw) brainAskedAfter = brainSaw.Count;
+                if (noAiSpent || scanSpent || brainAskedAfter != brainAsked || heartReply == null) throw new Exception("A No AI turn or a quick move used up the scan's question: " + noAiSpent + " / " + scanSpent + " / asked " + (brainAskedAfter - brainAsked) + " / " + heartReply);
+                string afterHeart = ask("translate this");
+                string heartSaw;
+                lock (brainSaw) heartSaw = brainSaw.Count == brainAsked + 1 ? brainSaw[brainAsked] : "asked " + (brainSaw.Count - brainAsked) + " times";
+                if (afterHeart == null || !scanSpent || !heartSaw.Contains("\n1. Send, button: Sends the message (Alt+S)")) throw new Exception("The question for her brain after a No AI turn and a quick move didn't get the tags: " + heartSaw);
+                if (ScannerAsk("and again", out brainNote) != null || brainNote != null) throw new Exception("The scan's question was there again after her brain had it.");
+                checks.Add("PASS her No AI line and a quick move her hands make (a heart) leave the scan's one question alone, and the next question her brain answers still gets the tags");
                 ScanFront = delegate { return IntPtr.Zero; };
                 Pump(delegate { return !ScannerUp; }, 1000);
                 if (ScannerUp) throw new Exception("Switching windows left pinned tags up.");
@@ -365,6 +395,8 @@ namespace CapriDesktop
             Func<int, bool> keyDownWas = ScanKeyDown;
             Func<bool> mouseWas = ScanMouse;
             Func<int, int, string> typesWas = Scanner.Types;
+            Func<IntPtr, bool> zoomedWas = Scanner.Zoomed;
+            Func<IntPtr, Rectangle> edgesWas = Scanner.Edges;
             bool scannerWas = preferences.Scanner, motionWas = preferences.Motion;
             bool clicking = false;
             ScanMouse = delegate { return clicking; };
@@ -592,10 +624,54 @@ namespace CapriDesktop
                 if (ScanMarked != 0) throw new Exception("Tab did something after the tags timed out.");
                 checks.Add("PASS pinned Scanner tags clear after " + (int)Scanner.Idle + " s with no Scanner key used, say so and give every key back; a key used starts the wait again");
 
-                // Full screen: a tap doesn't pin them, so a game never loses its keys. Holding still shows them.
-                Rectangle windowed = form.Bounds;
-                form.Bounds = Screen.FromHandle(handle).Bounds;
+                // Typing a question in her box, however slowly, keeps them; the wait starts again once the box goes.
+                pin();
+                if (typer.Visible) typer.Hide();
+                OpenTyper();
+                ScanFront = delegate { return typer.Handle; };
+                scanUsed -= Scanner.Idle + 5;
+                typer.Draft = "what does";
+                Pump(delegate { return false; }, 300);
+                typer.Draft = "what does 3 do";
+                bool typingKept = ScannerUp && scanPinned && typer.Visible;
+                if (typer.Visible) typer.Hide();
+                typer.Draft = "";
+                ScanFront = delegate { return handle; };
+                Pump(delegate { return false; }, 200);
+                bool keptAfter = ScannerUp && scanPinned;
+                if (!typingKept || !keptAfter) throw new Exception("Typing in her box past " + (int)Scanner.Idle + " s cleared the tags: " + typingKept + " / " + keptAfter + " " + said());
+                scanUsed -= Scanner.Idle + 1;
+                Pump(delegate { return !ScannerUp; }, 1000);
+                if (ScannerUp) throw new Exception("The tags never timed out after her typing box closed.");
+                checks.Add("PASS typing a question in her box past " + (int)Scanner.Idle + " s keeps pinned Scanner tags up, and the wait starts again once the box closes");
+
+                // A maximised window on a monitor with no taskbar hangs its invisible borders past every edge, but it isn't
+                // full screen: a tap pins the tags over it as over any other window.
+                Rectangle monitor = Screen.FromHandle(handle).Bounds;
+                Scanner.Zoomed = delegate(IntPtr window) { return window == handle; };
+                Scanner.Edges = delegate(IntPtr window) { Rectangle over = monitor; over.Inflate(8, 8); return window == handle ? over : Arrange.Visible(window); };
+                bool zoomedCovers = Scanner.FullScreen(handle);
+                pin();
+                bool zoomedPinned = scanPinned;
+                ClearScan(false);
+                Scanner.Zoomed = zoomedWas;
+                Scanner.Edges = edgesWas;
+                if (zoomedCovers || !zoomedPinned) throw new Exception("A maximised window overhanging a monitor with no taskbar counted as full screen: " + zoomedCovers + " / pinned " + zoomedPinned);
+                form.WindowState = FormWindowState.Maximized;
                 Application.DoEvents();
+                bool maximised = Scanner.FullScreen(handle);
+                form.WindowState = FormWindowState.Normal;
+                Application.DoEvents();
+                if (maximised) throw new Exception("A really maximised window counted as full screen: " + Scanner.Where(handle) + " on " + monitor);
+                checks.Add("PASS a maximised window isn't full screen, even with its borders over the edges of a monitor with no taskbar, so a tap pins the tags over it");
+
+                // Full screen: a borderless window over its whole monitor, like a game. A tap doesn't pin them, so the game
+                // never loses its keys. Holding still shows them.
+                Rectangle windowed = form.Bounds;
+                form.FormBorderStyle = FormBorderStyle.None;
+                form.Bounds = monitor;
+                Application.DoEvents();
+                handle = form.Handle;
                 bool covers = Scanner.FullScreen(handle);
                 if (!covers) throw new Exception("A window over its whole monitor didn't count as full screen: " + Scanner.Where(handle) + " on " + Screen.FromHandle(handle).Bounds);
                 lock (heard) heard.Clear();
@@ -614,10 +690,12 @@ namespace CapriDesktop
                 Pump(delegate { return !scanning; }, 15000);
                 Pump(delegate { return false; }, 100);
                 if (scanPinned || ScannerUp || ScanKeysHeld != 0) throw new Exception("A tap pinned her tags over a full-screen window: " + ScanKeysHeld);
+                form.FormBorderStyle = FormBorderStyle.FixedSingle;
                 form.Bounds = windowed;
                 Application.DoEvents();
+                handle = form.Handle;
                 if (Scanner.FullScreen(handle)) throw new Exception("A normal window counted as full screen.");
-                checks.Add("PASS over a window that covers its whole monitor her Scanner tags show only while the key is held: a tap doesn't pin them and none of the steering keys are taken");
+                checks.Add("PASS over a borderless window that covers its whole monitor her Scanner tags show only while the key is held: a tap doesn't pin them and none of the steering keys are taken");
             }
             finally
             {
@@ -632,6 +710,10 @@ namespace CapriDesktop
                 ScanKeyDown = keyDownWas;
                 ScanMouse = mouseWas;
                 Scanner.Types = typesWas;
+                Scanner.Zoomed = zoomedWas;
+                Scanner.Edges = edgesWas;
+                if (typer.Visible) typer.Hide();
+                typer.Draft = "";
                 preferences.Scanner = scannerWas;
                 preferences.Motion = motionWas;
                 ScannerNote = null;

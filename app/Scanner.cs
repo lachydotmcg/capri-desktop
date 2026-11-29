@@ -99,11 +99,14 @@ namespace CapriDesktop
         internal const string Slow = "That window took too long to read.";
         internal static string Hint(string key) { return "Hold " + key + " and I tag what's in the\nwindow in front. Tap it to keep the tags up."; }
 
-        // What the switch tells a screen reader. Plain about what leaves the PC: only a question about the tags takes them along.
+        // What the switch tells a screen reader. Plain about what leaves the PC: the first question while the tags are up or
+        // fresh takes them along, whatever it asks.
         internal static string About(string key)
         {
-            return "Scanner. Off by default. Hold " + key + " and she tags the controls in the window in front with what they do, and a screen reader hears them. Tap it to keep the tags up, then Tab, the arrow keys or a tag's number picks one and Enter puts keyboard focus on it; Esc, a click or " + (int)Idle + " seconds without a Scanner key clears them. The tags are made on this PC. When you ask her a question about them, the tag text goes to her brain for that answer";
+            return "Scanner. Off by default. Hold " + key + " and she tags the controls in the window in front with what they do, and a screen reader hears them. Tap it to keep the tags up, then Tab, the arrow keys or a tag's number picks one and Enter puts keyboard focus on it; Esc, a click or " + (int)Idle + " seconds without a Scanner key clears them. " + Leaves;
         }
+
+        internal static readonly string Leaves = "The tags are made on this PC. The first question you ask her while they're up, or in the " + (int)Fresh + " seconds after, takes the tag text and the window's text to her brain for that answer, a cloud brain too";
 
         // A key she'd take from every app that types a letter on this keyboard, like AltGr + S typing ś on a Polish one.
         internal static string Clash(string key, string typed) { return key + " types " + typed + " on this keyboard.\nPick another Scanner key in KEYS."; }
@@ -137,10 +140,16 @@ namespace CapriDesktop
             return text.Trim().Length == 0 ? null : text;
         }
 
-        // A window that covers its whole monitor, like a game in full screen. Her desktop isn't one.
+        // A window that covers its whole monitor, like a game in full screen. Her desktop isn't one, and neither is a maximised
+        // window: on a monitor with no taskbar, or one that hides itself, its invisible borders hang past every edge. A
+        // borderless game isn't maximised, so it still counts. The smoke test swaps these two to play such a window.
+        internal static Func<IntPtr, bool> Zoomed = IsZoomed;
+        internal static Func<IntPtr, Rectangle> Edges = Arrange.Visible;
+
         internal static bool FullScreen(IntPtr window)
         {
-            Rectangle box = Where(window);
+            if (window == IntPtr.Zero || Zoomed(window)) return false;
+            Rectangle box = Edges(window);
             if (box.IsEmpty) return false;
             StringBuilder kind = new StringBuilder(32);
             GetClassName(window, kind, kind.Capacity);
@@ -149,6 +158,7 @@ namespace CapriDesktop
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int room);
+        [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
         internal const string Steer = "Tab or a number picks a tag, Enter puts focus on it, Esc clears.";
         internal const string PickFirst = "Tab to a tag first, or type its number.";
         // How long a 1 waits for a second digit when there are 10 or more tags.
@@ -1025,6 +1035,8 @@ namespace CapriDesktop
                 bool mouse = ScanMouse(), clicked = mouse && !scanMouseWas;
                 scanMouseWas = mouse;
                 if (clicked && (!hers || scan != null && front == scan.Window)) { ClearScan(true); return; }
+                // Typing a question in her box isn't sitting idle, however slow the typing. The wait starts once the box goes.
+                if (typer.Visible && front == typer.Handle) scanUsed = now;
                 if (now - scanUsed >= Scanner.Idle) { ClearScan(true); return; }
                 if (scan != null && scan.Window != IntPtr.Zero && !scanning)
                 {
@@ -1290,7 +1302,8 @@ namespace CapriDesktop
         }
 
         // A question asked while the tags are up, or just after: hers to answer from them when she can. Otherwise note gets
-        // the tags for her brain, for this one answer, and only the first question after a scan gets them.
+        // the tags for her brain, for this one answer. Only the first question her brain takes after a scan gets them, and
+        // Hear marks the scan spent once it hands that question to her brain, since plenty of turns never get that far.
         private string ScannerAsk(string input, out string note)
         {
             note = null;
@@ -1301,7 +1314,6 @@ namespace CapriDesktop
             if (answer != null || scanSpent) return answer;
             ScanTag pointed = Scanner.Pointed(scan, cursor);
             note = Scanner.Context(scan, pointed == null ? 0 : pointed.Number);
-            scanSpent = true;
             return null;
         }
     }
