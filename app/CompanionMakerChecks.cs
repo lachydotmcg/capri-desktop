@@ -596,6 +596,7 @@ namespace CapriDesktop
                 catch (ModException) { refused = true; }
                 if (!refused || CompanionPack.On) throw new Exception("A pack with a palette colour that isn't #RRGGBB was let in.");
 
+                Bitmap herFace = Takeover.Face;
                 mods.Import(wren, null);
                 if (CompanionPack.Name != "Wren" || CompanionPack.Palette == null) throw new Exception("Wren wasn't worn with their palette.");
                 string chip;
@@ -612,6 +613,7 @@ namespace CapriDesktop
                     throw new Exception("Her Discord card doesn't name Wren: " + wrenCard);
                 if (Takeover.Face == null || !Near(Middle(Takeover.Face), wrenFace) || callPanel.Face != Takeover.Face || callPill.Face != Takeover.Face)
                     throw new Exception("The open call panel or pill kept her face with Wren on.");
+                if (herFace == null || !Let(herFace)) throw new Exception("Her face wasn't let go once the takeover, call panel and pill all wore Wren's.");
                 if (!holo.KeepWorn() || !Near(Middle(holo.Shown(HoloPose.Speaking)), wrenFace) || holo.OpeningRemaining > 0)
                     throw new Exception("The open Holocall kept her art with Wren on.");
                 string wrenNames = CallNames(output, "wren");
@@ -629,7 +631,9 @@ namespace CapriDesktop
                 }
                 checks.Add("PASS companion leftovers: with Wren on, the HUD chip and box say WREN, the eye panel is in their palette (" + wrenEyes.ToString("P1") + " their skin, " + herLeft.ToString("P1") + " hers), her Discord card says \"Companion: Wren\" and \"Wren on Capri\", and the open call panel, pill, Holocall and Capri Camera show Wren's face at once, and the call tile, captions, Holocall label, subtitles and Type tooltip say Wren; a palette colour that isn't #RRGGBB is refused");
 
+                Bitmap wrenArt = Takeover.Face;
                 mods.Import(plain, null);
+                if (!Let(wrenArt)) throw new Exception("Wren's face wasn't let go when a pack with no face went on.");
                 using (HudPaint paint = new HudPaint(1))
                 {
                     chip = paint.ChipName();
@@ -646,7 +650,7 @@ namespace CapriDesktop
                 if (Math.Abs(plainOwn - herOwn) > 0.001 || plainWren > 0.002) throw new Exception("A pack with no palette didn't keep her eye colours: " + plainOwn.ToString("P1") + " her skin, " + herOwn.ToString("P1") + " before.");
                 if (Takeover.Face != null || callPanel.Face != null || callPill.Face != null || !holo.KeepWorn() || Near(Middle(holo.Shown(HoloPose.Speaking)), wrenFace))
                     throw new Exception("A pack with no face.png left Wren's face on the call windows or Holocall.");
-                checks.Add("PASS companion leftovers: a long name is cut to " + chip + " in the chip and to fit the call tile, captions and Holocall label, a pack with no palette keeps her eye colours, and one with no face.png clears the last one's from the call windows and Holocall");
+                checks.Add("PASS companion leftovers: a long name is cut to " + chip + " in the chip and to fit the call tile, captions and Holocall label, a pack with no palette keeps her eye colours, and one with no face.png clears the last one's from the call windows and Holocall; each face that comes off is let go once nothing shows it");
             }
             finally
             {
