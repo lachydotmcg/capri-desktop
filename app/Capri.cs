@@ -226,6 +226,7 @@ namespace CapriDesktop
             fresh.PushMods = old.PushMods; fresh.PushVk = old.PushVk;
             fresh.GameMods = old.GameMods; fresh.GameVk = old.GameVk; fresh.GameSpots = old.GameSpots;
             fresh.FrameMods = old.FrameMods; fresh.FrameVk = old.FrameVk;
+            fresh.ScanMods = old.ScanMods; fresh.ScanVk = old.ScanVk;
             // Her Remote phones stay paired, with Remote itself off.
             fresh.Remote = old.Remote == null ? null : new RemoteSettings { Host = old.Remote.Host, Sealed = old.Remote.Sealed };
             try { using (FileStream stream = File.Create(settings)) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, fresh); }
@@ -1316,6 +1317,8 @@ namespace CapriDesktop
             GameVk = 0x47;
             FrameMods = 3;
             FrameVk = 0x4D;
+            ScanMods = CapriDesktop.Scanner.ScanMods;
+            ScanVk = CapriDesktop.Scanner.ScanVk;
             WanderPace = 1;
             PopPace = 1;
             PerchFps = 30;
@@ -8933,6 +8936,7 @@ namespace CapriDesktop
             if (!Bindable(value.QuietMods, value.QuietVk)) { value.QuietMods = 3; value.QuietVk = 0x50; }
             if (!PushBindable(value.PushMods, value.PushVk)) { value.PushMods = 0; value.PushVk = 0; }
             if (!Bindable(value.GameMods, value.GameVk)) { value.GameMods = 3; value.GameVk = 0x47; }
+            if (!Bindable(value.ScanMods, value.ScanVk) || ByMouse(value.ScanVk) || ScanKeyId(value.ScanMods, value.ScanVk) >= 0) { value.ScanMods = Scanner.ScanMods; value.ScanVk = Scanner.ScanVk; }
             Unclash(value);
             UnclashFrame(value);
         }
@@ -8973,6 +8977,7 @@ namespace CapriDesktop
 
         internal string SetHotkey(int slot, int mods, int vk)
         {
+            if (slot == ScanSlot) return SetScanKey(mods, vk);
             string scanning = ScanKeyTaken(mods, vk);
             if (scanning != null) return scanning;
             if (slot == PushSlot) return SetPushKey(mods, vk);
@@ -16893,7 +16898,8 @@ namespace CapriDesktop
             if (herLine != null) { Answer(ticket, herLine, TalkState.Talking); return; }
             string liteLine = callReply == null && prompt == "> you: " ? LiteAnswer(input) : null;
             if (liteLine != null) { Answer(ticket, liteLine, TalkState.Talking); return; }
-            string scanLine = callReply == null && prompt == "> you: " ? ScannerAsk(input) : null;
+            string scanNote = null;
+            string scanLine = callReply == null && prompt == "> you: " ? ScannerAsk(input, out scanNote) : null;
             if (scanLine != null) { Answer(ticket, scanLine, TalkState.Talking); return; }
             // Their answer while she's getting to know them goes to me.md, with or without a brain. Anything else ends it and goes on.
             if (prompt == "> you: ") chattedAt = DateTime.UtcNow;
@@ -16951,13 +16957,20 @@ namespace CapriDesktop
                 }
             }
             HolocallTurn pose = new HolocallTurn(HolocallStamp);
-            if (think == null && fileMessage) think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
+            // Whether her brain works this one out. Her hands' quick moves, the news, the slow line and the rest above don't.
+            bool toBrain = plain || think != null && think == firstThink && planned.Key == null;
+            if (think == null && fileMessage) { toBrain = true; think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); }; }
             if (think == null && brain.Model == null && News.Matching(input) != null) think = delegate { return News.Facts; };
             if (think == null)
             {
                 if (brain.Model == null) { Answer(ticket, Brain.Offline, TalkState.Dormant); FindBrain(); mainframe.Restore(); return; }
+                toBrain = true;
                 think = delegate(string question) { return brain.Ask(question, followAllowed, out followLine, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
             }
+            // The scan's one question is used up only by a turn that really takes its tags to her brain. Anything that
+            // answered or turned back earlier leaves it for the next question.
+            if (!toBrain) scanNote = null;
+            else if (scanNote != null) scanSpent = true;
             if (switches == 0 && prompt == "> you: ") EmoteOnMention(input, spoken || callInput);
             reply = null;
             replyDone = -1;
@@ -16986,7 +16999,7 @@ namespace CapriDesktop
                 TalkState state = TalkState.Talking;
                 string problem = null;
                 bool stuck = false;
-                try { said = JoinSpeech(ticket, text, Computer.Mask(PhoneTurn(think, text, phoned))); }
+                try { said = JoinSpeech(ticket, text, Computer.Mask(ScanTurn(scanNote, delegate { return PhoneTurn(think, text, phoned); }))); }
                 catch (BrainException error) { said = error.Message == Brain.Offline ? Brain.Offline : error.Told ? error.Message : "My brain couldn't answer. The error is under Mainframe > BRAIN."; problem = error.Message; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
                 catch (Exception error) { if (plain && (error is OperationCanceledException || error is WebException && ((WebException)error).Status == WebExceptionStatus.RequestCanceled)) return; said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
                 if (string.IsNullOrWhiteSpace(said)) { said = Brain.Wordless; problem = said; state = TalkState.Dormant; }
@@ -16994,7 +17007,8 @@ namespace CapriDesktop
                 {
                     if (!IsDisposed) BeginInvoke((Action)delegate
                     {
-                        if (stuck && ticket == asking && Hops(remote, switches)) { Hear(text, shown, prompt, switches + 1, callInput, callHeard, typed: typed, photo: photo); return; }
+                        // The same question on the next model is still the one that gets the Scanner's tags.
+                        if (stuck && ticket == asking && Hops(remote, switches)) { if (scanNote != null) scanSpent = false; Hear(text, shown, prompt, switches + 1, callInput, callHeard, typed: typed, photo: photo); return; }
                         if (problem != null && ticket == asking) mainframe.ShowProblem(Brain.Brief(problem) ?? (problem.Length > 60 ? problem.Substring(0, 57) + "..." : problem));
                         else if (ticket == asking && remote != null && remote.Code && brain.Remote == remote) mainframe.ShowCloud(remote, cloudModels);
                         if (problem == Brain.LiteLine && ticket == asking) liteOffer = clock.Elapsed.TotalSeconds;
