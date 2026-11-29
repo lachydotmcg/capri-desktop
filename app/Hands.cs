@@ -1519,7 +1519,7 @@ namespace CapriDesktop
             { "animate", "Play one of your own animations on their screen: your idle, your glitch, your grin or a blink, or dance until they tell you to stop. Use it when they ask you to dance, stop dancing, do your glitch, grin, smile or blink, or play an animation by name." + SecretMovesNote,
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Which animation\",\"enum\":[\"idle\",\"glitch\",\"grin\",\"blink\",\"dance\",\"stop_dancing\"" + SecretMovesEnum + "]}},\"required\":[\"name\"]}", "dance and play her animations", "dance and play your animations" },
 #if !CROSS
-            { "send_gif", "Send one of the GIFs they saved for you to send. It plays in a card beside you on their PC screen for a few seconds. name picks one by its name; leave it out for a random one. Send one when they ask for a GIF, and now and then on your own when one fits the moment, like a joke, a reaction or celebrating with them. Only now and then, not every reply.",
+            { "send_gif", "Send one of the GIFs they saved for you to send. It plays in your speech bubble on their PC screen, right under what you say, for a few seconds. name picks one by its name; leave it out for a random one. Send one when they ask for a GIF, and now and then on your own when one fits the moment, like a joke, a reaction or celebrating with them. Only now and then, not every reply.",
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The GIF's name, one of the names they saved; leave it out for a random one\"}}}", "send one of the GIFs you saved for her", "send one of the GIFs they saved for you" },
 #endif
 #if CROSS

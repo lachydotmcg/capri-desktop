@@ -177,7 +177,7 @@ namespace CapriDesktop
             box.Hide();
             pill.Hide();
             typer.Hide();
-            gifCard.Stop();
+            DropGif();
             ribbons.Stop();
             HideCallWindows();
 

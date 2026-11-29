@@ -303,7 +303,7 @@ namespace CapriDesktop
                 };
                 Func<bool, string> wrong = delegate(bool through)
                 {
-                    foreach (Form form in new Form[] { this, pill, box, taskPanel, player, gifCard })
+                    foreach (Form form in new Form[] { this, pill, box, taskPanel, player })
                     {
                         if (!form.IsHandleCreated) continue;
                         int style = Native.GetWindowLong(form.Handle, -20);
