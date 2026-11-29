@@ -3166,7 +3166,7 @@ namespace CapriDesktop
             Speaker.Missing = delegate(string id) { Post(delegate { SpeakerGone(id); }); };
             CallApps.Choose(preferences.CallApp, preferences.CallAppName);
             Neon.Repaint(preferences.MainframeColours, typer);
-            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, gifCard }) form.HandleCreated += delegate { PassThrough(); };
+            foreach (Form form in new Form[] { this, pill, box, taskPanel, player }) form.HandleCreated += delegate { PassThrough(); };
             PassThrough();
             qwen.CpuOnly = preferences.HdCpu;
             bool careNew = !preferences.CareWritten;
@@ -3801,7 +3801,7 @@ namespace CapriDesktop
             int interval = FrameInterval(now);
             if (frames.Interval != interval) frames.Interval = interval;
             if (outro != null && now >= outroAt) { Action next = outro; outro = null; next(); }
-            if ((docked || hidden) && gifCard.Showing) gifCard.Stop();
+            if ((docked || hidden) && box.HasGif) DropGif();
             if (HoloShowing && !docked) { UpdateTalk(now); return; }
             if (docked) { DockTick(now); if (iconRampage != null) frames.Start(); return; }
             if (hidden) { if (iconRampage != null) ClearIcons(); frames.Stop(); return; }
@@ -3812,8 +3812,7 @@ namespace CapriDesktop
             if (!riding && !dragging && !walking && !falling && outro == null && clip != arrive && clip != leave) Face();
             if (!Steady(now)) RenderFrame();
             else UpdateTalk(now);
-            UpdateGif(now);
-            if (!exploring && !riding && !dragging && !walking && !falling && !Sulking && outro == null && !preferences.Motion && clip == idle && speech == null && talkState == TalkState.Off && iconRampage == null && !gifCard.Showing) frames.Stop();
+            if (!exploring && !riding && !dragging && !walking && !falling && !Sulking && outro == null && !preferences.Motion && clip == idle && speech == null && talkState == TalkState.Off && iconRampage == null && !box.HasGif) frames.Stop();
         }
 
         // Over a game her quiet body follows its art and her docked mouth follows speech. Otherwise she keeps 33 ms or her
@@ -3877,7 +3876,7 @@ namespace CapriDesktop
         private bool SittingStill { get { return seat != null && !riding && !dragging && !walking && !falling && outro == null; } }
 
         // Nothing else about her moves: no words, bubble, typing box or music notes. Her pill only redraws when it changes.
-        private bool Quiet(double now) { return speech == null && talkState == TalkState.Off && !box.Visible && !typer.Visible && !gifCard.Showing && !LiveNotes(now); }
+        private bool Quiet(double now) { return speech == null && talkState == TalkState.Off && !box.Visible && !typer.Visible && !box.HasGif && !LiveNotes(now); }
 
         private bool LiveNotes(double now)
         {
@@ -10941,7 +10940,7 @@ namespace CapriDesktop
         private void ApplyHidden(bool value)
         {
             if (quitting) return;
-            if (value) { StopExplore(); if (iconRampage != null) ClearIcons(); gifCard.Stop(); }
+            if (value) { StopExplore(); if (iconRampage != null) ClearIcons(); DropGif(); }
             if (docked && !value) { dockHid = true; gaming.Off(); }
             if (value) WakeRest(true);
             outro = null;
@@ -12786,10 +12785,10 @@ namespace CapriDesktop
         // Over a game that's hidden its cursor to aim they all do, her clip popup and call pill too, and none of them takes focus.
         private void PassThrough()
         {
-            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, gifCard, clipToast, callPill })
+            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, clipToast, callPill })
             {
                 if (form == null || form.IsDisposed) continue;
-                bool through = gameAim || form != clipToast && form != callPill && (lentOut || (preferences.Hologram && (form == this || form == pill || form == box || form == gifCard)) || (form == this ? riding : form != taskPanel && pointing));
+                bool through = gameAim || form != clipToast && form != callPill && (lentOut || (preferences.Hologram && (form == this || form == pill || form == box)) || (form == this ? riding : form != taskPanel && pointing));
                 if (form == box && box.Choosing && !gameAim) through = false;
                 Overlay overlay = form as Overlay;
                 if (overlay != null) overlay.ClickThrough = through;
@@ -17444,6 +17443,7 @@ namespace CapriDesktop
             remarkTicket = -1;
             box.Leaving = -1;
             if (box.Visible) box.Hide();
+            DropGif();
             speech = null;
             if (docked) DockQuiet();
             if (reminderUp && !preferences.OnTop && IsHandleCreated) Native.SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
@@ -17454,6 +17454,7 @@ namespace CapriDesktop
 
         private void UpdateTalk(double now)
         {
+            KeepGif(now);
             if (talkState == TalkState.Off) { talkRead.Clear(); if (box.Visible) box.Hide(); return; }
             int revealed = reply == null ? 0 : (int)((now - replyStart) * pace);
             if (reply != null && revealed >= reply.Length && replyDone < 0)
@@ -17463,7 +17464,7 @@ namespace CapriDesktop
             }
             bool comment = remarkTicket == asking;
             double hold = reply == null ? 0 : comment ? CommentHold(reply.Length, BubbleTime) : BubbleHold(reply.Length);
-            if (jealousOffer == null && !box.Choosing && replyDone >= 0 && hdSpeaking != asking && (!reminderUp || answerVoice != asking) && box.Leaving < 0 && (comment || (!box.Scrollable && !typer.Visible && !(local && !earsReady && asking == earsNotice))) && now > voiceUntil && !voice.Busy && !speaker.Busy && !chatTail.Enabled && now > replyDone + hold) box.Leaving = now;
+            if (jealousOffer == null && !box.Choosing && replyDone >= 0 && hdSpeaking != asking && (!reminderUp || answerVoice != asking) && box.Leaving < 0 && (comment || (!box.Scrollable && !typer.Visible && !(local && !earsReady && asking == earsNotice))) && now > voiceUntil && !voice.Busy && !speaker.Busy && !chatTail.Enabled && now > replyDone + hold && !box.GifHolding(now)) box.Leaving = now;
             if (box.Leaving >= 0 && now - box.Leaving > 0.25) { CloseTalk(false); return; }
             if (HoloShowing && !docked) ReadTalk(holoWindow, BubbleLine(now), revealed);
             if (HoloShowing || hidden && !docked && !ReminderShown(now)) { if (box.Visible) box.Hide(); return; }
@@ -17502,6 +17503,8 @@ namespace CapriDesktop
                 foreach (string ask in box.AskLines) line += " " + ask;
                 line += " Yes or no?";
             }
+            // A GIF under her words is read with them once it's playing, by its name.
+            if (window == box && !thinking && !box.GifBox.IsEmpty && box.GifName != null) line += " Sent a GIF: " + box.GifName + ".";
             talkRead.Show(window, line, thinking ? (object)"thinking" : replyStart);
         }
 
@@ -17509,13 +17512,13 @@ namespace CapriDesktop
         {
             if (docked)
             {
-                gifCard.Stop();
+                DropGif();
                 if (iconRampage != null || speech != null || talkState != TalkState.Off) frames.Start();
                 else frames.Stop();
                 return;
             }
             if (!preferences.Motion && !riding && seat == null && !falling && clip != glitch && clip != dangle && clip != wake && !Asleep) Play(idle);
-            if ((iconRampage != null || exploring || preferences.Motion || riding || seat != null || falling || Sulking || clip != idle || speech != null || talkState != TalkState.Off || gifCard.Showing) && !hidden) frames.Start(); else frames.Stop();
+            if ((iconRampage != null || exploring || preferences.Motion || riding || seat != null || falling || Sulking || clip != idle || speech != null || talkState != TalkState.Off || box.HasGif) && !hidden) frames.Start(); else frames.Stop();
             RenderFrame();
         }
 
@@ -18322,7 +18325,6 @@ namespace CapriDesktop
                 menu.Dispose();
                 pill.Dispose();
                 box.Dispose();
-                gifCard.Dispose();
                 FinishJobEdit(null);
                 jobEditor.Dispose();
                 typer.Dispose();

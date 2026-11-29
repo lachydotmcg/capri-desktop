@@ -21,7 +21,8 @@ namespace CapriDesktop
         internal const string Where = "Mainframe > Settings > HABITS > Her GIFs";
         internal const string Empty = "You haven't saved any GIFs for me yet. Add some in " + Where + ".";
         internal const string Again = "I just sent a GIF, so I'll hold off on another one for a bit.";
-        internal const string OnPhone = "My GIFs play in a card on your PC screen, so I can't send one to your phone.";
+        internal const string OnPhone = "My GIFs play in my speech bubble on your PC screen, so I can't send one to your phone.";
+        internal const string OnHolocall = "I'm on a Holocall right now, so there's no speech bubble for a GIF to show in.";
         internal const string Away = "I'm hidden right now, so there's nowhere for a GIF to show.";
         internal const string Docked = "I'm in Gaming Mode's HUD right now, so I won't cover your game with a GIF.";
         internal static string Folder;
@@ -371,180 +372,12 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class GifCard : Overlay
-    {
-        internal const double Least = 4, Longest = 12;
-        private const string Speaker = "CAPRI: ";
-        internal static readonly Size Room = new Size(240, 180);
-        internal event Action Dismissed;
-        private GifFrames gif;
-        private string called;
-        private double started = -1, until = -1;
-        private Bitmap back;
-        private float built;
-        private RectangleF panel;
-        private Rectangle gifBox;
-        private int shownFrame = -1;
-        private Point shownAt;
-        private float shownScale;
-
-        internal GifCard() : base("Capri's GIF") { Look.UsePointer(this); }
-
-        internal bool Showing { get { return gif != null; } }
-        internal string Called { get { return called; } }
-        internal double Started { get { return started; } }
-        internal double Until { get { return until; } }
-        internal int FrameShown { get { return shownFrame; } }
-        internal Rectangle GifBox { get { return gifBox; } }
-        internal RectangleF Panel { get { return panel; } }
-        internal GifFrames Frames { get { return gif; } }
-
-        internal void Play(GifFrames frames, string name, double now)
-        {
-            Stop();
-            gif = frames;
-            called = name ?? "";
-            started = now;
-            until = now + Math.Max(Least, Math.Min(Longest, 2 * frames.Loop / 1000.0));
-        }
-
-        internal void Stop()
-        {
-            if (Visible) Hide();
-            Forget();
-            if (gif != null) { gif.Dispose(); gif = null; }
-            if (back != null) { back.Dispose(); back = null; }
-            started = until = -1;
-            shownFrame = -1;
-        }
-
-        internal void Update(double now, float s, Rectangle body, Rectangle area, Rectangle[] avoid)
-        {
-            if (gif == null) return;
-            if (now >= until) { Stop(); return; }
-            if (back == null || built != s) Build(s);
-            int frame = gif.At(now - started);
-            Point at = Place(back.Size, body, area, avoid, s);
-            if (Visible && Image != null && frame == shownFrame && s == shownScale)
-            {
-                if (at != shownAt) { Present(Image, at); shownAt = at; }
-                return;
-            }
-            Bitmap image = Draw(frame);
-            try { Present(image, at); }
-            catch (Exception) { image.Dispose(); throw; }
-            shownFrame = frame;
-            shownAt = at;
-            shownScale = s;
-        }
-
-        internal static Point Place(Size size, Rectangle body, Rectangle area, Rectangle[] avoid, float s)
-        {
-            int gap = (int)Math.Round(8 * s);
-            int y = Math.Max(area.Top, Math.Min(area.Bottom - size.Height, body.Top + (body.Height - size.Height) / 2));
-            Point[] tries = { new Point(body.Right + gap, y), new Point(body.Left - gap - size.Width, y) };
-            foreach (Point at in tries)
-            {
-                Rectangle card = new Rectangle(at, size);
-                if (card.Left < area.Left || card.Right > area.Right) continue;
-                Rectangle blocking = Blocking(card, avoid);
-                if (blocking.IsEmpty) return at;
-                foreach (int top in new[] { blocking.Bottom + gap, blocking.Top - gap - size.Height })
-                {
-                    Rectangle moved = new Rectangle(at.X, top, size.Width, size.Height);
-                    if (moved.Top >= area.Top && moved.Bottom <= area.Bottom && Blocking(moved, avoid).IsEmpty) return moved.Location;
-                }
-            }
-            return new Point(Math.Max(area.Left, Math.Min(area.Right - size.Width, tries[0].X)), y);
-        }
-
-        private static Rectangle Blocking(Rectangle card, Rectangle[] avoid)
-        {
-            if (avoid != null) foreach (Rectangle one in avoid) if (!one.IsEmpty && one.IntersectsWith(card)) return one;
-            return Rectangle.Empty;
-        }
-
-        private void Build(float s)
-        {
-            if (back != null) back.Dispose();
-            back = null;
-            built = s;
-            string label = Speaker + called;
-            using (Font text = Look.Mono(14 * s, FontStyle.Regular, GraphicsUnit.Pixel, label))
-            using (Font bold = Look.Mono(14 * s, FontStyle.Bold, GraphicsUnit.Pixel, label))
-            {
-                float cw = Look.CharWidth(text), line = 19 * s, pad = 12 * s, margin = 6 * s, top = 10 * s;
-                Size shown = gif.Shown;
-                int columns = Math.Max(Speaker.Length + 4, (int)Math.Floor(Math.Max(shown.Width, 220 * s) / cw));
-                if (Look.Cells(label) > columns) label = Look.Cut(label, columns - 3) + "...";
-                float inner = Math.Max(shown.Width, Look.Cells(label) * cw);
-                panel = new RectangleF(margin, margin, pad * 2 + inner, top + line + 6 * s + shown.Height + pad);
-                gifBox = new Rectangle((int)Math.Round(panel.Left + pad + (inner - shown.Width) / 2), (int)Math.Round(panel.Top + top + line + 6 * s), shown.Width, shown.Height);
-                back = new Bitmap((int)Math.Ceiling(panel.Right + margin), (int)Math.Ceiling(panel.Bottom + margin), PixelFormat.Format32bppPArgb);
-                using (Graphics graphics = Graphics.FromImage(back))
-                using (GraphicsPath path = Look.Plate(panel, 10 * s, -1, panel.Top + panel.Height / 2, 0, true))
-                {
-                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                    using (Pen glow = new Pen(Color.FromArgb(46, Look.Cyan), 7 * s)) graphics.DrawPath(glow, path);
-                    using (Brush fill = new SolidBrush(Color.FromArgb(238, Look.Panel))) graphics.FillPath(fill, path);
-                    graphics.SetClip(path);
-                    using (Pen scan = new Pen(Color.FromArgb(9, 255, 255, 255), Math.Max(1, s)))
-                        for (float row = panel.Top; row < panel.Bottom; row += 3 * s) graphics.DrawLine(scan, panel.Left, row, panel.Right, row);
-                    graphics.ResetClip();
-                    using (Pen edge = new Pen(Look.Cyan, 2 * s)) graphics.DrawPath(edge, path);
-                    float x = panel.Left + pad, y = panel.Top + top;
-                    using (Brush red = new SolidBrush(Look.Red)) graphics.DrawString(Speaker.TrimEnd(), bold, red, x, y, StringFormat.GenericTypographic);
-                    using (Brush ink = new SolidBrush(Look.Neon)) Look.Draw(graphics, label.Substring(Speaker.Length), text, ink, x + Speaker.Length * cw, y);
-                }
-            }
-        }
-
-        private Bitmap Draw(int index)
-        {
-            Bitmap image = back.Clone(new Rectangle(Point.Empty, back.Size), PixelFormat.Format32bppPArgb);
-            try
-            {
-                Bitmap frame = gif.Frame(index);
-                using (Graphics graphics = Graphics.FromImage(image))
-                {
-                    bool same = frame.Width == gifBox.Width && frame.Height == gifBox.Height;
-                    graphics.InterpolationMode = same ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
-                    graphics.PixelOffsetMode = same ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
-                    graphics.DrawImage(frame, gifBox);
-                }
-                return image;
-            }
-            catch (Exception)
-            {
-                image.Dispose();
-                throw;
-            }
-        }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            base.OnMouseUp(e);
-            if (e.Button != MouseButtons.Left || gif == null) return;
-            Stop();
-            if (Dismissed != null) Dismissed();
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                if (gif != null) { gif.Dispose(); gif = null; }
-                if (back != null) { back.Dispose(); back = null; }
-            }
-            base.Dispose(disposing);
-        }
-    }
-
     internal sealed partial class Companion
     {
-        private readonly GifCard gifCard = new GifCard();
+        // A GIF waits this long for the line it was sent with, then it's let go.
+        internal const double GifWaits = 30;
+        private int gifTicket = -1;
+        private double gifSentAt = -1;
 
         private string GifTool(string name)
         {
@@ -557,13 +390,13 @@ namespace CapriDesktop
             Action look = delegate { blocked = GifBlocked(); s = TalkScale(); };
             if (InvokeRequired) Invoke(look); else look();
             if (blocked != null) return blocked;
-            GifFrames gif = GifFrames.Read(GifShelf.PathOf(picked) ?? "", new Size((int)(GifCard.Room.Width * s), (int)(GifCard.Room.Height * s)), s);
+            GifFrames gif = GifFrames.Read(GifShelf.PathOf(picked) ?? "", SpeechBox.GifRoom(s), s);
             if (gif == null) return "Couldn't play \"" + picked + "\": it didn't open as a GIF.";
             try { return InvokeRequired ? (string)Invoke(new Func<GifFrames, string, string>(ShowGif), gif, picked) : ShowGif(gif, picked); }
-            catch (Exception) { if (gifCard.Frames != gif) gif.Dispose(); throw; }
+            catch (Exception) { if (box.Gif != gif) gif.Dispose(); throw; }
         }
 
-        private string GifBlocked() { return hidden ? GifShelf.Away : docked ? GifShelf.Docked : null; }
+        private string GifBlocked() { return hidden ? GifShelf.Away : docked ? GifShelf.Docked : HoloShowing ? GifShelf.OnHolocall : null; }
 
         private static string PhoneTurn(Func<string, string> think, string text, bool phoned)
         {
@@ -573,33 +406,31 @@ namespace CapriDesktop
             finally { Hands.Phoned = was; }
         }
 
+        // The GIF goes in her bubble with the line she's working on, and plays once that line has typed out.
         private string ShowGif(GifFrames gif, string name)
         {
             string blocked = GifBlocked();
             if (blocked != null) { gif.Dispose(); return blocked; }
-            double now = clock.Elapsed.TotalSeconds;
-            gifCard.Play(gif, name, now);
-            UpdateGif(now);
-            if (!gifCard.Showing) return "Couldn't show \"" + name + "\" just now.";
+            box.ShowGif(gif, name);
+            gifTicket = asking;
+            gifSentAt = clock.Elapsed.TotalSeconds;
             GifShelf.Sent();
             frames.Start();
-            return "Sent \"" + name + "\". It's playing in a card beside me.";
+            return "Sent \"" + name + "\". It plays in my speech bubble, right under what I say.";
         }
 
-        private void UpdateGif(double now)
+        private void DropGif()
         {
-            if (!gifCard.Showing) return;
-            if (hidden || docked || !IsHandleCreated) { gifCard.Stop(); return; }
-            Rectangle body = BodyOnScreen(anchor, lying || seat != null || riding || onPanel ? PerchedBody : Body);
-            Rectangle area = Screen.FromPoint(new Point(body.Left + body.Width / 2, body.Top + body.Height / 2)).WorkingArea;
-            Rectangle[] avoid = { box.Visible ? box.Bounds : Rectangle.Empty, typer.Visible ? typer.Bounds : Rectangle.Empty };
-            try { gifCard.Update(now, TalkScale(), body, area, avoid); }
-            catch (Exception error)
-            {
-                gifCard.Stop();
-                if (testing) throw;
-                Program.Crashed(error);
-            }
+            box.DropGif();
+            gifTicket = -1;
+            gifSentAt = -1;
+        }
+
+        // A GIF belongs to the ask it was sent in. A new ask, a hidden or docked Capri, or a line that never came lets it go.
+        private void KeepGif(double now)
+        {
+            if (!box.HasGif) return;
+            if (gifTicket != asking || hidden || docked || HoloShowing || box.GifStarted < 0 && now - gifSentAt > GifWaits) DropGif();
         }
     }
 }

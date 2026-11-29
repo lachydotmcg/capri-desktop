@@ -3518,6 +3518,53 @@ namespace CapriDesktop
         private bool copied;
         private Action<bool> picked;
         private RectangleF yesButton, noButton;
+        // A GIF she sends rides in this bubble under her words. Room is kept for it from her first letter so the bubble
+        // doesn't jump, and it starts playing once the line has typed out.
+        internal const double GifLeast = 4, GifLongest = 12;
+        internal const int GifTallest = 180;
+        private GifFrames gif;
+        private string gifName, gifLine;
+        private double gifStarted = -1;
+        private int gifFrame, lastGifFrame = -1;
+        private GifFrames lastGif;
+        private bool lastGifUp;
+        private Rectangle gifBox, gifOnScreen;
+        internal bool HasGif { get { return gif != null; } }
+        internal GifFrames Gif { get { return gif; } }
+        internal string GifName { get { return gifName; } }
+        internal double GifStarted { get { return gifStarted; } }
+        internal int GifFrameShown { get { return gifBox.IsEmpty ? -1 : gifFrame; } }
+        // Where the GIF sits in the last picture drawn, and on screen; empty when it wasn't drawn.
+        internal Rectangle GifBox { get { return gifBox; } }
+        internal Rectangle GifOnScreen { get { return gifOnScreen; } }
+        // About two loops, never under GifLeast or over GifLongest seconds.
+        internal double GifStay { get { return gif == null ? 0 : Math.Max(GifLeast, Math.Min(GifLongest, 2 * gif.Loop / 1000.0)); } }
+        internal bool GifHolding(double now) { return gif != null && (gifStarted < 0 || now < gifStarted + GifStay); }
+
+        internal void ShowGif(GifFrames frames, string name)
+        {
+            DropGif();
+            gif = frames;
+            gifName = name ?? "";
+        }
+
+        internal void DropGif()
+        {
+            if (gif != null) gif.Dispose();
+            gif = null;
+            gifName = gifLine = null;
+            gifStarted = -1;
+            gifFrame = 0;
+            gifBox = gifOnScreen = Rectangle.Empty;
+            clean = false;
+        }
+
+        // The widest a GIF draws at scale s: her usual line of text.
+        internal static Size GifRoom(float s)
+        {
+            using (Font font = Look.Mono(14 * s, FontStyle.Regular)) return new Size((int)(Columns * Look.CharWidth(font)), (int)(GifTallest * s));
+        }
+
         internal bool Choosing { get { return picked != null; } }
         internal RectangleF YesButton { get { return yesButton; } }
         internal RectangleF NoButton { get { return noButton; } }
@@ -3615,7 +3662,13 @@ namespace CapriDesktop
             if (Leaving >= 0) glitch = (float)Math.Min(1, (now - Leaving) / 0.25 + 0.3);
             bool cursor = State == TalkState.Thinking || State == TalkState.Talking ? (State == TalkState.Talking || (int)(now * 2.5) % 2 == 0) : (int)(now * 2) % 2 == 0;
             int revealed = State == TalkState.Thinking || Reply == null ? 0 : Math.Min(Reply.Length, Math.Max(0, Revealed));
-            if (glitch == 0 && clean && Visible && Image != null && cursor == lastCursor && State == lastState && Heard == lastHeard && Prompt == lastPrompt && Reply == lastReply && revealed == lastRevealed && s == lastScale && Neon.PaletteStamp == lastPalette && head == lastHead && feet == lastFeet && area == lastArea) return;
+            // Once it's playing it stays with that line; a different line after it (not just more of the same) lets it go.
+            if (gif != null && gifStarted >= 0 && (Reply == null || !Reply.StartsWith(gifLine, StringComparison.Ordinal))) DropGif();
+            if (gif != null && gifStarted < 0 && State != TalkState.Thinking && Reply != null && revealed >= Reply.Length) { gifStarted = now; gifLine = Reply; }
+            gifFrame = gif != null && gifStarted >= 0 ? gif.At(now - gifStarted) : 0;
+            bool gifUp = gif != null && gifStarted >= 0;
+            if (glitch == 0 && clean && Visible && Image != null && cursor == lastCursor && State == lastState && Heard == lastHeard && Prompt == lastPrompt && Reply == lastReply && revealed == lastRevealed && s == lastScale && Neon.PaletteStamp == lastPalette && head == lastHead && feet == lastFeet && area == lastArea
+                && gif == lastGif && gifUp == lastGifUp && gifFrame == lastGifFrame) return;
             Point at;
             Bitmap image = Render(s, head, feet, area, cursor, out at);
             if (glitch > 0)
@@ -3645,6 +3698,9 @@ namespace CapriDesktop
             lastHead = head;
             lastFeet = feet;
             lastArea = area;
+            lastGif = gif;
+            lastGifUp = gifUp;
+            lastGifFrame = gifFrame;
         }
 
         internal Bitmap Render(float s, Point head, Point feet, Rectangle area, bool cursorOn, out Point at)
@@ -3668,10 +3724,28 @@ namespace CapriDesktop
                 float panelWidth = 24 * s + columns * cw + 14 * s;
                 totalLines = lines.Count;
                 int choices = ChoiceRows;
-                int room = Math.Max(1, (int)Math.Floor((area.Height - 53 * s) / line) - above - choices);
+                // The GIF keeps its shape, no wider than her usual line and short enough to leave two lines of words on screen.
+                // It also shrinks to fit over her head or under her feet, whichever has more room, when her words would fit
+                // there alone, so it never pushes the bubble down over her. One with no room for it at all isn't drawn, and
+                // leaves no gap.
+                Size gifSize = Size.Empty;
+                if (gif != null && State != TalkState.Thinking)
+                {
+                    int wordsRoom = Math.Max(1, (int)Math.Floor((area.Height - 53 * s) / line) - above - choices);
+                    int wordsShown = Math.Min(lines.Count, lines.Count > wordsRoom ? Math.Max(1, wordsRoom - 1) : wordsRoom);
+                    float wordsHeight = top + 13 * s + line * (above + wordsShown + (lines.Count > wordsShown ? 1 : 0) + choices) + 10 * s + tail + 4 * s;
+                    float side = Math.Max(head.Y - area.Top, area.Bottom - feet.Y) - wordsHeight - 8 * s;
+                    float wide = Math.Min(columns, Columns) * cw, tall = Math.Min(GifTallest * s, area.Height - 61 * s - line * (above + choices + 2));
+                    if (side >= 16 * s) tall = Math.Min(tall, side);
+                    float fit = Math.Min(1, Math.Min(wide / gif.Shown.Width, tall / gif.Shown.Height));
+                    Size fitted = new Size((int)Math.Floor(gif.Shown.Width * fit), (int)Math.Floor(gif.Shown.Height * fit));
+                    if (fitted.Width >= 16 * s && fitted.Height >= 16 * s) gifSize = fitted;
+                }
+                float gifRows = gifSize.IsEmpty ? 0 : gifSize.Height + 8 * s;
+                int room = Math.Max(1, (int)Math.Floor((area.Height - 53 * s - gifRows) / line) - above - choices);
                 visibleLines = Math.Min(totalLines, totalLines > room ? Math.Max(1, room - 1) : room);
                 firstLine = Math.Max(0, Math.Min(firstLine, totalLines - visibleLines));
-                float panelHeight = 13 * s + line * (above + visibleLines + (Scrollable ? 1 : 0) + choices) + 10 * s;
+                float panelHeight = 13 * s + line * (above + visibleLines + (Scrollable ? 1 : 0) + choices) + 10 * s + gifRows;
                 int width = (int)Math.Ceiling(panelWidth + margin * 2);
                 int height = (int)Math.Ceiling(top + panelHeight + tail + 4 * s);
                 bool below = head.Y - height < area.Top;
@@ -3681,6 +3755,8 @@ namespace CapriDesktop
                 at = new Point(left, y);
                 RectangleF panel = new RectangleF(margin, below ? tail + 4 * s : top, panelWidth, panelHeight);
                 panelOnScreen = new Rectangle(left + (int)panel.X, y + (int)panel.Y, (int)panel.Width, (int)panel.Height);
+                gifBox = gifSize.IsEmpty || gifStarted < 0 ? Rectangle.Empty : new Rectangle(new Point((int)Math.Round(panel.Left + 24 * s), (int)Math.Round(panel.Top + 12 * s + line * (above + visibleLines) + 4 * s)), gifSize);
+                gifOnScreen = gifBox.IsEmpty ? Rectangle.Empty : new Rectangle(left + gifBox.X, y + gifBox.Y, gifBox.Width, gifBox.Height);
                 pages = Scrollable ? new RectangleF(panel.Left + 24 * s, panel.Bottom - 10 * s - line - line * choices, panel.Width - 38 * s, line) : RectangleF.Empty;
                 RectangleF card = Choosing && AskTitle != null ? new RectangleF(panel.Left + 22 * s, panel.Bottom - 8 * s - line * choices + 2 * s, panel.Width - 34 * s, line * choices - 2 * s) : RectangleF.Empty;
                 if (card.IsEmpty)
@@ -3747,6 +3823,20 @@ namespace CapriDesktop
                         }
                         if (cursorOn && (firstLine + visibleLines == totalLines || takes[firstLine + visibleLines] == 0)) graphics.FillRectangle(ink, caret.X + s, caret.Y + s, cw * 0.85f, line - 5 * s);
                     }
+                    if (!gifBox.IsEmpty)
+                    {
+                        Bitmap frame = gif.Frame(Math.Min(gifFrame, gif.Count - 1));
+                        bool same = frame.Width == gifBox.Width && frame.Height == gifBox.Height;
+                        SmoothingMode smoothing = graphics.SmoothingMode;
+                        graphics.SmoothingMode = SmoothingMode.None;
+                        graphics.InterpolationMode = same ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
+                        graphics.PixelOffsetMode = same ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
+                        graphics.DrawImage(frame, gifBox);
+                        // A thin rim so a dark GIF doesn't melt into her panel.
+                        using (Pen rim = new Pen(Color.FromArgb(90, BubbleLook.Cyan), 1)) graphics.DrawRectangle(rim, gifBox.X - 1, gifBox.Y - 1, gifBox.Width + 1, gifBox.Height + 1);
+                        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        graphics.SmoothingMode = smoothing;
+                    }
                     if (Scrollable)
                     {
                         string paging = "< PREV   " + (firstLine + 1) + "-" + (firstLine + visibleLines) + "/" + totalLines + "   NEXT >";
@@ -3811,6 +3901,12 @@ namespace CapriDesktop
                 Look.Draw(graphics, "ALLOW", bold, dark, yesButton.Left + 10 * s, top);
                 Look.Draw(graphics, "NO", bold, red, noButton.Left + 10 * s, top);
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && gif != null) { gif.Dispose(); gif = null; }
+            base.Dispose(disposing);
         }
 
         private Bitmap Glitch(Bitmap clean, float amount, float s)
