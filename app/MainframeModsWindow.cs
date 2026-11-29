@@ -202,12 +202,33 @@ namespace CapriDesktop
         private void BrowseMods()
         {
             float fit = SheetZoom(ModsSheet.Wide, ModsSheet.Tall);
-            if (browser != null && !browser.IsDisposed && browser.Zoom != fit) browser.Close();
+            if (browser != null && !browser.IsDisposed && !browser.Full && browser.Zoom != fit) browser.Close();
             bool fresh = browser == null || browser.IsDisposed;
             if (fresh) browser = new ModsSheet(this, fit);
             if (!browser.Visible) browser.Show(this);
             browser.Activate();
             if (fresh) browser.LoadMods();
+        }
+
+        // Full screen on the mods window (its full screen key, F11, maximising it or double-clicking it): it's built again
+        // at the size that fills its screen, centred on it, keeping the mods, pictures, search, filter, sort and page it
+        // showed. Doing it again, or Esc, puts it back to its usual size.
+        private void FullMods(bool on)
+        {
+            ModsSheet old = browser;
+            if (old == null || old.IsDisposed || old.Full == on) return;
+            Rectangle area = Screen.FromControl(old).Bounds;
+            float dpi = DeviceScale() * TextScale();
+            float fit = on ? Math.Max(0.75f, Math.Min(area.Width / (ModsSheet.Wide * dpi), area.Height / (ModsSheet.Tall * dpi)) * 0.96f) : SheetZoom(ModsSheet.Wide, ModsSheet.Tall);
+            ModsSheet sheet = new ModsSheet(this, fit);
+            sheet.Inline = old.Inline;
+            sheet.Full = on;
+            sheet.FullArea = area;
+            sheet.Take(old);
+            browser = sheet;
+            old.Close();
+            sheet.Show(this);
+            sheet.Activate();
         }
 
         private void PublishMod(int row)
@@ -222,6 +243,9 @@ namespace CapriDesktop
         private abstract class ModSheet : Form, LookWindow
         {
             internal readonly float Zoom;
+            // Full: this sheet fills its screen (FullArea), its page centred on it.
+            internal bool Full;
+            internal Rectangle FullArea;
             protected readonly Mainframe Frame;
             private readonly int designWide, designTall;
             // Checks run a sheet's directory work on the calling thread.
@@ -333,6 +357,13 @@ namespace CapriDesktop
             protected override void OnLoad(EventArgs e)
             {
                 base.OnLoad(e);
+                if (Full)
+                {
+                    int dx = (FullArea.Width - Width) / 2, dy = (FullArea.Height - Height) / 2;
+                    foreach (Control control in Controls) control.Location = new Point(control.Left + dx, control.Top + dy);
+                    Bounds = FullArea;
+                    return;
+                }
                 Rectangle area = Screen.FromControl(Frame).WorkingArea;
                 int x = Frame.Left + (Frame.Width - Width) / 2, y = Frame.Top + (int)(48 * ScaleOf(this));
                 Location = new Point(Math.Max(area.Left, Math.Min(area.Right - Width, x)), Math.Max(area.Top, Math.Min(area.Bottom - Height, y)));
@@ -356,12 +387,19 @@ namespace CapriDesktop
 
             protected override void OnKeyDown(KeyEventArgs e)
             {
-                if (e.KeyCode == Keys.Escape) { e.Handled = true; Close(); return; }
+                if (e.KeyCode == Keys.Escape) { e.Handled = true; if (Full) Enlarge(); else Close(); return; }
+                if (e.KeyCode == Keys.F11) { e.Handled = true; Enlarge(); return; }
                 base.OnKeyDown(e);
             }
 
+            // Full screen on or off, for a sheet that has it.
+            protected virtual void Enlarge() { }
+
             protected override void WndProc(ref Message message)
             {
+                // Maximising it (Win+Up) or double-clicking it, which would leave its page small in the corner of a big
+                // window, goes full screen instead.
+                if ((message.Msg == 0x0112 && (message.WParam.ToInt64() & 0xFFF0) == 0xF030) || message.Msg == 0x00A3) { Enlarge(); return; }
                 base.WndProc(ref message);
                 if (message.Msg == 0x0084 && message.Result == new IntPtr(1)) message.Result = new IntPtr(2);
             }
@@ -380,7 +418,7 @@ namespace CapriDesktop
             internal Image Image
             {
                 get { return image; }
-                set { if (image != value) { image = value; Invalidate(); } }
+                set { if (image != value) { image = value; Cursor = value != null ? Look.Hand : Cursors.Default; Invalidate(); } }
             }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -398,6 +436,57 @@ namespace CapriDesktop
                 else TextRenderer.DrawText(graphics, Lingo.Of("NO PREVIEW"), Font, ClientRectangle, Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 using (Pen rim = new Pen(WellEdge)) graphics.DrawRectangle(rim, 0, 0, Width - 1, Height - 1);
             }
+        }
+
+        // A mod's picture shown big over the whole screen, so it's easy to see. It borrows the card's picture, which the
+        // mods window keeps and disposes.
+        private sealed class PictureSheet : Form
+        {
+            private readonly Image picture;
+            private readonly string title;
+            private readonly float zoom;
+
+            internal PictureSheet(Image picture, string title, Rectangle area, float zoom)
+            {
+                this.picture = picture;
+                this.title = title;
+                this.zoom = zoom;
+                Text = title;
+                FormBorderStyle = FormBorderStyle.None;
+                StartPosition = FormStartPosition.Manual;
+                ShowInTaskbar = false;
+                KeyPreview = true;
+                DoubleBuffered = true;
+                BackColor = Color.FromArgb(10, 5, 10);
+                Bounds = area;
+                Cursor = Look.Hand;
+                AccessibleName = title + " picture";
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics graphics = e.Graphics;
+                float room = Math.Min(Width * 0.88f / picture.Width, (Height - 120 * zoom) / picture.Height);
+                float wide = picture.Width * room, tall = picture.Height * room, x = (Width - wide) / 2, y = (Height - tall) / 2;
+                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                graphics.DrawImage(picture, x, y, wide, tall);
+                using (Pen rim = new Pen(Rose, Math.Max(1f, 2 * zoom))) graphics.DrawRectangle(rim, x - 1, y - 1, wide + 1, tall + 1);
+                using (Font big = Display(15f * zoom))
+                    TextRenderer.DrawText(graphics, title, big, new Rectangle((int)x, (int)(y - 40 * zoom), (int)wide, (int)(34 * zoom)), White, TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                using (Font small = Look.Mono(9f * zoom, FontStyle.Regular, GraphicsUnit.Point))
+                    TextRenderer.DrawText(graphics, Lingo.Of("Click anywhere or press Esc to close"), small, new Rectangle(0, (int)(y + tall + 12 * zoom), Width, (int)(24 * zoom)), Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+            }
+
+            protected override void OnMouseClick(MouseEventArgs e) { base.OnMouseClick(e); Close(); }
+
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape || e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { e.Handled = true; Close(); return; }
+                base.OnKeyDown(e);
+            }
+
+            protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!IsDisposed) BeginInvoke(new MethodInvoker(Close)); }
         }
 
         private sealed class ModStars : Control
@@ -544,6 +633,7 @@ namespace CapriDesktop
                     previews[i] = new ModPreview();
                     previews[i].Bounds = Box(x, y, CardWide, 110);
                     previews[i].Font = Small();
+                    previews[i].Click += delegate { ShowPicture(card); };
                     Controls.Add(previews[i]);
                     titles[i] = Words("", x, y + 114, CardWide, 20, Type(10.5f * zoom, true), White);
                     authors[i] = Words("", x, y + 136, CardWide, 16, Small(), Cyan);
@@ -569,8 +659,43 @@ namespace CapriDesktop
                 empty.TextAlign = ContentAlignment.MiddleCenter;
                 status = Words("", 28, 738, 688, 36, Font, Faint);
                 statusTimer.Tick += delegate { statusTimer.Stop(); status.Text = ""; };
+                Key grow = new Key();
+                grow.Bounds = Box(Wide - 84, 20, 26, 22);
+                grow.Glyph = 3;
+                grow.AccessibleName = "Full screen";
+                grow.Click += delegate { Enlarge(); };
+                details.SetToolTip(grow, "Full screen (F11)");
+                Controls.Add(grow);
                 Frame.Fit(this);
                 Fill();
+            }
+
+            protected override void Enlarge() { Frame.FullMods(!Full); }
+
+            // A sheet built for full screen (or back from it) takes over what this one showed, pictures and all.
+            internal void Take(ModsSheet old)
+            {
+                listings = old.listings;
+                statsLive = old.statsLive;
+                filter = old.filter;
+                order = old.order;
+                foreach (KeyValuePair<string, Image> kept in old.pictures) pictures[kept.Key] = kept.Value;
+                old.pictures.Clear();
+                asked.UnionWith(pictures.Keys);
+                search.Box.Text = old.search.Box.Text;
+                first = old.first;
+                Fill();
+                if (listings.Count == 0) LoadMods();
+            }
+
+            // A mod's picture, big, over its screen: a click anywhere or Esc closes it.
+            private void ShowPicture(int card)
+            {
+                ModListing listing = At(card);
+                Image picture = previews[card].Image;
+                if (listing == null || picture == null) return;
+                PictureSheet big = new PictureSheet(picture, listing.Title + (listing.Author.Length > 0 ? "  by " + listing.Author : ""), Screen.FromControl(this).Bounds, Zoom);
+                big.Show(this);
             }
 
             private void Says(string text, bool problem)
