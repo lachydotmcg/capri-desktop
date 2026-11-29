@@ -714,6 +714,7 @@ namespace CapriDesktop
             private Native.Surface surface;
             private Bitmap desktop;
             private bool over, drawn;
+            private double playhead, lastWall;
 
             internal IntroScreen(ICapriIntro mod, Rectangle screen, Rectangle body, double seconds, Action done)
             {
@@ -766,8 +767,17 @@ namespace CapriDesktop
             private void Frame()
             {
                 if (over) return;
-                double at = ran.Elapsed.TotalSeconds;
-                if (at >= length) { End(); return; }
+                double wall = ran.Elapsed.TotalSeconds, at = wall;
+                if (art != null)
+                {
+                    // Drawn intros keep their own clock: it moves with real time but never past a frame that hasn't been
+                    // shown, so a busy startup slows the clip down instead of cutting frames out of it.
+                    playhead = art.Paced(playhead + Math.Max(0, wall - lastWall));
+                    lastWall = wall;
+                    at = playhead;
+                    if (art.Finished(at) || wall >= length * 3 + 5) { End(); return; }
+                }
+                else if (at >= length) { End(); return; }
                 if (drawn && art != null && !art.Changes(at)) return;
                 try
                 {
@@ -1033,6 +1043,36 @@ namespace CapriDesktop
                         foreach (bool one in seen) if (!one) skipped++;
                         if (intro.Shown != frames - 1) throw new Exception(Intros.NameOf(id) + " stopped on frame " + intro.Shown + " playing in real time, not its last.");
                     }
+                    // A startup so busy that a quarter of a second passes between ticks still shows every drawing, in order,
+                    // and only ends once the last one has had its time, the same way her intro window keeps its clock.
+                    using (ArtIntro intro = ArtIntro.Make(id))
+                    {
+                        intro.Begin(fake, screen, spot);
+                        bool[] seen = new bool[frames];
+                        int last = intro.Shown;
+                        if (last >= 0) seen[last] = true;
+                        double playhead = 0;
+                        System.Diagnostics.Stopwatch guard = System.Diagnostics.Stopwatch.StartNew();
+                        while (!intro.Finished(playhead) && guard.Elapsed.TotalSeconds < 60)
+                        {
+                            playhead = intro.Paced(playhead + 0.25);
+                            if (intro.Changes(playhead) || last < 0)
+                            {
+                                pen.Clear(Color.Transparent);
+                                intro.Draw(pen, screen, spot, playhead);
+                                if (intro.Shown >= 0)
+                                {
+                                    if (intro.Shown > last + 1) throw new Exception(Intros.NameOf(id) + " jumped from frame " + last + " to " + intro.Shown + " on a busy startup.");
+                                    if (intro.Shown > last) last = intro.Shown;
+                                    seen[intro.Shown] = true;
+                                }
+                            }
+                            Thread.Sleep(2);
+                        }
+                        int missed = 0;
+                        foreach (bool one in seen) if (!one) missed++;
+                        if (!intro.Finished(playhead) || missed > 0) throw new Exception(Intros.NameOf(id) + " missed " + missed + " of its " + frames + " frames on a busy startup, or never finished (last " + last + ").");
+                    }
                     using (ArtIntro intro = ArtIntro.Make(id))
                     using (Bitmap sheet = new Bitmap(across * cellW, down * cellH))
                     using (Graphics paper = Graphics.FromImage(sheet))
@@ -1092,7 +1132,72 @@ namespace CapriDesktop
                 if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + frames + " frames playing in real time.");
                 timing.Add(Intros.NameOf(id) + " " + frames + " frames at " + fps + " fps in " + draws + " draws, " + (frames / fps).ToString("0.0") + " s, slowest " + worst.ToString("0") + " ms, " + slow + " over 60 ms, " + skipped + " skipped");
             }
-            checks.Add("PASS hand-drawn intros play in real time at 1920x1080, drawn only when a new frame is ready, with frames made ahead off the drawing thread; they scale cleanly from 768p to 4K and sit on the bottom of wide, tall and 4K screens (" + string.Join("; ", timing) + ")");
+            checks.Add("PASS hand-drawn intros play in real time at 1920x1080, drawn only when a new frame is ready, with frames made ahead off the drawing thread; they scale cleanly from 768p to 4K and sit on the bottom of wide, tall and 4K screens, and a startup busy enough to tick only every 0.25 s still shows every frame before ending (" + string.Join("; ", timing) + ")");
+            CheckHolocallStartup(checks, output);
+        }
+
+        // Her call opening as a startup: its black is see-through over the desktop, its colour stays solid, and a busy
+        // startup still shows all of it. Kept as intro-holocall.png over a desktop-coloured ground.
+        private void CheckHolocallStartup(List<string> checks, string output)
+        {
+            int frames = ArtIntro.Frames(Intros.Holocall);
+            if (frames < 150) throw new Exception("Her Holocall opening has " + frames + " frames inside her.");
+            Size size = new Size(1920, 1080);
+            Rectangle screen = new Rectangle(Point.Empty, size), spot = new Rectangle(860, 420, 200, 300);
+            using (Bitmap open = ArtIntro.Render(Intros.Holocall, 0, size))
+            using (Bitmap face = ArtIntro.Render(Intros.Holocall, 120, size))
+            {
+                if (open == null || face == null) throw new Exception("Her Holocall opening didn't draw.");
+                if (open.GetPixel(5, 5).A != 255) throw new Exception("The Holocall opening's white flash went see-through.");
+                Color corner = face.GetPixel(size.Width - 5, size.Height - 5), centre = face.GetPixel(size.Width / 2, size.Height / 2), hair = face.GetPixel(5, 5);
+                if (corner.A != 0 || centre.A != 0) throw new Exception("The Holocall opening's black still covers the desktop: alpha " + corner.A + " and " + centre.A + ".");
+                if (hair.A != 255 || hair.R < 200) throw new Exception("The Holocall opening's hair lost its colour: " + hair + ".");
+                int clear = 0, solid = 0;
+                for (int y = 0; y < size.Height; y += 8)
+                    for (int x = 0; x < size.Width; x += 8)
+                    {
+                        byte a = face.GetPixel(x, y).A;
+                        if (a == 0) clear++; else if (a == 255) solid++;
+                    }
+                using (Bitmap shown = new Bitmap(size.Width, size.Height))
+                using (Graphics paper = Graphics.FromImage(shown))
+                {
+                    using (Brush desktop = new SolidBrush(Color.FromArgb(46, 58, 74))) paper.FillRectangle(desktop, screen);
+                    paper.DrawImage(face, screen);
+                    shown.Save(Path.Combine(output, "intro-holocall.png"), System.Drawing.Imaging.ImageFormat.Png);
+                }
+                int spots = (size.Width / 8) * (size.Height / 8);
+                if (clear < spots / 4 || solid < spots / 5) throw new Exception("The Holocall opening keyed out " + clear + " and kept " + solid + " of " + spots + " spots.");
+            }
+            using (Bitmap fake = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+            using (Bitmap frame = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+            using (Graphics pen = Graphics.FromImage(frame))
+            using (ArtIntro intro = ArtIntro.Make(Intros.Holocall))
+            {
+                intro.Begin(fake, screen, spot);
+                bool[] seen = new bool[frames];
+                int last = intro.Shown;
+                if (last >= 0) seen[last] = true;
+                double playhead = 0;
+                System.Diagnostics.Stopwatch guard = System.Diagnostics.Stopwatch.StartNew();
+                while (!intro.Finished(playhead) && guard.Elapsed.TotalSeconds < 90)
+                {
+                    playhead = intro.Paced(playhead + 0.25);
+                    if (intro.Changes(playhead) || last < 0)
+                    {
+                        pen.Clear(Color.Transparent);
+                        intro.Draw(pen, screen, spot, playhead);
+                        if (intro.Shown > last + 1) throw new Exception("Her Holocall opening jumped from frame " + last + " to " + intro.Shown + " on a busy startup.");
+                        if (intro.Shown > last) last = intro.Shown;
+                        if (intro.Shown >= 0) seen[intro.Shown] = true;
+                    }
+                    Thread.Sleep(2);
+                }
+                int missed = 0;
+                foreach (bool one in seen) if (!one) missed++;
+                if (!intro.Finished(playhead) || missed > 0) throw new Exception("Her Holocall opening missed " + missed + " of " + frames + " frames on a busy startup (last " + last + ").");
+            }
+            checks.Add("PASS her Holocall opening as a startup: black is see-through over the desktop and her colour solid (intro-holocall.png), its one white flash frame stays, and a busy startup shows all " + frames + " frames before it ends");
         }
 
         private static double[] Looks(Bitmap picture)
