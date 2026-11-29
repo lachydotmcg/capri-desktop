@@ -124,6 +124,7 @@ namespace CapriDesktop
             checks.Add("PASS Shard round trip: personality, notes, memories, sys.md, nickname, wording, free voice style, ElevenLabs voice, pitch, speed, robot, layers, volume, size, Mainframe colours and mods on or off carry to a second profile; a part the shard lacks is cleared, not merged; that PC's keys, brain and voice service stay; and who she was is backed up first as a shard");
 
             BackupKeepsEverything(checks, folder, planted, keys);
+            BigBackupOpens(checks, folder);
 
             // Shards she has to turn down, each leaving the second profile exactly as it was.
             string before = read(Path.Combine(second, "personality.md"));
@@ -299,6 +300,116 @@ namespace CapriDesktop
             checks.Add("PASS Shard backup is whole: before an import her words go in byte for byte, keys, a byte-order mark, Windows line endings and an odd byte kept, with a skin whose readme has a key-shaped line, a skin with a broken zip entry, a mod named oddly and two sharing an id; a shard with an empty never-watch list keeps this PC's apps and Doomscroll sites; a mod the backup doesn't hold stops the import with nothing changed; the result says the backup is for this PC only; and importing it brings every word and mod back exactly");
         }
 
+        // Her own backup holds this PC however big it is: a mod past a shard's 100 MB and more files than a shard's 200 go in
+        // it, and it opens and goes back in, while a copy of it anywhere else is held to a shard's limits and a mod that's too
+        // big is named. A memories.md past 8 MB opens from her backup but not from a shard from anywhere else. Going back keeps
+        // what a shard added to her never-watch list, and her help says so, and that her backups are for this PC only.
+        private static void BigBackupOpens(List<string> checks, string folder)
+        {
+            string fourth = Path.Combine(folder, "fourth"), fourthMods = Path.Combine(fourth, "mods"), backups = Path.Combine(fourth, Shard.BackupFolder);
+            string fourthSys = Path.Combine(Path.Combine(fourth, PersonalSettings.FolderName), PersonalSettings.SysName);
+            string adds = Path.Combine(folder, "adds-giver"), addsShard = Path.Combine(folder, "adds-steam" + Shard.Extension);
+            string outside = Path.Combine(folder, "outside"), wordy = Path.Combine(folder, "wordy" + Shard.Extension);
+            try
+            {
+                Directory.CreateDirectory(fourthMods);
+                Directory.CreateDirectory(Path.GetDirectoryName(fourthSys));
+                Directory.CreateDirectory(outside);
+                File.WriteAllText(Path.Combine(fourth, "personality.md"), "You are Capri on the fourth PC.\n");
+                File.WriteAllText(fourthSys, "never watch: bank\n");
+                // A file of zeros: it packs down to almost nothing, so the backup stays small and quick to make.
+                string huge = Path.Combine(fourthMods, "huge.capri-skin");
+                using (FileStream stream = File.Create(huge)) stream.SetLength(101L * 1024 * 1024);
+                for (int i = 0; i < 210; i++)
+                    File.WriteAllText(Path.Combine(fourthMods, "names-" + i + ".capri-mod"), "{\"format\":1,\"id\":\"names-" + i + "\",\"name\":\"Names\",\"wake_names\":[\"N" + i + "\"]}");
+                int modsWere = Directory.GetFiles(fourthMods).Length;
+                Func<ShardPlace> fourthNow = delegate
+                {
+                    ShardPlace place = new ShardPlace { Folder = fourth, NotesFile = Path.Combine(fourth, "me.md"), Settings = new Preferences { Nickname = "Quinn" } };
+                    foreach (string file in Directory.GetFiles(fourthMods)) place.Mods.Add(new ShardMod { File = file, Id = Path.GetFileNameWithoutExtension(file), On = true });
+                    place.WearMods = delegate(List<ShardMod> mods, ICollection<string> backedUp)
+                    {
+                        foreach (string old in Directory.GetFiles(fourthMods)) if (!backedUp.Contains(Shard.Full(old))) throw new ShardException(Path.GetFileName(old) + " isn't in the backup.");
+                        foreach (string old in Directory.GetFiles(fourthMods)) File.Delete(old);
+                        foreach (ShardMod mod in mods) File.Copy(mod.File, Path.Combine(fourthMods, Path.GetFileName(mod.File)));
+                        return new List<string>();
+                    };
+                    return place;
+                };
+
+                // A shard that never watches Steam, with no mods.
+                Directory.CreateDirectory(Path.Combine(adds, PersonalSettings.FolderName));
+                File.WriteAllText(Path.Combine(adds, "personality.md"), "You are the Steam-shy Capri.\n");
+                File.WriteAllText(Path.Combine(Path.Combine(adds, PersonalSettings.FolderName), PersonalSettings.SysName), "never watch: steam\n");
+                Shard.Export(new ShardPlace { Folder = adds, NotesFile = Path.Combine(adds, "me.md"), Settings = new Preferences { Nickname = "Steamless" } }, addsShard, "9.9.9");
+                Shard.Result done = Shard.Import(addsShard, fourthNow(), "9.9.9", new DateTime(2026, 11, 29, 7, 0, 0));
+                if (Directory.GetFiles(fourthMods).Length != 0 || File.ReadAllText(Path.Combine(fourth, "personality.md")) != "You are the Steam-shy Capri.\n")
+                    throw new Exception("A shard didn't go onto a PC with a mod past 100 MB and over 200 files.");
+
+                // The same backup anywhere but her shards folder is only a shard, and a shard can't hold that much.
+                string copied = Path.Combine(outside, Path.GetFileName(done.Backup));
+                File.Copy(done.Backup, copied);
+                string refusal = null;
+                try { Shard.Open(copied, Path.Combine(folder, "look-outside")); }
+                catch (ShardException error) { refusal = error.Message; }
+                if (refusal == null || refusal.IndexOf("more files", StringComparison.Ordinal) < 0) throw new Exception("A copy of her backup outside her shards folder opened with a backup's limits: " + refusal);
+                File.Delete(copied);
+                string lone = Path.Combine(outside, "lone-huge" + Shard.Extension);
+                using (ZipArchive zip = ZipFile.Open(lone, ZipArchiveMode.Create))
+                {
+                    Put(zip, Shard.ManifestName, Encoding.UTF8.GetBytes("{\"format\":\"capri-shard\",\"version\":1}"));
+                    Put(zip, Shard.SettingsName, Encoding.UTF8.GetBytes("{}"));
+                    using (Stream entry = zip.CreateEntry("mods/huge.capri-skin").Open()) { byte[] zeros = new byte[1024 * 1024]; for (int i = 0; i < 101; i++) entry.Write(zeros, 0, zeros.Length); }
+                }
+                refusal = null;
+                try { Shard.Open(lone, Path.Combine(folder, "look-lone")); }
+                catch (ShardException error) { refusal = error.Message; }
+                if (refusal == null || refusal.IndexOf("huge", StringComparison.Ordinal) < 0) throw new Exception("A shard with a mod past 100 MB went in, or didn't name it: " + refusal);
+                File.Delete(lone);
+
+                Shard.Result back = Shard.Import(done.Backup, fourthNow(), "9.9.9", new DateTime(2026, 11, 29, 7, 1, 0));
+                if (back.Skipped.Count != 0 || Directory.GetFiles(fourthMods).Length != modsWere || new FileInfo(huge).Length != 101L * 1024 * 1024 || File.ReadAllText(Path.Combine(fourth, "personality.md")) != "You are Capri on the fourth PC.\n")
+                    throw new Exception("Her backup with a mod past 100 MB and over 200 files didn't bring her back: " + Directory.GetFiles(fourthMods).Length + " of " + modsWere + " mods.");
+                string never;
+                PersonalSettings.Parse(File.ReadAllText(fourthSys)).TryGetValue(PersonalSettings.NeverWatchKey, out never);
+                if (never == null || never.IndexOf("bank", StringComparison.Ordinal) < 0 || never.IndexOf("steam", StringComparison.Ordinal) < 0)
+                    throw new Exception("Going back took an app the shard added off her never-watch list, or lost hers: " + never);
+                checks.Add("PASS Shard backup opens however big: a PC with a mod past 100 MB and over 200 mods backs up, takes a shard and goes back from that backup with every mod; a copy of the backup outside her shards folder and a shard with a mod past 100 MB are held to a shard's limits, the mod named; going back keeps the app a shard added to her never-watch list");
+
+                // A memories.md past 8 MB.
+                string longMemories = new string('a', 9 * 1024 * 1024);
+                using (ZipArchive zip = ZipFile.Open(wordy, ZipArchiveMode.Create))
+                {
+                    Put(zip, Shard.ManifestName, Encoding.UTF8.GetBytes("{\"format\":\"capri-shard\",\"version\":1}"));
+                    Put(zip, Shard.SettingsName, Encoding.UTF8.GetBytes("{}"));
+                    Put(zip, Shard.MemoriesName, Encoding.UTF8.GetBytes(longMemories));
+                }
+                refusal = null;
+                try { Shard.Import(wordy, fourthNow(), "9.9.9", new DateTime(2026, 11, 29, 8, 0, 0)); }
+                catch (ShardException error) { refusal = error.Message; }
+                if (refusal == null || refusal.IndexOf("memories.md", StringComparison.Ordinal) < 0 || File.Exists(Path.Combine(fourth, "memories.md")))
+                    throw new Exception("A shard from outside her shards folder with a memories.md past 8 MB went in, or didn't say why: " + refusal);
+                string ownWordy = Path.Combine(backups, Shard.BackupLead + "2026-11-29-080000" + Shard.Extension);
+                File.Copy(wordy, ownWordy);
+                Shard.Import(ownWordy, fourthNow(), "9.9.9", new DateTime(2026, 11, 29, 8, 1, 0));
+                if (!File.Exists(Path.Combine(fourth, "memories.md")) || new FileInfo(Path.Combine(fourth, "memories.md")).Length != longMemories.Length)
+                    throw new Exception("Her own backup with a memories.md past 8 MB didn't go back in.");
+                checks.Add("PASS Shard text limits: a memories.md past 8 MB is turned down from a shard someone handed over, naming it, and goes back in from one of her own backups");
+
+                string friend = SelfKnow.Matching("can I send the shard in my shards folder to a friend?") ?? "", export = SelfKnow.Matching("does export shard put my keys in?") ?? "";
+                string import = SelfKnow.Matching("how do I import a shard?") ?? "";
+                if (friend.IndexOf("for this PC only", StringComparison.Ordinal) < 0 || friend.IndexOf("Use Export shard", StringComparison.Ordinal) < 0 || export.IndexOf("Export shard never puts your keys in", StringComparison.Ordinal) < 0
+                    || export.IndexOf("for this PC only", StringComparison.Ordinal) < 0 || import.IndexOf(Shard.ListsStay, StringComparison.Ordinal) < 0 || Shard.Ask.IndexOf(Shard.ListsStay, StringComparison.Ordinal) < 0)
+                    throw new Exception("Her help doesn't say her backups are for this PC only, or that going back keeps what a shard added to her lists: " + friend + " / " + export + " / " + import);
+                checks.Add("PASS Shard help: asked about sending a shard from her shards folder to a friend, she says her backups are full copies for this PC only and to use Export shard; Export shard still keeps keys out; and Import shard's help and question both say going back keeps what a shard added to her never-watch and Doomscroll lists");
+            }
+            finally
+            {
+                foreach (string gone in new[] { fourth, adds, outside, Path.Combine(folder, "look-outside"), Path.Combine(folder, "look-lone") }) if (Directory.Exists(gone)) Directory.Delete(gone, true);
+                foreach (string gone in new[] { addsShard, wordy }) if (File.Exists(gone)) File.Delete(gone);
+            }
+        }
+
         // Whether a picture has been disposed: GDI+ turns down every question about one that has.
         private static bool Let(Bitmap picture)
         {
@@ -437,6 +548,12 @@ namespace CapriDesktop
                 string tint = Path.Combine(source, "smoke-shard-tint" + Mods.Extension);
                 File.WriteAllText(tint, "{\"format\":1,\"id\":\"smoke-shard-tint\",\"name\":\"Tint\",\"colors\":{\"edges\":\"#654321\"}}");
                 from.Mods.Add(new ShardMod { File = tint, Id = "smoke-shard-tint", On = false });
+                // Two of the shard's that would land on her damaged skin, which stays: one by its own id, and one under another
+                // name with that id inside. Both are the skin before it was damaged, so neither is the same file as hers.
+                string undamaged = Path.Combine(source, "smoke-shard-broken" + Mods.SkinExtension), alias = Path.Combine(source, "smoke-shard-alias" + Mods.SkinExtension);
+                File.Copy(undamaged, alias);
+                from.Mods.Add(new ShardMod { File = undamaged, Id = "smoke-shard-broken", On = true });
+                from.Mods.Add(new ShardMod { File = alias, Id = "smoke-shard-alias", On = true });
                 Directory.CreateDirectory(Path.Combine(source, PersonalSettings.FolderName));
                 File.WriteAllText(Path.Combine(Path.Combine(source, PersonalSettings.FolderName), PersonalSettings.SysName), PersonalSettings.Stock());
                 string shardFile = Path.Combine(folder, Shard.Named(new DateTime(2026, 11, 29)));
@@ -486,12 +603,14 @@ namespace CapriDesktop
                 if (find("smoke-shard-keyed") != null || find("smoke-shard-broken") == null || find("smoke-shard-broken").On || !same(File.ReadAllBytes(find("smoke-shard-broken").Path), brokenWas)
                     || said.IndexOf("stayed on this PC", StringComparison.Ordinal) < 0)
                     throw new Exception("Her keyed mod wasn't swapped out, or her damaged skin was taken off though it couldn't come back: " + said);
+                if (said.IndexOf("The shard's smoke-shard-broken didn't go in", StringComparison.Ordinal) < 0 || said.IndexOf("The shard's smoke-shard-alias didn't go in", StringComparison.Ordinal) < 0)
+                    throw new Exception("A shard skin with the id of her damaged skin went in over it, or wasn't named: " + said);
                 if (find("smoke-shard-big") == null || !find("smoke-shard-big").On || find("smoke-shard-tint") == null || find("smoke-shard-tint").On)
                     throw new Exception("The shard's colour set, off in the shard, turned her own colour set off or came on itself.");
                 if (faceWas != null && !Let(faceWas)) throw new Exception("Her old takeover face wasn't let go when the shard's companion went on.");
                 if (Takeover.Face != null && Let(Takeover.Face)) throw new Exception("Her new takeover face was let go while it's still worn.");
                 if (said.IndexOf(Shard.BackupIsLocal, StringComparison.Ordinal) < 0) throw new Exception("Her result doesn't say the backup is for this PC only: " + said);
-                checks.Add("PASS Shard live: a shard with an empty never-watch list keeps this PC's apps, a colour set the shard has off leaves hers on, a skin whose kept zip is damaged stays rather than being taken off for good, her old takeover face is let go once the new one is worn, and she says the backup is for this PC only");
+                checks.Add("PASS Shard live: a shard with an empty never-watch list keeps this PC's apps, a colour set the shard has off leaves hers on, a skin whose kept zip is damaged stays rather than being taken off for good and the shard's skins with its id, by name or inside, are named and kept off it, her old takeover face is let go once the new one is worn, and she says the backup is for this PC only");
 
                 if (VoiceFx.Pitch != pitch || VoiceFx.Speed != 115 || VoiceFx.Robot != 25 || Voice.Loudness != 80 || kokoro.Style.Name != LocalVoice.Find("Sly").Name)
                     throw new Exception("The shard's voice isn't what she speaks with: pitch " + VoiceFx.Pitch + ", speed " + VoiceFx.Speed + ", robot " + VoiceFx.Robot + ", volume " + Voice.Loudness + ", " + kokoro.Style.Name);

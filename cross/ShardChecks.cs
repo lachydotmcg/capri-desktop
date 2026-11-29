@@ -383,11 +383,15 @@ namespace CapriDesktop
                 VoiceFx.Pitch = pitchWas; VoiceFx.Speed = speedWas; VoiceFx.Robot = robotWas; VoiceFx.Glitch = glitchWas; VoiceFx.Layers = layersWas;
             }
             string export = SelfKnow.Matching("how do I export a shard?") ?? "", import = SelfKnow.Matching("how do I import a shard?") ?? "";
+            string friend = SelfKnow.Matching("can I send the shard in my shards folder to a friend?") ?? "";
             if (export.IndexOf("Mainframe > Settings > SHARD > Export shard", StringComparison.Ordinal) < 0 || export.IndexOf("Windows, Mac and Linux", StringComparison.Ordinal) < 0 || export.IndexOf('\u2014') >= 0
+                || export.IndexOf("Export shard never puts your keys in", StringComparison.Ordinal) < 0 || export.IndexOf("for this computer only", StringComparison.Ordinal) < 0
+                || friend.IndexOf("for this computer only", StringComparison.Ordinal) < 0 || friend.IndexOf("Use Export shard", StringComparison.Ordinal) < 0
+                || import.IndexOf(Shard.ListsStay, StringComparison.Ordinal) < 0 || Shard.Ask.IndexOf(Shard.ListsStay, StringComparison.Ordinal) < 0
                 || import.IndexOf("Mainframe > Settings > SHARD > Import shard", StringComparison.Ordinal) < 0 || import.IndexOf("asks first", StringComparison.Ordinal) < 0 || import.IndexOf('\u2014') >= 0
                 || SelfKnow.Matching("can you back up my files?") != null || MainframeTips.Facts("Export shard") == null || MainframeTips.Facts("Import shard") == null)
                 throw new Exception("Her Mac and Linux help lost SHARD, or took over an ordinary ask: " + export + " / " + import);
-            checks.Add("PASS Shard in her Mainframe: SHARD's Export shard saves her whole, Import shard asks first and a no changes nothing, a yes backs her up, then puts the shard's personality, name and pitch on her at once, and importing that backup puts her and her mods back; her help and tips know both keys");
+            checks.Add("PASS Shard in her Mainframe: SHARD's Export shard saves her whole, Import shard asks first and a no changes nothing, a yes backs her up, then puts the shard's personality, name and pitch on her at once, and importing that backup puts her and her mods back; her help and tips know both keys, that her backups are for this computer only, and that going back keeps what a shard added to her lists");
         }
     }
 }
