@@ -47,7 +47,7 @@ namespace CapriDesktop
         private static readonly string[] GapNames = { "Off", "10 s", "15 s", "30 s", "1 min", "1.5 min", "2 min", "3 min", "5 min", "10 min" };
         private const int SetupHeight = 118;
         // The left column is the taller one, and CLIPS' note at its foot sets this, with HER COMPUTER under Doomscroll guard, then SHARD and SCANNER.
-        private const int PageTall = 2264 + ShardTall + ScannerTall;
+        private const int PageTall = 2292 + ShardTall + ScannerTall;
         // Settings scrolls at this height rather than filling a tall screen (Lachy, 31 Oct).
         private const int MostView = 820;
         // Settings opens a second column to the right, so every setting shows at once.
@@ -134,6 +134,7 @@ namespace CapriDesktop
         private readonly Key pushKeys;
         private readonly Key gameKeys;
         private readonly Key frameKeys;
+        private readonly Key scanKeys;
         private readonly Key confirmKeys;
         private readonly Key cancelKeys;
         private readonly Key clearKeys;
@@ -248,6 +249,8 @@ namespace CapriDesktop
         private bool gameReady = true;
         private string frameName = "Ctrl + Alt + M";
         private bool frameReady = true;
+        private string scanName = Scanner.KeyWords;
+        private bool scanReady = true;
         private readonly Label muteShortcut;
         private readonly Key mics;
         private readonly Key micTest;
@@ -294,7 +297,7 @@ namespace CapriDesktop
         // Settings opens simple: the rows most people never need are hidden and the gaps closed, and Advanced Settings brings
         // them back. These are stretches of each column as built, by Top.
         // Simple Settings keeps Her voice in your mic's rows, between Call mode and MOVES.
-        private static readonly int[][] FoldedLeft = { new[] { 260, 372 }, new[] { 672, 1177 } };
+        private static readonly int[][] FoldedLeft = { new[] { 260, 372 }, new[] { 672, 1205 } };
         // Power saver's and Music app's rows stay in Simple Settings, so the right column's last band starts two rows lower, at In full screen.
         // SOUNDS, under HABITS, stays in Simple Settings too, so that band ends above it.
         private static readonly int[][] FoldedRight = { new[] { 138, 418 }, new[] { 446, 474 }, new[] { 848, 1286 }, new[] { 1538, 1594 } };
@@ -835,6 +838,8 @@ namespace CapriDesktop
             gameKeys.AccessibleName = "Her Gaming Mode key: turns game comments off. Only Mainframe > Settings > GAMES > Comments turns them back on. Click, press new keys, then Confirm";
             frameKeys = Make("Mainframe: Ctrl + Alt + M", 28, 871, 328, 22, delegate { PickKeys(Companion.FrameSlot); });
             frameKeys.AccessibleName = "Her Mainframe key: it opens her Mainframe from anywhere, and closes it when it's in front. Click, press new keys, then Confirm";
+            scanKeys = Make("Scanner: Ctrl + Alt + S", 28, 899, 328, 22, delegate { PickKeys(Companion.ScanSlot); });
+            scanKeys.AccessibleName = "Her Scanner key: while SCANNER > Scanner is on, hold it and she tags the window in front. Click, press new keys, then Confirm";
             // The first key pressed while picking is always taken, so Enter, Esc and Tab can be her keys too. After that Enter
             // confirms and Esc cancels, but a key that types or moves needs a click on Confirm. Confirm and Cancel show in KEYS'
             // band while one is being picked.
@@ -847,7 +852,7 @@ namespace CapriDesktop
             clearKeys = Make("Off", 160, 645, 46, 20, delegate { ClearPush(); });
             clearKeys.AccessibleName = "Turn her push-to-talk key off";
             confirmKeys.Visible = cancelKeys.Visible = clearKeys.Visible = false;
-            keysNote = Caption("", 28, 900, small, Faint);
+            keysNote = Caption("", 28, 928, small, Faint);
             keysNote.MaximumSize = new Size(328, 0);
             for (int i = afterVoice; i < Controls.Count; i++)
             {
@@ -1105,10 +1110,10 @@ namespace CapriDesktop
                 if (Controls[belowPats].Left >= c) Controls[belowPats].Top += Row * 9;
             for (int belowCare = afterCare; belowCare < Controls.Count; belowCare++)
                 if (Controls[belowCare].Left >= c) Controls[belowCare].Top += Row * 10;
-            // The hearing row, her Mainframe key's row and Her voice in your mic's rows push GAMES down under KEYS too.
+            // The hearing row, her Mainframe and Scanner keys' rows and Her voice in your mic's rows push GAMES down under KEYS too.
             for (int gameRow = gamesFrom; gameRow < gamesTo; gameRow++)
             {
-                Controls[gameRow].Top += MixRows - Row;
+                Controls[gameRow].Top += MixRows;
                 underVoice.Add(new KeyValuePair<Control, int>(Controls[gameRow], Controls[gameRow].Top));
             }
             for (int belowStay = 0; belowStay < Controls.Count; belowStay++)
@@ -4977,7 +4982,8 @@ namespace CapriDesktop
             KeyLabels();
         }
 
-        // Which of her keys to change: 0 talk, 1 mute mic, 2 type to her, 3 hide or show her, 4 quiet, 5 Gaming Mode, 6 push to talk.
+        // Which of her keys to change: 0 talk, 1 mute mic, 2 type to her, 3 hide or show her, 4 quiet, 5 Gaming Mode, 6 push to talk,
+        // 7 the Mainframe, 8 the Scanner.
         // Opening another key while one is being picked drops what was pressed, so the old key stays.
         internal void PickKeys(int slot)
         {
@@ -5032,6 +5038,12 @@ namespace CapriDesktop
             pendingMods = -1;
             KeyLabels();
             if (slot == Companion.PushSlot) { KeysNote("Saved. Hold " + pushName + " to talk to her, with a game in front too.", false); return; }
+            if (slot == Companion.ScanSlot)
+            {
+                string typed = capri.ScanLayoutWarning;
+                KeysNote(typed ?? "Saved. Hold " + scanName + " to tag the window in front while the Scanner is on." + (Companion.Swallows(mods, vk) ? " It won't type in other apps while she runs." : ""), typed != null);
+                return;
+            }
             if (slot == Companion.FrameSlot) { KeysNote("Saved. " + frameName + " opens her Mainframe." + (Companion.Swallows(mods, vk) ? " It won't type in other apps while she runs." : Companion.ByMouse(vk) ? " It still does its own job in other apps too." : ""), false); return; }
             KeysNote("Saved. " + (slot == 0 ? talkName + " starts voice chat." : slot == 1 ? muteName + " mutes your mic." : slot == 2 ? typeName + " opens her typing box." : slot == 3 ? hideName + " hides or shows her." : slot == 5 ? gameName + " turns Gaming Mode on and off." : quietName + " keeps her quiet, and lets her talk again.") + (Companion.Swallows(mods, vk) ? " It won't type in other apps while she runs." : Companion.ByMouse(vk) ? " It still does its own job in other apps too." : ""), false);
         }
@@ -5061,7 +5073,7 @@ namespace CapriDesktop
         // Off shows only while the push-to-talk key is being picked.
         internal bool OffShown { get { return capturing == Companion.PushSlot + 1; } }
 
-        private Control PickedKey { get { return capturing == 1 ? talkKeys : capturing == 2 ? muteKeys : capturing == 3 ? typeKeys : capturing == 4 ? hideKeys : capturing == 5 ? quietKeys : capturing == 6 ? gameKeys : capturing == 7 ? pushKeys : capturing == 8 ? frameKeys : null; } }
+        private Control PickedKey { get { return capturing == 1 ? talkKeys : capturing == 2 ? muteKeys : capturing == 3 ? typeKeys : capturing == 4 ? hideKeys : capturing == 5 ? quietKeys : capturing == 6 ? gameKeys : capturing == 7 ? pushKeys : capturing == 8 ? frameKeys : capturing == 9 ? scanKeys : null; } }
 
         private static bool WinHeld() { return (Native.GetKeyState(0x5B) & 0x8000) != 0 || (Native.GetKeyState(0x5C) & 0x8000) != 0; }
 
@@ -5129,6 +5141,7 @@ namespace CapriDesktop
             gameKeys.Text = capturing == 6 ? PickingText("Gaming Mode: ") : "Gaming Mode: " + gameName + (gameReady ? "" : " (taken)");
             pushKeys.Text = capturing == 7 ? PickingText("Push to talk: ") : "Push to talk: " + pushName;
             frameKeys.Text = capturing == 8 ? PickingText("Mainframe: ") : "Mainframe: " + frameName + (frameReady ? "" : " (taken)");
+            scanKeys.Text = capturing == 9 ? PickingText("Scanner: ") : "Scanner: " + scanName + (scanReady ? "" : " (taken)");
             confirmKeys.Visible = cancelKeys.Visible = capturing != 0;
             clearKeys.Visible = OffShown;
             confirmKeys.Enabled = pendingMods >= 0;
