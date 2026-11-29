@@ -221,8 +221,9 @@ namespace CapriDesktop
         internal List<ShardMod> Mods = new List<ShardMod>();
         // Every key she has saved, so none can ride along inside a note or a mod.
         internal string[] Keys = new string[0];
-        // Swaps her travelling mods for the shard's. Gives back a line for each one that couldn't go in.
-        internal Func<List<ShardMod>, List<string>> WearMods;
+        // Swaps her travelling mods for the shard's. The second list is every mod file her backup holds: one that isn't in it
+        // must never be taken off. Gives back a line for each one that couldn't go in or come off.
+        internal Func<List<ShardMod>, ICollection<string>, List<string>> WearMods;
     }
 
     // What a shard held, read and checked before anything of hers changes. Mod files wait in Staging until they go in.
@@ -231,6 +232,8 @@ namespace CapriDesktop
         internal ShardManifest Manifest;
         internal ShardSettings Settings;
         internal readonly Dictionary<string, string> Texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        // The same texts as the bytes in the file, so a backup puts them back exactly, odd bytes and all.
+        internal readonly Dictionary<string, byte[]> Raw = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         internal readonly List<ShardMod> Mods = new List<ShardMod>();
         internal string Staging;
     }
@@ -262,6 +265,8 @@ namespace CapriDesktop
         internal static readonly string[] ModKinds = { Mods.Extension, Mods.SkinExtension, Mods.CompanionExtension };
         private static readonly Regex ModName = new Regex(@"^mods/([a-z0-9][a-z0-9-]{0,47})(\.capri-mod|\.capri-skin|\.capri-companion)$");
         private const long LargestText = 8L * 1024 * 1024;
+        // A backup keeps her texts whatever their size, so reading takes more than a shard for sharing ever holds.
+        private const long LargestReadText = 64L * 1024 * 1024;
         private const long LargestMod = 100L * 1024 * 1024;
         private const long LargestShard = 512L * 1024 * 1024;
         private const int MostEntries = 200;
@@ -334,6 +339,25 @@ namespace CapriDesktop
         // The same, with her settings already read off whichever app she's in. Windows, Mac and Linux all write it this way.
         internal static List<string> Export(ShardPlace from, ShardSettings settings, string file, string capri)
         {
+            return Write(from, settings, file, capri, null);
+        }
+
+        // Her backup before an import: everything as it is on this PC, so going back loses nothing. Her texts go in byte for
+        // byte with nothing cleaned out, and every travelling mod goes in whatever its size or what's inside it. It holds her
+        // keys if her notes or mods do, so only Import makes one, and only in her shards folder. Gives back the mod files in it.
+        internal static HashSet<string> Backup(ShardPlace from, string file, string capri)
+        {
+            HashSet<string> kept = new HashSet<string>(StringComparer.Ordinal);
+            Write(from, ShardSettings.From(from.Settings ?? new HerSettings()), file, capri, kept);
+            return kept;
+        }
+
+        // A full path the same way every time, so a mod the backup holds is known when it's taken off.
+        internal static string Full(string path) { return Path.GetFullPath(path); }
+
+        private static List<string> Write(ShardPlace from, ShardSettings settings, string file, string capri, HashSet<string> backup)
+        {
+            bool whole = backup != null;
             List<string> skipped = new List<string>();
             string writing = file + ".new";
             try
@@ -349,22 +373,35 @@ namespace CapriDesktop
                     {
                         string path = PathOf(from, name);
                         if (path == null || !File.Exists(path)) continue;
+                        if (whole) { Put(zip, name, File.ReadAllBytes(path)); continue; }
                         if (new FileInfo(path).Length > LargestText) { skipped.Add(Path.GetFileName(path) + " is too big for a shard."); continue; }
                         Put(zip, name, Encoding.UTF8.GetBytes(Clean(File.ReadAllText(path, Encoding.UTF8), from.Keys)));
                     }
                     StringBuilder on = new StringBuilder();
                     HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
+                    int spare = 0;
                     foreach (ShardMod mod in from.Mods)
                     {
-                        string name = "mods/" + mod.Id + Path.GetExtension(mod.File).ToLowerInvariant();
-                        if (!ModName.IsMatch(name) || !taken.Add(mod.Id)) continue;
+                        string id = mod.Id, ending = Path.GetExtension(mod.File).ToLowerInvariant();
+                        string name = "mods/" + id + ending;
+                        if (!ModName.IsMatch(name) || taken.Contains(id))
+                        {
+                            if (!whole) continue;
+                            // Her backup can't leave one out over its name, so it gets a stand-in. Putting it back goes by the
+                            // id inside the mod, not this.
+                            do { id = "kept-" + (++spare).ToString(CultureInfo.InvariantCulture); } while (taken.Contains(id));
+                            name = "mods/" + id + ending;
+                            if (!ModName.IsMatch(name)) continue;
+                        }
                         FileInfo info = new FileInfo(mod.File);
                         if (!info.Exists) continue;
-                        if (info.Length > LargestMod) { skipped.Add(mod.Id + " is too big for a shard."); continue; }
+                        if (!whole && info.Length > LargestMod) { skipped.Add(id + " is too big for a shard."); continue; }
                         byte[] bytes = File.ReadAllBytes(mod.File);
-                        if (ModHoldsKey(bytes, from.Keys)) { skipped.Add(mod.Id + " has what looks like a key in it, so it stayed on this PC."); continue; }
+                        if (!whole && ModHoldsKey(bytes, from.Keys)) { skipped.Add(id + " has what looks like a key in it, so it stayed on this PC."); continue; }
+                        taken.Add(id);
                         Put(zip, name, bytes);
-                        if (mod.On) on.Append(mod.Id).Append('\n');
+                        if (whole) backup.Add(Full(mod.File));
+                        if (mod.On) on.Append(id).Append('\n');
                     }
                     Put(zip, ModsOnName, Encoding.UTF8.GetBytes(on.ToString()));
                 }
@@ -436,7 +473,13 @@ namespace CapriDesktop
                         if (name == ManifestName) continue;
                         if (name == SettingsName) { read.Settings = FromJson<ShardSettings>(Bytes(entry, 64 * 1024), "settings.json"); continue; }
                         if (name == ModsOnName) { onList = Encoding.UTF8.GetString(Bytes(entry, 64 * 1024)); continue; }
-                        if (Array.IndexOf(TextNames, name) >= 0) { read.Texts[name] = Encoding.UTF8.GetString(Bytes(entry, LargestText)); continue; }
+                        if (Array.IndexOf(TextNames, name) >= 0)
+                        {
+                            byte[] text = Bytes(entry, LargestReadText);
+                            read.Raw[name] = text;
+                            read.Texts[name] = Encoding.UTF8.GetString(text);
+                            continue;
+                        }
                         Match mod = ModName.Match(name);
                         if (!mod.Success) throw new ShardException("It has a file Capri doesn't take in a shard: " + name + ".");
                         Directory.CreateDirectory(staging);
@@ -472,9 +515,12 @@ namespace CapriDesktop
         }
 
         // Replaces hers with the shard's. A part the shard doesn't have is cleared back to her default rather than kept, so
-        // what she ends up as is exactly the shard. Her keys and the rest of her settings aren't touched.
-        internal static List<string> Wear(ShardContents shard, ShardPlace to)
+        // what she ends up as is exactly the shard. Her keys and the rest of her settings aren't touched, and nor are the apps
+        // in sys.md that this PC never watches: the shard's are added to them. Mods go first, because a mod her backup doesn't
+        // hold stops the whole import before anything of hers has changed.
+        internal static List<string> Wear(ShardContents shard, ShardPlace to, ICollection<string> backedUp)
         {
+            List<string> said = to.WearMods == null ? new List<string>() : to.WearMods(shard.Mods, backedUp);
             foreach (string name in TextNames)
             {
                 string path = PathOf(to, name), text;
@@ -482,33 +528,43 @@ namespace CapriDesktop
                 object gate = name == NotesName ? Brain.NotesGate : name == MemoriesName ? Brain.ChatGate : new object();
                 lock (gate)
                 {
-                    if (shard.Texts.TryGetValue(name, out text)) Write(path, text);
+                    if (name == SystemName)
+                    {
+                        // A shard without a sys.md leaves this PC's alone.
+                        if (!shard.Texts.TryGetValue(name, out text)) continue;
+                        string merged = PersonalSettings.KeepLists(text, File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null);
+                        if (merged == text) Write(path, shard.Raw[name]); else Write(path, new UTF8Encoding(false).GetBytes(merged));
+                    }
+                    else if (shard.Raw.ContainsKey(name)) Write(path, shard.Raw[name]);
                     else if (File.Exists(path)) File.Delete(path);
                 }
             }
             if (to.Settings != null) shard.Settings.Onto(to.Settings);
-            return to.WearMods == null ? new List<string>() : to.WearMods(shard.Mods);
+            return said;
         }
 
-        private static void Write(string path, string text)
+        private static void Write(string path, byte[] bytes)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string writing = path + ".new";
-            File.WriteAllText(writing, text, new UTF8Encoding(false));
+            File.WriteAllBytes(writing, bytes);
             if (File.Exists(path)) File.Replace(writing, path, null); else File.Move(writing, path);
         }
 
-        internal const string Ask = "Put this shard on her?\n\nHer personality, memories, check-in lines, voice, looks, skins and companions are replaced with the shard's. Who she is now is saved first in her shards folder, so you can go back. Your keys and the rest of her settings stay as they are.";
+        internal const string Ask = "Put this shard on her?\n\nHer personality, memories, check-in lines, voice, looks, skins and companions are replaced with the shard's, and so is whether she asks about you. The apps she never watches and the sites Doomscroll guard keeps time on stay as this PC has them, with the shard's added. Who she is now is saved first in her shards folder, so you can go back. Your keys and the rest of her settings stay as they are.";
 
         internal static string ExportSays(string file, List<string> skipped)
         {
             return "Saved her shard to " + file + ". Your keys stayed on this PC." + (skipped.Count == 0 ? "" : " Left out: " + string.Join(" ", skipped.ToArray()));
         }
 
+        // The backup is everything as it was, keys in her notes or mods included, so it's said to be for this PC only.
+        internal const string BackupIsLocal = "That backup is a full copy for this PC only, so don't share it. Use Export shard to make one to share.";
+
         internal static string ImportSays(Result done)
         {
-            if (done.Problem != null) return "Only part of the shard went in: " + done.Problem + " Who she was before is saved in " + done.Backup + ". Import that to go back.";
-            return "Her shard is in. Who she was before is saved in " + done.Backup + "." + (done.Skipped.Count == 0 ? "" : " " + string.Join(" ", done.Skipped.ToArray()));
+            if (done.Problem != null) return "Only part of the shard went in: " + done.Problem + " Who she was before is saved in " + done.Backup + ". Import that to go back. " + BackupIsLocal;
+            return "Her shard is in. Who she was before is saved in " + done.Backup + ". " + BackupIsLocal + (done.Skipped.Count == 0 ? "" : " " + string.Join(" ", done.Skipped.ToArray()));
         }
 
         internal static bool WentIn(string said) { return said.StartsWith("Her shard is in", StringComparison.Ordinal); }
@@ -535,19 +591,39 @@ namespace CapriDesktop
                 // A second import in the same second would write its backup over the first one, which can be the only copy of who
                 // she was before either of them.
                 for (int n = 2; File.Exists(done.Backup); n++) done.Backup = Path.Combine(backups, stamp + "-" + n.ToString(CultureInfo.InvariantCulture) + Extension);
-                Export(place, done.Backup, capri);
-                try { done.Skipped = Wear(shard, place); }
+                HashSet<string> backedUp = Backup(place, done.Backup, capri);
+                // The backup is the only way back, so it has to open again as a shard before anything of hers changes.
+                string checking = Path.Combine(backups, "checking-" + Guid.NewGuid().ToString("N"));
+                try { Open(done.Backup, checking); }
+                catch (ShardException error)
+                {
+                    Gone(done.Backup);
+                    throw new ShardException("Who she is now couldn't be saved in a backup that opens again (" + error.Message.TrimEnd('.') + ").");
+                }
+                finally { Tidy(checking); }
+                try { done.Skipped = Wear(shard, place, backedUp); }
+                catch (ShardException) { Gone(done.Backup); throw; }
                 catch (IOException error) { done.Problem = error.Message; }
                 catch (UnauthorizedAccessException error) { done.Problem = error.Message; }
                 if (done.Problem == null) Prune(backups, done.Backup);
                 return done;
             }
-            finally
-            {
-                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
-                catch (IOException error) { Brain.Log("shard", -1, error.GetType().Name); }
-                catch (UnauthorizedAccessException error) { Brain.Log("shard", -1, error.GetType().Name); }
-            }
+            finally { Tidy(staging); }
+        }
+
+        private static void Tidy(string folder)
+        {
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+            catch (IOException error) { Brain.Log("shard", -1, error.GetType().Name); }
+            catch (UnauthorizedAccessException error) { Brain.Log("shard", -1, error.GetType().Name); }
+        }
+
+        // A backup for an import that didn't happen, which would only crowd out real ones.
+        private static void Gone(string file)
+        {
+            try { if (File.Exists(file)) File.Delete(file); }
+            catch (IOException error) { Brain.Log("shard", -1, error.GetType().Name); }
+            catch (UnauthorizedAccessException error) { Brain.Log("shard", -1, error.GetType().Name); }
         }
 
         // Only the backups she makes herself are tidied: before-import-, the time, a -2 if two landed in the same second, then
@@ -606,41 +682,117 @@ namespace CapriDesktop
         }
 
         // Takes off every mod that travels and puts the shard's on in their place, each on or off as it was. The shard's go in
-        // through the same import as any mod, so a broken skin or companion pack is refused the same way.
-        internal List<string> Wear(List<ShardMod> shard)
+        // through the same import as any mod, so a broken skin or companion pack is refused the same way. Only a mod her backup
+        // holds comes off, and one that its own import would turn down now stays, since going back couldn't put it in again.
+        // Every other mod of hers stays on or off as it was, a colour set that stayed included, unless the shard turns on a
+        // colour set or a companion of its own: then that's the only one on, as when one is imported by hand.
+        internal List<string> Wear(List<ShardMod> shard, ICollection<string> backedUp)
         {
             List<string> problems = new List<string>();
-            foreach (Mod mod in All.ToArray())
-                if (!mod.Starter && !mod.Code && !mod.Tool && !mod.Plugin && !mod.Skill && Shard.Travels(mod.Path))
+            List<Mod> leaving = new List<Mod>(), staying = new List<Mod>();
+            foreach (Mod mod in All)
+                if (!mod.Starter && !mod.Code && !mod.Tool && !mod.Plugin && !mod.Skill && Shard.Travels(mod.Path) && File.Exists(mod.Path))
                 {
-                    try { Remove(mod); }
-                    catch (IOException error) { problems.Add(mod.File.Name + " couldn't be taken off: " + error.Message); }
-                    catch (UnauthorizedAccessException error) { problems.Add(mod.File.Name + " couldn't be taken off: " + error.Message); }
+                    if (backedUp == null || !backedUp.Contains(Shard.Full(mod.Path))) throw new ShardException(mod.File.Name + " isn't in the backup, so taking it off couldn't be undone.");
+                    string why = WontComeBack(mod);
+                    if (why == null) leaving.Add(mod);
+                    else
+                    {
+                        staying.Add(mod);
+                        problems.Add(mod.File.Name + " stayed on this PC, because it couldn't be put back from a backup: " + why);
+                    }
                 }
-            List<ShardMod> inNow = new List<ShardMod>();
+            HashSet<string> before = Off();
+            foreach (Mod mod in leaving)
+            {
+                before.Remove(mod.File.Id);
+                try { Remove(mod); }
+                catch (IOException error) { problems.Add(mod.File.Name + " couldn't be taken off: " + error.Message); }
+                catch (UnauthorizedAccessException error) { problems.Add(mod.File.Name + " couldn't be taken off: " + error.Message); }
+            }
+            List<KeyValuePair<ShardMod, Mod>> inNow = new List<KeyValuePair<ShardMod, Mod>>();
             foreach (ShardMod mod in shard)
             {
+                // A mod that stayed comes back in her own backup just as it is; trying it again would only fail the same way.
+                if (staying.Exists(kept => Same(kept.Path, mod.File))) continue;
                 try
                 {
                     // The id inside the mod is the one its on or off goes by, whatever the file in the shard was called.
                     Mod made = Import(mod.File, null, new HashSet<string>());
-                    if (made != null) inNow.Add(new ShardMod { File = mod.File, Id = made.File.Id, On = mod.On });
+                    if (made != null) inNow.Add(new KeyValuePair<ShardMod, Mod>(mod, made));
                 }
                 catch (ModException error) { problems.Add(mod.Id + " didn't go in: " + error.Message); }
             }
-            HashSet<string> off = Off();
-            bool companion = false;
-            foreach (ShardMod mod in inNow)
+            // Importing turns on what came in and turns off every other colour set, so the rest go back to how they were.
+            HashSet<string> off = before;
+            string colours = null, companion = null;
+            foreach (KeyValuePair<ShardMod, Mod> made in inNow)
             {
-                bool pack = string.Equals(Path.GetExtension(mod.File), CompanionExtension, StringComparison.OrdinalIgnoreCase);
-                bool on = mod.On && !(pack && companion);
-                if (on && pack) companion = true;
-                if (on) off.Remove(mod.Id); else off.Add(mod.Id);
+                string id = made.Value.File.Id;
+                bool colourSet = made.Value.File.Colors != null, pack = made.Value.Pack != null;
+                bool on = made.Key.On && !(colourSet && colours != null) && !(pack && companion != null);
+                if (on && colourSet) colours = id;
+                if (on && pack) companion = id;
+                if (on) off.Remove(id); else off.Add(id);
             }
+            if (colours != null) OnlyColours(colours, off);
+            if (companion != null) OnlyCompanion(companion, off);
             WriteOff(off);
             Load();
             Reskin();
             return problems;
+        }
+
+        // Why her own import would turn this mod down now, or null when it would take it. It's checked the same way, so a
+        // skin or pack whose file was damaged after it went in is caught.
+        private string WontComeBack(Mod mod)
+        {
+            string trying = Path.Combine(folder, "shard-check-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                long size = new FileInfo(mod.Path).Length;
+                if (mod.Skin)
+                {
+                    if (size > LargestSkin) return "it's bigger than a skin can be.";
+                    Directory.CreateDirectory(trying);
+                    Unpack(mod.Path, trying);
+                }
+                else if (mod.Pack != null)
+                {
+                    if (size > LargestCompanion) return "it's bigger than a companion pack can be.";
+                    Directory.CreateDirectory(trying);
+                    UnpackCompanion(mod.Path, trying);
+                }
+                else
+                {
+                    if (size > Largest) return "it's bigger than a mod can be.";
+                    Read(File.ReadAllText(mod.Path));
+                }
+                return null;
+            }
+            catch (ModException error) { return error.Message; }
+            catch (IOException error) { return error.Message; }
+            catch (UnauthorizedAccessException error) { return error.Message; }
+            finally
+            {
+                try { if (Directory.Exists(trying)) Directory.Delete(trying, true); }
+                catch (IOException error) { Brain.Log("mods", -1, error.Message); }
+                catch (UnauthorizedAccessException error) { Brain.Log("mods", -1, error.Message); }
+            }
+        }
+
+        private static bool Same(string one, string other)
+        {
+            try
+            {
+                FileInfo a = new FileInfo(one), b = new FileInfo(other);
+                if (!a.Exists || !b.Exists || a.Length != b.Length) return false;
+                byte[] x = File.ReadAllBytes(one), y = File.ReadAllBytes(other);
+                for (int i = 0; i < x.Length; i++) if (x[i] != y[i]) return false;
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
     }
 
