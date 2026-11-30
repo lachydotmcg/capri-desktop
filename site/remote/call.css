@@ -150,6 +150,9 @@
 .ft-her { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .45s ease, filter .45s ease; -webkit-mask-image: radial-gradient(150% 88% at 50% 40%, #000 62%, transparent 100%); mask-image: radial-gradient(150% 88% at 50% 40%, #000 62%, transparent 100%); }
 .ft-stage[data-ready="true"] .ft-her { opacity: 1; }
 .call-room[data-status="connecting"] .ft-stage[data-ready="true"] .ft-her { opacity: .55; filter: blur(14px) saturate(.7); }
+.ft-stage[data-look="holo"] { background: radial-gradient(120% 75% at 50% 36%, #1a1c2c 0%, #0b0c14 62%, #07080d 100%); }
+.ft-stage[data-look="holo"] .ft-her { -webkit-mask-image: none; mask-image: none; }
+.ft-intro { position: absolute; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 
 .call-room.video { background: #0d0610; }
 .call-room.video > :is(.call-mid, .call-stage, .call-caps, .call-keys) { position: relative; z-index: 1; }

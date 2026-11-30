@@ -38,11 +38,14 @@
       return known;
     };
   })();
-  const available = () => webgl() && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  const seesYou = () => {
+  const offered = feature => {
     const r = remote();
-    return !!(r && r.info && Array.isArray(r.info.features) && r.info.features.includes('call-look'));
+    return !!(r && r.info && Array.isArray(r.info.features) && r.info.features.includes(feature));
   };
+  const seesYou = () => offered('call-look');
+  // A PC that sends her Holocall poses gets her Holocall face; an older one keeps her 3D face.
+  const holoOffered = () => offered('call-holo');
+  const available = () => (holoOffered() || webgl()) && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 
   const stageBox = make('div', 'ft-stage');
   stageBox.setAttribute('aria-hidden', 'true');
@@ -63,10 +66,11 @@
   you.append(video, youNote, badge);
 
   let api = null, open = false, stream = null, wantCamera = true, cameraState = 'off', model = null, loading = null, stage = null, lips = null;
+  let look = '3d', holoArt = null, holoLoading = null, waitingPose = null, introCall = -1, opening = null;
   let raf = 0, last = 0, tap = null, timeData = null, freqData = null;
   let blinkAt = 0, blinkFrom = -1, glanceAt = 0, glance = [0, 0], glanceTo = [0, 0], spoke = 0, nod = 0, mood = '';
   let lastLook = null, lastLookAt = 0, looks = 0, corner = 'tr', drag = null;
-  const stats = { frames: 0, looks: 0, lookBytes: 0, skipped: 0, mouth: 0, shapes: 0, failed: '' };
+  const stats = { frames: 0, looks: 0, lookBytes: 0, skipped: 0, mouth: 0, shapes: 0, openings: 0, failed: '' };
 
   const cameraText = () => ({
     off: 'Camera off',
@@ -118,7 +122,7 @@
     paintYou();
   };
 
-  const loadHer = () => {
+  const load3d = () => {
     if (model) return Promise.resolve(model);
     if (loading) return loading;
     const base = new URL('.', location.href).href;
@@ -132,15 +136,68 @@
     });
     return loading;
   };
+  const loadHolo = () => {
+    if (holoArt) return Promise.resolve(holoArt);
+    if (holoLoading) return holoLoading;
+    const base = new URL('.', location.href).href;
+    holoLoading = import(base + 'holocall.js').then(face => face.load(base + 'holo/').then(found => {
+      holoArt = { face, found };
+      return holoArt;
+    })).catch(error => {
+      stats.failed = String(error && error.message || error);
+      holoLoading = null;
+      throw error;
+    });
+    return holoLoading;
+  };
   const makeStage = async () => {
+    const want = look;
     try {
-      const { face, found } = await loadHer();
-      if (!open || stage) return;
+      const { face, found } = await (want === 'holo' ? loadHolo() : load3d());
+      if (!open || stage || look !== want) return;
       stage = face.stage(canvas, found);
+      if (want === 'holo') {
+        stage.sound = found.sound;
+        if (waitingPose) stage.pose(waitingPose.name, waitingPose.ms);
+      }
+      waitingPose = null;
       stageBox.dataset.ready = 'true';
     } catch (error) {
       stageBox.dataset.ready = 'fallback';
     }
+  };
+
+  // Holocall's opening sound, decoded before the intro starts so the two begin together.
+  const readyOpening = async () => {
+    const out = api && api.out && api.out();
+    if (!out || !stage || !stage.sound) return;
+    try {
+      if (opening && opening.context === out.context) return;
+      const bytes = await stage.sound;
+      if (!bytes) return;
+      const buffer = await new Promise((resolve, reject) => out.context.decodeAudioData(bytes.slice(0), resolve, reject));
+      opening = { context: out.context, buffer };
+    } catch (error) {}
+  };
+  // Through the call's speaker, so Speaker off quiets it too.
+  const playOpening = () => {
+    const out = api && api.out && api.out();
+    if (!open || !out || !opening || opening.context !== out.context) return;
+    try {
+      const source = out.context.createBufferSource();
+      source.buffer = opening.buffer;
+      source.connect(out.node);
+      source.start();
+      stats.openings++;
+    } catch (error) {}
+  };
+  // On the PC Holocall opens with its intro; here it plays once a call, as she picks up, unless motion is reduced.
+  const maybeIntro = status => {
+    const call = api.call ? api.call() : 0;
+    if (introCall === call || !stage || !stage.intro || reduced.matches || status === 'connecting' || status === 'ended') return;
+    introCall = call;
+    const asked = stage;
+    readyOpening().then(() => { if (open && stage === asked) asked.intro(playOpening); });
   };
 
   const hook = () => {
@@ -182,6 +239,11 @@
     stats.frames++;
     stageBox.style.setProperty('--her', reduced.matches ? '0' : Math.min(1, mouth.level * 6).toFixed(3));
     if (!stage) return;
+    if (look === 'holo') {
+      maybeIntro(status);
+      stage.draw({ t: time / 1000, speaking: api.speaking(), metered: !!tap, open: mouth.open, thinking: status === 'thinking', motion: !reduced.matches });
+      return;
+    }
     const t = time / 1000, calm = reduced.matches;
     if (status !== mood) {
       mood = status;
@@ -321,6 +383,8 @@
     mood = '';
     looks = 0;
     lastLook = null;
+    look = holoOffered() ? 'holo' : '3d';
+    stageBox.dataset.look = look;
     stageBox.dataset.ready = 'false';
     given.room.prepend(stageBox);
     given.room.append(you);
@@ -339,8 +403,15 @@
     if (tap) { try { tap.node.disconnect(tap.meter); } catch (error) {} }
     tap = null;
     if (stage) { stage.dispose(); stage = null; }
+    waitingPose = null;
     stageBox.remove();
     you.remove();
+  };
+  // A pose from her answer on a PC with Holocall poses. null drops one still waiting for her voice, as when she's hushed.
+  const pose = (name, ms) => {
+    if (!open || look !== 'holo') return;
+    if (stage && stage.pose) stage.pose(name, ms);
+    else waitingPose = name ? { name, ms } : null;
   };
   document.addEventListener('visibilitychange', () => {
     if (!open) return;
@@ -356,10 +427,12 @@
     hide,
     lineSent,
     toggleCamera,
+    pose,
     get open() { return open; },
+    get look() { return open ? look : ''; },
     get camera() { return cameraState; },
     get wantCamera() { return wantCamera; },
     get seesYou() { return cameraState === 'live' && seesYou(); },
-    stats: () => Object.assign({}, stats, { open, camera: cameraState, ready: stageBox.dataset.ready || '', corner })
+    stats: () => Object.assign({}, stats, { open, camera: cameraState, ready: stageBox.dataset.ready || '', corner, look: open ? look : '', holo: stage && stage.stats ? stage.stats() : null })
   };
 })();

@@ -16955,7 +16955,8 @@ namespace CapriDesktop
                     return;
                 }
             }
-            HolocallTurn pose = new HolocallTurn(HolocallStamp);
+            // Holocall open at the PC, or her Holocall face on the phone that asked: her answer can make a face.
+            HolocallTurn pose = new HolocallTurn(HolocallStamp != 0 ? HolocallStamp : PhoneHolocall(remoteHearing));
             // Whether her brain works this one out. Her hands' quick moves, the news, the slow line and the rest above don't.
             bool toBrain = plain || think != null && think == firstThink && planned.Key == null;
             if (think == null && fileMessage) { toBrain = true; think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); }; }
@@ -16990,7 +16991,8 @@ namespace CapriDesktop
                 try { kokoro.Warm(); } catch (Exception) { }
             });
             if (!testing && preferences.HdVoice && (voice.Key == null || quiet || voiceBroke || preferences.Quiet) && !preferences.Silent && qwen.Installed && !qwen.Awake && clock.Elapsed.TotalSeconds >= hdRest && !HdStepsAside()) WakeHd();
-            bool phoned = remoteHearing != null;
+            RemoteAsker phonedBy = remoteHearing;
+            bool phoned = phonedBy != null;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string said;
@@ -17013,10 +17015,13 @@ namespace CapriDesktop
                         if (problem == Brain.LiteLine && ticket == asking) liteOffer = clock.Elapsed.TotalSeconds;
                         if (ticket == asking && followAllowed && state == TalkState.Talking && FollowUpAllowed()) followUp.Hold(followLine, ticket, followInput, followMic);
                         said = CallLine(ticket, said);
-                        if (ticket == asking && state == TalkState.Talking && pose.Name != null)
+                        bool posing = ticket == asking && state == TalkState.Talking && pose.Name != null;
+                        if (posing)
                             ApplyHolocallPose(pose.Stamp, pose.Name);
                         if (typed == null && CallHands(ticket) && !brain.PictureReply) callSession.Keep(callUserVersion, callRecord, said, Brain.Recall, delegate { return ticket == asking; });
                         Answer(ticket, said, state, quiet, problem == null);
+                        // After Answer, whose cut of what she was saying hushes the phone and would drop a pose waiting for her voice.
+                        if (posing) PoseOnPhone(phonedBy, pose.Name);
                         if (said == Brain.Offline) FindBrain();
                     });
                 }
@@ -43454,6 +43459,7 @@ namespace CapriDesktop
         {
             RemoteCall.SmokeListening(checks);
             RemoteCall.SmokeLook(checks);
+            RemoteCall.SmokeFace(checks);
             bool warm = remoteEarsWarm, silent = preferences.Silent;
             RemoteCall savedCall = remoteCall;
             RemoteLink link = new RemoteLink(RemoteState.Fresh(), "ws://127.0.0.1:1", "Test PC", "test", null);
