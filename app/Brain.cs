@@ -6972,6 +6972,8 @@ namespace CapriDesktop
     internal static class Lines
     {
         internal static readonly string[] OnIt = { "On it. Esc stops me.", "Hands on. Esc if you change your mind.", "Mine now. Esc pulls me off.", "Okay, driving. Esc to bail.", "Watch this. Esc if I get weird.", "Going in. Esc stops me any time.", "Leave it with me. Esc if it goes sideways.", "Say less. Esc takes it back." };
+        // A job asked for on a phone call: he isn't at the PC to press Esc, but he can tell her to stop.
+        internal static readonly string[] OnItCall = { "On it. Say stop if you change your mind.", "Hands on. Say stop any time.", "Leave it with me. Just say stop if you need me to.", "Going in. Say stop and I'll let go.", "Doing it now. Say stop to pull me off." };
         internal static readonly string[] GotIt = { "Got it.", "Yep.", "Heard you.", "Sure, folding that in.", "Okay, adding that.", "Mm-hm, on the list.", "Noted.", "Yeah, I can do that too." };
         internal static readonly string[] Changed = { "Okay, changing course.", "Switching it up.", "Sure, new plan.", "Yep, doing it that way.", "Fine, your way.", "Got it, scrapping that bit." };
         internal static readonly string[] Stopped = { "Stopped.", "Okay, hands off.", "Dropped it.", "Done, I've let go.", "Fine, leaving it there.", "Stopped where I was." };

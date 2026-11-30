@@ -47,7 +47,8 @@ export const stage = (canvas, art) => {
   let width = 0, height = 0, unit = 1, lines = null, faded = null;
   let mouthOpen = false, flapAt = 0, was = '', glitchUntil = 0, glitchSeed = 0;
   let pose = null, poseUntil = 0, waiting = null, playing = false, introAt = 0;
-  const stats = { face: '', pose: '', drawn: 0, speaking: 0, hand: 0, glitches: 0, intros: 0, intro: false, near: false };
+  const stats = { face: '', pose: '', drawn: 0, speaking: 0, hand: 0, glitches: 0, intros: 0, intro: false, near: false, working: 0, blips: 0 };
+  let blipAsked = false;
 
   const video = document.createElement('video');
   video.className = 'ft-intro';
@@ -150,12 +151,16 @@ export const stage = (canvas, art) => {
     pen.fillRect(0, rand() * height, width, Math.max(1, unit));
   };
 
-  const sweep = t => {
+  // While she works on a job it runs three times as fast and a little brighter, carrying on from where it was.
+  let swept = 0, sweptAt = -1;
+  const sweep = (t, busy) => {
     const band = 30 * unit, travel = height + band * 2;
-    const y = -band + ((t * 38 * unit) % travel);
+    if (sweptAt >= 0) swept = (swept + Math.max(0, Math.min(0.1, t - sweptAt)) * (busy ? 114 : 38) * unit) % travel;
+    sweptAt = t;
+    const y = -band + swept;
     const glow = pen.createLinearGradient(0, y - 1, 0, y + band + 1);
     glow.addColorStop(0, 'rgb(5 248 103 / 0)');
-    glow.addColorStop(1, 'rgb(5 248 103 / .10)');
+    glow.addColorStop(1, busy ? 'rgb(5 248 103 / .16)' : 'rgb(5 248 103 / .10)');
     pen.fillStyle = glow;
     pen.fillRect(0, Math.max(0, y), width, Math.min(height, y + band) - Math.max(0, y));
   };
@@ -186,6 +191,7 @@ export const stage = (canvas, art) => {
   const draw = input => {
     fit();
     const t = input.t, motion = input.motion;
+    if (input.working) stats.working++;
     // A pose waits for her voice to start, as on the PC, unless her voice is off or slow.
     if (waiting && (input.speaking || t - waiting.at > WAIT_FOR_VOICE)) {
       pose = waiting.name;
@@ -197,11 +203,13 @@ export const stage = (canvas, art) => {
     if (open) stats.speaking++;
     const now = pose || (input.speaking ? 'speaking' : input.thinking ? 'thinking' : 'idle');
     const inIntro = playing && !video.ended && video.readyState >= 2;
-    if (now !== was && was && motion && !inIntro) {
+    // A new face, or a new step of her job, glitches in.
+    if ((now !== was && was || blipAsked) && motion && !inIntro) {
       glitchUntil = t + 4 / 30;
       glitchSeed = (Math.random() * 0x7fffffff) | 0;
       stats.glitches++;
     }
+    blipAsked = false;
     was = now;
     let name = now === 'speaking' ? (open ? 'speaking' : 'idle') : now;
     const hand = name === 'hand';
@@ -236,7 +244,7 @@ export const stage = (canvas, art) => {
       pen.globalAlpha = 1;
     }
     pen.drawImage(scanlines(), 0, 0);
-    if (motion) sweep(t);
+    if (motion) sweep(t, input.working);
   };
 
   // A pose from her answer: it shows once her voice starts and holds as long as the PC holds it.
@@ -267,6 +275,8 @@ export const stage = (canvas, art) => {
   return {
     draw,
     pose: showPose,
+    // A step of her job on the PC: her face glitches once on the next frame.
+    blip: () => { stats.blips++; blipAsked = true; },
     intro: playIntro,
     get introPlaying() { return playing; },
     resize: () => { width = height = 0; },

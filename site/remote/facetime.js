@@ -241,7 +241,7 @@
     if (!stage) return;
     if (look === 'holo') {
       maybeIntro(status);
-      stage.draw({ t: time / 1000, speaking: api.speaking(), metered: !!tap, open: mouth.open, thinking: status === 'thinking', motion: !reduced.matches });
+      stage.draw({ t: time / 1000, speaking: api.speaking(), metered: !!tap, open: mouth.open, thinking: status === 'thinking' || status === 'working', working: status === 'working', motion: !reduced.matches });
       return;
     }
     const t = time / 1000, calm = reduced.matches;
@@ -258,9 +258,11 @@
     const blink = blinkFrom >= 0 && sinceBlink < 0.16 ? Math.sin(Math.PI * sinceBlink / 0.16) : 0;
     if (t >= glanceAt) {
       if (mood === 'thinking') glanceTo = [0.7 + Math.random() * 0.3, 0.8];
+      // On a job she reads her screen: down and across, a short look at a time.
+      else if (mood === 'working') glanceTo = [(Math.random() - 0.5) * 1.2, -0.5 - Math.random() * 0.3];
       else if (mood === 'talking' || mood === 'hearing') glanceTo = Math.random() < 0.75 ? [0, 0] : [(Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.5];
       else glanceTo = Math.random() < 0.5 ? [0, 0] : [(Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 0.8];
-      glanceAt = t + (mood === 'thinking' ? 2.5 : 0.8 + Math.random() * 2.2);
+      glanceAt = t + (mood === 'thinking' ? 2.5 : mood === 'working' ? 0.6 + Math.random() * 0.9 : 0.8 + Math.random() * 2.2);
     }
     const snap = Math.min(1, dt * 14);
     glance = [glance[0] + (glanceTo[0] - glance[0]) * snap, glance[1] + (glanceTo[1] - glance[1]) * snap];
@@ -407,6 +409,12 @@
     stageBox.remove();
     you.remove();
   };
+  // A step of her job on the PC: her Holocall face flickers, and her 3D eyes move on.
+  const blip = () => {
+    if (!open) return;
+    if (look === 'holo') { if (stage && stage.blip) stage.blip(); }
+    else glanceAt = 0;
+  };
   // A pose from her answer on a PC with Holocall poses. null drops one still waiting for her voice, as when she's hushed.
   const pose = (name, ms) => {
     if (!open || look !== 'holo') return;
@@ -428,6 +436,7 @@
     lineSent,
     toggleCamera,
     pose,
+    blip,
     get open() { return open; },
     get look() { return open ? look : ''; },
     get camera() { return cameraState; },
