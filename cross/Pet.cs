@@ -914,6 +914,7 @@ namespace CapriDesktop
         private readonly HearingLine hearing = new HearingLine();
         private CancellationTokenSource hearingTap;
         private Task hearingRecorder = Task.CompletedTask;
+        private Task hearingClosing = Task.CompletedTask;
         internal Func<Action, CancellationToken, Task<string>> Listen;
         internal Func<bool> HearingInstalled;
         internal Func<Action<double>, CancellationToken, Task> HearingTapRun;
@@ -2609,7 +2610,7 @@ namespace CapriDesktop
                 NotifySettings();
                 try
                 {
-                    await nameLifetime;
+                    await Task.WhenAll(nameLifetime, hearingClosing);
                     if (listening != turn) return;
                     StartHearingTap(false);
                     text = await Task.Run(() => listen(() => Dispatcher.UIThread.Post(delegate
@@ -2700,9 +2701,12 @@ namespace CapriDesktop
 
         private async Task RunHearingTap(CancellationToken token, bool test)
         {
+            Task closing = hearingClosing;
             try
             {
                 if (test) await nameLifetime;
+                if (token.IsCancellationRequested) return;
+                await closing;
                 if (token.IsCancellationRequested) return;
                 await HearingTapRun(value =>
                 {
@@ -2726,10 +2730,17 @@ namespace CapriDesktop
             CancellationTokenSource stop = hearingTap;
             if (stop == null) return;
             Task recorder = hearingRecorder;
+            Task previous = hearingClosing;
             hearingTap = null;
             hearingRecorder = Task.CompletedTask;
             stop.Cancel();
-            _ = recorder.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
+            if (previous.IsCompleted && recorder.IsCompleted)
+            {
+                stop.Dispose();
+                hearingClosing = Task.CompletedTask;
+                return;
+            }
+            hearingClosing = Task.WhenAll(previous, recorder).ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
         }
 
         private void StopHearing()
