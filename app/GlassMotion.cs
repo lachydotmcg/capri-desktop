@@ -85,6 +85,8 @@ namespace CapriDesktop
     }
 
     internal enum GlassMotionMode { Auto, Full, Reduced, Off }
+    // Look: a colour, background, shadow or opacity that Reduced motion still fades, 120 ms linear. Move: a transform, and any
+    // look Reduced doesn't list (an item's glow, the rail colour, the quick rows' filter): those snap in Reduced.
     internal enum GlassKind { Look, Move }
 
     internal static class GlassMotion
@@ -132,6 +134,7 @@ namespace CapriDesktop
         internal static void Smoke(List<string> checks)
         {
             GlassMotionMode saved = Setting;
+            int savedVersion = OffVersion;
             try
             {
                 Setting = GlassMotionMode.Auto;
@@ -164,7 +167,11 @@ namespace CapriDesktop
                 SmokeModes(checks);
                 SmokeMoves(checks);
             }
-            finally { Setting = saved; }
+            finally
+            {
+                setting = saved;
+                OffVersion = savedVersion;
+            }
         }
 
         private static void SmokeTransitions(List<string> checks)
@@ -267,35 +274,48 @@ namespace CapriDesktop
             Near(a.Value("x", 10, 400, GlassEase.Back, GlassKind.Move, 100), 10, "Reduced running move");
             Near(a.Value("x", 20, 400, GlassEase.Back, GlassKind.Move, 100), 20, "Reduced move");
             Near(a.Value("ink", 1, 400, GlassEase.Linear, GlassKind.Look, 100), .25, "Reduced running look");
-            Near(a.Value("ink", 1, 400, GlassEase.Linear, GlassKind.Look, 160), .625, "Reduced running look halfway");
-            if (a.Moving(220)) throw new Exception("The reduced look kept the window awake.");
-            a.Value("ink", 0, 999, GlassEase.Back, GlassKind.Look, 220);
-            Near(a.Value("ink", 0, 999, GlassEase.Back, GlassKind.Look, 280), .5, "Reduced look halfway");
-            if (!a.Moving(339) || a.Moving(340)) throw new Exception("The reduced look did not take 120 ms.");
-            a.Play("fade", 400);
-            Near(GlassMoves.FadeIn(a.Run("fade", 0, GlassMoves.ReducedInMs, 480)), .5, "Reduced page fade");
-            Near(GlassMoves.FadeIn(a.Run("fade", 0, GlassMoves.ReducedQuickInMs, 470)), .5, "Reduced quick entrance");
-            Near(GlassMoves.FadeOut(a.Run("fade", 0, GlassMoves.ReducedQuickOutMs, 460)), .5, "Reduced quick exit");
-            a.Value("ink", 1, 999, GlassEase.Back, GlassKind.Look, 480);
-            a.Value("colour", Color.Black, 999, GlassEase.Back, GlassKind.Look, 480);
-            a.Value("colour", Color.White, 999, GlassEase.Back, GlassKind.Look, 480);
+            Near(a.Value("ink", 1, 400, GlassEase.Linear, GlassKind.Look, 160), .4, "Reduced running look on its own timing");
+            Near(a.Value("ink", 1, 400, GlassEase.Linear, GlassKind.Look, 400), 1, "Reduced running look at its end");
+            if (!a.Playing("scan", 509) || a.Playing("scan", 510) || a.Moving(510)) throw new Exception("Reduced cut or stretched a running animation.");
+            a.Value("ink", 0, 999, GlassEase.Back, GlassKind.Look, 600);
+            Near(a.Value("ink", 0, 999, GlassEase.Back, GlassKind.Look, 660), .5, "Reduced look halfway");
+            if (!a.Moving(719) || a.Moving(720)) throw new Exception("The reduced look did not take 120 ms.");
+            a.Value("glow", 0, 200, GlassEase.Out, GlassKind.Move, 720);
+            Near(a.Value("glow", .85f, 200, GlassEase.Out, GlassKind.Move, 730), .85, "Reduced snaps a look it doesn't list");
+            a.Value("tint", 0, 0, GlassEase.Out, GlassKind.Look, 730);
+            Near(a.Value("tint", 1, 0, GlassEase.Out, GlassKind.Look, 740), 1, "Reduced kept an instant look instant");
+            a.Play("rest", 740);
+            if (!a.Moving(740) || a.Moving(740 + GlassAnim.PlayGraceMs)) throw new Exception("A played key that was never run kept the window awake.");
+            a.Play("fade", 800);
+            Near(GlassMoves.FadeIn(a.Run("fade", 0, GlassMoves.ReducedInMs, 880)), .5, "Reduced page fade");
+            Near(GlassMoves.FadeIn(a.Run("fade", 0, GlassMoves.ReducedQuickInMs, 870)), .5, "Reduced quick entrance");
+            Near(GlassMoves.FadeOut(a.Run("fade", 0, GlassMoves.ReducedQuickOutMs, 860)), .5, "Reduced quick exit");
+            a.Value("ink", 1, 999, GlassEase.Back, GlassKind.Look, 880);
+            a.Value("colour", Color.Black, 999, GlassEase.Back, GlassKind.Look, 880);
+            a.Value("colour", Color.White, 999, GlassEase.Back, GlassKind.Look, 880);
             Setting = GlassMotionMode.Off;
-            if (a.Moving(490) || a.Playing("fade", 490) || a.Run("fade", 50, 160, 490) != 1) throw new Exception("Off left a clock running.");
-            Near(a.Value("ink", 1, 999, GlassEase.Back, GlassKind.Look, 490), 1, "Off running look");
-            Near(a.Value("x", 30, 400, GlassEase.Back, GlassKind.Move, 490), 30, "Off move");
-            if (a.Value("colour", Color.White, 999, GlassEase.Back, GlassKind.Look, 490) != Color.White) throw new Exception("Off kept an intermediate colour.");
-            a.Play("off", 490);
-            if (a.Run("off", 500, 800, 490) != 1 || a.Moving(490)) throw new Exception("Off started an animation.");
+            if (a.Moving(890) || a.Playing("fade", 890) || a.Run("fade", 50, 160, 890) != 1) throw new Exception("Off left a clock running.");
+            Near(a.Value("ink", 1, 999, GlassEase.Back, GlassKind.Look, 890), 1, "Off running look");
+            Near(a.Value("x", 30, 400, GlassEase.Back, GlassKind.Move, 890), 30, "Off move");
+            if (a.Value("colour", Color.White, 999, GlassEase.Back, GlassKind.Look, 890) != Color.White) throw new Exception("Off kept an intermediate colour.");
+            a.Play("off", 890);
+            if (a.Run("off", 500, 800, 890) != 1 || a.Moving(890)) throw new Exception("Off started an animation.");
             Setting = GlassMotionMode.Full;
-            if (a.Run("off", 500, 800, 500) != 1 || a.Moving(500)) throw new Exception("An old animation resumed after Off.");
-            a.Play("scan", 600);
-            a.Run("scan", 50, 460, 600);
-            a.Value("x", 0, 400, GlassEase.Back, GlassKind.Move, 600);
+            if (a.Run("off", 500, 800, 900) != 1 || a.Moving(900)) throw new Exception("An old animation resumed after Off.");
+            a.Play("scan", 1000);
+            a.Run("scan", 50, 460, 1000);
+            a.Value("x", 0, 400, GlassEase.Back, GlassKind.Move, 1000);
             Setting = GlassMotionMode.Off;
             Setting = GlassMotionMode.Full;
-            if (a.Moving(601) || a.Playing("scan", 601)) throw new Exception("A window missed Off between frames.");
-            Near(a.Value("x", 0, 400, GlassEase.Back, GlassKind.Move, 601), 0, "Off between frames");
-            checks.Add("PASS Reduced snaps moves and fades looks, and Off finishes every played move");
+            if (a.Moving(1001) || a.Playing("scan", 1001)) throw new Exception("A window missed Off between frames.");
+            Near(a.Value("x", 0, 400, GlassEase.Back, GlassKind.Move, 1001), 0, "Off between frames");
+            a.Value("gone", 0, 400, GlassEase.Out, GlassKind.Move, 1001);
+            a.Value("gone", 5, 400, GlassEase.Out, GlassKind.Move, 1002);
+            a.Play("gone-clock", 1002);
+            a.Run("gone-clock", 0, 400, 1002);
+            a.ForgetAll("gone");
+            if (a.Moving(1003) || a.Playing("gone-clock", 1003) || a.Run("gone-clock", 0, 400, 1003) != -1) throw new Exception("A forgotten key kept its state.");
+            checks.Add("PASS Reduced snaps moves, keeps running looks on their timing and fades new ones; Off finishes every played move");
         }
 
         private static void SmokeMoves(List<string> checks)
@@ -472,10 +492,13 @@ namespace CapriDesktop
             }
         }
 
+        // A played key that no Run has timed yet ends after this, so an element drawn at rest never keeps the window awake.
+        internal const float PlayGraceMs = 100;
+
         private double PlayEnd(GlassPlay p)
         {
             if (speed == 0) return double.NegativeInfinity;
-            return double.IsNaN(p.Span) ? double.PositiveInfinity : p.Start + p.Span * speed;
+            return p.Start + (double.IsNaN(p.Span) ? PlayGraceMs : p.Span) * speed;
         }
 
         private static float BeforeEnd(double t) { return Math.Min(.99999994f, (float)t); }
@@ -487,21 +510,26 @@ namespace CapriDesktop
             active.Add(track);
         }
 
+        private double syncedAt = double.NaN;
+
+        // The mode is read once per frame time, so a setting that changes while a frame draws never mixes two modes in it.
         private void Sync(double now)
         {
+            if (now == syncedAt) return;
+            syncedAt = now;
             GlassMotionMode next = GlassMotion.Effective;
             bool stopped = offVersion != GlassMotion.OffVersion;
             if (next == mode && !stopped) return;
             offVersion = GlassMotion.OffVersion;
             mode = next;
-            foreach (GlassPlay p in plays.Values)
-            {
-                p.SampleAt = double.NaN;
-                p.Span = p.End = double.NegativeInfinity;
-                if (stopped) p.Stopped = true;
-            }
             if (stopped)
             {
+                foreach (GlassPlay p in plays.Values)
+                {
+                    p.SampleAt = double.NaN;
+                    p.Span = p.End = double.NegativeInfinity;
+                    p.Stopped = true;
+                }
                 foreach (GlassTrack track in active)
                 {
                     track.End = double.NegativeInfinity;
@@ -511,22 +539,33 @@ namespace CapriDesktop
             }
             else if (mode == GlassMotionMode.Reduced)
             {
+                // As in CSS, a running look keeps its own timing; a transform Reduced no longer transitions jumps to its end.
                 foreach (GlassTrack track in active)
                 {
                     GlassTween tween = track as GlassTween;
-                    if (tween == null || now >= tween.End) continue;
-                    if (tween.Kind == GlassKind.Move) tween.End = double.NegativeInfinity;
-                    else
-                    {
-                        tween.From = tween.From.Mix(tween.To, tween.Progress(now));
-                        tween.Reverse = tween.From;
-                        tween.Curve = GlassEase.Linear;
-                        tween.Factor = 1;
-                        tween.Start = now;
-                        tween.End = now + GlassMoves.ReducedLookMs * (double)speed;
-                    }
+                    if (tween != null && tween.Kind == GlassKind.Move) tween.End = double.NegativeInfinity;
                 }
             }
+        }
+
+        // Drops a key's state once its element is gone for good: a removed mod, a rebuilt list, a closed toast.
+        public void Forget(string key)
+        {
+            GlassTween tween;
+            if (numbers.TryGetValue(key, out tween)) { tween.End = double.NegativeInfinity; numbers.Remove(key); }
+            if (colours.TryGetValue(key, out tween)) { tween.End = double.NegativeInfinity; colours.Remove(key); }
+            GlassPlay p;
+            if (plays.TryGetValue(key, out p)) { p.End = double.NegativeInfinity; plays.Remove(key); }
+        }
+
+        // Every key that starts with prefix, for a page or list whose keys carry its name.
+        public void ForgetAll(string prefix)
+        {
+            List<string> gone = new List<string>();
+            foreach (string key in numbers.Keys) if (key.StartsWith(prefix, StringComparison.Ordinal)) gone.Add(key);
+            foreach (string key in colours.Keys) if (key.StartsWith(prefix, StringComparison.Ordinal)) gone.Add(key);
+            foreach (string key in plays.Keys) if (key.StartsWith(prefix, StringComparison.Ordinal)) gone.Add(key);
+            foreach (string key in gone) Forget(key);
         }
 
         private GlassSample Value(Dictionary<string, GlassTween> entries, string key, GlassSample target, float ms, GlassCurve curve, GlassKind kind, double now)
@@ -549,7 +588,7 @@ namespace CapriDesktop
             }
             if (mode == GlassMotionMode.Reduced)
             {
-                ms = kind == GlassKind.Look ? GlassMoves.ReducedLookMs : 0;
+                ms = kind == GlassKind.Look && ms > 0 ? GlassMoves.ReducedLookMs : 0;
                 curve = GlassEase.Linear;
             }
             if (mode == GlassMotionMode.Off || ms <= 0 || speed == 0 || shown.Same(target))
