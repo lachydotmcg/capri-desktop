@@ -33,6 +33,28 @@ namespace CapriDesktop
         internal static bool WatchFrame;
         internal static event Action FirstFrame;
 
+        // A staged update put in place by her core, not her starter, so the starter never writes a file: this one moved
+        // aside (a loaded file can be renamed), the new one in its place, and her starter run again to load it.
+        private static bool TakeStagedCore()
+        {
+            try
+            {
+                string core = typeof(Updater).Assembly.Location, home = Path.GetDirectoryName(core);
+                string next = Path.Combine(home, Updater.NextCore), old = Path.Combine(home, "CapriCore.old.dll");
+                if (!File.Exists(next)) return false;
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(core, old);
+                try { File.Move(next, core); }
+                catch (Exception) { File.Move(old, core); throw; }
+                string[] given = Environment.GetCommandLineArgs();
+                System.Collections.Generic.List<string> passed = new System.Collections.Generic.List<string>();
+                for (int i = 1; i < given.Length; i++) if (given[i] != "--after-update" && !(i > 1 && given[i - 1] == "--after-update")) passed.Add(given[i].IndexOf(' ') >= 0 ? "\"" + given[i] + "\"" : given[i]);
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath, string.Join(" ", passed.ToArray())) { UseShellExecute = false });
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
         [STAThread]
         internal static int Main(string[] args)
         {
@@ -40,6 +62,19 @@ namespace CapriDesktop
             ServicePointManager.UseNagleAlgorithm = false;
             ServicePointManager.Expect100Continue = false;
             Started = Stopwatch.GetTimestamp();
+            // Started by an update: the Capri that staged it goes first, then this one starts as usual.
+            if (args.Length >= 2 && args[0] == "--after-update")
+            {
+                int before;
+                if (int.TryParse(args[1], out before))
+                    try { using (Process going = Process.GetProcessById(before)) going.WaitForExit(30000); }
+                    catch (ArgumentException) { }
+                    catch (InvalidOperationException) { }
+                string[] rest = new string[args.Length - 2];
+                Array.Copy(args, 2, rest, 0, rest.Length);
+                args = rest;
+            }
+            if (Updater.Split && TakeStagedCore()) return 0;
             if (args.Length > 1 && args[0] == "--smoke-child" && args[1] == "game") return FakeGame.Run(args);
             if (args.Length > 0 && args[0] == "--smoke-child") return SmokeRun.Child(args);
             if (args.Length > 0 && args[0] == "--hook") return HuskHook.Run(args.Length > 1 ? args[1] : "");
@@ -81,6 +116,7 @@ namespace CapriDesktop
                 {
                     string data = smoke || bench ? Path.GetFullPath(args[1]) : Packaged.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
                     Brain.LogPath = Path.Combine(data, "errors.txt");
+                    if (smoke) Updater.SplitAs = false;
                     if (smokeOptions != null && smokeOptions.MachineRam > 0)
                     {
                         Machine real = Machine.Read();
@@ -1482,11 +1518,24 @@ namespace CapriDesktop
             catch (Exception) { return "your package manager"; }
         }
 
-        internal static ReleaseAsset Installer(Release release)
+        // Her code is CapriCore.dll beside her starter, so an update is that one file: the starter is never replaced.
+        internal const string Core = "CapriCore.dll", NextCore = "CapriCore.next.dll";
+        internal static bool Split { get { return SplitAs ?? string.Equals(Path.GetFileName(typeof(Updater).Assembly.Location), Core, StringComparison.OrdinalIgnoreCase); } }
+        // Check runs set it, so the update checks test the path they were written for wherever they run.
+        internal static bool? SplitAs;
+
+        internal static ReleaseAsset Installer(Release release) { return Installer(release, Split); }
+
+        internal static ReleaseAsset Installer(Release release, bool split)
         {
             ReleaseAsset first = null;
             ReleaseAsset plain = null;
             if (release == null || release.Assets == null) return null;
+            if (split)
+            {
+                foreach (ReleaseAsset asset in release.Assets) if (asset != null && string.Equals(asset.Name, Core, StringComparison.OrdinalIgnoreCase)) return asset;
+                return null;
+            }
             foreach (ReleaseAsset asset in release.Assets)
             {
                 if (asset == null || asset.Name == null || !asset.Name.StartsWith("Capri-Setup", StringComparison.OrdinalIgnoreCase) || !asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || asset.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
@@ -1502,7 +1551,7 @@ namespace CapriDesktop
             Version version;
             if (release == null || release.Draft || release.Prerelease || !Companion.ReleaseVersion(release.Tag, out version)) throw new BrainException("This release can't be installed.");
             ReleaseAsset asset = Installer(release);
-            if (asset == null) throw new BrainException("This release has no Capri installer.");
+            if (asset == null) throw new BrainException(Split ? "This release has no " + Core + "." : "This release has no Capri installer.");
             if (asset.Size <= 0 || asset.Size > 512L * 1024 * 1024) throw new BrainException("The update size is invalid.");
             Address(asset.Url);
             ReleaseAsset sums = null;
@@ -1523,7 +1572,7 @@ namespace CapriDesktop
                 }
             }
             UpdateFile update = new UpdateFile { Version = version.Revision == 0 ? version.ToString(3) : version.ToString(4), Hash = hash, Size = asset.Size };
-            update.Path = Path.Combine(folder, "Capri-Setup-" + update.Version + "-" + asset.Id + ".exe");
+            update.Path = Path.Combine(folder, (Split ? "CapriCore-" : "Capri-Setup-") + update.Version + "-" + asset.Id + (Split ? ".dll" : ".exe"));
             Directory.CreateDirectory(folder);
             string partial = update.Path + ".partial";
             if (File.Exists(partial)) File.Delete(partial);
@@ -1540,6 +1589,36 @@ namespace CapriDesktop
                 return update;
             }
             finally { if (File.Exists(partial)) File.Delete(partial); }
+        }
+
+        // One file of a release by name, read into memory and checked against that release's SHA256SUMS.txt.
+        internal byte[] Fetch(Release release, string name)
+        {
+            if (release == null || release.Assets == null || release.Draft || release.Prerelease) throw new BrainException("This release can't be installed.");
+            ReleaseAsset asset = null, sums = null;
+            foreach (ReleaseAsset entry in release.Assets)
+            {
+                if (entry == null) continue;
+                if (string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)) asset = entry;
+                if (string.Equals(entry.Name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) sums = entry;
+            }
+            if (asset == null || sums == null) throw new BrainException("This release has no " + name + " or no checksum file.");
+            if (asset.Size <= 0 || asset.Size > 512L * 1024 * 1024) throw new BrainException("The download size is invalid.");
+            string hash;
+            using (MemoryStream memory = new MemoryStream())
+            {
+                Copy(sums.Url, memory, 1024 * 1024, -1);
+                memory.Position = 0;
+                using (StreamReader reader = new StreamReader(memory)) hash = Checksum(reader.ReadToEnd(), asset.Name);
+            }
+            using (MemoryStream file = new MemoryStream())
+            {
+                Copy(asset.Url, file, asset.Size, asset.Size);
+                byte[] bytes = file.ToArray();
+                using (SHA256 sha = SHA256.Create())
+                    if (!string.Equals(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", ""), hash, StringComparison.OrdinalIgnoreCase)) throw new BrainException("The " + name + " checksum doesn't match.");
+                return bytes;
+            }
         }
 
         internal static string Checksum(string text, string name)
@@ -1628,12 +1707,20 @@ namespace CapriDesktop
 
         internal void Install(UpdateFile update, int parent, long started)
         {
-            if (update == null || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(update.Path)), folder, StringComparison.OrdinalIgnoreCase) || !update.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || parent <= 0 || started <= 0) throw new BrainException("The update isn't ready to install.");
+            if (update == null || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(update.Path)), folder, StringComparison.OrdinalIgnoreCase) || !update.Path.EndsWith(Split ? ".dll" : ".exe", StringComparison.OrdinalIgnoreCase) || parent <= 0 || started <= 0) throw new BrainException("The update isn't ready to install.");
             using (FileStream file = new FileStream(update.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 Verify(update.Path, update);
                 string package = Package();
                 if (package != null) throw new BrainException("Update through " + package + ".");
+                if (Split)
+                {
+                    // Staged beside her; she puts it in place herself as she starts again, once this one has gone.
+                    string home = Path.GetDirectoryName(app);
+                    File.Copy(update.Path, Path.Combine(home, NextCore), true);
+                    Run(new ProcessStartInfo(app, "--after-update " + parent.ToString(System.Globalization.CultureInfo.InvariantCulture)) { UseShellExecute = false, WorkingDirectory = home });
+                    return;
+                }
                 Run(new ProcessStartInfo(update.Path, "--update " + parent.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + started.ToString(System.Globalization.CultureInfo.InvariantCulture)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder });
             }
         }
@@ -4144,6 +4231,19 @@ namespace CapriDesktop
                 catch (Exception error) { problem = error is BrainException ? error.Message : found == null ? "Couldn't check for updates. I'll try again in 3 hours." : "Couldn't download the update. I'll try again in 3 hours."; }
                 Post(delegate { ShowUpdate(found, ready, problem, asked); });
             });
+        }
+
+        // The release a tag names, for her installer to take its starter and core from.
+        internal static Release FetchRelease(string tag)
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/lachydotmcg/capri-desktop/releases/tags/" + Uri.EscapeDataString(tag));
+            request.UserAgent = "Capri-Desktop";
+            request.Accept = "application/vnd.github+json";
+            request.Timeout = 10000;
+            request.ReadWriteTimeout = 10000;
+            using (WebResponse response = request.GetResponse())
+            using (Stream body = response.GetResponseStream()) return ParseRelease(body);
         }
 
         internal static Release FetchLatestRelease()
@@ -55554,6 +55654,11 @@ namespace CapriDesktop
                             ReleaseAsset installer = Updater.Installer(release);
                             ReleaseAsset sums = release.Assets[3];
                             if (installer != release.Assets[2] || installer.Size != 10 || installer.Url == null || Updater.Installer(new Release { Assets = new[] { release.Assets[0], release.Assets[1] } }) != release.Assets[1] || Updater.Installer(new Release { Assets = new[] { new ReleaseAsset { Name = "Capri-Setup-other.exe" } } }) == null || Updater.Installer(new Release { Assets = new[] { release.Assets[0], new ReleaseAsset { Name = "Capri-Setup.exe.zip" }, new ReleaseAsset { Name = "Capri-Setup/evil.exe" } } }) != null) throw new Exception("Installer asset picking failed.");
+                            // A split build takes the release's CapriCore.dll and nothing else; an unsplit one still takes the installer.
+                            Release splitRelease = new Release { Tag = "v9.0.0", Assets = new[] { new ReleaseAsset { Name = "Capri-Setup-9.0.0.exe" }, new ReleaseAsset { Name = Updater.Core } } };
+                            if (Updater.Installer(splitRelease, true) != splitRelease.Assets[1] || Updater.Installer(splitRelease, false) != splitRelease.Assets[0]
+                                || Updater.Installer(new Release { Tag = "v9.0.0", Assets = new[] { splitRelease.Assets[0] } }, true) != null)
+                                throw new Exception("A split build's update didn't take CapriCore.dll alone, or an unsplit one stopped taking the installer.");
                             release.Prerelease = true;
                             if (UsableRelease(release)) throw new Exception("A prerelease was accepted.");
                             release.Prerelease = false;

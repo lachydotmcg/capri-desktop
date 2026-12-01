@@ -141,18 +141,43 @@ namespace CapriSetup
         internal static byte[] Payload() { return File.ReadAllBytes(Self); }
 
         // Capri.exe is a small native starter that never changes, so antivirus and firewalls see the same program after
-        // every update; she runs from CapriCore.dll beside it, which is this installer's own bytes. A build without the
-        // starter, or a 32-bit Windows (the starter is 64-bit), installs her whole as Capri.exe, as before.
+        // every update; she runs from CapriCore.dll beside it. Neither is packed inside the installer: under the starter
+        // they are the two files running now, and the installer run by itself takes both from this version's release,
+        // checked against its SHA256SUMS.txt, and the starter against its one hash as well. Offline, or on a 32-bit
+        // Windows (the starter is 64-bit), she installs whole as Capri.exe, as before.
         internal const string CoreName = "CapriCore.dll";
+        internal const string StarterSha = "cf3c27620893da6947daa5740dc8e8eabba6f1bbf043d00eed41905407d3832e";
+        internal static Func<string, byte[]> FromRelease = Fetched;
 
-        internal static byte[] Starter()
+        internal static bool Pair(out byte[] starter, out byte[] core)
         {
-            if (!Environment.Is64BitOperatingSystem) return null;
-            using (Stream stream = typeof(Program).Assembly.GetManifestResourceStream("Capri.Starter.exe"))
+            starter = core = null;
+            if (!Environment.Is64BitOperatingSystem) return false;
+            try
             {
-                if (stream == null) return null;
-                using (MemoryStream copy = new MemoryStream()) { stream.CopyTo(copy); return copy.ToArray(); }
+                if (CapriDesktop.Updater.Split)
+                {
+                    starter = File.ReadAllBytes(Application.ExecutablePath);
+                    core = Payload();
+                }
+                else
+                {
+                    core = FromRelease(CoreName);
+                    starter = FromRelease("Capri.exe");
+                }
+                string sum;
+                using (SHA256 sha = SHA256.Create()) sum = BitConverter.ToString(sha.ComputeHash(starter)).Replace("-", "").ToLowerInvariant();
+                if (sum == StarterSha && core != null && core.Length > 1024 && core[0] == 77 && core[1] == 90) return true;
             }
+            catch (Exception) { }
+            starter = core = null;
+            return false;
+        }
+
+        private static byte[] Fetched(string name)
+        {
+            CapriDesktop.Updater updater = new CapriDesktop.Updater(Path.GetTempPath(), Application.ExecutablePath, false);
+            return updater.Fetch(CapriDesktop.Companion.FetchRelease("v" + CapriDesktop.News.Version), name);
         }
 
         // Written through a .new file; a file already holding these bytes is left alone, so Capri.exe keeps its date too.
@@ -183,9 +208,7 @@ namespace CapriSetup
                 Directory.CreateDirectory(output);
                 byte[] bytes = Payload();
                 if (bytes.Length < 1024 || bytes[0] != 77 || bytes[1] != 90) throw new InvalidDataException("Application payload is not a Windows executable.");
-                byte[] starter = Starter();
-                File.WriteAllBytes(Path.Combine(output, starter == null ? "Capri.exe" : CoreName), bytes);
-                if (starter != null) File.WriteAllBytes(Path.Combine(output, "Capri.exe"), starter);
+                File.WriteAllBytes(Path.Combine(output, "Capri.exe"), bytes);
                 using (SHA256 sha = SHA256.Create()) File.WriteAllText(Path.Combine(output, "payload.sha256"), BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant());
                 if (!Ours(Path.Combine(output, "Capri.exe"))) throw new InvalidDataException("The installer doesn't recognise its own Capri.exe.");
                 if (Ours(Path.Combine(Environment.SystemDirectory, "notepad.exe")) || Ours(Path.Combine(output, "missing.exe"))) throw new InvalidDataException("The installer takes other programs for Capri.");
@@ -245,7 +268,7 @@ namespace CapriSetup
                     failed.Close();
                 }
                 if (Array.IndexOf(Packs, "brain") < 0 || Array.IndexOf(Packs, "voice") < 0 || Array.IndexOf(Packs, "ears") < 0 || Array.IndexOf(Packs, "wake") < 0) throw new InvalidDataException("The uninstaller would leave one of her packs behind.");
-                File.WriteAllText(Path.Combine(output, "packaging-test.txt"), "PASS the installer wrote itself as " + (Starter() == null ? "Capri.exe" : "CapriCore.dll beside the Capri.exe starter") + "\nPASS PE signature\nPASS SHA-256 computed\nPASS an unmarked Capri.exe is recognised as Capri, other programs aren't\nPASS installer and uninstaller windows rendered\nPASS her notices show their title, message and OK in her look, sized to fit the message\nPASS the installer says it's installing the local speech model, that it may take some time, and that an API key gives a better, faster voice\nPASS the uninstaller closes Capri and anything running from her folder, like her brain, and nothing else\nPASS her shortcut is saved through Windows' own shell link, even over an old read-only one, and points at Capri.exe\nPASS a shortcut Windows won't save comes back as its reason instead of stopping the install\nPASS the uninstaller removes her brain, voice, ears and wake packs\nLIMIT installation and uninstallation were not performed\n");
+                File.WriteAllText(Path.Combine(output, "packaging-test.txt"), "PASS the installer wrote itself as Capri.exe\nPASS PE signature\nPASS SHA-256 computed\nPASS an unmarked Capri.exe is recognised as Capri, other programs aren't\nPASS installer and uninstaller windows rendered\nPASS her notices show their title, message and OK in her look, sized to fit the message\nPASS the installer says it's installing the local speech model, that it may take some time, and that an API key gives a better, faster voice\nPASS the uninstaller closes Capri and anything running from her folder, like her brain, and nothing else\nPASS her shortcut is saved through Windows' own shell link, even over an old read-only one, and points at Capri.exe\nPASS a shortcut Windows won't save comes back as its reason instead of stopping the install\nPASS the uninstaller removes her brain, voice, ears and wake packs\nLIMIT installation and uninstallation were not performed\n");
                 return 0;
             }
             catch (Exception error) { Directory.CreateDirectory(output); File.WriteAllText(Path.Combine(output, "failure.txt"), error.ToString()); return 1; }
@@ -282,20 +305,23 @@ namespace CapriSetup
             string version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
             File.WriteAllText(marker, "Capri desktop companion " + version);
             string target = Path.Combine(destination, "Capri.exe");
-            byte[] starter = Starter();
-            if (starter == null)
+            byte[] starter, core;
+            bool pair = Pair(out starter, out core);
+            if (!pair)
             {
                 Lay(target, Payload());
                 try { if (File.Exists(Path.Combine(destination, CoreName))) File.Delete(Path.Combine(destination, CoreName)); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
+                File.Copy(Self, Path.Combine(destination, "Uninstall.exe"), true);
             }
             else
             {
-                Lay(Path.Combine(destination, CoreName), Payload());
+                Lay(Path.Combine(destination, CoreName), core);
                 Lay(target, starter);
+                // Her uninstaller is the starter too, with her core beside it.
+                File.WriteAllBytes(Path.Combine(destination, "Uninstall.exe"), starter);
             }
-            File.Copy(Self, Path.Combine(destination, "Uninstall.exe"), true);
             string unsaved = Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs, Environment.SpecialFolderOption.Create), "Capri.lnk"), target);
             string onDesktop = desktop ? Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolderOption.Create), "Capri.lnk"), target) : null;
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RegistryPath))
@@ -502,6 +528,17 @@ namespace CapriSetup
 
         internal static void Launch(string exe, Removal plan)
         {
+            // Under the starter her code is a library, so the copy that removes her is the starter with her core beside it.
+            if (CapriDesktop.Updater.Split)
+            {
+                string folder = Path.Combine(Path.GetTempPath(), "Capri-Uninstall-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+                string starterCopy = Path.Combine(folder, "Capri-Uninstall.exe");
+                File.Copy(Application.ExecutablePath, starterCopy);
+                File.Copy(Self, Path.Combine(folder, CoreName));
+                using (Process.Start(new ProcessStartInfo(starterCopy, plan.Arguments()) { UseShellExecute = true })) { }
+                return;
+            }
             string temporary = UninstallCopy();
             File.Copy(exe, temporary);
             using (Process.Start(new ProcessStartInfo(temporary, plan.Arguments()) { UseShellExecute = true })) { }
