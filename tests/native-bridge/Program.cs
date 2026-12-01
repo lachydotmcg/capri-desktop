@@ -78,6 +78,27 @@ internal static class Program
         using (StreamReader reader = new StreamReader(bytes)) Check(Bridge.ReadLine(reader, 7) == "bounded" && Bridge.ReadLine(reader, 7) == "next", "bounded framing preserves message boundaries");
         using (MemoryStream bytes = new MemoryStream(Encoding.UTF8.GetBytes(new string('x', 10000))))
         using (StreamReader reader = new StreamReader(bytes)) Reject(() => Bridge.ReadLine(reader, 32), "oversized bridge line is rejected while reading");
+        Check(Bridge.ErrorTail(null) == null, "null process returns null stderr tail");
+        using (Process stderrChild = new Process
+        {
+            StartInfo = new ProcessStartInfo("/bin/sh")
+            {
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            }
+        })
+        {
+            stderrChild.StartInfo.ArgumentList.Add("-c");
+            stderrChild.StartInfo.ArgumentList.Add("i=1; while [ $i -le 15 ]; do echo \"err-line-$i\" >&2; i=$((i+1)); done; echo 'auth https://auth.openai.com/api/accounts/authorize?code=secret_token&state=xyz' >&2");
+            stderrChild.Start();
+            Bridge.WatchStderr(stderrChild);
+            if (!stderrChild.WaitForExit(5000)) throw new TimeoutException();
+            stderrChild.WaitForExit();
+            string tail = Bridge.ErrorTail(stderrChild);
+            Check(tail != null && !tail.Contains("err-line-1 |") && tail.Contains("err-line-15"), "bounded stderr tail keeps only newest diagnostic lines");
+            Check(tail != null && !tail.Contains("secret_token") && tail.Contains("https://auth.openai.com/api/accounts/authorize?[redacted]"), "stderr tail redacts URL query secrets");
+        }
         string prevSmoke = CapriDesktop.Program.Smoke, prevLog = Brain.LogPath;
         bool prevCatching = CapriDesktop.Program.Catching;
         string guardDir = Path.Combine(Path.GetTempPath(), "capri-guard-" + Guid.NewGuid().ToString("N"));

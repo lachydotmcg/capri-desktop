@@ -113,7 +113,11 @@ namespace CapriDesktop
                 }
                 child.WaitForExit();
                 if (timeout.IsCancellationRequested || Generation != ticket || Account() != account) throw new OperationCanceledException();
-                if (child.ExitCode != 0 || answer == null || answer != partial.ToString()) throw new BrainException("The model response did not finish; no action was executed.");
+                if (child.ExitCode != 0 || answer == null || answer != partial.ToString())
+                {
+                    if (child.ExitCode != 0) Bridge.LogError("plan", child);
+                    throw new BrainException("The model response did not finish; no action was executed.");
+                }
                 return tools == null ? answer : Proposals(answer, tools, calls);
             }
             finally
