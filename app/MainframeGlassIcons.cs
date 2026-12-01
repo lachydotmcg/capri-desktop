@@ -293,12 +293,24 @@ namespace CapriDesktop
             Draw(g, byName[name], box, colour, original: true);
         }
 
+        // One ellipse per tile size, so the canvas keeps its geometry and blur between frames.
+        private static readonly Dictionary<long, GlassPath> glows = new Dictionary<long, GlassPath>();
+
         public static void Glow(GlassCanvas g, RectangleF tile, GlassHue hue, float opacity)
         {
-            RectangleF box = new RectangleF(tile.X + tile.Width * .28f, tile.Y + tile.Height * .14f,
-                tile.Width * .44f, tile.Height * .5f);
             int alpha = (int)(Math.Min(1, Math.Max(0, opacity)) * 255 + .5f);
-            if (alpha != 0) g.Blur(GlassPath.Ellipse(box), Color.FromArgb(alpha, hues[(int)hue].Stops[1].Color), 16);
+            if (alpha == 0) return;
+            float w = tile.Width * .44f, h = tile.Height * .5f;
+            long key = ((long)Math.Round(w * 64) << 32) | (uint)Math.Round(h * 64);
+            GlassPath blob;
+            if (!glows.TryGetValue(key, out blob)) glows[key] = blob = GlassPath.Ellipse(new RectangleF(0, 0, w, h));
+            g.Save();
+            try
+            {
+                g.Translate(tile.X + tile.Width * .28f, tile.Y + tile.Height * .14f);
+                g.Blur(blob, Color.FromArgb(alpha, hues[(int)hue].Stops[1].Color), 16);
+            }
+            finally { g.Restore(); }
         }
 
         private static void Draw(GlassCanvas g, GlassIcon icon, RectangleF box, Color colour, GlassGradient gradient = null,
@@ -675,8 +687,9 @@ namespace CapriDesktop
 
             GlassIconCheck glow = new GlassIconCheck();
             Glow(glow, new RectangleF(5, 8, 100, 92), GlassHue.Gold, .5f);
-            if (!Near(glow.Blob, new RectangleF(33, 20.88f, 44, 46)) || glow.BlurSize != 16 ||
-                glow.BlurInk != Color.FromArgb(128, Rgb(0xF4D646)))
+            PointF at = glow.Moves.Count == 1 ? glow.Moves[0] : PointF.Empty;
+            if (!Near(new RectangleF(glow.Blob.X + at.X, glow.Blob.Y + at.Y, glow.Blob.Width, glow.Blob.Height),
+                    new RectangleF(33, 20.88f, 44, 46)) || glow.BlurSize != 16 || glow.BlurInk != Color.FromArgb(128, Rgb(0xF4D646)))
                 throw new Exception("Tile glow lost its shape, hue or blur.");
 
             GlassIconCheck sheet = new GlassIconCheck();
