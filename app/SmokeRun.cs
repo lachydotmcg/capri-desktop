@@ -93,7 +93,7 @@ namespace CapriDesktop
                 "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeMainframeWheel", "SmokeMainframeFit",
                 "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
                 "SmokeMainframeColours", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeNoteEditor",
-                "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
+                "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokePlayerPlate", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
                 "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",
                 "SmokeWorkspaceFolders", "SmokeWorkspaceWindow", "SmokeWorkspaceLook", "SmokeWorkspacePickers",
                 "SmokeWorkspaceWords", "SmokeSetupFiles", "SmokeSetupWindow", "SmokePackageMarker", "SmokePackaged",
@@ -105,7 +105,7 @@ namespace CapriDesktop
                 "SmokeOldStand", "SmokeStandFilm", "SmokeSleepWake", "SmokeClickEffect", "SmokeThrows", "SmokeRoam",
                 "SmokeReactions", "SmokeRibbons", "SmokeEmotes", "SmokeEmoteFilms", "SmokeStarvedPaint",
                 "SmokeEmoteStarved", "SmokeStarvedFlood", "SmokeBeatCost", "SmokeTimerStarve", "SmokeGivingWay",
-                "SmokeHeadPats", "SmokePopTimes", "SmokeHaul"
+                "SmokeHeadPats", "SmokePopTimes", "SmokeHaul", "SmokeBodyGpu"
             }),
             new KeyValuePair<string, string[]>("Brain", new[]
             {
