@@ -7,9 +7,9 @@
   <meta name="description" content="Set up Capri on your desktop: install, her brain, her voice.">
   <title>Set up Capri</title>
   <link rel="icon" type="image/x-icon" href="../assets/chip.ico">
-  <link rel="stylesheet" href="../style.css?v=0.9.3.1">
+  <link rel="stylesheet" href="../style.css?v=0.9.7.2">
   <script src="../guide.js" defer></script>
-  <script src="../helper.js?v=0.9.3.1" defer></script>
+  <script src="../helper.js?v=0.9.7.2" defer></script>
 </head>
 <body>
   <div class="page">
@@ -29,16 +29,9 @@
       <section id="install" class="step">
         <h2><span class="step-number">1</span>Install <small>Windows only</small></h2>
         <ol class="moves">
-          <li><a class="download inline" href="https://apps.microsoft.com/detail/9P0KFRB76X0G" target="_blank" rel="noopener noreferrer" data-api="https://capri-reactions.lachydotmcg.workers.dev/download"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg><span>Microsoft Store</span></a></li>
-          <li><b>Get</b> in the Store, then <b>Open</b></li>
-        </ol>
-        <p class="note">The Store copy is signed and checked by Microsoft, so Windows won't warn you. Capri Remote is included, and it updates through the Store.</p>
-
-        <h3 id="latest">Or the latest release <small>updates herself, not signed yet</small></h3>
-        <ol class="moves">
-          <li><a class="download inline" href="https://github.com/lachydotmcg/capri-desktop/releases/download/v0.9.3.1/Capri-Setup.exe" data-api="https://capri-reactions.lachydotmcg.workers.dev/download"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg><span>Download</span></a></li>
+          <li><a class="download inline" href="https://github.com/lachydotmcg/capri-desktop/releases/download/v0.9.7/Capri-Setup.exe" data-api="https://capri-reactions.lachydotmcg.workers.dev/download"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg><span>Download</span></a></li>
           <li>Open <code>Capri-Setup.exe</code></li>
-          <li>“Windows protected your PC”? <b>More info</b> → <b>Run anyway</b></li>
+          <li>“Windows protected your PC”? Check the official release and checksum using the warning guidance below before deciding whether to run it. A named malware detection needs human review first.</li>
           <li><b>Install</b></li>
         </ol>
         <p class="note">The latest release updates herself. Windows warns because it's new and not signed yet. The code is open on <a href="https://github.com/lachydotmcg/capri-desktop" target="_blank" rel="noopener noreferrer">GitHub</a>. Every download is on the <a href="../#download">home page</a>.</p>
@@ -47,13 +40,13 @@
       <section id="brain" class="step">
         <h2><span class="step-number">2</span>Her brain <small>free, runs on your PC</small></h2>
         <ol class="moves">
-          <li>The <b>Capri Mainframe</b> opens by itself</li>
+          <li>The <b>Mainframe</b> opens by itself</li>
           <li>Keep <b>NORMAL</b> picked: Start with this!</li>
           <li><b>Set up her brain</b></li>
           <li>Wait for the download. She says hi when it's done</li>
         </ol>
         <p class="note">Already use Ollama? Open it, then press <b>Refresh</b>.</p>
-        <img class="shot" src="../assets/guide-brain.png" alt="Capri Mainframe with the Set up her brain button, three brain rows and the Free key button" width="380" height="385" loading="lazy">
+        <img class="shot" src="../assets/guide-brain.png" alt="The Mainframe with the Set up her brain button, three brain rows and the Free key button" width="380" height="385" loading="lazy">
 
         <h3 id="free-key">Slow PC, or the download fails?</h3>
         <dl class="keys">
@@ -63,7 +56,7 @@
           <dt>Free key</dt><dd>opens NVIDIA by default. NVIDIA's steps:</dd>
         </dl>
         <ol class="moves">
-          <li>Mainframe → <b>MEDIUM INTELLIGENCE</b> → <b>Free key</b>, or open <a href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener noreferrer">build.nvidia.com</a></li>
+          <li>Mainframe &gt; <b>MEDIUM INTELLIGENCE</b> &gt; <b>Free key</b>, or open <a href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener noreferrer">build.nvidia.com</a></li>
           <li>Sign in or make a free account. NVIDIA may ask to verify your phone</li>
           <li><b>Generate API Key</b>, then copy it. It starts with nvapi-</li>
           <li>Paste your key in the box under <b>MEDIUM INTELLIGENCE</b> → <b>Connect</b></li>
@@ -79,7 +72,7 @@
 
       <section id="voice" class="step">
         <h2><span class="step-number">3</span>Her voice <small>free, Fish Audio or ElevenLabs</small></h2>
-        <p class="note">Our project-provided synthetic voice is in Capri's Mainframe and runs on your PC. You may connect third-party text-to-speech services, but we don't provide guides for voice cloning tools. Our only voice-design help is a text prompt for making a synthetic voice.</p>
+        <p class="note">Our project-provided synthetic voice is in the Mainframe and runs on your PC. You may connect third-party text-to-speech services, but we don't provide guides for voice cloning tools. Our only voice-design help is a text prompt for making a synthetic voice.</p>
         <p class="note">Only use voices you have the necessary rights and permissions to use, and follow the provider's terms. We do not endorse unauthorized cloning or impersonation of voice actors or other individuals. Capri prohibits cloning or impersonating a living person's voice without explicit, informed consent or other valid authorization.</p>
         <p class="note">Skip this and she talks with her free voice, which the installer sets up. Fish Audio has a free tier. ElevenLabs uses your credits. OpenAI or your own voice model: <a href="../help/#voice">Help → Her voice</a>.</p>
 
@@ -144,11 +137,11 @@
           <dt>"Open Spotify"</dt><dd>she opens apps, games and sites, and skips songs</dd>
           <dt>"Play Blinding Lights"</dt><dd>she plays it on Spotify, or YouTube without it</dd>
           <dt>"Close Discord"</dt><dd>she switches to, minimizes or closes open apps and tabs</dd>
-          <dt>Watch my screen</dt><dd>Mainframe → Settings: she comments as you play</dd>
+          <dt>Watch my screen</dt><dd>Mainframe &gt; Settings: she comments as you play</dd>
           <dt>PREBUILT LOCAL</dt><dd>in the Mainframe: her free voice, runs on your PC, no credits</dd>
           <dt>CUSTOM LOCAL</dt><dd>in the Mainframe: a voice model you run on your PC</dd>
           <dt>CLOUD VOICE</dt><dd>in the Mainframe: Fish Audio (free tier), ElevenLabs (uses your credits) or OpenAI</dd>
-          <dt>OFF</dt><dd>in the Mainframe under VOICE: no voice, she types</dd>
+          <dt>OFF</dt><dd>under Mainframe &gt; VOICE: no voice, she types</dd>
           <dt>Wave</dt><dd>voice chat, free unless ElevenLabs is picked</dd>
           <dt>Mic button</dt><dd>mute your mic while chatting</dd>
           <dt>Ctrl + Alt + V</dt><dd>start or stop voice chat</dd>
@@ -171,8 +164,8 @@
           <dt>“Out of ElevenLabs credits”</dt><dd>Credits refill each month. She uses about one per letter she says.</dd>
           <dt>“Free tier usage disabled”</dt><dd>Turn off your VPN and try again.</dd>
           <dt>She can't hear you</dt><dd>Pick your mic in the Mainframe. Still nothing? Windows Settings → Privacy &amp; security → Microphone → let desktop apps use it.</dd>
-          <dt>“Item Not Found” when you open the installer</dt><dd>Your browser or antivirus held it back. In Chrome or Edge, press <b>Ctrl + J</b> and pick <b>Keep</b>. Antivirus? Restore it from quarantine. Then open it from your Downloads folder.</dd>
-          <dt>Antivirus flags it</dt><dd>A false alarm on a new, unsigned app. Check the code on <a href="https://github.com/lachydotmcg/capri-desktop" target="_blank" rel="noopener noreferrer">GitHub</a>.</dd>
+          <dt>“Item Not Found” when you open the installer</dt><dd>Check the exact reason in browser downloads and antivirus history. Verify the <a href="https://github.com/lachydotmcg/capri-desktop/releases/latest">official release</a> and its <a href="https://github.com/lachydotmcg/capri-desktop/releases/latest/download/SHA256SUMS.txt">checksum</a>. Leave a quarantined file alone while its detection is reviewed.</dd>
+          <dt>Antivirus flags it</dt><dd>Do not run, restore or allow it. Keep antivirus on and send the product, exact detection, file path, download source and Capri version in your support ticket or the Discord. An unsigned-app warning is different from a malware detection.</dd>
           <dt>Still stuck?</dt><dd>Check the <a href="../help/">Help page</a>, or ask in the Discord.</dd>
         </dl>
         <a class="discord-join" href="https://discord.gg/capridesktop" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>Join the Discord</a>

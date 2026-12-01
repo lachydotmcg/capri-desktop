@@ -15,6 +15,13 @@ using Microsoft.Win32;
 
 namespace CapriSetup
 {
+    // A reason setup wrote itself, plain enough to show as it is. Anything else that's thrown is Windows' or .NET's own
+    // words, which go only in Copy error details.
+    internal sealed class SetupProblem : IOException
+    {
+        internal SetupProblem(string message) : base(message) { }
+    }
+
     internal static class Program
     {
         internal static string InstallPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Capri"); } }
@@ -24,7 +31,7 @@ namespace CapriSetup
         internal static bool Wanted(string file, string[] args)
         {
             if (Array.IndexOf(args, "--silent") >= 0 || Array.IndexOf(args, "--package") >= 0) return true;
-            if (args.Length > 0 && Array.IndexOf(new[] { "--close", "--update", "--verify", "--verify-voice", "--remove-files", "--uninstall" }, args[0]) >= 0) return true;
+            if (args.Length > 0 && Array.IndexOf(new[] { "--close", "--update", "--verify", "--verify-voice", "--remove-files", "--remove-copy", "--uninstall" }, args[0]) >= 0) return true;
             string name = Path.GetFileNameWithoutExtension(file);
             return name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) >= 0 || string.Equals(name, "Uninstall", StringComparison.OrdinalIgnoreCase);
         }
@@ -35,11 +42,12 @@ namespace CapriSetup
             // A silent command she can't read exits 2, and one that fails exits 1, each with the reason on stderr.
             int mode;
             string package;
-            try { mode = SetupFiles.Mode(args, out package); }
+            bool forget;
+            try { mode = SetupFiles.Mode(args, out package, out forget); }
             catch (ArgumentException error) { Console.Error.WriteLine(error.Message); return 2; }
             try
             {
-                if (mode == 2) return RemoveFiles(true);
+                if (mode == 2) return RemoveFiles(true, forget);
                 if (mode == 1)
                 {
                     string unsaved = Install(false, true);
@@ -56,7 +64,13 @@ namespace CapriSetup
             if (args.Length > 0 && args[0] == "--update") return Update(args);
             if (args.Length == 2 && args[0] == "--verify") return Verify(args[1]);
             if (args.Length == 2 && args[0] == "--verify-voice") return VerifyVoice(args[1]);
-            if (args.Length == 1 && args[0] == "--remove-files") return RemoveFiles(false);
+            if (args.Length > 0 && (args[0] == "--remove-files" || args[0] == "--remove-copy"))
+            {
+                Removal plan = Removal.Read(args);
+                if (plan == null) { Notice.Tell(null, "That uninstall command is invalid.", "Capri could not be removed", true); return 2; }
+                plan.Wait();
+                return plan.Copy ? RemoveCopy(plan) : RemoveFiles(false, plan.Forget);
+            }
             using (SetupWindow window = new SetupWindow(Removing(Application.ExecutablePath, args))) Application.Run(window);
             return 0;
         }
@@ -76,13 +90,34 @@ namespace CapriSetup
 
         [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
 
-        private static int Update(string[] args)
+        internal const string UpdateCaption = "Capri couldn't update";
+        internal const string RemoveCaption = "Capri could not be removed";
+        internal const string UpdateNext = "Open Capri from the Start menu. If she won't open, run Capri's installer again.";
+        internal const string RemoveNext = "Restart your PC, then remove Capri again in Settings > Apps > Installed apps.";
+        internal const string InstallCaption = "Capri couldn't install";
+        internal const string InstallNext = "Your files are still here. Restart your PC, then run Capri's installer again.";
+
+        // What an update or removal that failed says: her own reason as it is, or a plain line and what to try for one from
+        // Windows, then where to send the details. With `keys` it points at Copy error details; Windows' plain box has only OK.
+        internal static string Problem(Exception error, string doing, string next, bool keys)
+        {
+            string said = error is SetupProblem ? error.Message : "Something went wrong while " + doing + " Capri.\n\n" + next;
+            return said + "\n\n" + (keys ? ProblemKeys.Next + ProblemKeys.Then(false) : "If it keeps happening, the help page at capriai.app/help says what to do.");
+        }
+
+        internal static void Failed(Exception error, string caption, string doing, string next, IWin32Window owner = null)
+        {
+            try { Notice.Tell(owner, Problem(error, doing, next, true), caption, true, Problem(error, doing, next, false), ProblemKeys.For(caption.Substring(6), error, false)); }
+            catch (Exception) { Notice.Tell(owner, Problem(error, doing, next, false), caption, true); }
+        }
+
+        internal static int Update(string[] args)
         {
             try
             {
                 int parent;
                 long started;
-                if (args.Length != 3 || !int.TryParse(args[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out parent) || parent <= 0 || !long.TryParse(args[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out started) || started <= 0) throw new IOException("The update command is invalid.");
+                if (args.Length != 3 || !int.TryParse(args[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out parent) || parent <= 0 || !long.TryParse(args[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out started) || started <= 0) throw new SetupProblem("The update command is invalid.");
                 Process process = null;
                 try { process = Process.GetProcessById(parent); } catch (ArgumentException) { }
                 if (process != null)
@@ -90,14 +125,14 @@ namespace CapriSetup
                     {
                         bool same = false;
                         try { same = process.StartTime.ToUniversalTime().Ticks == started; } catch (InvalidOperationException) { }
-                        if (same && !process.WaitForExit(60000)) throw new IOException("Capri is still closing. Try the update again.");
+                        if (same && !process.WaitForExit(60000)) throw new SetupProblem("Capri is still closing. Try the update again.");
                     }
                 Install(false);
                 using (Process launched = Process.Start(new ProcessStartInfo(Path.Combine(InstallPath, "Capri.exe")) { UseShellExecute = true, WorkingDirectory = InstallPath }))
-                    if (launched == null) throw new IOException("Capri updated but couldn't restart. Open her from the Start menu.");
+                    if (launched == null) throw new SetupProblem("Capri updated but couldn't restart. Open her from the Start menu.");
                 return 0;
             }
-            catch (Exception error) { Notice.Tell(null, error.Message, "Capri couldn't update", true); return 1; }
+            catch (Exception error) { Failed(error, UpdateCaption, "updating", UpdateNext); return 1; }
         }
 
         internal static byte[] Payload() { return File.ReadAllBytes(Application.ExecutablePath); }
@@ -130,7 +165,7 @@ namespace CapriSetup
                     Snap(preview, Path.Combine(output, "installer.png"));
                     preview.Speaking(127L << 20, VoicePack.Size, Megabytes(127L << 20) + " of " + Megabytes(VoicePack.Size));
                     Application.DoEvents();
-                    if (!preview.Saying("FREE VOICE", "Installing her free voice", "This may take some time. Other voices are under VOICE in Capri Mainframe.")) throw new InvalidDataException("The installer doesn't name her free voice or say where to pick other voices.");
+                    if (!preview.Saying("FREE VOICE", "Installing her free voice", "This may take some time. Other voices are under Mainframe > VOICE.")) throw new InvalidDataException("The installer doesn't name her free voice or say where to pick other voices.");
                     Snap(preview, Path.Combine(output, "installer-speech.png"));
                     preview.Close();
                 }
@@ -152,12 +187,17 @@ namespace CapriSetup
                         doubled.Close();
                     }
                 // Her notices, which stand in for Windows' grey boxes, fit their message under their title with OK below it.
-                using (Notice told = new Notice("Capri has been removed.\n\nYour position and size settings were kept in " + InstallPath + ".", "Capri", false))
+                using (Notice told = new Notice("Capri has been removed.\n\nHer memories, chats and settings were kept in " + InstallPath + ", in case you come back.", "Capri", false))
                 using (Notice failed = new Notice("There's a Capri.exe in " + InstallPath + " that isn't this Capri. Move it out of that folder, then install again.", "Capri couldn't install", true))
+                using (Notice wiped = new Notice(Forgotten(0, InstallPath), "Capri", false))
+                using (Notice stuck = new Notice(Forgotten(3, InstallPath), "Capri", true))
                 {
                     told.Show();
                     failed.Show();
+                    wiped.Show();
+                    stuck.Show();
                     Application.DoEvents();
+                    if (!wiped.Fits || !stuck.Fits || !stuck.Said.Contains(InstallPath)) throw new InvalidDataException("Her uninstall's goodbye doesn't fit or name her folder: " + wiped.Said + " / " + stuck.Said);
                     if (!told.Fits || !failed.Fits || !told.Said.StartsWith("CAPRI\nCapri has been removed.", StringComparison.Ordinal) || !failed.Said.StartsWith("CAPRI COULDN'T INSTALL\n", StringComparison.Ordinal)) throw new InvalidDataException("A notice doesn't fit or show its message: " + told.Said + " / " + failed.Said);
                     Snap(told, Path.Combine(output, "notice.png"));
                     Snap(failed, Path.Combine(output, "notice-error.png"));
@@ -178,7 +218,7 @@ namespace CapriSetup
             string destination = InstallPath;
             string marker = Path.Combine(destination, ".capri-install");
             string existing = Path.Combine(destination, "Capri.exe");
-            if (Directory.Exists(destination) && !File.Exists(marker) && File.Exists(existing) && !Ours(existing)) throw new IOException("There's a Capri.exe in " + destination + " that isn't this Capri. Move it out of that folder, then install again.");
+            if (Directory.Exists(destination) && !File.Exists(marker) && File.Exists(existing) && !Ours(existing)) throw new SetupProblem("There's a Capri.exe in " + destination + " that isn't this Capri. Move it out of that folder, then install again.");
             // Her input helper lives a moment after she closes, so a copy on its way out gets a few seconds. A copy started as
             // administrator can't be closed from here, so Windows is asked to close it as administrator (Splinter, 6 Nov).
             foreach (Process process in Process.GetProcessesByName("Capri"))
@@ -188,10 +228,10 @@ namespace CapriSetup
                     bool held;
                     if (!string.Equals(SetupFiles.FileOf(process, out held), existing, StringComparison.OrdinalIgnoreCase)) continue;
                     if (Gone(process, 3000)) continue;
-                    if (!held) throw new IOException("Quit Capri from her tray menu, then install again.");
-                    if (quiet) throw new IOException(AdminCopy);
+                    if (!held) throw new SetupProblem("Quit Capri from her tray menu, then install again.");
+                    if (quiet) throw new SetupProblem(AdminCopy);
                     CloseAsAdmin(destination);
-                    if (!Gone(process, 5000)) throw new IOException(AdminCopy);
+                    if (!Gone(process, 5000)) throw new SetupProblem(AdminCopy);
                 }
             }
             Directory.CreateDirectory(destination);
@@ -259,7 +299,7 @@ namespace CapriSetup
                 data = Path.GetFullPath(data);
                 Directory.CreateDirectory(data);
                 FetchVoice(data, delegate { }, delegate { return false; });
-                if (!VoicePack.Complete(VoicePack.Folder(data))) throw new IOException("The local speech model is missing files after installing.");
+                if (!VoicePack.Complete(VoicePack.Folder(data))) throw new SetupProblem("The local speech model is missing files after installing.");
                 File.WriteAllText(Path.Combine(data, "voice-test.txt"), "PASS the local speech model downloaded, matched its SHA-256 and unpacked where Capri looks for it\n");
                 return 0;
             }
@@ -278,7 +318,7 @@ namespace CapriSetup
             Directory.CreateDirectory(root);
             long needed = VoicePack.Size * 3 + (64L << 20);
             string drive = Path.GetPathRoot(root);
-            if (new DriveInfo(drive).AvailableFreeSpace < needed) throw new IOException("The local speech model needs " + Megabytes(needed) + " free on " + drive.TrimEnd('\\') + ".");
+            if (new DriveInfo(drive).AvailableFreeSpace < needed) throw new SetupProblem("The local speech model needs " + Megabytes(needed) + " free on " + drive.TrimEnd('\\') + ".");
             string zip = folder + ".zip";
             string part = zip + ".part";
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
@@ -319,7 +359,7 @@ namespace CapriSetup
                 if (have < VoicePack.Size)
                 {
                     stalls = have > before ? 0 : stalls + 1;
-                    if (stalls >= 4) throw new IOException("The download keeps stopping. Check your connection.");
+                    if (stalls >= 4) throw new SetupProblem("The download keeps stopping. Check your connection.");
                     Thread.Sleep(1500 * stalls);
                 }
             }
@@ -327,7 +367,7 @@ namespace CapriSetup
             string sum;
             using (SHA256 sha = SHA256.Create())
             using (FileStream file = File.OpenRead(part)) sum = BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant();
-            if (have != VoicePack.Size || sum != VoicePack.Sha) { File.Delete(part); throw new IOException("The download came down damaged. Try again from Capri Mainframe."); }
+            if (have != VoicePack.Size || sum != VoicePack.Sha) { File.Delete(part); throw new SetupProblem("The download came down damaged. Try again from the Mainframe."); }
             if (File.Exists(zip)) File.Delete(zip);
             File.Move(part, zip);
             progress("Unpacking", VoicePack.Size, VoicePack.Size);
@@ -335,7 +375,7 @@ namespace CapriSetup
             if (Directory.Exists(staging)) Directory.Delete(staging, true);
             ZipFile.ExtractToDirectory(zip, staging);
             VoicePack.Seal(staging);
-            if (!VoicePack.Complete(staging)) throw new IOException("The download is missing files.");
+            if (!VoicePack.Complete(staging)) throw new SetupProblem("The download is missing files.");
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.Move(staging, folder);
             File.Delete(zip);
@@ -412,28 +452,88 @@ namespace CapriSetup
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
         }
 
-        internal static void BeginUninstall()
+        internal static void BeginUninstall(bool forget) { Launch(Application.ExecutablePath, new Removal { Forget = forget }); }
+
+        internal static void Launch(string exe, Removal plan)
         {
             string temporary = UninstallCopy();
-            File.Copy(Application.ExecutablePath, temporary);
-            Process.Start(new ProcessStartInfo(temporary, "--remove-files") { UseShellExecute = true });
+            File.Copy(exe, temporary);
+            using (Process.Start(new ProcessStartInfo(temporary, plan.Arguments()) { UseShellExecute = true })) { }
         }
 
-        private static int RemoveFiles(bool silent)
+        internal static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
+
+        internal static bool Installed(string exe)
+        {
+            try { return File.Exists(Path.Combine(InstallPath, ".capri-install")) && string.Equals(Path.GetFullPath(exe), Path.Combine(InstallPath, "Capri.exe"), StringComparison.OrdinalIgnoreCase); }
+            catch (ArgumentException) { return false; }
+            catch (NotSupportedException) { return false; }
+        }
+
+        internal static string Forgotten(int left, string folder)
+        {
+            return left == 0 ? "Capri has been removed, along with everything she knew on this PC." : "Capri has been removed, but a few of her files were still in use. Restart your PC, then delete " + folder + ".";
+        }
+
+        internal static int RemoveCopy(Removal plan)
+        {
+            try
+            {
+                string data = Path.Combine(Local, "Capri");
+                if (plan.Forget && File.Exists(Path.Combine(data, ".capri-install"))) throw new SetupProblem("Capri is also installed on this PC, so her memories were kept. Remove her in Settings > Apps > Installed apps and tick Also delete everything she knows.");
+                if (plan.App != null)
+                {
+                    string app = Path.GetFullPath(plan.App);
+                    if (!Ours(app) || Installed(app) || app.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) >= 0) throw new SetupProblem("That isn't a copy of Capri this can remove.");
+                    CloseCopy(app);
+                    SetupFiles.RemoveApp(app);
+                }
+                int left = 0;
+                if (plan.Forget)
+                {
+                    foreach (string folder in Forgetting.Folders(Local)) if (Directory.Exists(folder)) CloseEverything(folder);
+                    left = Forgetting.Wipe(Local, null);
+                }
+                Notice.Tell(null, plan.Forget ? Forgotten(left, data) : "This copy of Capri has been removed.\n\nHer memories, chats and settings were kept in " + data + ".", "Capri", left > 0);
+                return 0;
+            }
+            catch (Exception error) { Failed(error, RemoveCaption, "removing", RemoveNext); return 1; }
+        }
+
+        private static void CloseCopy(string app)
+        {
+            foreach (Process process in Process.GetProcesses())
+                using (process)
+                {
+                    try
+                    {
+                        bool held;
+                        if (!string.Equals(SetupFiles.FileOf(process, out held), app, StringComparison.OrdinalIgnoreCase) || Gone(process, 0)) continue;
+                        process.Kill();
+                        process.WaitForExit(5000);
+                    }
+                    catch (System.ComponentModel.Win32Exception) { }
+                    catch (InvalidOperationException) { }
+                    catch (NotSupportedException) { }
+                }
+        }
+
+        private static int RemoveFiles(bool silent, bool forget)
         {
             try
             {
                 string destination = Path.GetFullPath(InstallPath);
                 string expected = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Capri"));
-                if (!string.Equals(destination, expected, StringComparison.OrdinalIgnoreCase) || !File.Exists(Path.Combine(destination, ".capri-install"))) throw new IOException("The Capri install marker could not be verified.");
+                if (!string.Equals(destination, expected, StringComparison.OrdinalIgnoreCase) || !File.Exists(Path.Combine(destination, ".capri-install"))) throw new SetupProblem("The Capri install marker could not be verified.");
                 if (CloseEverything(destination))
                 {
-                    if (silent) throw new IOException(AdminCopy);
+                    if (silent) throw new SetupProblem(AdminCopy);
                     CloseAsAdmin(destination);
-                    if (CloseEverything(destination)) throw new IOException(AdminCopy);
+                    if (CloseEverything(destination)) throw new SetupProblem(AdminCopy);
                 }
                 string uninstaller = Path.Combine(destination, "Uninstall.exe");
-                SetupFiles.Retire(uninstaller, string.Equals(Path.GetFullPath(Application.ExecutablePath), uninstaller, StringComparison.OrdinalIgnoreCase));
+                bool self = string.Equals(Path.GetFullPath(Application.ExecutablePath), uninstaller, StringComparison.OrdinalIgnoreCase);
+                SetupFiles.Retire(uninstaller, self);
                 try
                 {
                     SetupFiles.RemoveApp(Path.Combine(destination, "Capri.exe"));
@@ -454,6 +554,7 @@ namespace CapriSetup
                 }
                 Registry.CurrentUser.DeleteSubKeyTree(RegistryPath, false);
                 File.Delete(Path.Combine(destination, ".capri-install"));
+                int left = forget ? Forgetting.Wipe(Local, self ? uninstaller + ".old" : null) : 0;
                 if (!silent && Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Capri Camera")))
                 {
                     try
@@ -463,10 +564,11 @@ namespace CapriSetup
                     }
                     catch (System.ComponentModel.Win32Exception) { }
                 }
-                if (!silent) Notice.Tell(null, "Capri has been removed.\n\nYour position and size settings were kept in " + destination + ".", "Capri", false);
+                if (silent && left > 0) Console.Error.WriteLine(Forgotten(left, destination));
+                if (!silent) Notice.Tell(null, forget ? Forgotten(left, destination) : "Capri has been removed.\n\nHer memories, chats and settings were kept in " + destination + ", in case you come back.", "Capri", left > 0);
                 return 0;
             }
-            catch (Exception error) { if (silent) Console.Error.WriteLine(error.Message); else Notice.Tell(null, error.Message, "Capri could not be removed", true); return 1; }
+            catch (Exception error) { if (silent) Console.Error.WriteLine(error.Message); else Failed(error, RemoveCaption, "removing", RemoveNext); return 1; }
         }
 
         // Capri and anything running from her folder, like her brain's engine, hold its files, so they're closed first.
@@ -505,9 +607,9 @@ namespace CapriSetup
             try
             {
                 using (Process helper = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--close \"" + folder.TrimEnd('\\') + "\"") { UseShellExecute = true, Verb = "runas" }))
-                    if (helper == null || !helper.WaitForExit(30000)) throw new IOException(AdminCopy);
+                    if (helper == null || !helper.WaitForExit(30000)) throw new SetupProblem(AdminCopy);
             }
-            catch (System.ComponentModel.Win32Exception) { throw new IOException(AdminCopy); }
+            catch (System.ComponentModel.Win32Exception) { throw new SetupProblem(AdminCopy); }
         }
 
         private static bool Gone(Process process, int wait)
@@ -548,6 +650,57 @@ namespace CapriSetup
         }
     }
 
+    internal sealed class Removal
+    {
+        internal bool Copy;
+        internal bool Forget;
+        internal string App;
+        internal int After;
+        internal long Started;
+
+        internal static Removal Read(string[] args)
+        {
+            if (args.Length == 0 || (args[0] != "--remove-files" && args[0] != "--remove-copy")) return null;
+            Removal plan = new Removal { Copy = args[0] == "--remove-copy" };
+            for (int i = 1; i < args.Length; i++)
+            {
+                if (args[i] == "--forget" && !plan.Forget) plan.Forget = true;
+                else if (args[i] == "--app" && plan.Copy && plan.App == null && i + 1 < args.Length && args[i + 1].Length > 0 && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) plan.App = args[++i];
+                else if (args[i] == "--after" && plan.After == 0 && i + 2 < args.Length)
+                {
+                    if (!int.TryParse(args[i + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out plan.After) || plan.After <= 0) return null;
+                    if (!long.TryParse(args[i + 2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out plan.Started) || plan.Started <= 0) return null;
+                    i += 2;
+                }
+                else return null;
+            }
+            return plan;
+        }
+
+        internal string Arguments()
+        {
+            System.Text.StringBuilder line = new System.Text.StringBuilder(Copy ? "--remove-copy" : "--remove-files");
+            if (Forget) line.Append(" --forget");
+            if (App != null) line.Append(" --app \"").Append(App).Append('"');
+            if (After > 0) line.Append(" --after ").Append(After.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(Started.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return line.ToString();
+        }
+
+        internal void Wait()
+        {
+            if (After <= 0) return;
+            Process process;
+            try { process = Process.GetProcessById(After); }
+            catch (ArgumentException) { return; }
+            using (process)
+            {
+                try { if (process.StartTime.ToUniversalTime().Ticks == Started) process.WaitForExit(60000); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+        }
+    }
+
     // Her installer in her Mainframe's look: a borderless window cut at the corners with a red rim and hot red strokes over her
     // wine glow, INSTALL CAPRI in rose for its title, its options on a band, cyan tick boxes, and a solid cyan Install Capri
     // (a red Remove Capri). It drags from anywhere that isn't a control and lays itself out for the screen's scale.
@@ -561,6 +714,7 @@ namespace CapriSetup
         private readonly Plate primary;
         private readonly Tick desktop;
         private readonly Tick launch;
+        private readonly Tick forget;
         private readonly Label section;
         private readonly Label status;
         private readonly Label stage;
@@ -598,7 +752,6 @@ namespace CapriSetup
             Place(chip, 462, 74, 180, 112, Face.Kept, 0);
             LabelAt(removing ? "Remove the app and its shortcuts for this Windows user.\nQuit Capri from the tray before continuing." : File.Exists(Path.Combine(Program.InstallPath, "settings.json")) ? "Right-click for her menu." : "She'll show you around when she opens.", 34, 198, 610, 50, Face.Plain, 11f, Neon.Faint);
             section = LabelAt("OPTIONS", 34, 254, 400, 20, Face.Bold, 10f, Neon.White);
-            section.Visible = !removing;
             desktop = new Tick();
             desktop.Text = "Add a desktop shortcut";
             desktop.Visible = !removing;
@@ -608,7 +761,13 @@ namespace CapriSetup
             launch.Checked = true;
             launch.Visible = !removing;
             Place(launch, 34, 314, 340, 26, Face.Kept, 0);
-            status = LabelAt(removing ? "Your saved position and size will be kept." : "", 34, 352, 604, 22, Face.Plain, 9.5f, Neon.Faint);
+            forget = new Tick();
+            forget.Text = "Also delete everything she knows";
+            forget.AccessibleName = "Also delete everything she knows: her memories, chats, notes, keys, settings, mods, her computer and her downloads";
+            forget.Visible = removing;
+            Place(forget, 34, 284, 604, 26, Face.Kept, 0);
+            status = LabelAt(removing ? Keeping(false) : "", 34, 352, 604, 22, Face.Plain, 9.5f, Neon.Faint);
+            forget.CheckedChanged += delegate { status.Text = Keeping(forget.Checked); };
             stage = LabelAt("", 34, 282, 604, 28, Face.Bold, 13f, Neon.White);
             stage.Visible = false;
             note = LabelAt("", 34, 314, 604, 22, Face.Plain, 10f, Neon.Faint);
@@ -634,6 +793,10 @@ namespace CapriSetup
             CancelButton = cancel;
             Lay(Location);
         }
+
+        internal static string Keeping(bool forget) { return forget ? "Her memories, chats, notes, keys, settings, mods and downloads go too." : "Her memories, chats and settings stay, in case you come back."; }
+
+        internal bool Wiping { get { return forget.Checked; } set { forget.Checked = value; } }
 
         private enum Face { Kept, Plain, Bold, Display }
 
@@ -766,13 +929,18 @@ namespace CapriSetup
             primary.Enabled = false;
             try
             {
-                if (removing) { Program.BeginUninstall(); Close(); return; }
+                if (removing) { Program.BeginUninstall(forget.Checked); Close(); return; }
                 status.Text = "Making a little room for Capri…";
                 noShortcut = Program.Install(desktop.Checked);
                 try { SetupFiles.Mark(Program.InstallPath, "manual"); }
-                catch (Exception error) { Notice.Tell(this, "Capri is installed, but the package marker couldn't be cleared. Delete " + SetupFiles.Marker + " in " + Program.InstallPath + " to let her update herself. " + error.Message, "Capri", true); }
+                catch (Exception error)
+                {
+                    string marker = "Capri is installed, but the package marker couldn't be cleared. Delete " + SetupFiles.Marker + " in " + Program.InstallPath + " to let her update herself.";
+                    try { Notice.Tell(this, marker, "Capri", true, ProblemKeys.For("couldn't clear the package marker", error, false)); }
+                    catch (Exception) { Notice.Tell(this, marker, "Capri", true); }
+                }
             }
-            catch (Exception error) { status.Text = "Capri could not finish. Your files are still here."; primary.Enabled = true; Notice.Tell(this, error.Message, "Capri couldn't install", true); return; }
+            catch (Exception error) { status.Text = "Capri could not finish. Your files are still here."; primary.Enabled = true; Program.Failed(error, Program.InstallCaption, "installing", Program.InstallNext, this); return; }
             // She opens straight away and fetches her free voice herself while she shows them around, like the Store copy.
             Finish();
         }
@@ -827,7 +995,7 @@ namespace CapriSetup
             // The Mainframe's own words for it, so people can find it again under VOICE.
             section.Text = "FREE VOICE";
             stage.Text = "Installing her free voice";
-            note.Text = "This may take some time. Other voices are under VOICE in Capri Mainframe.";
+            note.Text = "This may take some time. Other voices are under Mainframe > VOICE.";
             stage.Visible = true;
             note.Visible = true;
             if (!stopping) cancel.Text = "Skip";
@@ -874,7 +1042,7 @@ namespace CapriSetup
             fetching = false;
             if (string.IsNullOrEmpty(failed)) { Finish(); return; }
             stage.Text = "Couldn't install the local speech model";
-            note.Text = "Capri is installed. Get it later in Capri Mainframe, or add an API key.";
+            note.Text = "Capri is installed. Get it later in the Mainframe, or add an API key.";
             status.Text = failed;
             cancel.Visible = false;
             primary.Text = "Finish";
@@ -902,7 +1070,7 @@ namespace CapriSetup
             internal Tick()
             {
                 SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
-                Cursor = Cursors.Hand;
+                Cursor = Look.Hand;
                 UseMnemonic = false;
             }
 

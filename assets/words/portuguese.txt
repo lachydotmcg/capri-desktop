@@ -30,6 +30,7 @@ Ask Capri for more	Peça mais à Capri
 Asking your server...	Consultando seu servidor...
 Asks before closing only the apps you choose.	Pergunta antes de fechar só os apps que você escolher.
 Auto	Auto
+Auto (match what I say)	Auto (segue o que eu digo)
 Automatic: VB-CABLE, else Steam's	Automático: VB-CABLE, senão o da Steam
 BAD RELAY HOST	HOST DE RELAY INVÁLIDO
 BIG Z open notepad	BIG Z abrir bloco de notas
@@ -181,7 +182,7 @@ FREE KEY >	CHAVE GRÁTIS >
 Fast hands in games	Mãos rápidas nos jogos
 File editor	Editor de arquivos
 Fish Audio	Fish Audio
-Fish Audio, ElevenLabs and more are under VOICE in the Mainframe.	Fish Audio, ElevenLabs e outros ficam em VOZ no Mainframe.
+Fish Audio, ElevenLabs and more are under Mainframe > VOICE.	Fish Audio, ElevenLabs e outros ficam em VOZ no Mainframe.
 Follow-up messages	Mensagens de acompanhamento
 Forget	Esquecer
 Fork capri-mods	Fazer fork do capri-mods
@@ -221,7 +222,7 @@ Go to the next screen	Ir para a próxima tela
 Google AI Studio	Google AI Studio
 Google AI Studio (Gemini) · free tier · rate limited	Google AI Studio (Gemini) · plano grátis · com limite de uso
 Got a Claude or ChatGPT plan, or a key of your own? Pick it and I'll plug in.	Tem um plano do Claude ou do ChatGPT, ou uma chave sua? Escolha e eu me conecto.
-Got it, just me. Right-click me any time for Capri Mainframe.	Beleza, só eu. Clique com o botão direito em mim a qualquer hora para o Capri Mainframe.
+Got it, just me. Right-click me any time for the Mainframe.	Beleza, só eu. Clique com o botão direito em mim a qualquer hora para o Capri Mainframe.
 Grey	Cinza
 H.{0} video bitrate target; higher values make larger files	Meta de bitrate de vídeo H.{0}; valores maiores geram arquivos maiores
 HABITS >	HÁBITOS >
@@ -255,11 +256,11 @@ Her speaker:	Alto-falante dela:
 Her speaker: Default	Alto-falante dela: Padrão
 Her voice in your mic	A voz dela no seu mic
 Her voice in your mic: loudness	A voz dela no seu mic: volume
-Her voice itself. Its pitch is Settings > VOICE > Pitch, and they move together.	A própria voz dela. O tom é Configurações > VOZ > Tom, e os dois se movem juntos.
+Her voice itself. Its pitch is Mainframe > Settings > VOICE > Pitch, and they move together.	A própria voz dela. O tom é Configurações > VOZ > Tom, e os dois se movem juntos.
 Her voice joins your mic only in call mode.	A voz dela entra no seu mic só no modo chamada.
 Her voice volume	Volume da voz dela
 Her voice's pitch	Tom da voz dela
-Her voice's pitch, the same as Settings > VOICE > Pitch	Tom da voz dela, igual a Configurações > VOZ > Tom
+Her voice's pitch, the same as Mainframe > Settings > VOICE > Pitch	Tom da voz dela, igual a Configurações > VOZ > Tom
 Her voice's speed	Velocidade da voz dela
 Her voice, and two copies of it mixed in under her, each with its own pitch and delay.	A voz dela, e duas cópias dela misturadas por baixo, cada uma com seu próprio tom e atraso.
 Her voices · free	Vozes dela · grátis
@@ -268,8 +269,10 @@ Hide / Show Capri	Ocultar / Mostrar Capri
 Hide / Show key	Tecla de ocultar / mostrar
 Hide Capri	Ocultar Capri
 Hide for now	Ocultar por enquanto
+Hide her	Ocultá-la
 Hide in full screen	Ocultar em tela cheia
 Hide this	Ocultar isto
+Hide, keep player	Ocultá-la, manter o player
 Hide/show:	Ocultar/mostrar:
 Hide/show: Ctrl + Alt + H	Ocultar/mostrar: Ctrl + Alt + H
 Hologram	Holograma
@@ -288,6 +291,7 @@ Huge	Enorme
 I can hear you.	Eu consigo ouvir você.
 I glance at your screen and comment. Costs a little on a paid brain.	Eu dou uma olhada na sua tela e comento. Custa um pouco com um cérebro pago.
 I keep listening. Say my name, then just talk.	Continuo ouvindo. Diga meu nome e depois fale.
+I speak	Eu falo
 I talk about your game as you play. Costs a little on a paid brain.	Eu comento sobre seu jogo enquanto você joga. Custa um pouco com um cérebro pago.
 I type my replies and stay quiet.	Eu digito minhas respostas e fico quieta.
 I won't talk back, and nothing is sent anywhere. I'll still hang out, dance to your music and do the quick things you ask, like the volume.	Eu não respondo em voz alta, e nada é enviado para lugar nenhum. Eu continuo por aqui, danço ao som da sua música e faço as coisas rápidas que você pedir, como o volume.
@@ -296,6 +300,7 @@ IN DISCORD >	NO DISCORD >
 INSTALLED >	INSTALADOS >
 Import a Capri mod	Importar um mod da Capri
 Import mod	Importar mod
+In full screen	Em tela cheia
 In games	Em jogos
 Input	Entrada
 Input, Output or How to overlaps a row	Entrada, Saída ou Como usar se sobrepõe a uma linha
@@ -314,6 +319,7 @@ KB.	KB.
 KEYS	TECLAS
 KEYS >	TECLAS >
 Keep PC awake for jobs	Manter o PC acordado para os trabalhos
+Keep player	Manter o player
 Keeps the last two minutes of your game in memory. Say clip that to save it.	Guarda os últimos dois minutos do seu jogo na memória. Diga clip that para salvar.
 Key	Chave
 Key cleared: a model file needs none.	Chave removida: um arquivo de modelo não precisa de nenhuma.
@@ -439,6 +445,7 @@ No AI · no brain at all	Sem IA · sem cérebro nenhum
 No brain runs, and nothing is sent anywhere.	Nenhum cérebro roda, e nada é enviado para lugar nenhum.
 No brain yet	Nenhum cérebro ainda
 No code open	Nenhum código aberto
+No limit	Sem limite
 No mic found	Nenhum mic encontrado
 No mods in the directory yet.	Nenhum mod na pasta ainda.
 No mods match that.	Nenhum mod corresponde a isso.
@@ -516,6 +523,7 @@ Pick {0} to {1} seconds of you talking, or of a voice you have the rights and co
 Pitch	Tom
 Play	Tocar
 Play...	Tocar...
+Player only	Só o player
 Pocket TTS models copy this clip's voice. Press Test to hear it.	Modelos Pocket TTS copiam a voz deste clipe. Clique em Testar para ouvir.
 Pop-in times	Horários das aparições
 Pop-ins	Aparições
@@ -575,7 +583,7 @@ Revoke	Revogar
 Revoke also removes the phones its links added	Revogar também remove os celulares que seus links adicionaram
 Ride cursor	Pegar carona no cursor
 Ride cursor / Hop off	Pegar carona no cursor / Descer
-Right-click me any time for Capri Mainframe. A brain switches on under BRAIN.	Clique com o botão direito em mim a qualquer hora para o Capri Mainframe. Um cérebro é ligado em CÉREBRO.
+Right-click me any time for the Mainframe. A brain switches on under BRAIN.	Clique com o botão direito em mim a qualquer hora para o Capri Mainframe. Um cérebro é ligado em CÉREBRO.
 Right-click me any time for the Mainframe, Help and the Discord.	Clique com o botão direito em mim a qualquer hora para o Mainframe, a Ajuda e o Discord.
 Roblox	Roblox
 Roblox or any other app: pick	Roblox ou qualquer outro app: escolha
@@ -592,6 +600,7 @@ SKILL.	SKILL.
 SKIN.	SKIN.
 SORT BY	ORDENAR POR
 SOUNDS HABITS BRAIN WATCH CAPRI DOOMSCROLL WEATHER CLIPS GAMES KEYS MOVES VOICE YOU	SONS HÁBITOS CÉREBRO VIGIAR CAPRI SCROLLAR SEM FIM CLIMA CLIPES JOGOS TECLAS MOVIMENTOS VOZ VOCÊ
+Same as I speak	Igual ao que falo
 Same as her ears (VOICE > Mic)	Igual aos ouvidos dela (VOZ > Mic)
 Same code on the phone?	Mesmo código no celular?
 Save	Salvar
@@ -627,9 +636,10 @@ Settings had nothing to watch.	Configurações não tinha nada para vigiar.
 Settings lost keyboard focus during the Tab walk	Configurações perdeu o foco do teclado durante a passagem pelo Tab
 Setup guide	Guia de configuração
 Setup stopped	Configuração interrompida
+She answers in	Ela responde em
 She can read it when it fits.	Ela pode ler quando couber.
 She glances at your screen and comments. Costs a little on a paid brain.	Ela dá uma olhada na sua tela e comenta. Custa um pouco com um cérebro pago.
-She keeps listening. Say her name, then just talk until you go quiet.	Ela continua ouvindo. Diga o nome dela e depois fale até você ficar quieto.
+She keeps listening. Say her name, then just talk.	Ela continua ouvindo. Diga o nome dela e depois fale.
 She reacts to your game until you close it.	Ela reage ao seu jogo até você fechá-lo.
 She reads these controls before each game job.	Ela lê estes controles antes de cada trabalho de jogo.
 She talks about your game as you play. Costs a little on a paid brain.	Ela comenta sobre seu jogo enquanto você joga. Custa um pouco com um cérebro pago.
@@ -666,6 +676,7 @@ Speed	Velocidade
 Start with Windows	Iniciar com o Windows
 Start with this!	Comece com isto!
 Starting...	Iniciando...
+Stay	Ficar
 Stay on my model	Manter meu modelo
 Still checking your mics...	Ainda verificando seus mics...
 Still checking your speakers...	Ainda verificando seus alto-falantes...
@@ -882,3 +893,58 @@ won't type in other apps while she runs. Confirm to keep it.	não digita em outr
 · HD	· HD
 · on this PC	· neste PC
 · server	· servidor
+Edit as text	Editar como texto
+What Capri remembers about you. It stays on this computer.	O que a Capri se lembra de ti. Fica neste computador.
+Tell her something to remember	Diz-lhe algo para lembrar
+Search her memory	Pesquisar na memória dela
+That day isn't there any more.	Esse dia já não está aqui.
+Undo	Anular
+Remember our chats is off, so she isn't keeping new chat memories.	Lembrar as nossas conversas está desligado, por isso ela não guarda novas memórias de chat.
+ABOUT YOU	SOBRE TI
+FROM YOUR CHATS	DAS TUAS CONVERSAS
+GAMES	JOGOS
+CHAT LOGS	REGISTOS DE CHAT
+CHAT LOG	REGISTO DE CHAT
+Nothing matches.	Nada corresponde.
+Nothing yet.	Ainda nada.
+Reading her notes.	A ler as notas dela.
+Click again to forget game notes	Clica outra vez para esquecer as notas dos jogos
+Forget game notes	Esquecer notas dos jogos
+Click again to forget everything about me	Clica outra vez para esquecer tudo sobre ti
+Forget everything about me	Esquecer tudo sobre ti
+Click again to forget	Clica outra vez para esquecer
+Forget this day	Esquecer este dia
+Only the start of this day is shown.	Só o início deste dia é mostrado.
+Nothing in this day.	Nada neste dia.
+No chats kept yet.	Ainda não há conversas guardadas.
+You	Tu
+{0} line	{0} linha
+SET UP EMAIL >	CONFIGURAR E-MAIL >
+SET UP EMAIL	CONFIGURAR E-MAIL
+Or type your address	Ou escreve o teu endereço
+Email address	Endereço de e-mail
+Open the page	Abrir a página
+App password	Palavra-passe da aplicação
+IMAP server	Servidor IMAP
+Incoming mail server	Servidor de correio recebido
+SMTP server	Servidor SMTP
+Outgoing mail server	Servidor de correio enviado
+An app password is a separate password just for Capri. Your normal password stays yours.	Uma palavra-passe da aplicação é uma palavra-passe separada só para a Capri. A tua palavra-passe normal continua a ser tua.
+She keeps it only until she closes.	Ela só a guarda até fechar.
+She checks, searches and reads your mail. She asks before she sends any.	Ela verifica, pesquisa e lê o teu correio. Pergunta antes de enviar.
+Watch for new mail	Vigiar correio novo
+She speaks up when mail lands, with a heads-up if it looks like phishing. Nothing gets marked read.	Ela fala quando chega correio, com um aviso se parecer phishing. Nada fica marcado como lido.
+Deal with phishing on her own	Tratar do phishing sozinha
+Only while she watches. Mail she's sure is phishing goes to spam. The rest waits for your yes.	Só enquanto vigia. O correio que ela tem a certeza ser phishing vai para spam. O resto espera pelo teu sim.
+Forget account	Esquecer conta
+Use another email	Usar outro e-mail
+Which email?	Qual e-mail?
+Make an app password	Criar uma palavra-passe da aplicação
+Paste it	Cola-a
+Connecting...	A ligar...
+She can use your email now.	Ela já pode usar o teu e-mail.
+She's not watching your inbox.	Ela não está a vigiar a tua caixa de entrada.
+She's watching your inbox and deals with phishing she's sure of.	Ela está a vigiar a tua caixa e trata do phishing que reconhece.
+She's watching your inbox and tells you when mail lands.	Ela está a vigiar a tua caixa e avisa quando chega correio.
+She forgot that account and its app password.	Ela esqueceu essa conta e a palavra-passe da aplicação.
+She forgot that account. Its app password is gone from this PC.	Ela esqueceu essa conta. A palavra-passe da aplicação desapareceu deste PC.

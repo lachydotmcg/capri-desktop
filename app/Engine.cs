@@ -53,6 +53,15 @@ namespace CapriDesktop
         internal long Ram;
         internal long Vram;
         internal string Gpu;
+        internal int Threads;
+
+        // The PC a smoke run with --machine stands in for, so the 8 GB lane sees a weak PC on any runner. Always null outside
+        // smoke runs.
+        internal static Machine Pretend;
+
+        internal static int Cores { get { Machine pretend = Pretend; return pretend != null && pretend.Threads > 0 ? pretend.Threads : Environment.ProcessorCount; } }
+
+        internal static long Physical(long real) { Machine pretend = Pretend; return pretend != null ? pretend.Ram : real; }
 
         [StructLayout(LayoutKind.Sequential)]
         private sealed class MemoryStatus
@@ -72,6 +81,8 @@ namespace CapriDesktop
 
         internal static Machine Read()
         {
+            Machine pretend = Pretend;
+            if (pretend != null) return new Machine { Ram = pretend.Ram, Vram = pretend.Vram, Gpu = pretend.Gpu, Threads = pretend.Threads };
             Machine machine = new Machine();
             MemoryStatus status = new MemoryStatus();
             if (GlobalMemoryStatusEx(status)) machine.Ram = (long)status.TotalPhysical;
@@ -122,7 +133,7 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class Engine
+    internal sealed partial class Engine
     {
         internal const string Build = "b11669";
         private const string ZipUrl = "https://github.com/ggml-org/llama.cpp/releases/download/b11669/llama-b11669-bin-win-vulkan-x64.zip";
@@ -196,7 +207,7 @@ namespace CapriDesktop
         internal static string Amount(long size) { return size < 1e9 ? Math.Round(size / 1e6) + " MB" : (size / 1e9).ToString("0.#") + " GB"; }
 
         private string Folder { get { return Path.Combine(root, "engine-" + Build); } }
-        private string Server { get { return Path.Combine(Folder, "llama-server.exe"); } }
+        private string Server { get { return Path.Combine(Folder, Path.DirectorySeparatorChar == '\\' ? "llama-server.exe" : "llama-server"); } }
         private string ModelPath(Pick pick) { return Path.Combine(Path.Combine(root, "models"), pick.File); }
         private string EyesPath(Pick pick) { return pick.EyesFile == null ? null : Path.Combine(Path.Combine(root, "models"), pick.EyesFile); }
 
@@ -224,6 +235,44 @@ namespace CapriDesktop
 
         // The zip passed its checksum, so a missing server means antivirus took it (owner flag A14). Fits the BRAIN note.
         internal const string ServerGone = "Your antivirus likely took llama-server.exe. Allow it, then try again.";
+
+        internal static string Refused { get { return "Windows won't let my brain's engine, llama-server.exe, run on this PC. To talk to me, " + Brain.FreeKeyHow + "."; } }
+
+        internal static bool Barred(int code)
+        {
+            uint status = (uint)code;
+            return code == 577 || code == 1260 || code >= 4550 && code < 4600 || status == 0xC0000428 || status >= 0xC0000361 && status <= 0xC0000364 || status == 0xC0000372;
+        }
+
+        internal static Func<string> Guards = ReadGuards;
+
+        private static string ReadGuards()
+        {
+            System.Collections.Generic.List<string> found = new System.Collections.Generic.List<string>();
+#if !CROSS
+            if (Packaged.Is) found.Add("packaged");
+            try
+            {
+                using (RegistryKey policy = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\CI\Policy"))
+                {
+                    object state = policy == null ? null : policy.GetValue("VerifiedAndReputablePolicyState");
+                    if (state is int) found.Add("Smart App Control " + ((int)state == 1 ? "on" : (int)state == 2 ? "evaluating" : "off"));
+                }
+            }
+            catch (Exception) { }
+            try
+            {
+                int mode;
+                if (WldpQueryWindowsLockdownMode(out mode) == 0 && mode == 2) found.Add("S mode");
+            }
+            catch (Exception) { }
+#endif
+            return found.Count == 0 ? "" : " (" + string.Join(", ", found.ToArray()) + ")";
+        }
+
+#if !CROSS
+        [DllImport("wldp.dll")] private static extern int WldpQueryWindowsLockdownMode(out int mode);
+#endif
 
         internal void Install(Pick pick, Action<string, long, long> progress)
         {
@@ -355,7 +404,7 @@ namespace CapriDesktop
 
         internal ProcessStartInfo StartInfo(Pick pick, bool eyes, bool cpu, int number, int window = 4096, int limit = 0)
         {
-            int threads = Threads(Environment.ProcessorCount);
+            int threads = Threads(Machine.Cores);
             ProcessStartInfo info = new ProcessStartInfo(Server, "-m \"" + ModelPath(pick) + "\"" + (eyes ? " --mmproj \"" + EyesPath(pick) + "\"" : "") + " --host 127.0.0.1 --port " + number + " -c " + window + " -np 1 -a capri --jinja --reasoning off --no-webui --sleep-idle-seconds 900 --log-disable -t " + threads + " -tb " + threads + " -b 256 -ub 128 --poll 0 --poll-batch 0" + (cpu ? " --device none -ngl 0 --no-mmproj-offload" : Fit(limit, Interlocked.Read(ref Brain.Vram), eyes ? pick.EyesSize : 0)));
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
@@ -409,11 +458,12 @@ namespace CapriDesktop
 
         internal double Unused { get { lock (gate) return quiet.Elapsed.TotalSeconds; } }
 
-        internal bool Rest(double seconds)
+        internal bool Rest(double seconds, Func<bool> current = null)
         {
             lock (gate)
             {
                 if (server == null || Loading || Interlocked.CompareExchange(ref busy, 0, 0) > 0 || quiet.Elapsed.TotalSeconds < seconds) return false;
+                if (current != null && !current()) return false;
                 Stop();
                 return true;
             }
@@ -441,7 +491,18 @@ namespace CapriDesktop
                 // The try is marked before it starts, so a load that takes Capri or the PC down with it leaves her on the CPU for
                 // this version.
                 if (retryGpu && !serverCpu) KeepCpu("trying the graphics card again");
+#if CROSS
                 server = Spawn(StartInfo(pick, eyes, serverCpu, port, window, limit));
+#else
+                try { server = Spawn(StartInfo(pick, eyes, serverCpu, port, window, limit)); }
+                catch (System.ComponentModel.Win32Exception error)
+                {
+                    Brain.Log("brain", -1, "llama-server couldn't start: Windows error " + error.NativeErrorCode + Guards());
+                    if (Barred(error.NativeErrorCode)) throw new BrainException(Refused, true);
+                    if (error.NativeErrorCode == 225 || error.NativeErrorCode == 226) throw new BrainException(ServerGone, true);
+                    throw new BrainException("Couldn't start my brain: " + Brain.Plainly("brain", error));
+                }
+#endif
                 Lower(server);
                 Bind(server);
             }
@@ -460,8 +521,11 @@ namespace CapriDesktop
                 {
                     // Its own log is off, so the exit code is the only clue Copy error details can carry. A graphics driver that crashes it while loading gets one try on the CPU, as a crash mid-chat does.
                     bool retry = running != null && onGpu;
-                    string reason = "llama-server stopped while loading " + pick.Name + (onGpu ? "" : " on the CPU") + (running == null ? "" : " with exit code 0x" + ((uint)ExitCode(running)).ToString("X8")) + (retry ? careful ? ", keeping its previous memory size" : ", restarting it on the CPU" : "");
+                    int code = running == null ? 0 : ExitCode(running);
+                    bool barred = running != null && Barred(code);
+                    string reason = "llama-server stopped while loading " + pick.Name + (onGpu ? "" : " on the CPU") + (running == null ? "" : " with exit code 0x" + ((uint)code).ToString("X8")) + (barred ? Guards() : retry ? careful ? ", keeping its previous memory size" : ", restarting it on the CPU" : "");
                     Brain.Log("brain", -1, reason);
+                    if (barred) throw new BrainException(Refused, true);
                     if (!retry || careful) throw new BrainException("Brain crashed loading. Close games, press Refresh.") { Careful = careful };
                     lock (gate) { KeepCpu(reason); retryGpu = false; CpuOnly = true; }
                     Ensure(pick);
@@ -580,6 +644,7 @@ namespace CapriDesktop
 
         internal static void Bind(Process child)
         {
+            if (Path.DirectorySeparatorChar != '\\') return;
             try
             {
                 lock (jobs)

@@ -525,7 +525,7 @@ namespace CapriDesktop
         internal string Clip(int seconds, out bool saved)
         {
             saved = false;
-            if (!Enabled) return "Turn on Clip my games in Settings > CLIPS, then I can clip that.";
+            if (!Enabled) return "Turn on Clip my games in Mainframe > Settings > CLIPS, then I can clip that.";
             ClipSettings recording = Settings;
             if (seconds <= 0) seconds = recording.Seconds;
             string open = Computer.GameOpen();
@@ -1521,7 +1521,7 @@ namespace CapriDesktop
 
         internal ClipToast() : base("Clip saved")
         {
-            Cursor = Look.Pointer;
+            Look.UsePointer(this);
             ticks.Interval = Step;
             ticks.Tick += delegate { Age(Step); };
         }
@@ -1551,6 +1551,15 @@ namespace CapriDesktop
             Redraw();
             ticks.Stop();
             ticks.Start();
+            Reader.Say(this, "Clip saved: " + Spoken(length) + " of " + game + ".", true);
+        }
+
+        internal static string Spoken(double seconds)
+        {
+            int whole = (int)Math.Round(seconds);
+            if (whole < 60) return whole + (whole == 1 ? " second" : " seconds");
+            if (whole % 60 == 0) return whole / 60 + (whole == 60 ? " minute" : " minutes");
+            return Length(seconds);
         }
 
         // Its life in milliseconds: it slides in from the right, holds for Shown or while hovered, then fades out and hides.
@@ -1640,15 +1649,15 @@ namespace CapriDesktop
                 trim.FormatFlags |= StringFormatFlags.NoWrap;
                 int margin = (int)Math.Round(3 * s);
                 Rectangle body = new Rectangle(margin, margin, size.Width - margin * 2, size.Height - margin * 2);
-                TalkPill.Plate(graphics, body, s, hovered ? body : Rectangle.Empty, Look.Pink, Look.Cyan);
+                TalkPill.Plate(graphics, body, s, hovered ? body : Rectangle.Empty, BubbleLook.Pink, BubbleLook.Cyan);
                 float left = body.Left + 14 * s, right = body.Right - 14 * s, top = body.Top + 10 * s;
-                using (Brush red = new SolidBrush(Look.Red)) graphics.FillEllipse(red, left, top + 2.5f * s, 7 * s, 7 * s);
-                using (Brush pink = new SolidBrush(Look.Pink)) graphics.DrawString("CLIP SAVED", title, pink, left + 13 * s, top, StringFormat.GenericTypographic);
+                using (Brush red = new SolidBrush(BubbleLook.Red)) graphics.FillEllipse(red, left, top + 2.5f * s, 7 * s, 7 * s);
+                using (Brush pink = new SolidBrush(BubbleLook.Pink)) graphics.DrawString("CLIP SAVED", title, pink, left + 13 * s, top, StringFormat.GenericTypographic);
                 string length = Length(seconds);
                 float wide = graphics.MeasureString(length, title, PointF.Empty, StringFormat.GenericTypographic).Width;
-                using (Brush dim = new SolidBrush(Look.Dim)) graphics.DrawString(length, title, dim, right - wide, top, StringFormat.GenericTypographic);
-                using (Brush ink = new SolidBrush(Look.Ink)) graphics.DrawString(game, name, ink, new RectangleF(left, top + 19 * s, right - left, 18 * s), trim);
-                using (Brush caption = new SolidBrush(hovered ? Look.Cyan : TalkPill.Caption))
+                using (Brush dim = new SolidBrush(BubbleLook.Dim)) graphics.DrawString(length, title, dim, right - wide, top, StringFormat.GenericTypographic);
+                using (Brush ink = new SolidBrush(BubbleLook.Ink)) graphics.DrawString(game, name, ink, new RectangleF(left, top + 19 * s, right - left, 18 * s), trim);
+                using (Brush caption = new SolidBrush(hovered ? BubbleLook.Cyan : TalkPill.Caption))
                     graphics.DrawString(Caption(graphics, small, clip, hovered, right - left), small, caption, new RectangleF(left, top + 42 * s, right - left, 18 * s), trim);
             }
             return image;

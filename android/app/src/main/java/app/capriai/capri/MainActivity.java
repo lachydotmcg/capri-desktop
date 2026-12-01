@@ -375,7 +375,7 @@ public final class MainActivity extends Activity {
         @Override
         public void onPermissionRequest(PermissionRequest request) {
             runOnUiThread(() -> {
-                if (!WebFiles.ours(request.getOrigin())) {
+                if (!onOurPage() || !WebFiles.ourOrigin(request.getOrigin())) {
                     request.deny();
                     return;
                 }

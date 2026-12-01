@@ -1,8 +1,15 @@
 # Security and privacy
 
-## Zero telemetry
+## No telemetry unless you opt in
 
-The app has no analytics, no crash reports and no usage pings. We never receive your chat logs, transcriptions, screenshots, files, keys or notes, except encrypted Remote traffic we can't read.
+The app has no analytics and no usage pings. Crash reports are off until you pick Help > Send crash reports (Windows only). Then, after a crash, she sends her version, your Windows version and her own crash lines to `capri-reactions.lachydotmcg.workers.dev/crash`, with saved keys, your user folder, your user name and your PC's name taken out first.
+
+Two exceptions:
+
+- **Capri Remote on a phone** sends one anonymous count a day, with no key, chat or id. See **Phone only with a key** below.
+- **The Quest build** carries a Meta telemetry ID from Meta's SDK.
+
+We never receive your chat logs, transcriptions, screenshots, files, keys or notes, except encrypted Remote traffic we can't read.
 
 Your settings, chats, transcripts, notes and error logs are stored on your PC, in `%LOCALAPPDATA%\Capri` on Windows. Keys you save are encrypted for your Windows account. On Mac and Linux they sit unencrypted in local files that only your account can read. If you pick an Obsidian vault for her notes, they live in that vault instead, and go wherever your vault syncs.
 
@@ -56,7 +63,7 @@ Your PC and phone's browser connect out to a Cloudflare Worker, with one Durable
 - **Keys sent to the PC.** They travel end-to-end encrypted and are saved with DPAPI, just like a key typed in her Mainframe. They are never sent back to the phone.
 - **Screen view.** Frames go only while a phone watches, end-to-end encrypted. A badge stays on the PC while a phone watches or calls.
 - **Phone only with a key.** Your own key is saved in localStorage in that browser on capriai.app. It goes straight to your chosen provider with your chat: Anthropic (`api.anthropic.com`), OpenAI (`api.openai.com`), Google AI (`generativelanguage.googleapis.com`), OpenRouter (`openrouter.ai`) or DeepSeek (`api.deepseek.com`). Saved chat stays in that browser. Those requests use no relay and pass through nothing of ours. Once a UTC day, after her first reply that worked with either phone brain, the page also sends `capri-reactions.lachydotmcg.workers.dev/phone-day` two yes/no flags (this browser's first count, and whether it's also paired with a PC). That request carries no key, chat or id, and the worker adds it to the day's totals without storing anything about the sender.
-- **Free phone brain.** The page sends the newest chat turns to `capri-reactions.lachydotmcg.workers.dev/free`, which passes at most 12 turns and 6,000 characters to Workers AI (Gemma) with the worker's own prompt. A client system turn, model, limits and every other field are dropped, and chat-template markers are stripped. The worker stores and logs no chat. It counts 15 messages a UTC day per salted daily hash of the connection address (an IPv6 address by its /64), and before each call it holds that call's upper-bound cost against a shared 8,000-Neuron daily ceiling, so the route itself never spends more than that in a day. Counts older than yesterday are deleted on the next free message. Many addresses can still use up the day's pool; that closes the free brain until midnight UTC and costs nothing more.
+- **Free phone brain.** The page sends the newest chat turns to `capri-reactions.lachydotmcg.workers.dev/free`, which passes at most 12 turns and 6,000 characters to Workers AI (Gemma) with the worker's own prompt. A client system turn, model, limits and every other field are dropped, and chat-template markers are stripped. The worker stores and logs no chat. It counts 15 messages a UTC day per salted daily hash of the connection address (an IPv6 address by its /64), and before each call it holds that call's upper-bound cost against a shared 10,000-Neuron daily ceiling, so the route itself never spends more than that in a day. Counts older than yesterday are deleted on the next free message. Many addresses can still use up the day's pool; that closes the free brain until midnight UTC and costs nothing more.
 - **Shared site storage.** Capri Remote shares browser storage with the rest of capriai.app. A script on any capriai.app page could read a phone-only key, saved chats and the phone's relay sign-in, but not its encryption key. Those pages run only the site's own scripts, plus YouTube's player script on the home page after you press Play on her song. Remote's own page allows only its own scripts.
 
 ## Your brain and voice providers
@@ -74,28 +81,30 @@ What a provider logs or keeps is up to them, under their own privacy policy.
 
 A local brain, her own ears and her local voices stay on your PC. A custom brain or voice server gets what you send it, wherever you pointed it.
 
+## Omarchy integration (Linux)
+
+On Linux, when Capri is started with `--companion-bridge`, she starts a small listener on a random loopback port. It writes `companion-listener.json` in her data folder with mode 0600 and a random token. An Omarchy shell plugin can then ask her to speak a line, play a fixed gesture, change her quiet state, receive a coarse ambient event, report state, or show her pet or Mainframe. Guards she accepts expire about thirty seconds after her last companion request, and every companion request keeps them alive, so a plugin holds a guard only while it keeps talking to her. The listener is loopback only, rejects browser origins, caps request size and time, and has no way to run commands, open apps or bypass her safety rules. It is off unless she is started with that flag. The plugin and its event list live in their own repository.
+
 ## Windows or your antivirus warned me
 
-Her Windows builds on GitHub and the website aren't code signed, and each new release starts with no reputation, so you may see **Windows protected your PC**. Press **More info**, then **Run anyway**.
+Her Windows builds on GitHub and the website aren't code signed, and each new release starts with no reputation, so you may see **Windows protected your PC**. An unrecognized-app or unknown-publisher warning is a reputation warning, distinct from a named malware detection. Verify the source and checksum below before deciding whether to run the file.
 
-The [Microsoft Store copy](https://apps.microsoft.com/detail/9P0KFRB76X0G) (CapriAI) is signed and checked by Microsoft, so it doesn't get this warning. It updates through the Store.
+If Defender, another antivirus or VirusTotal reports malware, including a named Trojan detection, do not run, restore or allow the file. Keep it quarantined and send the antivirus product, exact detection text, file path, download source and Capri version to the maintainers in your support ticket or the Discord. Being unsigned or downloaded from an official source does not establish a false alarm.
 
-Antivirus apps can flag her too. Taking screenshots, moving the mouse, pressing keys, listening to the mic and starting apps are her job, and they look a lot like what malware does. That usually means a false alarm, but an alert alone can't tell you a file is safe, so check it:
-
-1. Only download her from the [official release page](https://github.com/lachydotmcg/capri-desktop/releases/latest), the [official website](https://capriai.app/) or the [Microsoft Store](https://apps.microsoft.com/detail/9P0KFRB76X0G).
+1. Only download her from the [official release page](https://github.com/lachydotmcg/capri-desktop/releases/latest) or the [official website](https://capriai.app/).
 2. In PowerShell, from your download folder, run:
 
    ```powershell
    Get-FileHash -LiteralPath .\Capri-Setup.exe -Algorithm SHA256
    ```
 
-3. Compare the `Hash` with the `Capri-Setup.exe` line in `SHA256SUMS.txt` on the same release. A match means you have the file we published.
+3. Compare the `Hash` with the `Capri-Setup.exe` line in [`SHA256SUMS.txt`](https://github.com/lachydotmcg/capri-desktop/releases/latest/download/SHA256SUMS.txt) on the same release. A match means you have the file we published; it does not prove the file is safe or resolve a malware detection.
 
 On a Mac, run `shasum -a 256 Capri-mac-apple-silicon.zip` (or `Capri-mac-intel.zip`). On Linux, put `SHA256SUMS.txt` next to your download and run `sha256sum -c --ignore-missing SHA256SUMS.txt`. Every file on a release, Windows, Mac, Linux and Quest, has its line there.
 
 Real releases are only at [github.com/lachydotmcg/capri-desktop/releases](https://github.com/lachydotmcg/capri-desktop/releases). A repo under any other GitHub account that copies this README isn't ours, even if it looks the same.
 
-Keep your antivirus on. If it quarantined her and the hash matches, restore that one file.
+Keep your antivirus on. A matching hash is not a reason to restore a quarantined file before the detection has been reviewed.
 
 You can also build her yourself from the public code. [CONTRIBUTING.md](CONTRIBUTING.md) has what you need.
 

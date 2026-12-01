@@ -13,9 +13,13 @@ namespace CapriDesktop
     internal sealed class SmokeOptions
     {
         internal string[] Only = new string[0];
+        internal string[] Groups = new string[0];
         internal bool Steps, NoSteps;
-        internal int Shard, Shards;
-        internal bool RunSteps { get { return Steps || (!NoSteps && Only.Length == 0); } }
+        internal int Shard, Shards, Step = -1;
+        // --machine RAM GB,threads[,VRAM GB]: the PC she reads, with the worker held to that RAM and that many cores.
+        internal long MachineRam, MachineVram = -1;
+        internal int MachineThreads;
+        internal bool RunSteps { get { return Steps || Step >= 0 || (!NoSteps && Only.Length == 0 && Groups.Length == 0); } }
 
         internal static SmokeOptions Parse(string[] args)
         {
@@ -37,19 +41,170 @@ namespace CapriDesktop
                     foreach (string name in options.Only)
                         if (name.Trim().Length == 0) throw new ArgumentException("--only needs a comma list of section names.");
                 }
+                else if (args[i] == "--group" && i + 1 < args.Length)
+                {
+                    options.Groups = args[++i].Split(',');
+                    foreach (string name in options.Groups)
+                    {
+                        string trimmed = name.Trim();
+                        if (trimmed.Length == 0) throw new ArgumentException("--group needs a comma list of group names.");
+                        if (SmokeRun.GroupSections(trimmed) == null)
+                            throw new ArgumentException("Unknown smoke group: " + trimmed + ". Known groups: " + string.Join(", ", SmokeRun.GroupNames) + ".");
+                    }
+                }
+                else if (args[i] == "--machine" && i + 1 < args.Length)
+                {
+                    string[] parts = args[++i].Split(',');
+                    double ram, vram = -1;
+                    if (parts.Length < 2 || parts.Length > 3 || !double.TryParse(parts[0], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out ram) || ram < 1 || ram > 1024
+                        || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out options.MachineThreads) || options.MachineThreads < 1 || options.MachineThreads > 256
+                        || parts.Length == 3 && (!double.TryParse(parts[2], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out vram) || vram > 1024))
+                        throw new ArgumentException("--machine needs RAM in GB, threads and optionally VRAM in GB, like 7.8,4,0.125.");
+                    options.MachineRam = (long)(ram * (1L << 30));
+                    if (vram >= 0) options.MachineVram = (long)(vram * (1L << 30));
+                }
+                else if (args[i] == "--step" && i + 1 < args.Length)
+                {
+                    if (!int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out options.Step) || options.Step < 0 || options.Step > SmokeRun.MaxStep)
+                        throw new ArgumentException("--step needs a step number from 0 to " + SmokeRun.MaxStep + ".");
+                }
                 else throw new ArgumentException("Unknown smoke option: " + args[i]);
             }
-            if (options.Steps && (options.NoSteps || options.Only.Length != 0))
-                throw new ArgumentException("--steps runs the steps alone; use --only or --no-steps for sections.");
-            if (options.Shards != 0 && (!options.NoSteps || options.Only.Length != 0))
-                throw new ArgumentException("--shard splits the sections, so it goes with --no-steps and without --only.");
+            if (options.Steps && (options.NoSteps || options.Only.Length != 0 || options.Groups.Length != 0 || options.Step >= 0))
+                throw new ArgumentException("--steps runs the steps alone; use --only, --group, --step or --no-steps for other runs.");
+            if (options.Step >= 0 && (options.NoSteps || options.Only.Length != 0 || options.Groups.Length != 0 || options.Shards != 0))
+                throw new ArgumentException("--step runs one step on its own without --no-steps, --only, --group or --shard.");
+            if (options.Shards != 0 && (!options.NoSteps || options.Only.Length != 0 || options.Groups.Length != 0))
+                throw new ArgumentException("--shard splits the sections, so it goes with --no-steps and without --only or --group.");
+            if (options.Groups.Length != 0) options.Only = SmokeRun.ExpandGroups(options.Only, options.Groups);
             return options;
         }
     }
 
     internal static class SmokeRun
     {
+        internal const int MaxStep = 22;
         private const string WorkerVariable = "CAPRI_SMOKE_WORKER";
+        private static readonly KeyValuePair<string, string[]>[] GroupTable =
+        {
+            new KeyValuePair<string, string[]>("UI", new[]
+            {
+                "SmokeBrainLayout", "HologramChecks", "SmokeVault", "SmokeResources", "SmokeSpend", "SmokeSheetScale",
+                "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeMainframeWheel", "SmokeMainframeFit",
+                "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
+                "SmokeMainframeColours", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeNoteEditor",
+                "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
+                "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",
+                "SmokeWorkspaceFolders", "SmokeWorkspaceWindow", "SmokeWorkspaceLook", "SmokeWorkspacePickers",
+                "SmokeWorkspaceWords", "SmokeSetupFiles", "SmokeSetupWindow", "SmokePackageMarker", "SmokePackaged",
+                "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
+            }),
+            new KeyValuePair<string, string[]>("Animations", new[]
+            {
+                "SmokeMoves", "SmokeStanding", "SmokeLegacyStand", "SmokeGlitchUnder", "SmokeGlitchFilm",
+                "SmokeOldStand", "SmokeStandFilm", "SmokeSleepWake", "SmokeClickEffect", "SmokeThrows", "SmokeRoam",
+                "SmokeReactions", "SmokeRibbons", "SmokeEmotes", "SmokeEmoteFilms", "SmokeStarvedPaint",
+                "SmokeEmoteStarved", "SmokeStarvedFlood", "SmokeBeatCost", "SmokeTimerStarve", "SmokeGivingWay",
+                "SmokeHeadPats", "SmokePopTimes", "SmokeHaul"
+            }),
+            new KeyValuePair<string, string[]>("Brain", new[]
+            {
+                "SmokeReportedLogic", "SmokeRepeats", "SmokeOwnDelivery", "SmokeJealous", "SmokeCommentDelivery",
+                "SmokeTypingRepeats", "SmokeComments", "SmokeAppMemory", "SmokeOpening", "SmokeBrowserNamed", "SmokeBrowserJob", "SmokeBrowserDefault", "SmokeLineChanges",
+                "SmokeAdminKeys", "SmokeLanguages", "SmokeLanguagePair", "SmokeAutoReply", "SmokeReplyLine",
+                "SmokeLanguageTool", "SmokeLocalBrains", "SmokeBrainLooks", "SmokeCloudBrains", "SmokeCloudPicker",
+                "SmokeProviders", "SmokeLogTimeouts", "SmokeFreeKeys", "SmokeMedium", "SmokeBrainBodies", "SmokeSaid",
+                "SmokeLingo", "SmokeBetterModels", "SmokePlanBrain", "SmokeLeaks", "SmokeWorkingOut",
+                "SmokeLocalWorkingOut", "SmokePlannerChecks", "SmokeSettingTurns", "SmokeMoreSettings",
+                "SmokeOwnSettings", "SmokeSettingsTool", "SmokeOwnSliders", "SmokeEverydayAsks", "SmokeHelpForTools",
+                "SmokeClaims", "SmokeSighted", "SmokeActions", "SmokeActionEnds", "SmokeChoiceGates", "SmokeMixedAsks",
+                "SmokeFiles", "SmokeRequests", "SmokeCare", "SmokeReminders", "SmokeSavedLists",
+                "SmokeCalendarReminders", "SmokeNews", "SmokeSelfKnow", "SmokeToolKit", "SmokeUnreadableSettings",
+                "SmokeFetch", "SmokeSaveLog", "SmokeHeldSettings", "SmokeFolderNotices", "SmokeBrainNotes", "SmokeToolCallErrors",
+                "SmokeBrainOnlyText", "SmokeShownToYou", "SmokeJobPanelFixes", "SmokeRateLimits", "SmokeThinking",
+                "SmokeSpecialLetters", "SmokeWordingFixes", "SmokeHelpQuotes", "SmokeSmallWording", "SmokePrivacy",
+                "SmokeRedaction", "SmokeLiteUse", "SmokeLite", "SmokeWhySlow", "SmokeWeakPc", "SmokeHeartbeat", "SmokeShard"
+            }),
+            new KeyValuePair<string, string[]>("Voice", new[]
+            {
+                "SmokeSounds", "SmokeVoiceWaits", "SmokeAnswerVoice", "SmokeVoiceCuts", "SmokeVoiceLanguages",
+                "SmokeVoiceBack", "SmokeQuietMic", "SmokeTongueVoices", "SmokePiperVoices", "SmokePiperVoiceRun", "SmokeSound", "SmokeDeviceChoices",
+                "SmokeSlowDevices", "SmokeDucking", "SmokeVoiceInMic", "SmokeCallMic", "SmokeMicDelivery",
+                "SmokeMicSources", "SmokeMicTest", "SmokeHearingStatus", "SmokeSoundWarnings", "SmokeFreeze",
+                "SmokeListenCapri", "ListenCapriChecks", "SmokeAppVolume", "SmokeCallMode", "SmokeCallApps",
+                "SmokeCallErrands", "SmokeCallFriends", "SmokeCallModeUi", "SmokeHusk", "SmokeCallDisplay", "SmokeHolo",
+                "SmokeCallJob", "SmokeCallRestart", "SmokeListen", "SmokeTalkLogic", "SmokeTalkSettings",
+                "SmokeTalkBrain", "SmokeVoiceDetails", "SmokeHearingReasons", "SmokeCallHearing", "SmokeCallNoise",
+                "SmokeVoiceCredit", "SmokeMusicApp", "SmokeHonestMusic", "SmokeLooseCalls"
+            }),
+            new KeyValuePair<string, string[]>("Mods", new[]
+            {
+                "SmokeMods", "SmokeShardLive", "SmokeCompanionMaker", "SmokeCompanionLeftovers", "SmokeModsFit", "SmokeModAsk", "SmokeModDrop", "SmokeCapriCodes"
+            }),
+            new KeyValuePair<string, string[]>("Games", new[]
+            {
+                "GamingChecks", "SmokeGameWatch", "SmokeGameWindows", "SmokeBrowserGame", "SmokeSayNow",
+                "SmokeStreamChat", "SmokeGameHolds", "SmokeGameFocus", "SmokeGameClicks", "SmokeGameAsks",
+                "SmokeGameEnter", "SmokeJobEars", "SmokeWindowTool", "SmokeWindowReal", "SmokePcStatus",
+                "SmokeInternetStatus", "SmokeOpensOnce", "SmokeStoreLaunch", "SmokeClickStops",
+                "SmokeKeepsAppsOpen", "SmokeGameNotes", "SmokeLongJob", "SmokeFrames", "SmokeGameKeys",
+                "SmokeGameSpeed", "SmokeScanKeys", "SmokeGameCombo", "SmokeAntiCheat", "SmokeSameFrames",
+                "SmokeGameControls", "SmokePausedExplore", "SmokeMiniChoices", "SmokeLookout", "SmokeGameGlances", "SmokeNightCity",
+                "SmokeGameSense", "SmokeAsideTools", "SmokeAsideGame", "SmokeStores", "SmokeLauncherGames",
+                "SmokeBlockedEngine", "SmokeClips", "SmokeClipOptions", "SmokeClipPanel", "SmokeClipPopup",
+                "SmokeClipToggle", "SmokeGameEars", "SmokePlayJobs", "SmokeInk", "SmokeJobTeleport",
+                "SmokeJobProblems", "SmokeSteering", "SmokeControlSign", "SmokeCamera", "CheckOcr"
+            }),
+            new KeyValuePair<string, string[]>("Remote", new[]
+            {
+                "SmokeRemoteBrains", "SmokeRemote", "SmokeRemotePictures", "SmokeRemoteJobs", "SmokeRemoteCall",
+                "SmokeRoomHost"
+            })
+        };
+        internal static readonly string[] GroupNames = BuildGroupNames();
+
+        private static string[] BuildGroupNames()
+        {
+            string[] names = new string[GroupTable.Length];
+            for (int i = 0; i < GroupTable.Length; i++) names[i] = GroupTable[i].Key;
+            return names;
+        }
+
+        internal static KeyValuePair<string, string[]>[] AllGroups() { return (KeyValuePair<string, string[]>[])GroupTable.Clone(); }
+
+        internal static string[] GroupSections(string group)
+        {
+            foreach (KeyValuePair<string, string[]> entry in GroupTable)
+                if (string.Equals(entry.Key, group, StringComparison.OrdinalIgnoreCase)) return entry.Value;
+            return null;
+        }
+
+        internal static string GroupOf(string section)
+        {
+            foreach (KeyValuePair<string, string[]> entry in GroupTable)
+                foreach (string name in entry.Value)
+                    if (string.Equals(name, section, StringComparison.OrdinalIgnoreCase)) return entry.Key;
+            return null;
+        }
+
+        internal static string[] ExpandGroups(string[] only, string[] groups)
+        {
+            List<string> merged = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string item in only)
+            {
+                string trimmed = item.Trim();
+                if (trimmed.Length != 0 && seen.Add(trimmed)) merged.Add(trimmed);
+            }
+            foreach (string group in groups)
+            {
+                string[] sections = GroupSections(group.Trim());
+                if (sections == null) continue;
+                foreach (string section in sections)
+                    if (seen.Add(section)) merged.Add(section);
+            }
+            return merged.ToArray();
+        }
         // Sections run inside another, so --only can name a child and its parent still runs to reach it.
         private static readonly Dictionary<string, string[]> Children = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
@@ -100,7 +255,12 @@ namespace CapriDesktop
         }
         internal static int NextStep
         {
-            get { int next = 0; while (stepsDone.ContainsKey(next)) next++; return next; }
+            get
+            {
+                int next = options != null && options.Step >= 0 ? StartStep(options.Step) : 0;
+                while (stepsDone.ContainsKey(next)) next++;
+                return next;
+            }
         }
 
         internal static void Start(string output, SmokeOptions settings)
@@ -171,7 +331,7 @@ namespace CapriDesktop
         internal static bool Wants(string name)
         {
             // --steps runs the steps alone, with the sections inside them.
-            if (options.Steps) return kind == "step" || (selected.Count != 0 && selected.Peek());
+            if (options.Steps || options.Step >= 0) return kind == "step" || (selected.Count != 0 && selected.Peek());
             if (options.Shards != 0 && selected.Count == 0) return ShardOf(name, options.Shards) == options.Shard;
             bool wanted = options.Only.Length == 0 || (selected.Count != 0 && selected.Peek());
             foreach (string item in options.Only)
@@ -343,6 +503,20 @@ namespace CapriDesktop
             return stepsDone.TryGetValue(step - 1, out passed) && passed ? -1 : step - 1;
         }
 
+        internal static int LastStep { get { return options != null && options.Step >= 0 ? options.Step : MaxStep; } }
+
+        internal static int StartStep(int target)
+        {
+            int at = target;
+            while (at > 0)
+            {
+                int need = Needs(at);
+                if (need < 0) break;
+                at = need;
+            }
+            return at;
+        }
+
         internal static void StepDone(int step, bool passed, List<string> checks)
         {
             Flush(checks);
@@ -440,6 +614,7 @@ namespace CapriDesktop
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             List<string> checks = new List<string>();
+            long peak = 0;
             try
             {
                 options = SmokeOptions.Parse(args);
@@ -448,7 +623,7 @@ namespace CapriDesktop
                 string runtime = "data-" + Guid.NewGuid().ToString("N").Substring(0, 8);
                 for (int attempt = 0; attempt < 100; attempt++)
                 {
-                    using (SmokeJob job = new SmokeJob())
+                    using (SmokeJob job = new SmokeJob(options.MachineRam, options.MachineThreads))
                     using (Process child = new Process())
                     {
                         ProcessStartInfo start = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName);
@@ -485,6 +660,7 @@ namespace CapriDesktop
                         }
                         string[] last = ReadProgress(child.Id);
                         if (last != null) active = last;
+                        peak = Math.Max(peak, job.Peak);
                         checks = Checks();
                         if (active != null && active[0] == "done")
                         {
@@ -527,6 +703,7 @@ namespace CapriDesktop
                 checks.Add("FAIL smoke: " + error.Message);
                 File.AppendAllText(Path.Combine(folder, "failure.txt"), error + Environment.NewLine);
             }
+            if (options != null && options.MachineRam > 0) checks.Add(MachineLine(peak));
             bool failed = checks.Exists(IsFailure);
             checks.Add("TOTAL PASS " + checks.FindAll(delegate(string line) { return line.StartsWith("PASS ", StringComparison.Ordinal); }).Count
                 + " / LIMIT " + checks.FindAll(delegate(string line) { return line.StartsWith("LIMIT ", StringComparison.Ordinal); }).Count
@@ -538,6 +715,17 @@ namespace CapriDesktop
         }
 
         private static bool IsFailure(string line) { return line.StartsWith("FAIL ", StringComparison.Ordinal); }
+
+        // Her own share of a weak PC: the worker and everything it started, at their peak, against an eighth of its RAM. She
+        // peaked near 260 MB in November 2026, so going past 1 GB means something real grew.
+        internal static string MachineLine(long peak)
+        {
+            long budget = options.MachineRam / 8;
+            string cores = options.MachineThreads < Environment.ProcessorCount ? options.MachineThreads + " of this runner's " + Environment.ProcessorCount + " threads" : Environment.ProcessorCount + " threads";
+            string said = string.Format(CultureInfo.InvariantCulture, "{0:0} MB of committed memory at her peak, under a {1:0.0} GB job cap on {2} (budget {3:0} MB)", peak / 1048576.0, options.MachineRam / 1073741824.0, cores, budget / 1048576.0);
+            if (peak <= 0) return "FAIL weak PC lane: the job didn't report her peak memory";
+            return peak > budget ? "FAIL weak PC lane: " + said : "PASS weak PC lane: " + said;
+        }
 
         private static string[] ReadProgress(int process)
         {
@@ -591,11 +779,16 @@ namespace CapriDesktop
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateJobObject(IntPtr job, uint code);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool QueryInformationJobObject(IntPtr job, int info, out Limits limits, int size, IntPtr returned);
         private IntPtr handle;
-        internal SmokeJob()
+        // A memory cap holds the worker and its children to that much committed memory together, and fewer cores pins them to
+        // the first ones, as on a smaller PC.
+        internal SmokeJob(long memory = 0, int cores = 0)
         {
             handle = CreateJobObject(IntPtr.Zero, null);
             Limits limits = new Limits(); limits.Basic.Flags = 0x2000;
+            if (memory > 0) { limits.Basic.Flags |= 0x200; limits.JobMemory = new UIntPtr((ulong)memory); }
+            if (cores > 0 && cores < Math.Min(64, Environment.ProcessorCount)) { limits.Basic.Flags |= 0x10; limits.Basic.Affinity = new UIntPtr((1UL << cores) - 1); }
             if (handle == IntPtr.Zero || !SetInformationJobObject(handle, 9, ref limits, Marshal.SizeOf(typeof(Limits))))
             {
                 Dispose();
@@ -612,6 +805,14 @@ namespace CapriDesktop
             }
         }
         internal void Stop() { if (!TerminateJobObject(handle, 99)) throw new System.ComponentModel.Win32Exception(); }
+        internal long Peak
+        {
+            get
+            {
+                Limits limits;
+                return QueryInformationJobObject(handle, 9, out limits, Marshal.SizeOf(typeof(Limits)), IntPtr.Zero) ? (long)limits.PeakJobMemory.ToUInt64() : 0;
+            }
+        }
         public void Dispose() { if (handle != IntPtr.Zero) { CloseHandle(handle); handle = IntPtr.Zero; } }
     }
 }

@@ -20,7 +20,14 @@ namespace CapriDesktop
         // hello-ok's feature for a PC that stops her answer when a phone on a call sends call.hush.
         internal const string HushFeature = "hush";
         internal const string ListenFeature = "call-listen";
-        private const int LinesAtOnce = 2, FlushMs = 120, TimedForMs = 60000;
+        internal const string LookFeature = "call-look";
+        // hello-ok's feature for a PC that sends call.pose to a phone showing her Holocall face (call.face).
+        internal const string HoloFeature = "call-holo";
+        // A pose holds this long on the phone, as on Holocall at the PC.
+        internal const int PoseMs = 2600;
+        private const int LinesAtOnce = 2, FlushMs = 120, TimedForMs = 60000, LookHeldMs = 15000, LookWaitMs = 1500;
+        // How long a pose waits for her voice before it goes alone. Her smoke test shortens it.
+        internal int PoseWaitMs = 2500;
 
         // The phones on a call changed: the badge reads Callers(). Raised on whatever thread made the change.
         internal event Action Changed;
@@ -42,6 +49,7 @@ namespace CapriDesktop
         private readonly RemoteLink link;
         private readonly Func<short[], string> ears;
         private readonly Action<string, string, string> said;
+        private Action<string, string, string, RemotePicture> saidLooking;
         private readonly object gate = new object();
         private readonly Dictionary<string, Caller> calls = new Dictionary<string, Caller>(StringComparer.Ordinal);
         private readonly Timer flusher;
@@ -61,13 +69,25 @@ namespace CapriDesktop
             link.Offer("call");
             link.Offer(HushFeature);
             link.Offer(ListenFeature);
+            link.Offer(HoloFeature);
             link.LiveHeard += Heard;
             link.Happened += Happened;
+        }
+
+        internal void Seeing(Action<string, string, string, RemotePicture> looked)
+        {
+            saidLooking = looked;
+            if (looked != null) link.Offer(LookFeature);
         }
 
         private sealed class Caller
         {
             internal string Device;
+            internal readonly HashSet<string> Waiting = new HashSet<string>(StringComparer.Ordinal);
+            internal string LookId;
+            internal RemotePicture Look;
+            internal int LookAt;
+            internal bool Looked;
             internal readonly Dictionary<string, Line> Lines = new Dictionary<string, Line>(StringComparer.Ordinal);
             internal readonly List<short> Voice = new List<short>();
             internal int VoiceRate, VoiceN;
@@ -80,6 +100,10 @@ namespace CapriDesktop
             // Its call.start said hush: it stops her with call.hush, so her answers to it can go a sentence at a time.
             internal bool Hushes;
             internal bool Listen;
+            // Its phone shows her Holocall face, and the pose from her answer that's waiting for her voice to start.
+            internal bool Face;
+            internal string Pose;
+            internal int PoseAt;
         }
 
         private sealed class Line
@@ -154,19 +178,77 @@ namespace CapriDesktop
                 case "call.start": Start(device, message.Is("hush", true), message.Is("listen", true)); break;
                 case "call.stop": End(device, null); break;
                 case "call.audio": Audio(device, message); break;
+                case "call.look": Look(device, message); break;
                 case "call.cancel":
                 {
                     string id = message.Text("id");
                     lock (gate)
                     {
                         Caller caller;
-                        if (id != null && calls.TryGetValue(device, out caller)) caller.Lines.Remove(id);
+                        if (id != null && calls.TryGetValue(device, out caller))
+                        {
+                            caller.Lines.Remove(id);
+                            caller.Waiting.Remove(id);
+                            if (caller.LookId == id)
+                            {
+                                caller.LookId = null;
+                                caller.Look = null;
+                            }
+                        }
                     }
                     break;
                 }
                 case "call.hush": Interrupt(device, message.Text("re")); break;
+                case "call.face": ShowFace(device, message.Is("on", true)); break;
             }
         }
+
+        // Her Holocall face went on or off on a phone's call. Only an ordinary call's face counts: anything else is ignored.
+        private void ShowFace(string device, bool on)
+        {
+            lock (gate)
+            {
+                Caller caller;
+                if (disposed || device == null || !calls.TryGetValue(device, out caller) || caller.Listen) return;
+                caller.Face = on;
+                if (!on) caller.Pose = null;
+            }
+        }
+
+        // Whether a phone on a call shows her Holocall face, so her answers to it can make faces.
+        internal bool ShowsFace(string device)
+        {
+            lock (gate) { Caller caller; return device != null && calls.TryGetValue(device, out caller) && caller.Face && !caller.Listen; }
+        }
+
+        // The pose her answer to a phone picked. It goes just ahead of her voice's first part, so the face changes as she
+        // starts talking, or alone after PoseWaitMs when no voice comes.
+        internal void Pose(string device, string name)
+        {
+            if (name != "bored" && name != "hand" && name != "angry" && name != "sad") return;
+            bool voice = true;
+            try { voice = VoiceOn(); }
+            catch (Exception) { }
+            lock (gate)
+            {
+                Caller caller;
+                if (disposed || device == null || !calls.TryGetValue(device, out caller) || !caller.Face || caller.Listen) return;
+                caller.Pose = name;
+                caller.PoseAt = Environment.TickCount;
+                if (!voice) SendPose(caller);
+                else flusher.Change(FlushMs, Timeout.Infinite);
+            }
+        }
+
+        // Under gate.
+        private void SendPose(Caller caller)
+        {
+            string name = caller.Pose;
+            caller.Pose = null;
+            Send(caller.Device, PoseMessage(name));
+        }
+
+        internal static string PoseMessage(string name) { return new RemoteJson.Writer().Text("type", "call.pose").Text("name", name).Number("ms", PoseMs).ToString(); }
 
         // Interrupt on a phone: re is the line (or chat.send) whose answer it heard. A phone that isn't on a call is ignored.
         private void Interrupt(string device, string re)
@@ -284,6 +366,7 @@ namespace CapriDesktop
                 if (disposed || !calls.TryGetValue(device, out caller) || caller.Listen) problem = "not-allowed";
                 else
                 {
+                    ExpireLook(caller);
                     Line line;
                     if (!caller.Lines.TryGetValue(id, out line))
                     {
@@ -303,6 +386,7 @@ namespace CapriDesktop
                         {
                             accepted = caller;
                             caller.Lines.Remove(id);
+                            caller.Waiting.Add(id);
                             ended = Stopwatch.GetTimestamp();
                             whole = new short[line.Bytes / 2];
                             int at = 0;
@@ -323,12 +407,90 @@ namespace CapriDesktop
             if (whole != null) ThreadPool.QueueUserWorkItem(delegate { Hear(device, id, whole, ended, accepted); });
         }
 
+        private void Look(string device, RemoteJson.Map message)
+        {
+            string id = message.Text("id");
+            if (!RemoteMessages.IdOk(id))
+            {
+                Send(device, RemoteMessages.Error("bad-message", null));
+                return;
+            }
+            if (Listening(device) || saidLooking == null)
+            {
+                Send(device, RemoteMessages.Error("not-allowed", id));
+                return;
+            }
+            if (!OnCall(device)) return;
+            RemotePicture picture = null;
+            if (!message.ContainsKey("picture") || !RemotePicture.Header(message, out picture) || picture == null)
+            {
+                Send(device, RemoteMessages.Error("bad-message", id));
+                return;
+            }
+            lock (gate)
+            {
+                Caller caller;
+                if (disposed || !calls.TryGetValue(device, out caller) || caller.Listen) return;
+                ExpireLook(caller);
+                if (!caller.Waiting.Contains(id) && !caller.Lines.ContainsKey(id)) return;
+                caller.LookId = id;
+                caller.Look = picture;
+                caller.LookAt = Environment.TickCount;
+                caller.Looked = true;
+            }
+        }
+
+        private static void ExpireLook(Caller caller)
+        {
+            if (caller.Look == null || unchecked(Environment.TickCount - caller.LookAt) <= LookHeldMs) return;
+            caller.Look = null;
+            caller.LookId = null;
+        }
+
+        private RemotePicture TakeLook(Caller accepted, string id)
+        {
+            Stopwatch waited = Stopwatch.StartNew();
+            RemotePicture look = null;
+            while (true)
+            {
+                bool wait;
+                lock (gate)
+                {
+                    if (disposed || accepted.Listen || !accepted.Waiting.Contains(id)) return null;
+                    ExpireLook(accepted);
+                    if (accepted.Look != null && accepted.LookId == id)
+                    {
+                        look = accepted.Look;
+                        accepted.Look = null;
+                        accepted.LookId = null;
+                        break;
+                    }
+                    wait = accepted.Looked;
+                }
+                if (!wait || waited.ElapsedMilliseconds >= LookWaitMs) return null;
+                Thread.Sleep(20);
+            }
+            return look.Confirm() ? look : null;
+        }
+
         // Her ears on a finished line, then the words to her as if they'd been said at the PC. On a pool thread, where
         // anything thrown would end her.
         private void Hear(string device, string id, short[] samples, long ended, Caller accepted)
         {
             try { HearLine(device, id, samples, ended, accepted); }
             catch (Exception) { }
+            finally
+            {
+                lock (gate)
+                {
+                    accepted.Waiting.Remove(id);
+                    if (accepted.LookId == id)
+                    {
+                        accepted.LookId = null;
+                        accepted.Look = null;
+                    }
+                }
+            }
         }
 
         private void HearLine(string device, string id, short[] samples, long ended, Caller accepted)
@@ -352,6 +514,8 @@ namespace CapriDesktop
             Send(device, HeardMessage(id, words));
             if (words.Length > 0 && said != null && OnCall(device))
             {
+                Action<string, string, string, RemotePicture> looking = saidLooking;
+                RemotePicture look = looking == null ? null : TakeLook(accepted, id);
                 lock (gate)
                 {
                     Caller caller;
@@ -363,7 +527,11 @@ namespace CapriDesktop
                         caller.Timing = false;
                     }
                 }
-                try { said(device, id, words); }
+                try
+                {
+                    if (look != null) looking(device, id, words, look);
+                    else said(device, id, words);
+                }
                 catch (Exception) { }
             }
         }
@@ -434,14 +602,20 @@ namespace CapriDesktop
             lock (gate)
             {
                 if (disposed) return;
-                bool waiting = false;
+                int soonest = Timeout.Infinite;
                 foreach (Caller caller in calls.Values)
                 {
-                    if (caller.Voice.Count == 0) continue;
-                    if (unchecked(Environment.TickCount - caller.VoiceSince) >= FlushMs) Take(caller, caller.Voice.Count);
-                    else waiting = true;
+                    if (caller.Voice.Count > 0)
+                    {
+                        if (unchecked(Environment.TickCount - caller.VoiceSince) >= FlushMs) Take(caller, caller.Voice.Count);
+                        else soonest = FlushMs;
+                    }
+                    if (caller.Pose == null) continue;
+                    int left = PoseWaitMs - unchecked(Environment.TickCount - caller.PoseAt);
+                    if (left <= 0) SendPose(caller);
+                    else if (soonest == Timeout.Infinite || left < soonest) soonest = left;
                 }
-                if (waiting) flusher.Change(FlushMs, Timeout.Infinite);
+                if (soonest != Timeout.Infinite) flusher.Change(soonest, Timeout.Infinite);
             }
         }
 
@@ -449,6 +623,7 @@ namespace CapriDesktop
         // under the same lock, so a hush can never overtake a part made before it.
         private void Take(Caller caller, int count)
         {
+            if (caller.Pose != null) SendPose(caller);
             byte[] bytes = new byte[count * 2];
             for (int i = 0; i < count; i++)
             {
@@ -506,6 +681,7 @@ namespace CapriDesktop
         private void Hushed(Caller caller)
         {
             caller.Voice.Clear();
+            caller.Pose = null;
             if (caller.Asked && Since(caller.EndedAt) < TimedForMs) caller.Timing = true;
             caller.Asked = false;
             Send(caller.Device, HushMessage);
@@ -667,6 +843,238 @@ namespace CapriDesktop
             }
             link.Stop();
             checks.Add("PASS Room listening skips ears, refuses audio, gets voice, stops on stop, Interrupt and lost sessions, restores ordinary calls and reports calls off, voice off and busy separately; real calls remove listeners and busy or refused retries leave none behind");
+        }
+
+        internal static void SmokeLook(List<string> checks)
+        {
+            string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4____fwAJ-wP9KobjigAAAABJRU5ErkJggg";
+            int size = RemoteCrypto.FromB64u(png).Length;
+            Func<string, string> look = delegate(string id) { return "{\"type\":\"call.look\",\"id\":\"" + id + "\",\"picture\":{\"mime\":\"image/png\",\"data\":\"" + png + "\"}}"; };
+            Func<string, string> line = delegate(string id) { return "{\"type\":\"call.audio\",\"id\":\"" + id + "\",\"n\":0,\"rate\":16000,\"pcm\":\"AAA\",\"end\":true}"; };
+            RemoteLink link = new RemoteLink(RemoteState.Fresh(), "ws://127.0.0.1:1", "Test PC", "test", null);
+            List<RemoteJson.Map> sent = new List<RemoteJson.Map>();
+            List<string> turns = new List<string>();
+            using (ManualResetEvent release = new ManualResetEvent(true))
+            {
+                using (RemoteCall plain = new RemoteCall(link, delegate { return "hello"; }, delegate { }))
+                    if (Array.IndexOf(link.FeaturesNow, LookFeature) >= 0) throw new Exception("A call with no way to look offered call-look.");
+                using (RemoteCall call = new RemoteCall(link, delegate { release.WaitOne(5000); return "nice hoodie"; }, delegate(string device, string id, string words) { lock (turns) turns.Add("words " + id + " " + words); }))
+                {
+                    call.Seeing(delegate(string device, string id, string words, RemotePicture picture) { lock (turns) turns.Add("look " + id + " " + words + " " + picture.Bytes.Length); });
+                    call.Sending = delegate(string device, string json)
+                    {
+                        RemoteJson.Map row = RemoteJson.ParseMap(json);
+                        row["device"] = device;
+                        lock (sent) sent.Add(row);
+                    };
+                    Func<int, string> next = delegate(int n)
+                    {
+                        Stopwatch waited = Stopwatch.StartNew();
+                        while (waited.ElapsedMilliseconds < 6000)
+                        {
+                            lock (turns) if (turns.Count > n) return turns[n];
+                            Thread.Sleep(10);
+                        }
+                        return "nothing";
+                    };
+                    Action settle = delegate
+                    {
+                        Stopwatch waited = Stopwatch.StartNew();
+                        while (waited.ElapsedMilliseconds < 3000)
+                        {
+                            lock (call.gate)
+                            {
+                                Caller held;
+                                if (!call.calls.TryGetValue("phone", out held) || held.Waiting.Count == 0) return;
+                            }
+                            Thread.Sleep(10);
+                        }
+                        throw new Exception("A line was left waiting for its words.");
+                    };
+                    Func<RemoteJson.Map> last = delegate { lock (sent) return sent.Count == 0 ? new RemoteJson.Map() : sent[sent.Count - 1]; };
+                    if (Array.IndexOf(link.FeaturesNow, LookFeature) < 0) throw new Exception("Her hello-ok is missing call-look.");
+                    call.Heard("room", "{\"type\":\"call.start\",\"listen\":true}");
+                    call.Heard("room", look("room-line"));
+                    if (last().Text("code") != "not-allowed" || last().Text("re") != "room-line") throw new Exception("A listening phone's call.look was not refused.");
+                    call.Heard("room", "{\"type\":\"call.stop\"}");
+                    call.Heard("phone", look("early"));
+                    if (call.Any || last().Text("re") == "early") throw new Exception("A look from a phone not on a call was answered.");
+                    call.Heard("phone", "{\"type\":\"call.start\"}");
+                    int rows;
+                    lock (sent) rows = sent.Count;
+
+                    release.Reset();
+                    call.Heard("phone", line("l1"));
+                    call.Heard("phone", look("l1"));
+                    release.Set();
+                    string first = next(0);
+                    if (first != "look l1 nice hoodie " + size) throw new Exception("A look before its line's words did not go to her with them: " + first);
+                    settle();
+                    if (call.calls["phone"].Look != null) throw new Exception("A look that went to her was still held.");
+
+                    call.Heard("phone", look("ghost"));
+                    call.Heard("phone", look("l1"));
+                    lock (sent) for (int n = rows; n < sent.Count; n++) if (sent[n].Text("type") == "error") throw new Exception("A look for an unknown or finished line was answered.");
+                    if (call.calls["phone"].Look != null) throw new Exception("A look for an unknown or finished line was held.");
+
+                    call.Heard("phone", "{\"type\":\"call.look\",\"id\":\"l2\",\"picture\":{\"mime\":\"image/png\",\"data\":\"AAAA\"}}");
+                    if (last().Text("code") != "bad-message" || last().Text("re") != "l2") throw new Exception("A bad picture on a look got no bad-message.");
+                    call.Heard("phone", "{\"type\":\"call.look\",\"id\":\"l2\",\"picture\":{\"mime\":\"image/gif\",\"data\":\"" + png + "\"}}");
+                    if (last().Text("code") != "bad-message") throw new Exception("A look with the wrong picture type got no bad-message.");
+                    call.Heard("phone", "{\"type\":\"call.look\",\"id\":\"l2\"}");
+                    if (last().Text("code") != "bad-message") throw new Exception("A look with no picture got no bad-message.");
+                    call.Heard("phone", "{\"type\":\"call.look\",\"picture\":{\"mime\":\"image/png\",\"data\":\"" + png + "\"}}");
+                    if (last().Text("code") != "bad-message" || last().Text("re") != null) throw new Exception("A look with no id got no bad-message without a re.");
+
+                    Stopwatch quiet = Stopwatch.StartNew();
+                    call.Heard("phone", line("l2"));
+                    string second = next(1);
+                    if (second != "words l2 nice hoodie") throw new Exception("A line with no look did not go to her as words: " + second);
+                    if (quiet.ElapsedMilliseconds < 1000) throw new Exception("A phone that sends looks was not waited for.");
+                    settle();
+
+                    call.Heard("phone", line("l3"));
+                    Thread.Sleep(200);
+                    call.Heard("phone", look("l3"));
+                    string third = next(2);
+                    if (third != "look l3 nice hoodie " + size) throw new Exception("A look just after the words were ready was not waited for: " + third);
+                    settle();
+
+                    release.Reset();
+                    call.Heard("phone", line("l4"));
+                    call.Heard("phone", look("l4"));
+                    call.Heard("phone", "{\"type\":\"call.cancel\",\"id\":\"l4\"}");
+                    if (call.calls["phone"].Look != null) throw new Exception("Cancelling a line kept its look.");
+                    release.Set();
+                    string fourth = next(3);
+                    if (fourth != "words l4 nice hoodie") throw new Exception("A cancelled line's look went to her: " + fourth);
+                    settle();
+
+                    release.Reset();
+                    call.Heard("phone", line("l5"));
+                    call.Heard("phone", look("l5"));
+                    call.calls["phone"].LookAt = Environment.TickCount - LookHeldMs - 1000;
+                    release.Set();
+                    string fifth = next(4);
+                    if (fifth != "words l5 nice hoodie") throw new Exception("A look older than fifteen seconds went to her: " + fifth);
+                    settle();
+
+                    release.Reset();
+                    call.Heard("phone", line("l6"));
+                    call.Heard("phone", look("l6"));
+                    call.Heard("phone", line("l7"));
+                    call.Heard("phone", look("l7"));
+                    if (call.calls["phone"].LookId != "l7") throw new Exception("A caller held more than its latest look.");
+                    call.End("phone", null);
+                    release.Set();
+                    Thread.Sleep(300);
+                    lock (turns) if (turns.Count != 5) throw new Exception("An ended call's lines still reached her.");
+
+                    call.Heard("phone", "{\"type\":\"call.start\"}");
+                    call.Seeing(null);
+                    call.Heard("phone", look("l8"));
+                    if (last().Text("code") != "not-allowed" || last().Text("re") != "l8") throw new Exception("A look to a PC that does not take them was not refused.");
+                }
+            }
+            link.Stop();
+            checks.Add("PASS a phone's call.look before or just after its line's words goes to her with them as one turn, only the latest is held and never past 15 seconds or a cancel; a look for an unknown line is dropped silently, a bad picture gets bad-message, a listening phone's gets not-allowed, and a line with no look goes as words alone");
+        }
+
+        internal static void SmokeFace(List<string> checks)
+        {
+            const string faceOn = "{\"type\":\"call.face\",\"on\":true}", faceOff = "{\"type\":\"call.face\",\"on\":false}", start = "{\"type\":\"call.start\",\"hush\":true}";
+            RemoteLink link = new RemoteLink(RemoteState.Fresh(), "ws://127.0.0.1:1", "Test PC", "test", null);
+            List<RemoteJson.Map> sent = new List<RemoteJson.Map>();
+            using (RemoteCall call = new RemoteCall(link, delegate { return "hello"; }, delegate { }))
+            {
+                call.Sending = delegate(string device, string json)
+                {
+                    RemoteJson.Map row = RemoteJson.ParseMap(json);
+                    row["device"] = device;
+                    lock (sent) sent.Add(row);
+                };
+                Func<List<string>> rows = delegate
+                {
+                    List<string> list = new List<string>();
+                    lock (sent) foreach (RemoteJson.Map row in sent) list.Add(row.Text("device") + " " + row.Text("type") + (row.Text("name") == null ? "" : " " + row.Text("name")));
+                    return list;
+                };
+                Action clear = delegate { lock (sent) sent.Clear(); };
+                Func<List<string>, string> shown = delegate(List<string> list) { return list.Count == 0 ? "nothing" : string.Join(", ", list.ToArray()); };
+                if (Array.IndexOf(link.FeaturesNow, HoloFeature) < 0) throw new Exception("Her hello-ok is missing call-holo.");
+
+                call.Heard("phone", faceOn);
+                if (call.ShowsFace("phone")) throw new Exception("A phone not on a call showed her face.");
+                call.Heard("phone", start);
+                clear();
+                call.Pose("phone", "hand");
+                call.Voice(new short[6000], 24000);
+                if (call.ShowsFace("phone") || rows().Contains("phone call.pose hand")) throw new Exception("A phone without her face got a pose: " + shown(rows()));
+
+                call.Heard("phone", faceOn);
+                if (!call.ShowsFace("phone")) throw new Exception("call.face did not turn her face on.");
+                call.PoseWaitMs = 60000;
+                call.VoiceOn = delegate { return false; };
+                clear();
+                call.Pose("phone", "wink");
+                if (rows().Count != 0) throw new Exception("A pose that isn't one of hers went: " + shown(rows()));
+                call.Pose("phone", "bored");
+                if (shown(rows()) != "phone call.pose bored") throw new Exception("With her voice off a pose did not go at once: " + shown(rows()));
+                call.VoiceOn = delegate { return true; };
+
+                clear();
+                call.Pose("phone", "hand");
+                if (rows().Count != 0) throw new Exception("A pose went before her voice: " + shown(rows()));
+                call.Voice(new short[6000], 24000);
+                if (shown(rows()) != "phone call.pose hand, phone call.voice") throw new Exception("A pose did not go just ahead of her voice: " + shown(rows()));
+                double ms;
+                lock (sent) if (!sent[0].Number("ms", out ms) || ms != PoseMs) throw new Exception("A pose went without its hold.");
+                call.Voice(new short[6000], 24000);
+                if (rows().FindAll(row => row.StartsWith("phone call.pose", StringComparison.Ordinal)).Count != 1) throw new Exception("A pose went twice: " + shown(rows()));
+
+                clear();
+                call.Pose("phone", "sad");
+                call.Hush();
+                call.Voice(new short[6000], 24000);
+                if (rows().Contains("phone call.pose sad")) throw new Exception("A hush kept a waiting pose: " + shown(rows()));
+
+                clear();
+                call.Pose("phone", "angry");
+                call.Heard("phone", faceOff);
+                call.Voice(new short[6000], 24000);
+                if (rows().Contains("phone call.pose angry") || call.ShowsFace("phone")) throw new Exception("Her face going off kept a waiting pose: " + shown(rows()));
+
+                call.Heard("phone", faceOn);
+                call.PoseWaitMs = 200;
+                clear();
+                Stopwatch waited = Stopwatch.StartNew();
+                call.Pose("phone", "angry");
+                while (!rows().Contains("phone call.pose angry") && waited.ElapsedMilliseconds < 3000) Thread.Sleep(10);
+                long took = waited.ElapsedMilliseconds;
+                if (!rows().Contains("phone call.pose angry") || took < 150) throw new Exception("A pose with no voice did not go alone after its wait (" + took + " ms): " + shown(rows()));
+
+                call.PoseWaitMs = 60000;
+                call.Heard("other", start);
+                call.Heard("other", faceOn);
+                clear();
+                call.Pose("phone", "sad");
+                call.Voice(new short[6000], 24000);
+                List<string> both = rows();
+                if (both.Contains("other call.pose sad") || !both.Contains("phone call.pose sad") || !both.Contains("other call.voice") || both.IndexOf("phone call.pose sad") > both.IndexOf("phone call.voice")) throw new Exception("A pose did not go to the asking phone alone: " + shown(both));
+
+                call.End("phone", null);
+                call.End("other", null);
+                call.Heard("phone", start);
+                if (call.ShowsFace("phone")) throw new Exception("A new call kept the last call's face.");
+                call.End("phone", null);
+                call.Heard("room", "{\"type\":\"call.start\",\"listen\":true}");
+                call.Heard("room", faceOn);
+                clear();
+                call.Pose("room", "hand");
+                if (call.ShowsFace("room") || rows().Count != 0) throw new Exception("A listening phone took her face or a pose: " + shown(rows()));
+            }
+            link.Stop();
+            checks.Add("PASS a phone showing her Holocall face gets her answer's pose just ahead of her voice's first part, at once with her voice off, alone after the wait with no voice, never after a hush or her face going off, only on the phone that asked, and never on a listening phone, a phone without her face, or a new call");
         }
 
         private void RaiseChanged()

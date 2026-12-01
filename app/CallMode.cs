@@ -59,6 +59,7 @@ namespace CapriDesktop
             }
         }
         private readonly List<ChatMessage> history = new List<ChatMessage>();
+        private readonly string conversationRules;
         private int generation;
         private bool enabled;
         private CallErrand errand;
@@ -69,6 +70,9 @@ namespace CapriDesktop
         private DateTime askedUntil;
         private int friendTurn, friendSetting;
         internal Func<DateTime> Now = delegate { return DateTime.UtcNow; };
+
+        internal CallSession(string conversationRules = null) { this.conversationRules = conversationRules; }
+        internal bool Shared { get { return conversationRules != null; } }
 
         internal int Generation { get { lock (gate) return generation; } }
         internal bool Enabled { get { lock (gate) return enabled; } }
@@ -254,7 +258,7 @@ namespace CapriDesktop
             lock (gate)
             {
                 if (!enabled || generation != version) return null;
-                List<ChatMessage> messages = new List<ChatMessage> { new ChatMessage("system", character + Instruction) };
+                List<ChatMessage> messages = new List<ChatMessage> { new ChatMessage("system", character + (conversationRules ?? Instruction)) };
                 foreach (ChatMessage message in history) messages.Add(new ChatMessage(message.Role, message.Content));
                 messages.Add(new ChatMessage("user", text));
                 return messages;
@@ -377,6 +381,7 @@ namespace CapriDesktop
                 ChooseCallApp(back, backName);
             }
             typer.CallMode = on;
+            CheckHoloCall();
             SavePreferences();
             mainframe.VoiceNote(on ? "Call mode (beta) on. " + CallSession.EchoLine : "Call mode off.", false);
             if (!chatting && !testing && EarsAfterCall(on, wasChatting, preferences.ListenCapri, earsClosed)) ToggleChat();
@@ -401,7 +406,8 @@ namespace CapriDesktop
 
         private void ShowCallPanel()
         {
-            if (testing && !callWindowsTest) return;
+            if (quitting || testing && !callWindowsTest) return;
+            if (HoloShowing) { HideCallWindows(); return; }
             if (!CallModeOn && (callDismissed || callEndedAt == DateTime.MinValue || (DateTime.UtcNow - callEndedAt).TotalSeconds >= 6)) { HideCallWindows(); return; }
             if (callPanel == null) MakeCallWindows(CallViewNow);
             callPanel.TopMost = preferences.OnTop;
@@ -423,6 +429,7 @@ namespace CapriDesktop
         {
             callPanel = new CallPanel(Takeover.Face, read);
             callPill = new CallPill(Takeover.Face, read, callPanel.UnitScale);
+            callPill.HandleCreated += delegate { PassThrough(); };
             callPanel.MicPressed += CallMic;
             callPill.MicPressed += CallMic;
             callPanel.DiscordPressed += ToggleCallDiscord;
@@ -440,6 +447,7 @@ namespace CapriDesktop
 
         private void ShowCallWindow()
         {
+            if (HoloShowing) return;
             if (callSmall)
             {
                 if (!callPillPlaced)
@@ -711,7 +719,7 @@ namespace CapriDesktop
             if (!CallModeOn || string.IsNullOrWhiteSpace(words)) return;
             if (callCaptions.Count > 0 || callCaptionRun && DateTime.UtcNow < callCaptionAt)
             {
-                callCaptions.Enqueue(new CallPart { FromCall = who == CallApps.Current.Caption, Who = who, Words = words.Trim(), At = who == "CAPRI" ? -1 : 0 });
+                callCaptions.Enqueue(new CallPart { FromCall = who == CallApps.Current.Caption, Who = who, Words = words.Trim(), At = who == CallInk.Her ? -1 : 0 });
                 return;
             }
             callWho = who;
@@ -742,7 +750,7 @@ namespace CapriDesktop
             }
             if (!first && now < callCaptionAt) return;
             CallPart part = callCaptions.Dequeue();
-            callWho = part.Who ?? (part.At < 0 ? "CAPRI" : part.FromCall ? CallApps.Current.Caption : "YOU");
+            callWho = part.Who ?? (part.At < 0 ? CallInk.Her : part.FromCall ? CallApps.Current.Caption : "YOU");
             callSaid = part.Words;
             callSaidAt = now;
             callCaptionAt = now.AddSeconds(Math.Max(1, Math.Min(4, part.Words.Length / 20.0)));
@@ -755,7 +763,7 @@ namespace CapriDesktop
             if (string.IsNullOrWhiteSpace(seen)) return;
             callCounted = ticket;
             callAnswers++;
-            CallSaid("CAPRI", seen);
+            CallSaid(CallInk.Her, seen);
         }
 
         private double CallHerLevel(double now)
@@ -865,18 +873,20 @@ namespace CapriDesktop
             int version = callSession.Generation;
             string doing = running.Words ?? running.Task;
             Func<string, string> test = callAsideTest;
+            HolocallTurn pose = new HolocallTurn(HolocallStamp);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string said = null;
-                try { said = test != null ? test(text) : brain.AskCall(text, callSession, version, delegate { return CallModeOn && callSession.Current(version); }, doing); }
+                try { said = test != null ? test(text) : brain.AskCall(text, callSession, version, delegate { return CallModeOn && callSession.Current(version); }, doing, pose); }
                 catch (Exception error) { if (!(error is WebException)) Brain.Log("call aside", -1, error.GetType().Name + ": " + error.Message); }
                 if (string.IsNullOrWhiteSpace(said)) return;
                 Post(delegate
                 {
                     if (!CallModeOn || !callSession.Current(version)) return;
+                    if (pose.Name != null) ApplyHolocallPose(pose.Stamp, pose.Name);
                     string seen = Brain.Visible(said);
                     callAnswers++;
-                    CallSaid("CAPRI", seen);
+                    CallSaid(CallInk.Her, seen);
                     if (!MidJob(running) || job != running) { AsideAfter(seen, 0); return; }
                     double now = clock.Elapsed.TotalSeconds;
                     asideShown = seen;
@@ -1024,7 +1034,8 @@ namespace CapriDesktop
             string sure = line.Sure;
             CallSaid(line);
             bool answer = sure.Length > 0 && (CallSession.Agrees(sure) || CallSession.Refuses(sure));
-            if (Hands.HeardName(sure) || answer && (callSession.FriendAsked || OwnCallQuestion())) { Hear(sure, text, "> you: ", 0, true, text); return; }
+            if (Hands.HeardName(sure) || answer && (callSession.FriendAsked || OwnCallQuestion())
+                || DiscordCompanion.OwnerJoinAsked(sure) && LinkedDiscord) { Hear(sure, text, "> you: ", 0, true, text); return; }
             if (sure.Length > 0) callSession.DropFriend();
             // Mid-job the call gets her answer beside the job, so someone talking on it can't end the job or take its turn (F-6nov-18).
             Job running = job;
@@ -1053,6 +1064,7 @@ namespace CapriDesktop
             UpdateAnimation();
             CheckEars(clock.Elapsed.TotalSeconds);
             bool quiet = preferences.Quiet;
+            HolocallTurn pose = new HolocallTurn(HolocallStamp);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string said = null;
@@ -1063,7 +1075,7 @@ namespace CapriDesktop
                     if (waiting != null) said = FillCallErrand(words, version, ticket, waiting);
                     if (ticket != Volatile.Read(ref asking) || !callSession.Current(version)) return;
                     if (said == null && waiting == null && friends) brain.CallTools(words, calls);
-                    if (calls.Count == 0 && said == null) said = brain.AskCall(text, callSession, version, delegate { return ticket == Volatile.Read(ref asking); });
+                    if (calls.Count == 0 && said == null) said = brain.AskCall(text, callSession, version, delegate { return ticket == Volatile.Read(ref asking); }, pose: pose);
                     else if (said != null && !callSession.Keep(version, text, said, Brain.Recall, delegate { return ticket == Volatile.Read(ref asking); })) return;
                 }
                 catch (Exception error) { calls.Clear(); said = error is BrainException ? error.Message : "My brain couldn't answer that call turn."; state = TalkState.Dormant; }
@@ -1076,6 +1088,8 @@ namespace CapriDesktop
                         if (said == null) said = CallSession.Conversation;
                         callSession.Keep(version, text, said, Brain.Recall);
                     }
+                    if (state == TalkState.Talking && pose.Name != null && !string.IsNullOrWhiteSpace(said))
+                        ApplyHolocallPose(pose.Stamp, pose.Name);
                     Answer(ticket, string.IsNullOrWhiteSpace(said) ? Brain.Wordless : said, state, quiet);
                 });
             });
@@ -1147,6 +1161,52 @@ namespace CapriDesktop
                 job = jobWas; working = workWas; asideShown = shownWas; asideUntil = untilWas;
                 callUser = userWas; callUserVersion = userVersionWas; callAnswer = answerWas; asking = askWas;
                 CloseTalk(); SavePreferences();
+            }
+        }
+
+        private void SmokeCallRestart(List<string> checks)
+        {
+            bool callWas = CallModeOn, savedCallWas = preferences.CallMode, listenWas = preferences.ListenCapri, chatWas = chatting, localWas = local;
+            bool closedWas = earsClosed, hiddenWas = hidden, mutedWas = ears.Muted, checksWas = callEarsChecks;
+            double listenAtWas = listenAt;
+            try
+            {
+                StopChat();
+                CloseTalk();
+                preferences.ListenCapri = false;
+                callSession.Change(true);
+                preferences.CallMode = true;
+                typer.CallMode = true;
+                hidden = false;
+                earsClosed = false;
+                ears.Muted = false;
+                callEarsChecks = true;
+                listenAt = 0;
+                KeepListening(1);
+                if (!chatting || !local) throw new Exception("Call mode that was on when she started kept her ears shut, so friends heard her but she couldn't hear them.");
+                ToggleChat();
+                if (chatting || !earsClosed) throw new Exception("Shutting her ears on a call didn't count as shut.");
+                listenAt = 0;
+                KeepListening(2);
+                if (chatting) throw new Exception("She opened ears they'd shut on a call.");
+                callSession.Change(false);
+                preferences.CallMode = false;
+                typer.CallMode = false;
+                earsClosed = false;
+                listenAt = 0;
+                KeepListening(3);
+                if (chatting) throw new Exception("She opened her ears with call mode and Listen for Capri both off.");
+                checks.Add("PASS call mode still on from before she started opens her ears for the call, so friends who hear her are heard too; ears they shut on a call stay shut, and with call mode off nothing opens them");
+            }
+            finally
+            {
+                callEarsChecks = checksWas;
+                StopChat();
+                CloseTalk();
+                callSession.Change(callWas); preferences.CallMode = savedCallWas; typer.CallMode = callWas;
+                preferences.ListenCapri = listenWas;
+                chatting = chatWas; local = localWas;
+                earsClosed = closedWas; hidden = hiddenWas; ears.Muted = mutedWas; listenAt = listenAtWas;
             }
         }
 
@@ -1426,6 +1486,27 @@ namespace CapriDesktop
                     if (request.Contains("\"tools\":") || request.Contains("private-direct-chat-marker") || request.Contains("private-direct-notes-marker") || request.Contains("\"images\":")) throw new Exception("A call request included tools or private direct context.");
                 listener.Stop(); listener = null;
                 checks.Add("PASS call mode transport: spoken commands and returned tool calls execute nothing, and calls cannot read or change direct history or saved notes");
+
+                requests.Clear();
+                address = FakeServer(new[] { LocalReply("[[holocall:bored]] Hey, it's been quiet."), LocalReply("[[holocall:angry]] I'm still here."),
+                    LocalReply("SAY: [[holocall:hand]] Hey from Discord."), LocalReply("LISTEN [[holocall:sad]]") }, requests, out listener);
+                direct.Remote = new Cloud(0, "fake-call-brain", address);
+                var localPose = new HolocallTurn(1);
+                var closedPose = new HolocallTurn(0);
+                var discordPose = new HolocallTurn(2, true);
+                var quietPose = new HolocallTurn(2, true);
+                if (direct.AskCall("It's a quiet night.", session, version, pose: localPose) != "Hey, it's been quiet." || localPose.Name != "bored"
+                    || direct.AskCall("Are you still here?", session, version, pose: closedPose) != "I'm still here." || closedPose.Name != null
+                    || direct.AskCall("Hi from Discord.", session, version, pose: discordPose) != "SAY: Hey from Discord." || discordPose.Name != "hand"
+                    || direct.AskCall("Can you keep listening?", session, version, pose: quietPose) != "LISTEN" || quietPose.Name != null)
+                    throw new Exception("A Holocall reply didn't keep its portrait cue separate from its words or used a closed portrait.");
+                if (requests.Count != 4 || requests[0].IndexOf("[[holocall:bored]]", StringComparison.Ordinal) < 0
+                    || requests[1].IndexOf("[[holocall:", StringComparison.Ordinal) >= 0
+                    || requests[2].IndexOf("after SAY:", StringComparison.Ordinal) < 0
+                    || requests.Exists(request => request.Contains("\"tools\":")))
+                    throw new Exception("A Holocall cue leaked into call history or changed the call's tool access.");
+                listener.Stop(); listener = null;
+                checks.Add("PASS Holocall expressions: current call replies can choose a silent pose without adding tools or retaining the cue");
 
                 requests.Clear();
                 string late = "not finished";

@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,6 +19,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 
 namespace CapriDesktop
 {
@@ -45,6 +48,7 @@ namespace CapriDesktop
         private int arrivalsBefore;
         private double outFrom = -1;
         private TcpListener fakeVoice;
+        private bool patVoiced;
         private readonly List<string> voiceAsked = new List<string>();
         private readonly List<byte[]> spoken = new List<byte[]>();
         private readonly List<string> speechAsked = new List<string>();
@@ -141,6 +145,8 @@ namespace CapriDesktop
                 Clip stand = pet.Clips[0];
                 if (stand.Old || stand.Count != 60 || stand.Fps != 24 || stand.Wide != 116) throw new Exception("Her standing loop isn't 60 cells of 116 px at 24 fps: " + stand.Count + " at " + stand.Fps + ", " + stand.Wide + " px.");
                 checks.Add("PASS sprites: all " + pet.Clips.Count + " clips, standing and perched, load from the app and split into even cells");
+                CompanionBridgeCheck();
+                CompanionRateCheck();
                 foreach (string clipName in new[] { "morning", "late", "miss" })
                 {
                     byte[] hello = Pet.Hello(clipName);
@@ -150,14 +156,23 @@ namespace CapriDesktop
                 checks.Add("PASS startup voice: her giggle greetings for the morning, late at night and the rest of the day are packed in the app");
                 MacFiles.Checks(checks);
                 FileToolChecks();
+                FavouritesChecks();
                 X11Safety.Checks(checks);
+                SpeechAudio.Checks(checks);
                 MoveReports.Checks(checks);
                 NiriDesktop.Checks(checks);
+                Labwc.Checks(checks);
+                Resources.Checks(checks);
+                ModHookContractChecks.Checks(checks);
+                NameListeningChecks.Checks(pet, checks);
                 MacQuit.Checks(checks);
                 NewsChecks();
                 GuardChecks();
+                CompanionGuardExpiryCheck();
                 Ink.Check(checks);
                 MainframeGuardChecks();
+                CompanionAllowlistCheck();
+                FirstRunChecks();
                 Pet.CloneChecks(pet, checks);
                 UnreadableChecks();
                 MacWindows.Checks(checks);
@@ -166,6 +181,9 @@ namespace CapriDesktop
                 UpdateCheckChecks();
                 LinuxAppImageUpdater.Checks(checks);
                 MacAppUpdater.Checks(checks);
+                Uninstall.Checks(checks);
+                ShardChecks.Run(checks, Path.Combine(folder, "shard-checks"));
+                ReaderChecks.Run(pet, checks);
                 OfflineChecks();
                 FakeCrash.Checks(checks);
                 FakeCrash.WindowChecks(checks);
@@ -299,6 +317,7 @@ namespace CapriDesktop
                 pet.Talk.Dismiss();
                 pet.ForgetPets();
                 pet.Forgive();
+                SaidChecks();
                 double flungAt = pet.Now;
                 pet.LastYelp = null;
                 pet.Flung(Pet.FlingFrom, flungAt);
@@ -376,24 +395,74 @@ namespace CapriDesktop
                 pet.SetSounds(60);
                 pet.Dancing = false;
                 if (Brain.Language != null || pet.Saved.Language != null || pet.Picked != "Stay put | English | Short | Short | Normal | Dance to music") throw new Exception("Menu settings didn't go back: " + pet.Picked);
-                for (int i = 0; i < Brain.Languages.GetLength(0); i++)
-                    if (Pet.WordTable(Lingo.Slug(Brain.Languages[i, 1])) == null) throw new Exception("No settings words for " + Brain.Languages[i, 1] + ".");
+                string englishWords = Pet.WordTable("english");
+                if (englishWords == null) throw new Exception("Her settings' English words weren't inside her.");
+                List<string> wordKeys = new List<string>();
+                foreach (string row in englishWords.Replace("\r\n", "\n").Split('\n')) if (row.Trim().Length > 0) wordKeys.Add(row.Trim());
+                if (wordKeys.Count < 500) throw new Exception("Her settings' English words are short: " + wordKeys.Count);
+                for (int i = 1; i < Brain.Languages.GetLength(0); i++)
+                {
+                    string name = Brain.Languages[i, 1], table = Pet.WordTable(Lingo.Slug(name));
+                    if (table == null) throw new Exception("No settings words for " + name + ".");
+                    HashSet<string> rows = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (string row in table.Replace("\r\n", "\n").Split('\n'))
+                    {
+                        int tab = row.IndexOf('\t');
+                        if (tab > 0 && row.Substring(tab + 1).Trim().Length > 0) rows.Add(row.Substring(0, tab));
+                    }
+                    foreach (string key in wordKeys) if (!rows.Contains(key)) throw new Exception(name + "'s settings words leave out " + key);
+                }
                 Lingo.Use("German");
                 string germanWords = MainframeTheme.Fitted("Advanced Settings", 100000), germanFive = Lingo.Of("5 min");
+                string germanEmpty = MainframeTheme.Fitted("Nothing matches.", 100000), germanMail = MainframeTheme.Fitted("Email address", 100000), germanWhich = MainframeTheme.Fitted("Which email?", 100000);
+                string hideWas = Lingo.Of(pet.Away ? "Show Capri" : "Hide Capri");
+                bool trayGerman = false;
+                NativeMenu trayWords = pet.TrayMenu();
+                foreach (NativeMenuItem row in trayWords.Items) if (row.Header == hideWas) trayGerman = true;
+                string folderWas = Said.Folder;
+                Func<string, string, string> askWas = Said.Ask;
+                Func<bool> readyWas = Said.Ready;
+                Said.Folder = null;
+                Said.Ready = delegate { return false; };
+                Said.Ask = delegate(string system, string user)
+                {
+                    StringBuilder back = new StringBuilder();
+                    foreach (string row in user.Replace("\r\n", "\n").Split('\n'))
+                    {
+                        Match numbered = Regex.Match(row, @"^([0-9]+)\. (.+)$");
+                        if (numbered.Success) back.Append(numbered.Groups[1].Value).Append(". [de] ").Append(numbered.Groups[2].Value).Append('\n');
+                    }
+                    return back.ToString();
+                };
+                Border probe = new Border();
+                MainframeTips.Explain(probe, "Volume");
+                TextBlock tipText = ToolTip.GetTip(probe) as TextBlock;
+                if (tipText == null) throw new Exception("The Mainframe lost its Volume tip.");
+                tipText.Measure(new Size(1000, 1000));
+                Lingo.Work();
+                tipText.InvalidateMeasure();
+                tipText.Measure(new Size(1000, 1000));
+                bool tipGerman = tipText.Text != null && tipText.Text.StartsWith("[de] ", StringComparison.Ordinal);
+                Said.Folder = folderWas;
+                Said.Ask = askWas;
+                Said.Ready = readyWas;
                 Lingo.Use(null);
-                if (germanWords == "Advanced Settings" || germanFive.IndexOf('5') < 0 || MainframeTheme.Fitted("Advanced Settings", 100000) != "Advanced Settings") throw new Exception("Her Mainframe's words didn't follow German, or English changed: " + germanWords + " / " + germanFive);
-                checks.Add("PASS her settings in their language: her Mainframe's words ship for all " + Brain.Languages.GetLength(0) + " of her languages, German draws them in German with numbers in place, and English is untouched");
+                Lingo.Reload();
+                if (germanWords == "Advanced Settings" || germanFive.IndexOf('5') < 0 || germanEmpty == "Nothing matches." || germanMail == "Email address" || germanWhich == "Which email?"
+                    || !trayGerman || !tipGerman || MainframeTheme.Fitted("Advanced Settings", 100000) != "Advanced Settings" || MainframeTheme.Fitted("Nothing matches.", 100000) != "Nothing matches.")
+                    throw new Exception("Her Mainframe's words didn't follow German, or English changed: " + germanWords + " / " + germanFive + " / " + germanEmpty + " / " + germanMail + " / " + germanWhich + " / tray " + trayGerman + " / tip " + (tipText.Text ?? ""));
+                checks.Add("PASS her settings, memory, email, tips and tray in their language: her Mainframe's " + wordKeys.Count + " words ship for all " + Brain.Languages.GetLength(0) + " of her languages, German draws her settings, Nothing matches., Email address and Which email? in German with numbers in place, a tip's body translates when it's drawn, the tray's hide row follows German, and English is untouched");
                 Func<System.Collections.IEnumerable, string, MenuItem> menuRow = delegate(System.Collections.IEnumerable rows, string header) { foreach (object row in rows) if (row is MenuItem item && item.Header as string == header) return item; return null; };
                 Func<MenuItem, string> menuHeaders = delegate(MenuItem parent) { List<string> headers = new List<string>(); foreach (object row in parent.Items) if (row is MenuItem item) headers.Add(item.Header as string); return string.Join(" | ", headers); };
                 MenuItem moveMenu = menuRow(pet.ContextMenu.Items, "Move"), helpMenu = menuRow(pet.ContextMenu.Items, "Help"), sizeMenu = menuRow(pet.ContextMenu.Items, "Size");
                 MenuItem danceToMusic = moveMenu == null ? null : menuRow(moveMenu.Items, "Dance to music");
-                if (danceToMusic == null || moveMenu.Items.IndexOf(danceToMusic) + 1 != moveMenu.Items.IndexOf(menuRow(moveMenu.Items, "Dance")) || helpMenu == null || menuHeaders(helpMenu) != "Help page | Join the Discord | Copy error details" || sizeMenu == null || menuHeaders(sizeMenu) != string.Join(" | ", Pet.MenuSizeNames) || menuHeaders(sizeMenu) != "Small | Medium | Large | Huge | Giant")
+                if (danceToMusic == null || moveMenu.Items.IndexOf(danceToMusic) + 1 != moveMenu.Items.IndexOf(menuRow(moveMenu.Items, "Dance")) || helpMenu == null || menuHeaders(helpMenu) != "Report a problem | Copy error details | Help page | Join the Discord | Check for updates" || sizeMenu == null || menuHeaders(sizeMenu) != string.Join(" | ", Pet.MenuSizeNames) || menuHeaders(sizeMenu) != "Small | Medium | Large | Huge | Giant")
                     throw new Exception("Her right-click menu lost a Windows row: Move " + (moveMenu == null ? "missing" : menuHeaders(moveMenu)) + " / Help " + (helpMenu == null ? "missing" : menuHeaders(helpMenu)) + " / Size " + (sizeMenu == null ? "missing" : menuHeaders(sizeMenu)));
                 danceToMusic.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                 bool menuDanceOff = pet.Saved.NoDance;
                 danceToMusic.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                 if (!menuDanceOff || pet.Saved.NoDance) throw new Exception("Move > Dance to music didn't switch dancing to music off and back on.");
-                checks.Add("PASS right-click menu: Move > Dance to music sits before Dance and switches it, Help has Join the Discord between Help page and Copy error details, and Size lists Windows' five sizes");
+                checks.Add("PASS right-click menu: Move > Dance to music sits before Dance and switches it, Help has Report a problem first, then Copy error details, Help page, Join the Discord and Check for updates, and Size lists Windows' five sizes");
                 bool checkInsNew = pet.CheckIns && pet.CheckInsShown && pet.PopPace == 1 && pet.PopsPicked == "Sometimes";
                 pet.SetPopPace(2);
                 bool popsOften = pet.Saved.PopPace == 2 && pet.PopsPicked == "Often";
@@ -417,12 +486,12 @@ namespace CapriDesktop
                 bool freeBefore = pet.Free;
                 pet.ToggleShush();
                 string hushed = pet.Talk.Reply;
-                bool quieted = pet.Shushed && pet.QuietShown && !pet.Free && hushed == "Going quiet. Turn off Mute her in Capri Mainframe when you want me back.";
+                bool quieted = pet.Shushed && pet.QuietShown && !pet.Free && hushed == "Going quiet. Turn off Quiet in my right-click menu when you want me back.";
                 pet.ToggleShush();
                 bool unhushed = !pet.Shushed && !pet.QuietShown && pet.Talk.Reply == "I'm back, choom.";
                 pet.Talk.Dismiss();
                 if (!quieted || !unhushed || pet.Free != freeBefore) throw new Exception("Quiet went wrong: quiet " + quieted + " (" + hushed + "), back " + unhushed + ", free before " + freeBefore + " and after " + pet.Free);
-                checks.Add("PASS quiet: Mute her stops her pop-ins, check-ins, cheers, jokes and glances until it's turned off, and she says so both times");
+                checks.Add("PASS quiet: Quiet stops her pop-ins, check-ins, cheers, jokes and glances until it's turned off, and she says so both times");
                 pet.SetBubbleTime(2);
                 bool bubbleLong = pet.BubblePicked == "Long" && Talk.Hold(100, pet.BubbleTime) == 18 && Talk.Hold(1000, pet.BubbleTime) == 28;
                 pet.SetBubbleTime(0);
@@ -438,10 +507,10 @@ namespace CapriDesktop
                 short[] volumeRaised = Voice.Louder(new short[] { 1000, 30000 });
                 bool volumeLoud = pet.VolumePicked == "150%" && volumeRaised[0] == 1500 && volumeRaised[1] == short.MaxValue;
                 pet.SetVolume(0);
-                bool volumeMuted = pet.VolumePicked == "Mute" && Voice.Louder(new short[] { 1000 })[0] == 0;
+                bool volumeFloor = pet.VolumePicked == "10%" && Voice.Louder(new short[] { 1000 })[0] == 100 && Pet.VolumeNames[0] == "10%";
                 pet.SetVolume(loudnessWas);
-                if (!volumeHalf || !volumeLoud || !volumeMuted) throw new Exception("Volume went wrong: 50% " + volumeHalf + ", 150% " + volumeLoud + ", mute " + volumeMuted);
-                checks.Add("PASS volume: Settings > Volume sets her voice from Mute to 150%, like Windows");
+                if (!volumeHalf || !volumeLoud || !volumeFloor) throw new Exception("Volume went wrong: 50% " + volumeHalf + ", 150% " + volumeLoud + ", floor " + volumeFloor);
+                checks.Add("PASS volume: Settings > Volume sets her voice from 10% to 150% and has no Mute step, like Windows; Mainframe > VOICE > OFF is her mute");
                 short[] tonePcm = new short[12000];
                 for (int i = 0; i < tonePcm.Length; i++) tonePcm[i] = (short)(Math.Sin(2 * Math.PI * 220 * i / 24000.0) * 8000);
                 byte[] toneWav = Voice.Wave(tonePcm, 24000);
@@ -492,8 +561,11 @@ namespace CapriDesktop
                 BrainServerChecks();
                 ProviderRegression.Run(pet, folder);
                 checks.Add("PASS provider key regression: server and key are one atomic pair, concurrent chats stay on their own pair, loopback addresses with paths work, provider switches never reuse another provider's key, saved keys are 0600, plain HTTP is refused away from this PC, provider errors, streamed errors, UI errors and logs redact the key, redirects keep it, and the unkeyed server message is unchanged");
+                ProviderRegression.Named(pet);
+                checks.Add("PASS named providers: validated connection, failed active-edit rollback, isolated credentials and models, and late one-off cancellation");
                 ChoresChecks();
                 LinuxInputChecks();
+                PlasmaHandsChecks();
                 bool loginNew = !pet.StartsAtLogin;
                 pet.SetLogin(true);
                 string loginText = File.Exists(pet.LoginFile) ? File.ReadAllText(pet.LoginFile) : "";
@@ -705,7 +777,7 @@ namespace CapriDesktop
                     string linuxSong = Limbs.Song(false);
                     string log = string.Join(" / ", did);
                     if ((opened != "Opened Spotify." && opened != "Opened Spotify, but its window hasn't appeared yet.") || !log.Contains("launch gio launch " + Path.GetFullPath(Path.Combine(tempApps, "spotify.desktop"))) || searched != "Searched youtube.com for lofi beats." || !log.Contains((OperatingSystem.IsMacOS() ? "launch open " : "launch xdg-open ") + "https://www.youtube.com/results?search_query=lofi%20beats") || !eachOpened) throw new Exception("Opening apps or sites went wrong: " + opened + " / " + searched + " / each " + eachOpened + " / " + log);
-                    if (skipped != "Skipped to the next track." || !log.Contains(OperatingSystem.IsMacOS() ? "osascript -e tell application \"Spotify\" to next track" : "--dest=org.mpris.MediaPlayer2.spotify /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.Next") || !snipped.StartsWith("Opened the screenshot picker.", StringComparison.Ordinal) || !clipped.EndsWith(" on Windows for now, choom.", StringComparison.Ordinal)) throw new Exception("Media keys or shortcuts went wrong: " + skipped + " / " + snipped + " / " + clipped + " / " + log);
+                    if (skipped != "Skipped to the next track." || !log.Contains(OperatingSystem.IsMacOS() ? "osascript -e tell application \"Spotify\" to next track" : "--dest=org.mpris.MediaPlayer2.spotify /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.Next") || !snipped.StartsWith("Opened the screenshot picker.", StringComparison.Ordinal) || !clipped.EndsWith(" on Windows for now.", StringComparison.Ordinal)) throw new Exception("Media keys or shortcuts went wrong: " + skipped + " / " + snipped + " / " + clipped + " / " + log);
                     if (!log.Contains("osascript -e tell application \"Spotify\" to next track") || !log.Contains("+ 2)") || !log.Contains("pactl set-sink-mute @DEFAULT_SINK@ toggle / amixer -q sset Master toggle")) throw new Exception("Mac or Linux media keys went wrong: " + log);
                     if (!log.Contains("play track \"spotify:track:2iyaHQlYrR8Eyr4wOmOT5D\"") || !log.Contains("OpenUri string:spotify:track:2iyaHQlYrR8Eyr4wOmOT5D") || log.Contains("launch open spotify:") || log.Contains("launch xdg-open spotify:")) throw new Exception("Spotify tracks didn't play directly: " + log);
                     if (macSong != "Petite Meller - In Love With Myself" || linuxSong != "Chase Atlantic - Consume") throw new Exception("Now playing was read wrong: " + macSong + " / " + linuxSong);
@@ -785,7 +857,7 @@ namespace CapriDesktop
                     Hands.Catalog = catalogWas;
                     Hands.Forget();
                 }
-                checks.Add("PASS hands: she opens apps (.app folders, .desktop files) and sites, each one in \"open spotify and then youtube.com\", skips and plays Spotify tracks, reads what's playing, turns or sets the volume and reads the mute state on Mac and Linux, closes, minimizes and switches to apps (System Events on Mac, wmctrl on Linux, which says when it's missing), and shuts down, restarts, sleeps, locks and signs out, with cancel stopping a wait; a screenshot, the task manager and show desktop use their own tools, and key-press shortcuts say they're Windows-only");
+                checks.Add("PASS hands: she opens apps (.app folders, .desktop files) and sites, each one in \"open spotify and then youtube.com\", skips and plays Spotify tracks, reads what's playing, turns or sets the volume and reads the mute state on Mac and Linux, closes, minimizes and switches to apps (System Events on Mac, wmctrl on Linux, which says when it's missing), and shuts down, restarts, sleeps, locks and signs out, with cancel stopping a wait; a screenshot, the task manager and show desktop use their own tools, her other Mac shortcuts are key presses, and on Linux the rest say they're Windows-only");
                 // An app only opens when its name has the whole word they said (a Bazzite user).
                 List<InstalledApp> lookalikes = new List<InstalledApp> { new InstalledApp("Minecraftle", "exec:minecraftle"), new InstalledApp("Kate", "exec:kate") };
                 if (Hands.Match(lookalikes, "minecraft").Count != 0 || Hands.Match(lookalikes, "minecraftle").Count != 1 || Hands.Match(lookalikes, "kate").Count != 1 || Hands.Match(lookalikes, "Kate text editor").Count != 1)
@@ -796,11 +868,13 @@ namespace CapriDesktop
                 Pet.SelfChecks(pet, checks);
                 SecurityChecks();
                 TerminalSecurityChecks();
+                CareClockChecks();
                 MacNativeChecks();
                 MacFingers.Checks(checks);
                 MacClickChecks();
                 MacRoutes.Checks(checks);
                 LinuxRoutes.Checks(checks);
+                OwnEngineChecks();
                 pet.ShowBrains(new[] { "gemma4:e4b", "qwen3:8b" });
                 int brains = pet.BrainChoices;
                 pet.Brain.Remember("what's up?", "Not much, choom.");
@@ -1122,6 +1196,51 @@ namespace CapriDesktop
                 if (!noteBlocked || !sawRedacted || !legacyRedacted || !recalledLabelled || !pronounsOutside || !memoriesLabelled)
                     throw new Exception("Her memory labels went wrong: note " + noteBlocked + " (" + forged + "), saw " + sawRedacted + ", legacy " + legacyRedacted + ", recalled " + recalledLabelled + ", pronouns " + pronounsOutside + ", memories " + memoriesLabelled + " / " + sawBlock + " / " + legacyBlock + " / " + memoriesBlocked);
                 checks.Add("PASS memory labels: her notes, screen sightings, memories and old chats reach her brain as data blocks that say they are data, a note cannot forge another block, a legacy sighting with an address is redacted, and her pronouns directive stays outside the block");
+                // Her recall cache keeps a bounded set of days and forgets the ones she no longer has; the shared word
+                // set is bounded too, so a long history can't grow it until the app closes.
+                string dugDir = Path.Combine(folder, "dug-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dugDir);
+                DateTime dugDay = new DateTime(2026, 3, 1, 9, 0, 0);
+                for (int i = 0; i < 4; i++)
+                    File.WriteAllText(Path.Combine(dugDir, dugDay.AddDays(-i).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".md"), "*09:00 You: we tested retention on day " + i + "\n");
+                string dugWas = Brain.TranscriptPath;
+                bool dugKeepingWas = Brain.Keeping;
+                int dugDaysWas = Brain.DugDays, sharedCapWas = Brain.SharedCap;
+                long dugBytesWas = Brain.DugBytes;
+                bool dugTrimmed, dugForgotten, sharedBounded;
+                try
+                {
+                    Brain.TranscriptPath = dugDir;
+                    Brain.Keeping = true;
+                    Brain.ForgetDug();
+                    Brain.DugDays = 2;
+                    Brain.DugBytes = long.MaxValue;
+                    Brain.Recalled("remember when we tested retention");
+                    dugTrimmed = Brain.DugHeld == 2
+                        && Brain.DugHolds(Path.Combine(dugDir, dugDay.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".md"))
+                        && !Brain.DugHolds(Path.Combine(dugDir, dugDay.AddDays(-3).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".md"));
+                    for (int i = 0; i < 3; i++) File.Delete(Path.Combine(dugDir, dugDay.AddDays(-i).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".md"));
+                    Brain.Recalled("remember when we tested retention");
+                    dugForgotten = Brain.DugHeld == 1;
+                    Directory.Delete(dugDir, true);
+                    Brain.Recalled("remember when we tested retention");
+                    dugForgotten = dugForgotten && Brain.DugHeld == 0;
+                    Brain.SharedCap = 2;
+                    Brain.Recalled("remember when alpha beta gamma delta");
+                    sharedBounded = Brain.SharedHeld <= 2;
+                }
+                finally
+                {
+                    Brain.TranscriptPath = dugWas;
+                    Brain.Keeping = dugKeepingWas;
+                    Brain.DugDays = dugDaysWas;
+                    Brain.DugBytes = dugBytesWas;
+                    Brain.SharedCap = sharedCapWas;
+                    if (Directory.Exists(dugDir)) Directory.Delete(dugDir, true);
+                }
+                if (!dugTrimmed || !dugForgotten || !sharedBounded)
+                    throw new Exception("Her recall cache went wrong: trimmed " + dugTrimmed + ", forgotten " + dugForgotten + ", shared " + sharedBounded);
+                checks.Add("PASS recall cache: days beyond the cap go oldest first, a day whose file is gone leaves the cache, and the shared word set stays bounded");
                 // Screenshots here show her and her bubble, so her glance and look prompts say she isn't part of their screen, and her
                 // glances go in the transcript but never into memories.md (a Bazzite user).
                 string unfolded = Path.Combine(Brain.TranscriptPath, "unfolded.txt");
@@ -1228,7 +1347,7 @@ namespace CapriDesktop
                 pet.Talk.Dismiss();
                 if (!brainlessDance || !brainlessStop) throw new Exception("Her dance needed a brain: " + brainlessDance + ", " + brainlessStop + ", " + pet.Talk.Reply);
                 checks.Add("PASS her own moves without a brain: \"dance for me\" and \"stop dancing\" work with no brain set up, like her nap and \"teleport here\"");
-                // Clones and chaos mode are Windows-only, which she says straight away whether or not she has a brain, and her hands
+                // On Linux, clones and chaos mode are refused straight away whether or not she has a brain, and her hands
                 // aren't told this is a Windows PC.
                 bool cloneMac = Hands.OnMac;
                 Hands.OnMac = false;
@@ -1247,15 +1366,15 @@ namespace CapriDesktop
                 pet.Talk.Dismiss();
                 pet.Think = null;
                 string computer = OperatingSystem.IsMacOS() ? "Mac" : "PC", handsPrompt = Hands.Prompt, toolsNote = Hands.Note;
-                // What isn't here is named as Windows-only on purpose (34db044). What matters is that nothing calls this a Windows PC,
-                // and that settings jobs are offered only where her hands work.
+                // What isn't here is named Windows-only on purpose (34db044), even for clones and hologram, which a Mac has. What
+                // matters is that nothing calls this a Windows PC, and that settings jobs are offered only where her hands work.
                 bool handsHere = Hands.KitFor().Has("use_computer");
                 bool notWindows = handsPrompt.IndexOf("Windows PC", StringComparison.Ordinal) < 0 && handsPrompt.IndexOf("a desktop companion on the user's " + computer + ".", StringComparison.Ordinal) > 0
                     && toolsNote.IndexOf("Windows PC", StringComparison.Ordinal) < 0 && toolsNote.IndexOf("Windows settings", StringComparison.Ordinal) < 0
                     && (toolsNote.IndexOf("You can change their " + computer + "'s settings too", StringComparison.Ordinal) > 0) == handsHere;
                 Func<string, string> nearWindows = delegate(string text) { int at = text.IndexOf("Windows", StringComparison.Ordinal); return at < 0 ? "-" : text.Substring(Math.Max(0, at - 60), Math.Min(140, text.Length - Math.Max(0, at - 60))); };
-                if (cloneLine != Hands.NoClones || chaosLine != Hands.NoClones || clearLine != Hands.NoClones || cloneAsked || !notWindows) throw new Exception("Windows-only things went wrong on Mac or Linux: " + cloneLine + " | " + chaosLine + " | " + clearLine + " | brain asked " + cloneAsked + " | prompts " + notWindows + " (hands " + handsHere + ") | " + nearWindows(handsPrompt) + " | " + nearWindows(toolsNote));
-                checks.Add("PASS Windows-only: asking for clones or chaos mode, or to get rid of clones, gets \"" + Hands.NoClones + "\" straight away, with or without a brain, and her hands' prompts call this computer their " + computer + ", not a Windows PC");
+                if (cloneLine != Hands.NoClones || chaosLine != Hands.NoClones || clearLine != Hands.NoClones || cloneAsked || !notWindows) throw new Exception("The Linux clone gaps went wrong on Mac or Linux: " + cloneLine + " | " + chaosLine + " | " + clearLine + " | brain asked " + cloneAsked + " | prompts " + notWindows + " (hands " + handsHere + ") | " + nearWindows(handsPrompt) + " | " + nearWindows(toolsNote));
+                checks.Add("PASS Linux gaps: asking for clones or chaos mode, or to get rid of clones, gets \"" + Hands.NoClones + "\" straight away, with or without a brain, and her hands' prompts call this computer their " + computer + ", not a Windows PC");
                 foreach (bool withBrain in new[] { false, true })
                 {
                     bool hologramAsked = false;
@@ -1594,7 +1713,7 @@ namespace CapriDesktop
                 lock (spoken) voiced = spoken.Count;
                 bool shut = OperatingSystem.IsWindows() || File.GetUnixFileMode(keyPath) == (UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 string last = asked.Length == 0 ? "" : asked[asked.Length - 1];
-                if (pet.Talk.Reply != "Key saved. I'll talk as Capri Test. Change it under VOICE in Capri Mainframe." || !File.Exists(keyPath) || File.ReadAllText(keyPath) != "good-key-1234" || !shut || pet.VoiceStatus != "key 1234 | Capri Test | speaking" || voiced != 1 || !last.StartsWith("POST /v1/text-to-speech/v1?", StringComparison.Ordinal) || last.IndexOf(" good-key-1234 ", StringComparison.Ordinal) < 0) throw new Exception("Saving a good ElevenLabs key went wrong: " + pet.Talk.Reply + " | " + pet.VoiceStatus + " | " + voiced + " | " + string.Join(" / ", asked));
+                if (pet.Talk.Reply != "Key saved. I'll talk as Capri Test. Change it under Mainframe > VOICE." || !File.Exists(keyPath) || File.ReadAllText(keyPath) != "good-key-1234" || !shut || pet.VoiceStatus != "key 1234 | Capri Test | speaking" || voiced != 1 || !last.StartsWith("POST /v1/text-to-speech/v1?", StringComparison.Ordinal) || last.IndexOf(" good-key-1234 ", StringComparison.Ordinal) < 0) throw new Exception("Saving a good ElevenLabs key went wrong: " + pet.Talk.Reply + " | " + pet.VoiceStatus + " | " + voiced + " | " + string.Join(" / ", asked));
                 string voiceMenu = pet.VoiceMenu;
                 if (voiceMenu != "Provider: ElevenLabs | - | *Use ElevenLabs | - | *Capri Test | Adam | - | New key... | Remove key ending 1234") throw new Exception("The Voice menu listed the wrong things: " + voiceMenu);
                 checks.Add("PASS voice key: VOICE asks for the key in a hidden box, explains and drops a rejected key, keeps a good one in a private file and picks their own voice first");
@@ -1611,7 +1730,24 @@ namespace CapriDesktop
                 int voiced;
                 lock (spoken) voiced = spoken.Count;
                 string last = asked.Length == 0 ? "" : asked[asked.Length - 1];
-                if (pet.Talk.Reply != "Preem question, choom." || voiced != 2 || last.IndexOf("question", StringComparison.Ordinal) < 0 || Math.Abs(pet.Talk.Pace - 22) > 1.5) throw new Exception("Her reply wasn't spoken at the voice's pace: " + pet.Talk.Reply + " | " + voiced + " | " + pet.Talk.Pace + " | " + last);
+                if (!patVoiced)
+                {
+                    if (pet.Talk.Reply != "Preem question, choom." || voiced != 2 || last.IndexOf("question", StringComparison.Ordinal) < 0 || Math.Abs(pet.Talk.Pace - 22) > 1.5) throw new Exception("Her reply wasn't spoken at the voice's pace: " + pet.Talk.Reply + " | " + voiced + " | " + pet.Talk.Pace + " | " + last);
+                    pet.Talk.Dismiss();
+                    pet.PetLine(pet.Pets);
+                    patVoiced = true;
+                    return false;
+                }
+                if (Array.IndexOf(Pet.PetLines, pet.Talk.Reply) < 0 || voiced != 3) throw new Exception("Her pat line wasn't spoken in her voice: " + pet.Talk.Reply + " | " + voiced + " | " + last);
+                var typeAlong = typeof(Pet).GetMethod("TypeAlong", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                typeAlong.Invoke(pet, new object[] { "hi", 1 });
+                bool typedUnvoiced = Sfx.Typing && !pet.TypingSound;
+                pet.SetTypingMode(2);
+                typeAlong.Invoke(pet, new object[] { "hi", 1 });
+                bool typedOff = Sfx.Typing;
+                pet.AutoTyping();
+                if (!typedUnvoiced || typedOff) throw new Exception("A line shown without her voice typed wrong: auto " + typedUnvoiced + ", off " + typedOff);
+                pet.Talk.Dismiss();
                 pet.SetSpeak(false);
                 pet.Hear("again");
                 return true;
@@ -1621,10 +1757,14 @@ namespace CapriDesktop
                 if (pet.Talk.Reply == null) return false;
                 int voiced;
                 lock (spoken) voiced = spoken.Count;
-                if (voiced != 2 || pet.VoiceStatus != "key 1234 | Capri Test | quiet" || !pet.TypingSound) throw new Exception("Speak replies off still spoke, or typing stayed off: " + voiced + " | " + pet.VoiceStatus);
+                if (voiced != 3 || pet.VoiceStatus != "key 1234 | Capri Test | quiet" || !pet.TypingSound) throw new Exception("Speak replies off still spoke, or typing stayed off: " + voiced + " | " + pet.VoiceStatus);
+                pet.Talk.Dismiss();
+                pet.PetLine(pet.Pets);
+                lock (spoken) voiced = spoken.Count;
+                if (Array.IndexOf(Pet.PetLines, pet.Talk.Reply) < 0 || voiced != 3 || !Sfx.Typing) throw new Exception("With Speak replies off her pat line didn't show at once and type: " + pet.Talk.Reply + " | " + voiced);
                 pet.ForgetVoice();
                 if (File.Exists(Path.Combine(folder, "voice-key")) || pet.VoiceStatus != "no key | v1 | quiet" || pet.VoiceMenu != "Provider: ElevenLabs | - | Add ElevenLabs key...") throw new Exception("Remove key didn't remove it: " + pet.VoiceStatus + " | " + pet.VoiceMenu);
-                checks.Add("PASS voice: replies are spoken through ElevenLabs and type out at the voice's pace, Use ElevenLabs off keeps her quiet, and Remove key deletes the file");
+                checks.Add("PASS voice: replies and her own lines, like a pat line, are spoken through ElevenLabs and type out at the voice's pace, a line shown without her voice types with sound unless Typing mode is Off, Use ElevenLabs off keeps her quiet with the pat line typed at once, and Remove key deletes the file");
                 fakeVoice.Stop();
                 Send(shelf, "quit");
                 pet.Talk.Dismiss();
@@ -1992,7 +2132,7 @@ namespace CapriDesktop
             File.WriteAllBytes(path, broken);
             Settings reset = Pet.ReadSettings(path, out notice);
             if (reset == null || reset.Nickname != null || !File.Exists(kept) || Convert.ToBase64String(File.ReadAllBytes(kept)) != Convert.ToBase64String(broken)) throw new Exception("Unreadable cross settings were not kept as they were before the reset.");
-            if (notice != "Her settings couldn't be read, so they were reset. Add your keys again in Capri Mainframe. The old file is kept as " + Pet.UnreadableName + " in " + Pet.Tilde(Path.GetFullPath(home)) + ".") throw new Exception("Unreadable cross settings did not name their real folder.");
+            if (notice != "Her settings couldn't be read, so they were reset. Add your keys again in the Mainframe. The old file is kept as " + Pet.UnreadableName + " in " + Pet.Tilde(Path.GetFullPath(home)) + ".") throw new Exception("Unreadable cross settings did not name their real folder.");
             string[] errors = File.ReadAllLines(log);
             if (errors.Length != 1 || !errors[0].Contains("SerializationException") || errors[0].Contains("private-settings") || errors[0].Contains("Nickname") || errors[0].Contains("Size")) throw new Exception("Unreadable cross settings logged their text or missed the error type.");
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -2087,7 +2227,9 @@ namespace CapriDesktop
                 MainframeWait(() => pet.MainframeUpdate != "Checking for updates...", "a background update failure");
                 if (pet.UpdateNews != null || pet.Talk.Reply != null || pet.MainframeUpdate != failure) throw new Exception("A background update failure made a new notice.");
                 MenuItem tray = null;
-                foreach (object value in pet.ContextMenu.Items) if (value is MenuItem item && item.Header as string == "Check for updates") tray = item;
+                foreach (object value in pet.ContextMenu.Items)
+                    if (value is MenuItem item && item.Header as string == "Help")
+                        foreach (object row in item.Items) if (row is MenuItem inner && inner.Header as string == "Check for updates") tray = inner;
                 if (tray == null) throw new Exception("The tray update check is missing.");
                 tray.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                 MainframeWait(() => pet.MainframeUpdate != "Checking for updates...", "a tray update failure");
@@ -2211,8 +2353,112 @@ namespace CapriDesktop
 
         private void OfflineChecks()
         {
-            if (Pet.Offline.Contains(Pet.Starter) || Pet.Offline.Contains("gemma") || Pet.Offline.Contains("e4b") || !Pet.Offline.Contains("open Capri Mainframe and press Set up her brain") || !Pet.Offline.Contains("press Free key")) throw new Exception("The offline line missed Mainframe's buttons or named a model.");
-            checks.Add("PASS offline help: she names Set up her brain and Free key in Capri Mainframe without a model name");
+            if (Pet.Offline.Contains(Pet.Starter) || Pet.Offline.Contains("gemma") || Pet.Offline.Contains("e4b") || !Pet.Offline.Contains("open the Mainframe and press Set up her brain") || !Pet.Offline.Contains("press Free key")) throw new Exception("The offline line missed Mainframe's buttons or named a model.");
+            checks.Add("PASS offline help: she names Set up her brain and Free key in the Mainframe without a model name");
+        }
+
+        // Her own lines in their language, like Windows: her fixed lines and labels are registered, English stays exactly as it was,
+        // her brain gets them once and she keeps them in lines-<language>.txt, a pat says one in Spanish under a Spanish label, and
+        // a check-in line made in code is learnt as she says it while her brain's own replies stay as they came.
+        private void SaidChecks()
+        {
+            string languageWas = Brain.Language, folderWas = Said.Folder;
+            Func<string, string, string> askWas = Said.Ask;
+            Func<bool> readyWas = Said.Ready;
+            string folder = Path.Combine(Path.GetTempPath(), "capri-said-" + Guid.NewGuid().ToString("N"));
+            int asks = 0;
+            string rules = null;
+            try
+            {
+                Directory.CreateDirectory(folder);
+                Said.Folder = folder;
+                Said.Reload();
+                Said.Ready = delegate { return false; };
+                if (!Said.Knows(Pet.PetLines[0]) || !Said.Knows(Pet.PopLines[0]) || !Said.Knows(Pet.HomeGameLines[0]) || !Said.Knows(Pet.HomeSongLines[0]) || !Said.Knows(Pet.NudgeLines[0]) || !Said.Knows(Brain.Greetings[0]) || !Said.Knows(Sulks.PatPeaceLines[0]))
+                    throw new Exception("Her own lines weren't registered with Said.");
+                Brain.Language = null;
+                foreach (string line in Pet.PetLines) if (Said.In(line) != line) throw new Exception("English changed her pat line: " + line);
+                if (Said.In(Pet.PopLines[0]) != Pet.PopLines[0] || Said.Label("pets you") != "pets you" || Said.Label("pops in") != "pops in") throw new Exception("English changed her own lines or labels.");
+                pet.Talk.Dismiss();
+                pet.ForgetPets();
+                pet.PetLine(pet.Pets);
+                string english = pet.Talk.Bubble.Sheet.Reply;
+                if (Array.IndexOf(Pet.PetLines, english) < 0 || pet.Talk.Bubble.Sheet.Heard != "pets you") throw new Exception("English pat came out as " + english + " under " + pet.Talk.Bubble.Sheet.Heard + ".");
+                pet.Talk.Dismiss();
+                pet.ForgetPets();
+                Said.Ask = delegate(string system, string user)
+                {
+                    asks++;
+                    rules = system;
+                    StringBuilder back = new StringBuilder("Here you go:\n");
+                    foreach (string row in user.Split('\n'))
+                    {
+                        Match numbered = Regex.Match(row, @"^([0-9]+)\. (\(label\) )?(.+)$");
+                        if (numbered.Success) back.Append(numbered.Groups[1].Value).Append(". ").Append(numbered.Groups[2].Value).Append("[es] ").Append(numbered.Groups[3].Value).Append('\n');
+                    }
+                    return back.ToString();
+                };
+                Brain.Language = "Spanish";
+                if (Said.In(Pet.PetLines[0]) != Pet.PetLines[0]) throw new Exception("A line she hasn't translated yet wasn't left in English.");
+                Said.Work();
+                if (asks < 1) throw new Exception("Her own lines weren't sent to her brain: " + asks + " asks.");
+                if (rules == null || !rules.Contains("into Spanish") || !rules.Contains("choom")) throw new Exception("Her translation rules lost the language or her slang.");
+                if (Said.In(Pet.PetLines[0]) != "[es] " + Pet.PetLines[0] || Said.In(Pet.PopLines[0]) != "[es] " + Pet.PopLines[0] || Said.In(Pet.HomeSongLines[0]) != "[es] " + Pet.HomeSongLines[0])
+                    throw new Exception("Her lines weren't in their language: " + Said.In(Pet.PetLines[0]));
+                if (Said.Label("pets you") != "[es] pets you" || Said.Label("pops in") != "[es] pops in") throw new Exception("Her labels weren't in their language: " + Said.Label("pets you"));
+                if (Pet.SaidLabel("(pops in)") != "([es] pops in)") throw new Exception("A bracketed label didn't come back translated and bracketed: " + Pet.SaidLabel("(pops in)"));
+                string cleaned = Pet.SaidReply("1. Good morning, choom.\n2. (label) pops in", "1. \n2. (se asoma)");
+                if (cleaned.IndexOf("se asoma", StringComparison.Ordinal) < 0 || cleaned.IndexOf("(se asoma)", StringComparison.Ordinal) >= 0)
+                    throw new Exception("Her brain's rebracketed label wasn't cleaned: " + cleaned.Replace("\n", " | "));
+                string blanked = Pet.SaidReply("1. Good morning, choom.\n2. (label) pops in", "1. \n2. ( )");
+                if (blanked.Length != 0 || Pet.SaidReply("1. Good morning, choom.", "1.").Length != 0)
+                    throw new Exception("Her brain's blank wrapped label or bare marker wasn't cleaned: " + blanked.Replace("\n", " | "));
+                string modelWas = pet.Brain.Model;
+                IBrainProvider providerWas = pet.Brain.Provider;
+                pet.Brain.Model = "smoke-said";
+                pet.Brain.Provider = new RemotePictureBrain { Chat = "1. \n2. (se asoma)" };
+                try
+                {
+                    string wired = askWas("Translate her lines.", "1. Good morning, choom.\n2. (label) pops in");
+                    if (wired.IndexOf("se asoma", StringComparison.Ordinal) < 0 || wired.IndexOf("(se asoma)", StringComparison.Ordinal) >= 0 || Regex.IsMatch(wired, @"(?m)^\s*\**\d{1,3}\**\s*[.):]\**\s*$"))
+                        throw new Exception("The translation call she installs didn't clean its reply: " + wired.Replace("\n", " | "));
+                }
+                finally { pet.Brain.Model = modelWas; pet.Brain.Provider = providerWas; };
+                string[] rows = File.ReadAllLines(Said.PathFor("Spanish"), Encoding.UTF8);
+                if (Array.IndexOf(rows, Pet.PetLines[0] + "\t[es] " + Pet.PetLines[0]) < 0 || Array.IndexOf(rows, "pets you\t[es] pets you") < 0) throw new Exception("Her translations weren't kept in " + Said.PathFor("Spanish") + ".");
+                Said.Reload();
+                if (Said.In(Pet.PetLines[1]) != "[es] " + Pet.PetLines[1]) throw new Exception("Her kept translations weren't read back.");
+                // A cache written before the bare-label ask kept its row under the bracketed spelling, with no bare row.
+                List<string> legacyRows = new List<string>(File.ReadAllLines(Said.PathFor("Spanish"), Encoding.UTF8));
+                legacyRows.RemoveAll(row => row.StartsWith("you noticed\t", StringComparison.Ordinal));
+                legacyRows.Add("(you noticed)\tte notó");
+                File.WriteAllLines(Said.PathFor("Spanish"), legacyRows.ToArray(), new UTF8Encoding(false));
+                Said.Reload();
+                if (Pet.SaidLabel("(you noticed)") != "(te notó)") throw new Exception("A cache seeded under the old bracketed label stopped resolving: " + Pet.SaidLabel("(you noticed)"));
+                pet.PetLine(pet.Pets);
+                string spanish = pet.Talk.Bubble.Sheet.Reply;
+                if (spanish == null || !spanish.StartsWith("[es] ", StringComparison.Ordinal) || Array.IndexOf(Pet.PetLines, spanish.Substring(5)) < 0 || pet.Talk.Bubble.Sheet.Heard != "[es] pets you")
+                    throw new Exception("Her pat came out as " + spanish + " under " + pet.Talk.Bubble.Sheet.Heard + " in Spanish.");
+                pet.Talk.Dismiss();
+                pet.ForgetPets();
+                string care = "Her check-ins file line, choom.";
+                if (Said.Learn(care) != care || !Said.Knows(care)) throw new Exception("A check-in line wasn't learnt.");
+                Said.Work();
+                if (Said.In(care) != "[es] " + care) throw new Exception("A learnt check-in line wasn't translated.");
+                if (Said.In("Some reply her brain wrote.") != "Some reply her brain wrote." || Said.Knows("Some reply her brain wrote.")) throw new Exception("A line she doesn't know was learnt or changed.");
+                checks.Add("PASS her own lines: her pat lines, check-ins, pop-ins, cheers, nudges and their labels follow their language through Said, English is byte for byte as it was, her brain translates them in batches into lines-<language>.txt, and a pat comes out in Spanish under a Spanish label");
+            }
+            finally
+            {
+                Brain.Language = languageWas;
+                Said.Folder = folderWas;
+                Said.Ask = askWas;
+                Said.Ready = readyWas;
+                Said.Reload();
+                try { Directory.Delete(folder, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         private void ProviderErrorChecks()
@@ -2228,7 +2474,7 @@ namespace CapriDesktop
             {
                 pet.Saved = new Settings { Silent = true };
                 string raw = "private-provider-response: unexpected response payload";
-                string safe = "My brain couldn't answer. The error is under BRAIN in Capri Mainframe.";
+                string safe = "My brain couldn't answer. The error is under Mainframe > BRAIN.";
                 BrainException[] errors = { new BrainException(raw), new BrainException("The provider is resting. Try again.", true), new BrainException(Brain.Offline, true) };
                 string[] replies = { safe, errors[1].Message, Pet.Offline };
                 for (int i = 0; i < errors.Length; i++)
@@ -2270,6 +2516,117 @@ namespace CapriDesktop
 
         // Mainframe's buttons, pickers, switches, sliders and drop-downs go through Program.Guard like her menu, so a bug behind
         // one can't end her on Linux.
+        private void FirstRunChecks()
+        {
+            checks.AddRange(Onboarding.Check());
+            if (!Pet.WantsFirstRun(true, 0) || Pet.WantsFirstRun(false, 0) || !Pet.WantsFirstRun(false, 2)) throw new Exception("The first run card was wanted at the wrong times.");
+            string oldFile = Path.Combine(folder, "old-cross.json");
+            File.WriteAllText(oldFile, "{\"Nickname\":\"V\",\"Replies\":1}");
+            string unread;
+            Settings old = Pet.ReadSettings(oldFile, out unread);
+            if (old.FirstRunStep != 0 || old.Nickname != "V" || Pet.WantsFirstRun(false, old.FirstRunStep)) throw new Exception("An older settings file wasn't read as set up already.");
+            pet.StartFirstRun(false);
+            if (pet.FirstRunOpen) throw new Exception("The first run card opened for settings that already existed.");
+            checks.Add("PASS first run: the card is only for a brand-new install or one quit part way, and an older settings file reads as done and never shows it");
+
+            string nickWas = Brain.Nickname, modelWas = pet.Brain.Model;
+            int repliesWas = pet.Replies;
+            List<string> sent = new List<string>();
+            int pulls = 0;
+            pet.FirstJobTo = delegate(string job) { sent.Add(job); };
+            pet.FirstRunPulls = delegate { pulls++; };
+            pet.FirstRunLines.Clear();
+            try
+            {
+                pet.Brain.Model = null;
+                pet.Saved.FirstRunStep = 0;
+                pet.MainframeRefresh();
+                pet.StartFirstRun(true);
+                FirstRunCard card = pet.FirstRunWindow;
+                if (card == null || card.Screen != 1 || pet.Saved.FirstRunStep != 1) throw new Exception("A fresh install didn't open the card on its first screen.");
+                if (card.Crowded() != null || !card.NoteText.StartsWith("Next starts", StringComparison.Ordinal)) throw new Exception("The brain screen was crowded or said the wrong thing: " + card.Crowded() + " / " + card.NoteText);
+                card.SavePicture(Path.Combine(folder, "first-run-1-brain.png"));
+                card.Press("Free key");
+                card.UpdateLayout();
+                if (card.Picked != 1 || card.Crowded() != null || !card.Rows.ContainsKey("Brain API key") || !card.Rows.ContainsKey("Connect")) throw new Exception("Free key didn't show its key box.");
+                card.SavePicture(Path.Combine(folder, "first-run-1-free-key.png"));
+                card.Press("Skip");
+                if (card.Screen != 2 || pulls != 0 || pet.Saved.FirstRunStep != 2) throw new Exception("Skip on the brain screen started a download or didn't move on.");
+                card.Press("Skip");
+                if (card.Screen != 3 || Brain.Nickname != nickWas) throw new Exception("Skip on the name screen saved a name or didn't move on.");
+                card.Press("Skip all");
+                if (pet.FirstRunOpen || pet.Saved.FirstRunStep != 0 || sent.Count != 0 || pulls != 0) throw new Exception("Skip all left the card up, kept its step or did something.");
+                checks.Add("PASS first run: Skip moves on without downloading or saving a name, Skip all ends the card, and the step is saved only while it's up");
+
+                pet.Saved.FirstRunStep = 0;
+                pet.StartFirstRun(true);
+                card = pet.FirstRunWindow;
+                card.Press("Next");
+                if (pulls != 1 || card.Screen != 2 || pet.Saved.FirstRunStep != 2) throw new Exception("Next with her own brain picked didn't start it once and move on.");
+                if (!card.Rows.ContainsKey("Name") || card.Rows["Name"] is not NeonEntry named || named.Cue != Onboarding.NameCue) throw new Exception("The name box is missing or has the wrong cue.");
+                named.Box.Text = "Vee";
+                card.Press("Chatty");
+                if (pet.Replies != 2 || Brain.Wordiness != 2) throw new Exception("The Chatty vibe didn't set her reply length.");
+                card.Press("Chill");
+                if (pet.Replies != 0) throw new Exception("The Chill vibe didn't set her reply length.");
+                card.Press("Cyber Cyan");
+                if (pet.ModList.ColoursNow[ArtColors.Hair] != "#00D8FF" || card.LookPicked != 1) throw new Exception("A look didn't recolour her.");
+                card.Press("Hers");
+                if (Array.Exists(pet.ModList.ColoursNow, colour => colour != null) || card.LookPicked != 0) throw new Exception("Hers didn't bring her own colours back.");
+                card.Press("Bubblegum");
+                card.UpdateLayout();
+                if (card.Crowded() != null) throw new Exception("The look screen was crowded: " + card.Crowded());
+                card.SavePicture(Path.Combine(folder, "first-run-2-yours.png"));
+                card.Press("Hers");
+                card.Press("Next");
+                if (Brain.Nickname != "Vee" || pet.Saved.Nickname != "Vee" || card.Screen != 3) throw new Exception("Next didn't save the name.");
+                if (!pet.FirstRunLines.Contains(Onboarding.MeLine) || !pet.FirstRunLines.Contains(Onboarding.JobWaitLine) || card.Said != Onboarding.JobWaitLine) throw new Exception("She didn't say the make me yours and wait for the brain lines.");
+                if (card.Crowded() != null) throw new Exception("The job screen was crowded: " + card.Crowded());
+                card.SavePicture(Path.Combine(folder, "first-run-3-job.png"));
+                checks.Add("PASS first run: Next starts her own brain once, saves the name, a vibe sets her reply length and a look recolours her live until Hers puts her colours back");
+
+                FirstJob first = Onboarding.Jobs(false, OperatingSystem.IsMacOS(), DateTime.Now.Hour)[0];
+                card.Press(first.Label);
+                if (pet.FirstRunOpen || pet.Saved.FirstRunStep != 0 || sent.Count != 0 || pet.FirstJobWaiting != first.Said) throw new Exception("A job picked before her brain was in wasn't kept.");
+                if (pet.FirstRunLines.FindAll(line => line == Onboarding.JobQueuedLine).Count != 1) throw new Exception("She didn't say the queued line once.");
+                pet.CheckFirstJob();
+                if (sent.Count != 0) throw new Exception("The job was sent with no brain.");
+                pet.Brain.Model = "qwen3:8b";
+                pet.CheckFirstJob();
+                pet.CheckFirstJob();
+                if (sent.Count != 1 || sent[0] != first.Said || pet.FirstJobWaiting != null) throw new Exception("The kept job wasn't sent exactly once when the brain came in.");
+                checks.Add("PASS first run: a job picked before her brain is in is kept, she says so once, and it's sent exactly once the moment it is");
+
+                sent.Clear();
+                pet.Saved.FirstRunStep = 3;
+                pet.StartFirstRun(false);
+                card = pet.FirstRunWindow;
+                if (card == null || card.Screen != 3 || card.Said != Onboarding.JobLine) throw new Exception("A card quit on the job screen didn't come back there with her brain in.");
+                pet.Brain.Model = null;
+                card.Refresh();
+                if (card.Said != Onboarding.JobWaitLine) throw new Exception("The job line didn't follow her brain going away.");
+                pet.Brain.Model = "qwen3:8b";
+                card.Refresh();
+                ((NeonEntry)card.Rows["Own job"]).Box.Text = "  open my notes  ";
+                card.Press("Do it");
+                if (pet.FirstRunOpen || sent.Count != 1 || sent[0] != "open my notes" || pet.FirstJobWaiting != null) throw new Exception("An own job with her brain in wasn't sent straight away, tidied.");
+                checks.Add("PASS first run: a card quit part way comes back on the same screen, and a job typed or picked with her brain in goes to her right away as if typed");
+                if (pet.Saved.FirstRunStep != 0) throw new Exception("The first run step wasn't cleared.");
+            }
+            finally
+            {
+                if (pet.FirstRunWindow != null) pet.FirstRunWindow.Close();
+                pet.FirstJobTo = null;
+                pet.FirstRunPulls = null;
+                pet.Saved.FirstRunStep = 0;
+                pet.ModList.UseColours(null);
+                pet.Brain.Model = modelWas;
+                Brain.Nickname = nickWas;
+                pet.Saved.Nickname = nickWas;
+                pet.SetReplies(repliesWas);
+            }
+        }
+
         private void MainframeGuardChecks()
         {
             List<string> ran = new List<string>();
@@ -2784,7 +3141,7 @@ namespace CapriDesktop
             Action<string> runWas = Hands.Run;
             Func<string, string> fetchWas = Hands.Fetch;
             int opened = 0, searched = 0;
-            const string line = "My mini games are only on Windows for now, choom.";
+            const string line = "My mini games are only on Windows for now.";
             try
             {
                 Hands.Plan = delegate { return new KeyValuePair<string, ToolArguments>(); };
@@ -2945,12 +3302,15 @@ namespace CapriDesktop
                 MainframeWait(delegate { return pet.Talk.Reply == "Held news."; }, "late news retry");
                 if (SettingsCopy().LastVersion != News.Version) throw new Exception("Late cross news did not save when free.");
                 checks.Add("PASS cross news that finishes while busy stays pending and returns when free");
+                if (typeof(Pet).Assembly.GetName().Version.ToString(3) != News.Version) throw new Exception("Her build version " + typeof(Pet).Assembly.GetName().Version + " is not her update news version " + News.Version + ".");
+                checks.Add("PASS her build version and the version her updates compare are the one in her update news");
                 foreach (string question in new[] { "what's new?", "what's new in this update?", "what changed?", "what did the update add?" })
                     if (News.Matching(question) != "What's new: " + News.Facts) throw new Exception("Cross update help missed " + question);
-                foreach (string fact in OperatingSystem.IsLinux() ? new[] { "Weather:", "Open-Meteo", "Pats:", "Talk boxes:", "Sulks:", "Your screen:", "Capri Remote:" } : new[] { "Weather:", "Open-Meteo", "Pats:", "Talk boxes:", "Sulks:", "Your screen:", "Updates:", "Get new version", "Capri Remote:" })
+                foreach (string fact in new[] { "Lite mode:", "Custom endpoints:", "Spend:", "Chimes:", "Favourites:", "Provider help:" })
                     if (!News.Facts.Contains(fact)) throw new Exception("Cross update help missed " + fact);
+                if (News.Facts.Contains("Plasma:") != OperatingSystem.IsLinux()) throw new Exception("Cross update help put the Plasma fix on the wrong platform.");
                 // Whole words, so "requests for your OK" isn't read as Quest. Code mods run here too from 0.8.7.
-                foreach (string windowsOnly in new[] { "Windows", "Discord", "Call mode", "Call app", "voice calls", "Capri VR", "Capri-VR-Quest.apk", "Quest", "Her speaker", "Pop-in times", "GAMES > Play", "GAMES > Controls" })
+                foreach (string windowsOnly in new[] { "Windows", "Discord", "Call mode", "Call app", "voice calls", "Capri VR", "Capri-VR-Quest.apk", "Quest", "Her speaker", "Pop-in times", "Mainframe > Settings > GAMES > Play", "Mainframe > Settings > GAMES > Controls" })
                     if (Regex.IsMatch(News.Facts, @"\b" + Regex.Escape(windowsOnly) + @"\b", RegexOptions.IgnoreCase)) throw new Exception("Cross update help promised " + windowsOnly);
                 foreach (string ordinary in new[] { "what changed in my game?", "what's new in Cyberpunk?", "I bought new shoes" })
                     if (News.Matching(ordinary) != null) throw new Exception("Cross update help matched ordinary chat.");
@@ -3046,7 +3406,7 @@ namespace CapriDesktop
                     if (pet.Frame == null || pet.Frame == frame) throw new Exception("Mainframe did not create a fresh instance.");
                     frame = pet.Frame;
                 }
-                if (opened != "Opened Capri Mainframe." || pet.Frame != frame || !frame.SettingsShown || frame.WindowState != WindowState.Normal || !Hands.KitFor().Tools.Contains("\"name\":\"mainframe\"")) throw new Exception("Her Mainframe tool did not restore the window and open Settings: " + opened);
+                if (opened != "Opened the Mainframe." || pet.Frame != frame || !frame.SettingsShown || frame.WindowState != WindowState.Normal || !Hands.KitFor().Tools.Contains("\"name\":\"mainframe\"")) throw new Exception("Her Mainframe tool did not restore the window and open Settings: " + opened);
                 frame.Close(); pet.Hear("Open your Mainframe");
                 if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) frame = pet.Frame ?? throw new Exception("Direct Mainframe request did not reopen it.");
                 if (frame.WindowState != WindowState.Normal || frame.SettingsShown) throw new Exception("Asking for her Mainframe did not open the main page.");
@@ -3062,12 +3422,23 @@ namespace CapriDesktop
                     if (earsRow.IsVisible || !frame.Row("Volume").IsVisible) throw new Exception("Simple Settings didn't fold her ears with the rest of VOICE.");
                     pet.SetAdvancedSettings(true);
                 }
+                if (Hands.Do("mainframe", new ToolArguments { Name = "mods" }) != "Opened the Mainframe." || !frame.ModsShown || frame.SettingsShown) throw new Exception("Her Mainframe tool did not open her Mods page.");
+                Hands.Do("mainframe", new ToolArguments { Name = "main" });
+                if (frame.ModsShown || frame.SettingsShown) throw new Exception("Her Mainframe tool left her Mods page over the main page.");
+                if (Hands.Do("mainframe", new ToolArguments { Name = "plugins" }) != "Opened the Mainframe." || !frame.ModsShown) throw new Exception("Her Mainframe tool did not open her plug-ins on the Mods page.");
+                if (!Hands.KitFor().Tools.Contains("\"mods\"") || !Hands.KitFor().Tools.Contains("plug-ins like Email, Notion and Linear") || !Hands.Valid("mainframe", new ToolArguments { Name = "mods" })) throw new Exception("Her mainframe tool doesn't tell her brain about the Mods page.");
+                string pluginHelp = SelfKnow.Matching("what are plug-ins?") ?? "";
+                if (!pluginHelp.StartsWith("Plug-ins:", StringComparison.Ordinal) || !pluginHelp.Contains(MailAccount.OutlookNote) || !pluginHelp.Contains("Turn it off and on to sign in") || !pluginHelp.Contains("Mainframe > Mods > PLUG-INS") || SelfKnow.Matching("can you open Outlook?") != null || SelfKnow.Matching("can you check my email?") != null)
+                    throw new Exception("Her Mac and Linux help lost plug-ins or took over an ordinary ask: " + pluginHelp);
+                Hands.Do("mainframe", new ToolArguments { Name = "moves" });
                 pet.Talk.Dismiss();
-                checks.Add("PASS Mainframe opens from her tool and a direct request; Close keeps the pet running and closes the Mac and Linux window");
+                checks.Add("PASS Mainframe opens from her tool and a direct request, her tool opens her Mods page for mods and plug-ins, and her help knows plug-ins; Close keeps the pet running and closes the Mac and Linux window");
                 MainframePictures(frame, voice);
+                HearingChecks(frame);
                 PlainChecks(frame, fields);
                 ModsChecks(frame);
                 MainframeRows(frame, fields);
+                Chimes.Checks(pet, frame, checks);
                 HuskChecks(frame);
                 MusicAppChecks(frame);
                 CareChecks(frame);
@@ -3075,6 +3446,8 @@ namespace CapriDesktop
                 AwakeChecks(fields);
                 VaultChecks(frame, fields);
                 MainframeSheets(frame);
+                ShardChecks.Live(pet, frame, checks, Path.Combine(folder, "shard-live"));
+                MemoryPageChecks(frame);
                 MainframeConnections(frame);
                 MainframeLayout(frame, voice);
                 foreach (string name in new[] { "mainframe-main.png", "mainframe-settings.png", "mainframe-advanced.png" })
@@ -3084,6 +3457,8 @@ namespace CapriDesktop
                 }
                 checks.Add("PASS Mainframe pictures: main, Simple Settings and Advanced Settings saved at 100%");
                 KeyChecks(frame);
+                SearchChecks();
+                LiteChecks(frame);
             }
             finally
             {
@@ -3130,9 +3505,10 @@ namespace CapriDesktop
             Func<string, bool> existsWas = Hands.Exists;
             Func<string, string> fetchWas = Hands.Fetch;
             Func<string, bool> pressWas = Hands.PressPlay;
-            List<string> ran = new List<string>(), jobs = new List<string>();
+            List<string> ran = new List<string>(), jobs = new List<string>(), fetched = new List<string>();
             List<InstalledApp> installed = new List<InstalledApp>();
             InstalledApp spotify = new InstalledApp("Spotify", Hands.OnMac ? "/Applications/Spotify.app" : "exec:spotify");
+            InstalledApp deezer = new InstalledApp("Deezer", Hands.OnMac ? "/Applications/Deezer.app" : "exec:deezer");
             int presetWas = Security.Preset;
             try
             {
@@ -3140,7 +3516,7 @@ namespace CapriDesktop
                 Hands.Run = ran.Add;
                 Hands.Catalog = delegate { return new List<InstalledApp>(installed); };
                 Hands.Exists = delegate { return false; };
-                Hands.Fetch = delegate { return "\"videoId\":\"abcdefghijk\""; };
+                Hands.Fetch = delegate(string address) { fetched.Add(address); return "\"videoId\":\"abcdefghijk\""; };
                 Hands.PressPlay = delegate { return true; };
                 if (new Settings().MusicApp != 0) throw new Exception("Music app didn't start on Spotify.");
                 pet.SetMusicApp(0);
@@ -3157,11 +3533,12 @@ namespace CapriDesktop
                 string tool;
                 ToolArguments heard;
                 string[,] named = { { "play Never Fade Away on apple music", "applemusic" }, { "open apple music and play Never Fade Away", "applemusic" },
-                    { "play Never Fade Away on spotify", "spotify" }, { "play Never Fade Away on youtube", "youtube" } };
+                    { "play Never Fade Away on spotify", "spotify" }, { "play Never Fade Away on youtube", "youtube" }, { "play Never Fade Away on deezer", "deezer" },
+                    { "play Never Fade Away on youtube music", "youtubemusic" }, { "open youtube music and play Never Fade Away", "youtubemusic" }, { "open deezer and play Never Fade Away", "deezer" } };
                 for (int i = 0; i < named.GetLength(0); i++)
                     if (!Hands.Direct(named[i, 0], out tool, out heard) || tool != "play_music" || heard.App != named[i, 1] || heard.Song != "Never Fade Away" || !Hands.Valid(tool, heard))
                         throw new Exception("A named music app wasn't caught on Mac or Linux: " + named[i, 0] + " / " + tool);
-                checks.Add("PASS cross Music app: play X on Apple Music, Spotify or YouTube is caught and play_music takes applemusic");
+                checks.Add("PASS cross Music app: play X on Apple Music, Spotify, YouTube, Deezer or YouTube Music is caught and play_music takes each");
                 pet.SetMusicApp(2);
                 if (Hands.MusicApp(null) != "applemusic" || Hands.MusicApp("youtube") != "youtube") throw new Exception("Music app's Apple Music didn't reach her hands.");
                 string loved = Hands.AppleMusicJob("Liked Songs", "playlist"), own = Hands.AppleMusicJob("my Chill", "playlist"), album = Hands.AppleMusicJob("Random Access Memories", "album");
@@ -3189,17 +3566,62 @@ namespace CapriDesktop
                     if (!worked) throw new Exception("Apple Music didn't play on a Mac: " + done + " / " + string.Join(" | ", jobs) + " / " + string.Join(" | ", ran));
                     checks.Add("PASS cross Music app: on a Mac, play X goes to Apple Music, " + (cursor ? "a job with her mouse and keyboard" : "the Music app on a search"));
                 }
+                Hands.NativeWork = args => { jobs.Add(args.Task); return "Did it."; };
+                bool hands = Hands.KitFor().Has("use_computer") && Security.On(Security.Mouse);
+                string[,] services =
+                {
+                    { "3", "", "https://www.deezer.com/search/Midnight%20Drive", "Opened a Deezer search for Midnight Drive." },
+                    { "3", "app", "/", "Opened Deezer. Search for Midnight Drive there" },
+                    { "4", "", "https://music.youtube.com/search?q=Midnight%20Drive", "Opened a YouTube Music search for Midnight Drive." }
+                };
+                for (int i = 0; i < services.GetLength(0); i++)
+                {
+                    pet.SetMusicApp(int.Parse(services[i, 0]));
+                    string app = Hands.MusicApp(null);
+                    installed.Clear(); if (services[i, 1] == "app") installed.Add(deezer); Hands.Forget();
+                    ran.Clear(); jobs.Clear(); fetched.Clear();
+                    string done = Hands.Do("play_music", new ToolArguments { Song = "Midnight Drive" });
+                    string job = Hands.ServiceJob(app, "Midnight Drive", "song");
+                    bool viaApp = services[i, 1] == "app";
+                    bool worked = fetched.Count == 0 && (hands
+                        ? jobs.Count == 1 && jobs[0] == job && done == "Did it." && ran.Count == 0 && (viaApp ? job.Contains("open the Deezer app, click its search box") : job.Contains(services[i, 2]))
+                        : jobs.Count == 0 && ran.Count == 1 && (viaApp ? ran[0] == deezer.Id : ran[0] == services[i, 2]) && done.StartsWith(services[i, 3], StringComparison.Ordinal));
+                    if (!worked) throw new Exception("Music app " + app + (viaApp ? " with its app" : "") + " didn't play: " + done + " / " + string.Join(" | ", jobs) + " / " + string.Join(" | ", ran) + " / fetched " + fetched.Count);
+                }
+                installed.Clear(); Hands.Forget();
+                ToolArguments guessed = new ToolArguments { Song = "Spring by Flume", App = "youtube" }, saidDeezer = new ToolArguments { Song = "Spring by Flume", App = "deezer" };
+                Hands.AimMusic(guessed, "play spring by flume");
+                Hands.AimMusic(saidDeezer, "play spring by flume on deezer");
+                if (guessed.App != null || saidDeezer.App != "deezer" || Hands.Address("music.youtube.com", "Midnight Drive") != "https://music.youtube.com/search?q=Midnight%20Drive" || Hands.Address("deezer.com", "Midnight Drive") != "https://www.deezer.com/search/Midnight%20Drive")
+                    throw new Exception("A music app they didn't say was kept, or a music site's search left it: " + guessed.App + " / " + saidDeezer.App);
+                string lovedDeezer = Hands.ServiceJob("deezer", "Liked Songs", "playlist"), ownYouTube = Hands.ServiceJob("youtubemusic", "my Chill", "playlist");
+                if (!lovedDeezer.StartsWith("Play their Favourite tracks on Deezer: open https://www.deezer.com with open_website", StringComparison.Ordinal) || !ownYouTube.StartsWith("Play their playlist \"Chill\" on YouTube Music: open https://music.youtube.com with open_website", StringComparison.Ordinal))
+                    throw new Exception("Deezer or YouTube Music's job lost what to play: " + lovedDeezer + " / " + ownYouTube);
+                checks.Add("PASS cross Music app: Deezer plays in its app or on deezer.com, and YouTube Music on music.youtube.com, " + (hands ? "as a job with her mouse and keyboard" : "by opening the search") + ", with nothing fetched");
                 string[] steps = Hands.StepsOf("music_app");
+                string[] shown = OperatingSystem.IsLinux() ? Pet.LinuxMusicSteps : steps;
                 pet.SetAdvancedSettings(false);
                 frame.ShowSettings(true);
-                for (int choice = 0; choice < (OperatingSystem.IsLinux() ? 2 : steps.Length); choice++)
+                for (int choice = 0; choice < shown.Length; choice++)
                 {
+                    int picked = OperatingSystem.IsLinux() ? Pet.LinuxMusicApp(choice) : choice;
                     frame.Change("Music app", choice);
-                    if (pet.MusicApp != choice || Hands.LevelOf("music_app") != choice || frame.Value("Music app") != steps[choice] || SettingsCopy().MusicApp != choice || Pet.Kept(new Settings(), Pet.Newest(SettingsCopy())).MusicApp != choice)
-                        throw new Exception("The cross Music app picker did not save, load or show: " + steps[choice]);
+                    if (pet.MusicApp != picked || Hands.LevelOf("music_app") != picked || frame.Value("Music app") != shown[choice] || SettingsCopy().MusicApp != picked || Pet.Kept(new Settings(), Pet.Newest(SettingsCopy())).MusicApp != picked)
+                        throw new Exception("The cross Music app picker did not save, load or show: " + shown[choice]);
                 }
+                pet.SetMusicApp(0);
+                pet.SetMusicApp(9);
+                if (pet.Saved.MusicApp != steps.Length - 1 || pet.MusicApp != steps.Length - 1 || steps[steps.Length - 1] != "YouTube Music") throw new Exception("Music app didn't clamp at YouTube Music: " + pet.MusicApp);
                 if (!frame.Row("Music app").IsVisible || frame.Overlap() != null) throw new Exception("The cross Music app row didn't show in Simple Settings or overlapped: " + frame.Overlap());
-                checks.Add("PASS cross Music app: HABITS' picker saves, loads and shows Spotify, YouTube and Apple Music in Simple Settings");
+                checks.Add("PASS cross Music app: HABITS' picker saves, loads and shows each music app in Simple Settings, Apple Music left out on Linux");
+                foreach (int way in new[] { 1, -1 })
+                {
+                    int from = way > 0 ? 1 : 3, expected = OperatingSystem.IsLinux() ? from + way * 2 : from + way;
+                    pet.SetMusicApp(from);
+                    string told = Hands.Do("capri_settings", new ToolArguments { Action = "set", Name = "music_app", Level = way > 0 ? "up" : "down" });
+                    if (pet.MusicApp != expected) throw new Exception("One step of Music app from " + steps[from] + " landed on " + steps[pet.MusicApp] + ": " + told);
+                }
+                checks.Add("PASS cross Music app: one step up or down moves to the next choice, passing over Apple Music on Linux");
             }
             finally
             {
@@ -3481,6 +3903,310 @@ namespace CapriDesktop
             return (NeonChoice)rows.Children[picker.Selected];
         }
 
+        private void SearchChecks()
+        {
+            // The key checks close her Mainframe with their last Esc, so the search gets it opened again.
+            Hands.Do("mainframe", new ToolArguments { Name = "main" });
+            if (pet.Frame == null || !pet.Frame.IsVisible) throw new Exception("Her Mainframe didn't open again for its search.");
+            Mainframe frame = pet.Frame;
+            bool advancedWas = pet.Saved.AdvancedSettings, pagedWas = frame.SettingsShown;
+            try
+            {
+                pet.SetAdvancedSettings(true); frame.ShowSettings(false);
+                frame.HoldRow(frame.Button("Settings"));
+                frame.Strike(Avalonia.Input.Key.F, KeyModifiers.Control);
+                bool opened = frame.SettingsShown && frame.HeldNow == frame.SearchBox && frame.SearchBox.IsVisible;
+                frame.SearchBox.Box.Text = "volume";
+                bool listed = frame.SearchOpen && frame.SearchListed.Count > 0 && frame.SearchListed[0] == "Volume · VOICE";
+                frame.Strike(Avalonia.Input.Key.Enter);
+                Control volume = frame.Row("Volume");
+                bool landed = frame.SettingsShown && !frame.SearchOpen && frame.HeldNow == volume && frame.Spotted == volume;
+                frame.Unspot();
+                frame.Strike(Avalonia.Input.Key.F, KeyModifiers.Control);
+                frame.SearchBox.Box.Text = "zqxv wobbleflump";
+                bool none = frame.SearchOpen && frame.SearchListed.Count == 0 && frame.HeldNow == frame.SearchBox;
+                frame.Strike(Avalonia.Input.Key.Escape);
+                bool cleared = string.IsNullOrEmpty(frame.SearchBox.Box.Text) && !frame.SearchOpen && frame.SettingsShown;
+                string crowded = frame.Overlap() ?? frame.TextFits() ?? frame.SearchFits();
+                if (!opened || !listed || !landed || !none || !cleared || crowded != null)
+                    throw new Exception("Her settings search went wrong on Mac and Linux: Ctrl + F " + opened + ", volume listed " + listed + " (" + string.Join(", ", frame.SearchListed) + "), landed " + landed + ", nothing " + none + ", Esc cleared " + cleared + ", crowded " + crowded);
+                checks.Add("PASS Mainframe search on Mac and Linux: Ctrl + F opens Settings in the search box, \"volume\" lists Volume · VOICE first and Enter lands on it with her cyan outline, a nonsense word lists nothing, Esc clears the box, and the box and its rows fit");
+            }
+            finally
+            {
+                frame.SearchBox.Box.Text = "";
+                frame.Unspot();
+                pet.SetAdvancedSettings(advancedWas);
+                frame.ShowSettings(pagedWas);
+            }
+        }
+
+        // Lite mode and Why slow? on Mac and Linux: the switch and its saved copies, the words its search answers to, and the check's line.
+        private void LiteChecks(Mainframe frame)
+        {
+            pet.OpenMainframe();
+            frame = pet.Frame;
+            bool settingsWas = frame.SettingsShown;
+            frame.ShowSettings(true);
+            Control lite = null;
+            try { lite = frame.Row("Lite mode"); } catch (KeyNotFoundException) { }
+            NeonButton why = frame.Button("Why slow?");
+            if (lite == null || !(lite is NeonSwitch) || Avalonia.Automation.AutomationProperties.GetName(lite) != "Lite mode" || !lite.IsVisible)
+                throw new Exception("Her Settings have no visible Lite mode switch named Lite mode: found " + (lite == null ? "nothing" : lite.GetType().Name + " visible " + lite.IsVisible + " at " + Avalonia.Controls.Canvas.GetTop(lite) + " named " + Avalonia.Automation.AutomationProperties.GetName(lite)) + ", settings " + frame.SettingsShown + ", advanced " + pet.Saved.AdvancedSettings + ", frame visible " + frame.IsVisible);
+            if (why == null || Avalonia.Automation.AutomationProperties.GetName(why) != "Why slow?")
+                throw new Exception("Her Settings have no Why slow? key beside Lite mode.");
+            bool watchWas = pet.Saved.Watch, liteWas = Brain.Lite, offWas = Brain.Off;
+            Cloud remoteWas = pet.Brain.Remote;
+            string serverWas = pet.Brain.Server;
+            Engine localWas = pet.Brain.Local;
+            Pick pickWas = pet.Brain.LocalPick;
+            string modelWas = pet.Brain.Model;
+            try
+            {
+                frame.Strike(Avalonia.Input.Key.F, KeyModifiers.Control);
+                foreach (string key in new[] { "lite mode", "slow", "lag", "laggy" })
+                {
+                    frame.SearchBox.Box.Text = key;
+                    if (!frame.SearchOpen || !frame.SearchListed.Contains("Lite mode · HABITS"))
+                        throw new Exception("Searching \"" + key + "\" didn't list Lite mode under HABITS: " + string.Join(", ", frame.SearchListed.ToArray()));
+                }
+                frame.SearchBox.Box.Text = "";
+                frame.Strike(Avalonia.Input.Key.Escape);
+
+                // A brain busy with a reply or a load refuses to rest, so she asks again on later ticks, stops it once
+                // it's free, and after a small bound stops asking without claiming it stopped.
+                Func<bool> restWas = pet.LiteRestTry;
+                Action<Action> restQueueWas = pet.LiteRestQueue;
+                try
+                {
+                    pet.LiteRestQueue = action => action();
+                    int tried = 0;
+                    pet.LiteRestTry = () => { tried++; return false; };
+                    pet.SetLite(true);
+                    double restAt = pet.Now;
+                    for (int i = 0; i < 14; i++) pet.CheckLiteRest(restAt + 5 * i);
+                    if (tried != 12) throw new Exception("Lite mode asked a busy brain to rest " + tried + " times, not 12.");
+                    pet.LiteRestTry = () => ++tried >= 14;
+                    pet.SetLite(false);
+                    pet.SetLite(true);
+                    restAt = pet.Now;
+                    pet.CheckLiteRest(restAt);
+                    pet.CheckLiteRest(restAt + 5);
+                    pet.CheckLiteRest(restAt + 10);
+                    if (tried != 14) throw new Exception("Lite mode kept asking a rested brain to stop: " + tried + " tries.");
+
+                    Queue<Action> deferred = new Queue<Action>();
+                    pet.LiteRestQueue = deferred.Enqueue;
+                    pet.SetLite(false);
+                    pet.SetLite(true);
+                    pet.CheckLiteRest(pet.Now);
+                    pet.SetLite(false);
+                    pet.SetLite(true);
+                    deferred.Dequeue()();
+                    if (tried != 14) throw new Exception("A stale Lite mode request stopped the brain after a toggle.");
+                    pet.CheckLiteRest(pet.Now);
+                    deferred.Dequeue()();
+                    if (tried != 15) throw new Exception("A stale Lite mode request interfered with the latest request.");
+                    checks.Add("PASS Lite mode's brain rest: a brain busy with a reply or a load is asked again on later ticks, up to 12 tries, stops once it's free, and a brain that never frees leaves Why slow? saying it's still winding down");
+                }
+                finally
+                {
+                    pet.SetLite(false);
+                    pet.LiteRestTry = restWas;
+                    pet.LiteRestQueue = restQueueWas;
+                }
+
+                // Watch my screen pauses during Lite mode and comes back exactly as it was; a new Every interval must
+                // not wake it while Lite mode is on.
+                pet.SetWatch(false, false);
+                pet.SetLite(true);
+                pet.SetWatchEvery(Pet.GlanceGaps[0]);
+                if (pet.Saved.Watch) throw new Exception("Watch resumed during Lite mode.");
+                pet.SetLite(false);
+                if (pet.Saved.Watch) throw new Exception("Watch did not restore its prior off state.");
+
+                pet.SetWatch(true, false);
+                Settings oldCopy = SettingsCopy();
+                frame.Change("Lite mode", 1);
+                string on = SettingsJson(pet.Saved);
+                if (!on.Contains("\"Lite\":true") || !on.Contains("\"LiteWatch\":true") || !on.Contains("\"Watch\":false") || !Brain.Lite || frame.Value("Lite mode") != "On")
+                    throw new Exception("Lite mode didn't save on, remember Watch my screen, pause it or stop her brain: " + on + " / brain " + Brain.Lite);
+                string newer = SettingsJson(Pet.Newest(SettingsCopy()));
+                if (!newer.Contains("\"Lite\":true") || !newer.Contains("\"LiteWatch\":true"))
+                    throw new Exception("Her newer settings copy lost Lite mode: " + newer);
+                oldCopy.VoiceProvider = null;
+                string kept = SettingsJson(Pet.Kept(oldCopy, Pet.Newest(SettingsCopy())));
+                if (!kept.Contains("\"Lite\":true") || !kept.Contains("\"LiteWatch\":true"))
+                    throw new Exception("An older copy coming back lost Lite mode: " + kept);
+                string liteFolder = Path.Combine(folder, "lite-settings");
+                Directory.CreateDirectory(liteFolder);
+                string path = Path.Combine(liteFolder, "cross.json");
+                File.WriteAllText(path, on);
+                string notice;
+                string back = SettingsJson(Pet.ReadSettings(path, out notice));
+                if (notice != null || !back.Contains("\"Lite\":true") || !back.Contains("\"LiteWatch\":true"))
+                    throw new Exception("A saved Lite mode didn't read back: " + notice + " / " + back);
+
+                frame.Change("Lite mode", 0);
+                string off = SettingsJson(pet.Saved);
+                if (!off.Contains("\"Lite\":false") || !off.Contains("\"LiteWatch\":false") || !off.Contains("\"Watch\":true") || Brain.Lite || frame.Value("Lite mode") != "Off")
+                    throw new Exception("Turning Lite mode off didn't wake her brain or put Watch my screen back: " + off + " / brain " + Brain.Lite);
+
+                pet.SetLite(true);
+                string stopWatch = Hands.Do("capri_settings", new ToolArguments { Action = "off", Name = "watch_my_screen" });
+                if (!stopWatch.Contains("stay off") || SettingsCopy().LiteWatch) throw new Exception("An explicit Watch off did not clear the saved restart: " + stopWatch);
+                pet.SetLite(false);
+                if (pet.Saved.Watch) throw new Exception("Watch resumed after an explicit off while paused.");
+                pet.SetLite(true);
+                string startWatch = Hands.Do("capri_settings", new ToolArguments { Action = "on", Name = "watch_my_screen" });
+                if (!startWatch.Contains("when Lite mode ends") || pet.Saved.Watch || !SettingsCopy().LiteWatch) throw new Exception("An explicit Watch on did not wait for Lite to end: " + startWatch);
+                pet.SetLite(false);
+                if (!pet.Saved.Watch) throw new Exception("Watch did not resume after an explicit on while paused.");
+                pet.SetLite(true);
+                pet.SetWatchEvery(0);
+                pet.SetLite(false);
+                if (pet.Saved.Watch || SettingsCopy().LiteWatch) throw new Exception("Watch Every Off did not clear the saved restart.");
+                checks.Add("PASS Watch requests while paused wait for Lite mode to end, and an explicit Off clears the saved restart");
+
+                SlowSigns healthy = new SlowSigns { Kind = "built-in", Read = true, Running = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns cpuOnly = new SlowSigns { Kind = "built-in", Read = true, Running = true, CpuOnly = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns resting = new SlowSigns { Kind = "built-in", Read = true, Running = false, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns fewThreads = new SlowSigns { Kind = "built-in", Read = true, Running = true, Threads = 4, Processor = "Intel Core i3-2100", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns fewThreadsCloud = new SlowSigns { Kind = "cloud", Read = true, Threads = 2, RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns lowRam = new SlowSigns { Kind = "built-in", Read = true, Running = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 900L << 20, RamTotal = 8L << 30, Busy = 12 };
+                SlowSigns busy = new SlowSigns { Kind = "built-in", Read = true, Running = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 96.2 };
+                SlowSigns watching = new SlowSigns { Kind = "built-in", Read = true, Running = true, Watch = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns liteOn = new SlowSigns { Kind = "built-in", Read = true, Running = false, CpuOnly = true, Lite = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns liteWinding = new SlowSigns { Kind = "built-in", Read = true, Running = true, Lite = true, Winding = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns liteStuck = new SlowSigns { Kind = "built-in", Read = true, Running = true, Lite = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns cloud = new SlowSigns { Kind = "cloud", Read = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
+                SlowSigns unreadable = new SlowSigns { Kind = "built-in", Read = false, Running = true, Threads = 16 };
+                string[] wanted = {
+                    "I checked your PC and nothing is slowing me down right now.",
+                    "My brain is set to run on your processor, so it's slower than on a graphics card. Turn on Lite mode to stop my brain on your PC, or press Free key under BRAIN for a free cloud brain.",
+                    "My brain on your PC rests after 15 minutes unused, so my next reply waits while it loads again. Only that first reply is slow. Press Free key under Mainframe > BRAIN for a free cloud brain.",
+                    "Your processor, Intel Core i3-2100, has only 4 threads, which is small for running a brain. Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.",
+                    "Your processor has only 2 threads, which is small for everything I do. Close apps you're not using to give me room.",
+                    "Only 900 MB of your 8.0 GB of RAM is free. Close apps or browser tabs you're not using, or turn on Lite mode.",
+                    "Your processor is 96% busy. Close what you're not using to give me room.",
+                    "Watch my screen is on, and it keeps working in the background. Turn on Lite mode to pause it, or turn it off under WATCH.",
+                    "Lite mode is on, so my brain on your PC is switched off. Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off.",
+                    "Lite mode is on, and my brain on your PC is still winding down, so it's using your PC's power for a moment. It stops as soon as it finishes what it's doing.",
+                    "Lite mode is on, but my brain on your PC is still busy, so it's using your PC's power. Turn Lite mode off and on once it's free to stop it.",
+                    "Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help.",
+                    "I can't read your memory or processor use here yet, so I only checked my brain and Watch my screen. Nothing in those is slowing me down right now."
+                };
+                SlowSigns[] signs = { healthy, cpuOnly, resting, fewThreads, fewThreadsCloud, lowRam, busy, watching, liteOn, liteWinding, liteStuck, cloud, unreadable };
+                for (int i = 0; i < signs.Length; i++)
+                {
+                    string said = Pet.SlowLine(signs[i]);
+                    if (said != wanted[i]) throw new Exception("Why slow said the wrong thing: " + said + " (wanted: " + wanted[i] + ")");
+                }
+                if (Pet.SlowLine(new SlowSigns { Kind = "off" }) != "Nothing on your PC is slowing me down right now. No AI is on, so I'm not thinking at all."
+                    || Pet.SlowLine(new SlowSigns { Kind = "server" }) != "Nothing in Capri is slowing me down right now. Your own server does my thinking, so its speed is up to that server."
+                    || Pet.SlowLine(new SlowSigns { Kind = "none" }) != "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or Free key under Mainframe > BRAIN.")
+                    throw new Exception("Why slow lost its off, server or no-brain words.");
+                SlowSigns macFew = new SlowSigns { Kind = "ollama", Read = false, Threads = 3, Processor = null, RamFree = -1, Busy = -1 };
+                SlowSigns macUnread = new SlowSigns { Kind = "ollama", Read = false, Threads = 8, Processor = null, RamFree = -1, Busy = -1 };
+                if (Pet.SlowLine(macFew) != MacSlowLine(3) || Pet.SlowFound(macFew) != MacSlowFound(3) || Pet.SlowLine(macUnread) != MacSlowLine(8) || Pet.SlowFound(macUnread) != MacSlowFound(8))
+                    throw new Exception("Why slow's Mac-shaped words are wrong: " + Pet.SlowLine(macFew) + " / " + Pet.SlowFound(macFew) + " / " + Pet.SlowLine(macUnread) + " / " + Pet.SlowFound(macUnread));
+                string foundOff = "From a check of your PC just now: Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help. Lite mode is off.";
+                string foundOn = "From a check of your PC just now: Lite mode is on, so my brain on your PC is switched off. What helps: Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off. Lite mode is on.";
+                if (Pet.SlowFound(cloud) != foundOff || Pet.SlowFound(liteOn) != foundOn)
+                    throw new Exception("Why slow's found line lost its Lite mode note: " + Pet.SlowFound(cloud) + " / " + Pet.SlowFound(liteOn));
+                if (OperatingSystem.IsMacOS())
+                {
+                    Brain.Off = false;
+                    pet.Brain.Remote = null;
+                    pet.Brain.Server = null;
+                    pet.Brain.Local = null;
+                    pet.Brain.LocalPick = null;
+                    pet.Brain.Model = "gemma4:e4b";
+                    pet.SetWatch(false, false);
+                    SlowSigns mac = pet.ReadSlowSigns();
+                    if (mac.Threads != Environment.ProcessorCount || mac.RamTotal <= 0 || mac.RamFree != -1 || mac.Busy != -1 || mac.Read || mac.Processor != null || mac.Kind != "ollama" || mac.Name != "gemma4:e4b" || mac.Lite || mac.Watch)
+                        throw new Exception("Why slow's Mac read isn't the honest unread shape: " + mac.Kind + " " + mac.Name + ", " + mac.RamFree + " of " + mac.RamTotal + ", CPU " + mac.Busy + ", " + mac.Threads + " threads, read " + mac.Read + ", processor " + (mac.Processor ?? "none") + ", lite " + mac.Lite + ", watch " + mac.Watch);
+                    string macLine = MacSlowLine(mac.Threads), macFound = MacSlowFound(mac.Threads);
+                    if (Pet.SlowLine(mac) != macLine || Pet.SlowFound(mac) != macFound)
+                        throw new Exception("Why slow's Mac words missed the unread line: " + Pet.SlowLine(mac) + " / " + Pet.SlowFound(mac));
+                    checks.Add("PASS why slow words on a Mac: her read has no free RAM, CPU or processor name, so she says " + macFound);
+                }
+                else
+                {
+                    SlowSigns here = pet.ReadSlowSigns();
+                    if (here.Threads != Environment.ProcessorCount || here.RamTotal <= 0 || here.RamFree < -1 || here.RamFree > here.RamTotal || here.Busy > 100 || here.Lite != pet.Saved.Lite || here.Watch != pet.Saved.Watch)
+                        throw new Exception("Why slow couldn't read this PC: " + here.RamFree + " of " + here.RamTotal + ", " + here.Threads + " threads, CPU " + here.Busy);
+                    checks.Add("PASS why slow words: from faked signs she names Lite mode first, her brain on the processor or resting, few threads, little free RAM, a busy processor and Watch my screen, each with a fix, says nothing when nothing's wrong, and can't read on a Mac yet; on this PC she read " + here.Threads + " threads, " + Pet.Bytes(here.RamFree) + " of " + Pet.Bytes(here.RamTotal) + " RAM free and CPU " + (here.Busy < 0 ? "unread" : Math.Round(here.Busy) + "%"));
+                }
+
+                Pet.FakedSigns = delegate { return cloud; };
+                pet.Talk.Dismiss();
+                why.Press();
+                Stopwatch waited = Stopwatch.StartNew();
+                string reply = null;
+                while (waited.ElapsedMilliseconds < 8000)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    reply = pet.Talk.Reply;
+                    if (reply != null) break;
+                    Thread.Sleep(10);
+                }
+                if (reply != foundOff) throw new Exception("Why slow? didn't say what it found: " + reply);
+                pet.Talk.Dismiss();
+                string liteHelp = SelfKnow.Matching("what is lite mode?") ?? "", slowHelp = SelfKnow.Matching("what does the Why slow? button do?") ?? "";
+                if (!liteHelp.StartsWith("Lite mode: Mainframe > Settings > HABITS > Lite mode", StringComparison.Ordinal) || liteHelp.IndexOf("brain on this PC stays off", StringComparison.Ordinal) < 0 || liteHelp.IndexOf("Watch my screen", StringComparison.Ordinal) < 0
+                    || liteHelp.IndexOf("draws herself", StringComparison.Ordinal) >= 0 || liteHelp.IndexOf("HD voice", StringComparison.Ordinal) >= 0 || liteHelp.IndexOf("game comments", StringComparison.Ordinal) >= 0 || liteHelp.IndexOf("Windows only", StringComparison.Ordinal) >= 0
+                    || !slowHelp.StartsWith("Why slow?: Mainframe > Settings > HABITS > Why slow?", StringComparison.Ordinal) || slowHelp.IndexOf("few threads", StringComparison.Ordinal) < 0 || slowHelp.IndexOf("free RAM", StringComparison.Ordinal) < 0 || slowHelp.IndexOf("busy processor", StringComparison.Ordinal) < 0
+                    || slowHelp.IndexOf("chat", StringComparison.Ordinal) >= 0 || slowHelp.IndexOf("settings tool", StringComparison.Ordinal) >= 0 || slowHelp.IndexOf("Windows only", StringComparison.Ordinal) >= 0 || slowHelp.IndexOf("graphics card", StringComparison.Ordinal) >= 0)
+                    throw new Exception("Her help on Mac and Linux doesn't explain Lite mode and Why slow? truthfully: " + liteHelp + " / " + slowHelp);
+                checks.Add("PASS her help on Mac and Linux explains Lite mode and Why slow? without Windows-only claims");
+                checks.Add("PASS Lite mode and Why slow? on Mac and Linux: the switch saves both copies, pauses Watch my screen and restores it exactly as it was, an Every interval doesn't wake it while Lite mode is on, answers lite mode, slow, lag and laggy in search, and the Why slow? key says what it found: " + reply);
+            }
+            finally
+            {
+                if (lite != null && lite.IsVisible && frame.Value("Lite mode") == "On") frame.Change("Lite mode", 0);
+                pet.SetWatch(watchWas, false);
+                Brain.Lite = liteWas;
+                Brain.Off = offWas;
+                pet.Brain.Remote = remoteWas;
+                pet.Brain.Server = serverWas;
+                pet.Brain.Local = localWas;
+                pet.Brain.LocalPick = pickWas;
+                pet.Brain.Model = modelWas;
+                Pet.FakedSigns = null;
+                pet.Talk.Dismiss();
+                frame.SearchBox.Box.Text = "";
+                frame.ShowSettings(settingsWas);
+            }
+        }
+
+        private static string SettingsJson(object settings)
+        {
+            using (MemoryStream stream = new MemoryStream())
+            {
+                new System.Runtime.Serialization.Json.DataContractJsonSerializer(settings.GetType()).WriteObject(stream, settings);
+                return Encoding.UTF8.GetString(stream.ToArray());
+            }
+        }
+
+        private static string MacSlowFew(int threads)
+        {
+            return "Your processor has only " + threads + (threads == 1 ? " thread" : " threads") + ", which is small for running a brain.";
+        }
+
+        private static string MacSlowLine(int threads)
+        {
+            if (threads > 0 && threads <= 4) return MacSlowFew(threads) + " Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.";
+            return "I can't read your memory or processor use here yet, so I only checked my brain and Watch my screen. Nothing in those is slowing me down right now.";
+        }
+
+        private static string MacSlowFound(int threads)
+        {
+            if (threads > 0 && threads <= 4)
+                return "From a check of your PC just now: " + MacSlowFew(threads) + " What helps: Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too. Lite mode is off.";
+            return "From a check of your PC just now: " + MacSlowLine(threads) + " Lite mode is off.";
+        }
+
         private void HeldKeyChecks(Mainframe frame)
         {
             var button = new NeonButton { Text = "Key check", Width = 80, Height = 24 };
@@ -3585,7 +4311,7 @@ namespace CapriDesktop
                 string removed = mods.All[0].Path, kept = mods.All[1].Path;
                 NeonButton remove = null;
                 foreach (Control control in sheet.Page.Children)
-                    if (control is NeonButton button && button.Text == "Remove" && button.IsVisible && Canvas.GetTop(button) == 238) { remove = button; break; }
+                    if (control is NeonButton button && button.Text == "Remove" && button.IsVisible && Canvas.GetTop(button) == 370) { remove = button; break; }
                 if (remove == null) throw new Exception("The Mods page has no first Remove button.");
                 sheet.StrikeDown(Avalonia.Input.Key.Enter, control: remove);
                 sheet.StrikeDown(Avalonia.Input.Key.Enter, control: remove);
@@ -3875,9 +4601,17 @@ namespace CapriDesktop
                 if (pet.HuskChanging || pet.HuskMode != 1 || SettingsCopy().HuskMode != 1 || frame.Value("Code/Husk Mode") != "Claude Code" || pet.Husk.Bridge == null) throw new Exception("A failed hook setup lost the previous mode or listener.");
                 File.WriteAllText(HuskHooks.PathFor("codex"), codexGood);
                 pet.SetAdvancedSettings(false); frame.Sync();
-                if (frame.Row("Code/Husk Mode").IsVisible || frame.Row("Verbosity").IsVisible) throw new Exception("Husk mode or Verbosity did not fold with Advanced Settings.");
+                if (frame.Row("Code/Husk Mode").IsVisible) throw new Exception("Husk mode did not fold with Advanced Settings.");
                 pet.SetAdvancedSettings(true); frame.Sync();
-                if (!frame.Row("Code/Husk Mode").IsVisible || !frame.Row("Verbosity").IsVisible || frame.Overlap() != null) throw new Exception("The cross Husk rows did not fit under BRAIN.");
+                if (!frame.Row("Code/Husk Mode").IsVisible || frame.Overlap() != null) throw new Exception("The cross Husk rows did not fit under BRAIN.");
+                NeonPicker huskPicker = (NeonPicker)frame.Row("Code/Husk Mode");
+                bool verbosityWas = pet.Saved.NoHuskVerbosity;
+                int verbosityAt = HuskWatch.Choices(pet.HuskMode).Length;
+                if (huskPicker.Choices.Length != verbosityAt + 1 || !huskPicker.Choices[verbosityAt].StartsWith("Verbosity", StringComparison.Ordinal)) throw new Exception("Code/Husk Mode did not offer Verbosity while a mode was on.");
+                frame.Change("Code/Husk Mode", verbosityAt);
+                if (pet.Saved.NoHuskVerbosity == verbosityWas || SettingsCopy().NoHuskVerbosity == verbosityWas || pet.HuskMode != 1 || frame.Value("Code/Husk Mode") != "Claude Code") throw new Exception("Verbosity in the Code/Husk Mode picker did not flip or changed the mode.");
+                frame.Change("Code/Husk Mode", verbosityAt);
+                if (pet.Saved.NoHuskVerbosity != verbosityWas) throw new Exception("Verbosity in the Code/Husk Mode picker did not flip back.");
                 checks.Add("PASS cross Husk Mainframe row: Off, Claude Code, Codex and Both; settings round trip and older-copy recovery; busy picker disabled; Advanced BRAIN layout");
                 Cloud thinkingRemoteWas = pet.Brain.Remote;
                 string thinkingModelWas = pet.Brain.Model;
@@ -4103,10 +4837,11 @@ namespace CapriDesktop
             pet.SetAdvancedSettings(true); frame.ShowSettings(true);
             string[,] toggles = {
                 { "Typing sound", "typing_sound", "Typing" }, { "Dance to music", "dance_to_music", "NoDance" }, { "Glitch in at startup", "glitch_in", "NoIntro" },
-                { "Check in on me", "check_ins", "NoCheckIns" }, { "Always on top", "always_on_top", "NotOnTop" }, { "Watch my screen", "watch_my_screen", "Watch" },
-                { "Remember what she sees", "", "NoCaughtUp" }, { "Stay on my model", "", "StayOnModel" }, { "Verbosity", "", "NoHuskVerbosity" }, { "Start at login", "startup", "" },
-                { "Show on Discord", "discord_presence", "NoDiscord" }, { "Remember our chats", "", "NoMemories" }, { "Mute her", "quiet", "" },
-                { "Head pats", "head_pats", "NoHeadPats" }, { "Legacy stand", "legacy_stand", "LegacyStand" }, { "Follow-up messages", "follow_ups", "NoFollowUps" }, { "Keep PC awake for jobs", "keep_awake", "NoKeepAwake" },
+                { "Check in on me", "check_ins", "NoCheckIns" }, { "Always on top", "always_on_top", "NotOnTop" },
+                { "Remember what she sees", "", "NoCaughtUp" }, { "Stay on my model", "", "StayOnModel" }, { "Start at login", "startup", "" },
+                { "Show on Discord", "discord_presence", "NoDiscord" }, { "Remember our chats", "", "NoMemories" },
+                { "Head pats", "head_pats", "NoHeadPats" }, { "Legacy stand", "legacy_stand", "LegacyStand" }, { "Follow-up messages", "follow_ups", "NoFollowUps" },
+                { "Message sent", "", "NoChimeSent" }, { "Heard you", "", "NoChimeHeard" }, { "Listening", "", "NoChimeListening" },
                 { "Weather", "", "Weather" }
             };
             for (int i = 0; i < toggles.GetLength(0); i++)
@@ -4122,15 +4857,15 @@ namespace CapriDesktop
                 }
             var values = new Dictionary<string, Func<int, object>> {
                 { "Volume", i => Pet.Volumes[i] }, { "Pitch", i => i - VoiceFx.MostPitch }, { "Speed", i => Pet.Paces[i] }, { "Robot", i => Pet.Amounts[i] }, { "Glitch", i => Pet.Amounts[i] },
-                { "Sounds", i => new[] { 0, 30, 60, 100 }[i] }, { "Wander", i => i }, { "Sleep", i => Pet.Sleeps[i] }, { "Pop-ins", i => i }, { "Size", i => Pet.Sizes[i] },
-                { "Mainframe size", i => new[] { 0, 100, 125, 150, 175, 200 }[i] }, { "Mainframe colours", i => i }, { "Every", i => Pet.GlanceGaps[i] }, { "Replies", i => i }, { "Memory", i => new[] { 8, 16, 32 }[i] },
-                { "Memory size", i => Brain.MemorySizes[i] }, { "Max reply", i => i }, { "Bubble", i => i }
+                { "Sounds", i => new[] { 0, 30, 60, 100 }[i] }, { "Chime volume", i => (i + 1) * 10 }, { "Wander", i => i }, { "Sleep", i => Pet.Sleeps[i] }, { "Pop-ins", i => i }, { "Size", i => Pet.Sizes[i] },
+                { "Mainframe size", i => new[] { 0, 100, 125, 150, 175, 200 }[i] }, { "Mainframe colours", i => i }, { "Replies", i => Math.Min(2, i) }, { "Memory", i => new[] { 8, 16, 32 }[i] },
+                { "Bubble", i => i }
             };
             string[,] sliders = {
                 { "Volume", "Volume", "volume" }, { "Pitch", "Pitch", "voice_pitch" }, { "Speed", "Pace", "voice_speed" }, { "Robot", "Robot", "voice_robot" }, { "Glitch", "Glitch", "voice_glitch" },
-                { "Sounds", "Sounds", "sounds" }, { "Wander", "Wander", "wander" }, { "Sleep", "SleepAfter", "sleep" }, { "Pop-ins", "PopPace", "pop_ins" }, { "Size", "Size", "size" },
-                { "Mainframe size", "MainframeSize", "mainframe_size" }, { "Mainframe colours", "MainframeColours", "mainframe_colours" }, { "Every", "GlanceGap", "glance_gap" }, { "Replies", "Replies", "replies" }, { "Memory", "Recall", "" },
-                { "Memory size", "MemorySize", "" }, { "Max reply", "ReplyLength", "reply_limit" }, { "Bubble", "Bubble", "bubble" }
+                { "Sounds", "Sounds", "sounds" }, { "Chime volume", "ChimeVolume", "" }, { "Wander", "Wander", "wander" }, { "Sleep", "SleepAfter", "sleep" }, { "Pop-ins", "PopPace", "pop_ins" }, { "Size", "Size", "size" },
+                { "Mainframe size", "MainframeSize", "mainframe_size" }, { "Mainframe colours", "MainframeColours", "mainframe_colours" }, { "Replies", "Replies", "replies" }, { "Memory", "Recall", "" },
+                { "Bubble", "Bubble", "bubble" }
             };
             for (int i = 0; i < sliders.GetLength(0); i++)
             {
@@ -4142,7 +4877,17 @@ namespace CapriDesktop
                     if (!object.Equals(saved, values[name](at)) || frame.Value(name) != slider.Choices[at] || sliders[i, 2] != "" && pet.LevelOf(sliders[i, 2]) != at) throw new Exception("A Mainframe slider did not use its saved setter: " + name + " / " + saved);
                 }
             }
-            if (Brain.MemorySize != 65536 || Brain.ReplyLength != Brain.ReplySizes.Length - 1) throw new Exception("Memory size or Max reply did not reach the shared brain.");
+            var everyRow = (NeonSlider)frame.Row("Every");
+            if (string.Join("|", everyRow.Choices) != string.Join("|", Hands.StepsOf("glance_gap")) || everyRow.Choices[0] != "Off") throw new Exception("Every's steps differ from the settings tool's, or lost Off.");
+            foreach (int at in new[] { 6, 1, 0, 9 })
+            {
+                frame.Change("Every", at);
+                Settings every = SettingsCopy();
+                if (every.Watch != (at > 0) || at > 0 && every.GlanceGap != Pet.GlanceGaps[at - 1] || frame.Value("Every") != everyRow.Choices[at] || pet.LevelOf("glance_gap") != at || pet.Saved.Watch != (at > 0)) throw new Exception("Every did not turn Watch my screen on and off with its steps: " + at + " / " + frame.Value("Every"));
+            }
+            frame.Change("Every", 0);
+            if (SettingsCopy().Watch || SettingsCopy().GlanceGap != 600) throw new Exception("Every's Off lost the gap it had.");
+            if (Brain.Wordiness != 2 || Brain.ReplyLength != 3 || SettingsCopy().ReplyLength != 3 || pet.Replies != 3) throw new Exception("Replies No limit did not reach the shared brain.");
             for (int i = 0; i < Brain.Languages.GetLength(0); i++)
             {
                 frame.Change("Language", i);
@@ -4187,14 +4932,21 @@ namespace CapriDesktop
                 pet.SetMainframeColours(look);
                 if (pet.Saved.MainframeColours != look || ((SolidColorBrush)MainframeTheme.Ground).Color != Color.Parse(MainframeTheme.LookColours(look)[0]) || MainframeTheme.Mono != (look != 0))
                     throw new Exception(MainframeTheme.LookNames[look] + " did not reach the Mainframe.");
+                Color[] themed = { BubbleLook.Panel, BubbleLook.Ink, BubbleLook.Dim, BubbleLook.Cyan, BubbleLook.Red, BubbleLook.Blue, BubbleLook.Pink, PillFace.Unlit, PillFace.Caption };
+                if (look == 0)
+                {
+                    Color[] before = { Look.Panel, Look.Ink, Look.Dim, Look.Cyan, Look.Red, Look.Neon, Look.Pink, Color.FromRgb(46, 52, 64), Color.FromRgb(168, 174, 184) };
+                    for (int i = 0; i < before.Length; i++) if (themed[i] != before[i]) throw new Exception("Night City changed her bubble, Type box or TYPE | TALK pill colours.");
+                }
+                else foreach (Color colour in themed) if (colour.R != colour.G || colour.G != colour.B) throw new Exception(MainframeTheme.LookNames[look] + " left colour in her bubble, Type box or TYPE | TALK pill.");
             }
-            checks.Add("PASS Mainframe colours: Night City, Black, White and Grey change her Mainframe straight away and are saved");
+            checks.Add("PASS Mainframe colours: Night City, Black, White and Grey change her Mainframe, her bubble, her Type box and her TYPE | TALK pill straight away and are saved, and those keep their colours on Night City");
             if (Pet.FrameSize(-1) != 0 || Pet.FrameSize(110) != 0 || Pet.FrameSize(200) != 200) throw new Exception("Unsupported Mainframe sizes did not become Auto.");
             pet.SetMainframeSize(0); if (frame.Zoom != 1) throw new Exception("Auto scaled the Mainframe twice.");
             var recovered = Pet.Kept(new Settings(), Pet.Newest(new Settings { MainframeSize = 150, AdvancedSettings = true, MemorySize = 16384, ReplyLength = 3, BrainTier = 2, PaidModel = "paid-test", VoiceProvider = Speakers.Local, NoHuskVerbosity = true, ThinkingPicks = new[] { new ThinkingPick { Source = "openai|gpt-6-astra", Level = ThinkingLevels.High, Extra = "{}" } } }));
             if (recovered.MainframeSize != 150 || !recovered.AdvancedSettings || recovered.MemorySize != 16384 || recovered.ReplyLength != 3 || recovered.BrainTier != 2 || recovered.PaidModel != "paid-test") throw new Exception("The Mainframe settings did not survive the older settings copy.");
             if (!recovered.NoHuskVerbosity || recovered.ThinkingPicks == null || recovered.ThinkingPicks.Length != 1 || recovered.ThinkingPicks[0].Source != "openai|gpt-6-astra" || recovered.ThinkingPicks[0].Level != ThinkingLevels.High || recovered.ThinkingPicks[0].Extra != "{}") throw new Exception("Thinking and Verbosity did not survive together in the older settings copy.");
-            checks.Add("PASS Mainframe rows: every switch, slider and picker calls the saved setter; Memory size, Max reply, Auto typing, scale, Thinking and Verbosity persist; Pet and tool changes show without losing drafts");
+            checks.Add("PASS Mainframe rows: every switch, slider and picker calls the saved setter; Replies with No limit, Auto typing, scale, Thinking and Verbosity persist; Pet and tool changes show without losing drafts");
         }
 
         private static string CareSaid(Care care, Settings saved, long quiet = 0, bool free = true, string game = "Game A", double noticed = 0)
@@ -4373,21 +5125,26 @@ namespace CapriDesktop
             int races = 0; Awake racing = null;
             racing = new Awake(false) { Queue = run => run(), Run = (_, _) => { racing.Dispose(); return new Inhibitor(() => races++); }, Inhibit = () => null };
             racing.Set(true); if (races != 1) throw new Exception("Quitting during startup left an inhibitor.");
-            Awake before = pet.Wakeful; bool enabled = pet.KeepAwake, glancing = pet.Glancing; string security = Security.Saved;
+            Awake before = pet.Wakeful; bool oldOff = pet.Saved.NoKeepAwake, glancing = pet.Glancing; string security = Security.Saved;
             int starts = 0, stops = 0;
             pet.Wakeful = new Awake(false) { Queue = run => run(), Run = (_, _) => { starts++; return new Inhibitor(() => stops++); }, Inhibit = () => null };
             try
             {
-                pet.SetKeepAwake(true); pet.BeginWork(); pet.BeginWork();
+                pet.BeginWork(); pet.BeginWork();
                 if (starts != 1) throw new Exception("Nested job work started extra inhibitors.");
                 pet.EndWork(); if (stops != 0) throw new Exception("An inhibitor stopped before the job ended.");
                 pet.EndWork(); if (stops != 1) throw new Exception("The last job did not release its inhibitor.");
                 Security.Set(Security.Open, false); Security.Gate("open_app", new ToolArguments { Name = "Fake app" }); pet.CheckKeepAwake();
                 if (starts != 2) throw new Exception("Waiting for an answer did not keep the screen awake.");
                 Security.Drop(); pet.CheckKeepAwake(); if (stops != 2) throw new Exception("Dropping a held job kept an inhibitor.");
-                pet.BeginWork(); pet.SetKeepAwake(false); if (stops != 3) throw new Exception("The saved Off switch kept an inhibitor.");
-                pet.SetKeepAwake(true); typeof(Pet).GetField("quitting", fields).SetValue(pet, true); pet.CheckKeepAwake();
-                if (stops != 4) throw new Exception("Quitting did not stop the job inhibitor.");
+                pet.BeginWork(); pet.Saved.NoKeepAwake = true; pet.CheckKeepAwake();
+                if (starts != 3 || stops != 2 || !pet.KeepAwake) throw new Exception("An old saved Off setting released the inhibitor.");
+                typeof(Pet).GetField("quitting", fields).SetValue(pet, true); pet.CheckKeepAwake();
+                if (stops != 3) throw new Exception("Quitting did not stop the job inhibitor.");
+                typeof(Pet).GetField("quitting", fields).SetValue(pet, false); pet.CheckKeepAwake();
+                if (starts != 4) throw new Exception("Cancelling a quit did not bring the job inhibitor back.");
+                typeof(Pet).GetField("quitting", fields).SetValue(pet, true); pet.CheckKeepAwake();
+                if (stops != 4) throw new Exception("Quitting again did not stop the job inhibitor.");
                 typeof(Pet).GetField("quitting", fields).SetValue(pet, false); pet.EndWork();
                 typeof(Pet).GetField("glancing", fields).SetValue(pet, true); pet.CheckKeepAwake();
                 if (starts != 5) throw new Exception("A screen watch did not keep the screen awake.");
@@ -4410,8 +5167,8 @@ namespace CapriDesktop
                 }
                 finally { Hands.Catalog = catalog; Hands.Run = run; Hands.Opened = opened; Hands.Forget(); }
             }
-            finally { pet.StopAwake(); pet.Wakeful = before; typeof(Pet).GetField("quitting", fields).SetValue(pet, false); typeof(Pet).GetField("workCount", fields).SetValue(pet, 0); typeof(Pet).GetField("glancing", fields).SetValue(pet, glancing); Security.Drop(); Security.Load(security); pet.SetKeepAwake(enabled); }
-            checks.Add("PASS keep awake uses fake Mac and Linux processes, falls back to ScreenSaver, spans nested work and held answers, and releases on completion, Off, cancelled startup and quit");
+            finally { pet.StopAwake(); pet.Wakeful = before; typeof(Pet).GetField("quitting", fields).SetValue(pet, false); typeof(Pet).GetField("workCount", fields).SetValue(pet, 0); typeof(Pet).GetField("glancing", fields).SetValue(pet, glancing); Security.Drop(); Security.Load(security); pet.Saved.NoKeepAwake = oldOff; }
+            checks.Add("PASS keep awake uses fake Mac and Linux processes, falls back to ScreenSaver, spans nested work and held answers, and releases on completion, cancelled startup and quit, ignoring an old Off setting");
         }
 
         private void VaultChecks(Mainframe frame, System.Reflection.BindingFlags fields)
@@ -4497,6 +5254,180 @@ namespace CapriDesktop
             }
             finally { security.Close(); }
             checks.Add("PASS Mainframe panels: local voice address, model, voice and format, layer controls and every available Security choice save through their existing setters");
+            string spendWas = Spend.Folder;
+            bool pagedWas = frame.SettingsShown;
+            MainframeSheet spend = null;
+            try
+            {
+                Spend.Folder = Path.Combine(folder, "spend-sheet");
+                Directory.CreateDirectory(Spend.Folder);
+                Spend.Forget();
+                if (File.Exists(Path.Combine(Spend.Folder, Spend.File))) File.Delete(Path.Combine(Spend.Folder, Spend.File));
+                Spend.Add("anthropic", "claude-sonnet-5-5", 1000000, 0, 0, 1000000);
+                Spend.Add("openai", "gpt-6.1-terra", 1000000, 0, 0, 0);
+                Spend.Add("nvidia", "meta/llama", 10, 0, 0, 0);
+                Spend.Add("other:api.example.com", "mystery-1", 10, 0, 0, 0);
+                spend = new MainframeSheet(pet, "spend", "spend", "SPEND >");
+                spend.Sync();
+                Func<string, string> said = name =>
+                {
+                    Control row;
+                    if (!spend.Rows.TryGetValue(name, out row) || !(row is NeonCaption caption)) throw new Exception("The Spend panel has no " + name + " row.");
+                    return caption.Text;
+                };
+                if (said("Today") != "$12.50") throw new Exception("The Spend panel's today total says " + said("Today"));
+                if (said("This month") != "$12.50") throw new Exception("The Spend panel's month total says " + said("This month"));
+                if (said("This month total") != "4 asks · 3M tokens") throw new Exception("The Spend panel's month line says " + said("This month total"));
+                if (said("Model 1") != "claude-sonnet-5-5" || said("Asks 1") != "1" || said("Tokens 1") != "2M" || said("Cost 1") != "$12.00") throw new Exception("The Spend panel's first model row reads " + said("Model 1") + " " + said("Asks 1") + " " + said("Tokens 1") + " " + said("Cost 1"));
+                if (said("Model 2") != "gpt-6.1-terra" || said("Cost 2") != "$0.50") throw new Exception("The Spend panel's second model row reads " + said("Model 2") + " " + said("Cost 2"));
+                if (said("Model 3") != "meta/llama" || said("Cost 3") != "free") throw new Exception("A free model isn't marked free: " + said("Model 3") + " " + said("Cost 3"));
+                if (said("Model 4") != "api.example.com · mystery-1" || said("Cost 4") != "?") throw new Exception("An unpriced model isn't marked ?: " + said("Model 4") + " " + said("Cost 4"));
+                if (said("Small jobs") != "Pick a brain with an API key and she'll count what it costs here.") throw new Exception("The Spend panel's small jobs note says " + said("Small jobs"));
+                if (said("Prices note") != "List prices from each provider. Free tiers, credits and discounts aren't taken off.") throw new Exception("The Spend panel's prices note says " + said("Prices note"));
+                if (!(spend.Rows["Models"] is NeonHead models) || models.Text != "MODELS >") throw new Exception("The Spend panel has no models heading.");
+                frame.ShowSettings(false);
+                var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                NeonCaption note = (NeonCaption)typeof(Mainframe).GetField("updateNote", fields).GetValue(frame);
+                NeonButton opener = frame.Button("Spend");
+                if (opener == null || !opener.IsVisible) throw new Exception("The Mainframe's main page has no Spend key.");
+                if (Avalonia.Automation.AutomationProperties.GetName(opener) != "Spend: what her brain cost on your API keys today and this month, model by model") throw new Exception("The Spend key's accessible name says " + Avalonia.Automation.AutomationProperties.GetName(opener));
+                if (!opener.Chevron) throw new Exception("The Spend key lost its chevron.");
+                if (Math.Abs(Canvas.GetTop(opener) - Canvas.GetTop(note) - 60) > 0.5) throw new Exception("The Spend key isn't 60 below her update note, under Resources: " + Canvas.GetTop(opener) + " / " + Canvas.GetTop(note));
+                if (frame.SpendLine != "$12.50 today · $12.50 this month") throw new Exception("The Mainframe's Spend line says " + frame.SpendLine);
+                frame.Press("Spend");
+                var opened = frame.OwnedWindows.OfType<MainframeSheet>().Single();
+                try
+                {
+                    if (opened.Title != "Capri spend" || opened.Page.Children.OfType<NeonCaption>().First().Text != "SPEND >") throw new Exception("Spend titles differ from Windows.");
+                    string spendPath = Spend.FileAt;
+                    string day = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                    File.WriteAllText(spendPath, day + "\topenai\tprobe\t1\t100\t0\t0\t0\t0.75\t0\n" + day + "\topenai\tprobe\t2\t200\t0\t0\t0\t1.25\t0\nbroken\trow\n");
+                    byte[] Hash() => System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(spendPath));
+                    byte[] before = Hash();
+                    Spend.Forget();
+                    opened.Sync();
+                    if (((NeonCaption)opened.Rows["Today"]).Text != "$2.00" ||
+                        ((NeonCaption)opened.Rows["Asks 1"]).Text != "3" || !before.SequenceEqual(Hash()))
+                        throw new Exception("Spend did not aggregate read-only.");
+                }
+                finally { opened.Close(); }
+                checks.Add("PASS spend sheet: today and this month's totals, each model's asks, tokens and cost, free models marked free and unpriced ones marked ?, the small jobs explanation and list prices note, Windows' own \"Capri spend\" window title and \"SPEND >\" heading, a seeded file with a broken row aggregating read-only, and the Mainframe's Spend key by her update note showing \"$12.50 today · $12.50 this month\"");
+            }
+            finally
+            {
+                if (spend != null) spend.Close();
+                frame.ShowSettings(pagedWas);
+                Spend.Folder = spendWas;
+                Spend.Forget();
+            }
+            ResourcesChecks(frame);
+        }
+
+        private void ResourcesChecks(Mainframe frame)
+        {
+            var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            bool pagedWas = frame.SettingsShown;
+            Func<ResourceView> readWas = Resources.Source;
+            ResourcesSheet sheet = null;
+            try
+            {
+                ResourceView made = new ResourceView { Cpu = 37, RamUsed = 12300L << 20, RamTotal = 32L << 30, Gpu = 64, VramUsed = 5300L << 20, VramTotal = 8L << 30, GpuName = "NVIDIA GeForce RTX 4060", Note = "The card's total use · RTX 4060 (8.0 GB). This computer doesn't name each program's share." };
+                made.Capri.Add(new ResourceRow { Name = "Capri", Cpu = 1.2, Ram = 410L << 20, Gpu = 3, Vram = 120L << 20 });
+                made.Capri.Add(new ResourceRow { Name = "Her brain", Cpu = 0.4, Ram = 220L << 20, Gpu = 0, Vram = 3400L << 20 });
+                made.Capri.Add(new ResourceRow { Name = "HD voice", Cpu = 0, Ram = 96L << 20, Gpu = 0, Vram = 1100L << 20 });
+                made.Others.Add(new ResourceRow { Name = "FortniteClient-Win64-Shipping", Cpu = 22.5, Ram = 5100L << 20, Gpu = 58, Vram = 2900L << 20 });
+                made.Others.Add(new ResourceRow { Name = "chrome", Count = 31, Cpu = 8, Ram = 2300L << 20, Gpu = 2, Vram = 300L << 20 });
+                made.Others.Add(new ResourceRow { Name = "Microsoft Edge WebView2", Count = 12, Cpu = 1, Ram = 900L << 20, Gpu = 0, Vram = 0 });
+                made.Others.Add(new ResourceRow { Name = "Discord", Count = 6, Cpu = 2, Ram = 700L << 20, Gpu = 1, Vram = 90L << 20 });
+                made.Others.Add(new ResourceRow { Name = "Spotify", Count = 5, Cpu = 0.5, Ram = 400L << 20, Gpu = 0, Vram = 40L << 20 });
+                made.Others.Add(new ResourceRow { Name = "explorer", Cpu = 0.2, Ram = 150L << 20, Gpu = 0, Vram = 20L << 20 });
+                made.Others.Add(new ResourceRow { Name = "never shown", Cpu = 0, Ram = 1L << 20 });
+                made.CapriTotal.Cpu = 1.6; made.CapriTotal.Ram = 726L << 20; made.CapriTotal.Gpu = 3; made.CapriTotal.Vram = 4620L << 20; made.CapriTotal.Count = 3;
+                made.OthersTotal.Cpu = 35.4; made.OthersTotal.Ram = 11574L << 20; made.OthersTotal.Gpu = 61; made.OthersTotal.Vram = 3350L << 20; made.OthersTotal.Count = 220;
+                sheet = new ResourcesSheet(pet);
+                sheet.Fill(made);
+                Func<string, string> said = name =>
+                {
+                    Control row;
+                    if (!sheet.Rows.TryGetValue(name, out row) || !(row is NeonCaption caption)) throw new Exception("The Resources panel has no " + name + " row.");
+                    return caption.Text;
+                };
+                if (said("CPU amount") != "37%") throw new Exception("The Resources panel's CPU says " + said("CPU amount"));
+                if (said("RAM amount") != "12.0 of 32 GB") throw new Exception("The Resources panel's RAM says " + said("RAM amount"));
+                if (said("GPU amount") != "64% · 5.2 of 8.0 GB") throw new Exception("The Resources panel's GPU says " + said("GPU amount"));
+                if (said("Legend") != "Cyan is Capri, red is everything else") throw new Exception("The Resources panel's legend says " + said("Legend"));
+                if (said("GPU note") != made.Note) throw new Exception("The Resources panel's graphics note says " + said("GPU note"));
+                if (said("Capri total") != "2% CPU · 726 MB · 3% GPU") throw new Exception("The Resources panel's Capri total says " + said("Capri total"));
+                if (said("Others total") != "35% CPU · 11 GB · 61% GPU") throw new Exception("The Resources panel's other programs total says " + said("Others total"));
+                if (said("Summary") != "Capri uses 2% of your CPU and 2% of your RAM. Using the most: FortniteClient-Win64-Shipping.") throw new Exception("The Resources panel's summary says " + said("Summary"));
+                if (sheet.Capri[0].Name.Text != "Capri" || sheet.Capri[0].Cpu.Text != "1%" || sheet.Capri[0].Ram.Text != "410 MB" || sheet.Capri[0].Gpu.Text != "3%" || sheet.Capri[0].Vram.Text != "120 MB") throw new Exception("The Resources panel's first Capri row reads " + sheet.Capri[0].Name.Text + " " + sheet.Capri[0].Cpu.Text + " " + sheet.Capri[0].Ram.Text + " " + sheet.Capri[0].Gpu.Text + " " + sheet.Capri[0].Vram.Text);
+                if (sheet.Capri[1].Name.Text != "Her brain" || sheet.Capri[1].Cpu.Text != "<1%" || sheet.Capri[1].Ram.Text != "220 MB" || sheet.Capri[1].Vram.Text != "3.3 GB") throw new Exception("The Resources panel's second Capri row reads " + sheet.Capri[1].Name.Text + " " + sheet.Capri[1].Cpu.Text + " " + sheet.Capri[1].Ram.Text + " " + sheet.Capri[1].Vram.Text);
+                if (sheet.Capri[2].Name.Text != "HD voice" || sheet.Capri[2].Vram.Text != "1.1 GB") throw new Exception("The Resources panel's third Capri row reads " + sheet.Capri[2].Name.Text + " " + sheet.Capri[2].Vram.Text);
+                if (sheet.Others[0].Name.Text != "FortniteClient-Win64-Shipping" || sheet.Others[0].Cpu.Text != "22%" || sheet.Others[0].Ram.Text != "5.0 GB" || sheet.Others[0].Gpu.Text != "58%" || sheet.Others[0].Vram.Text != "2.8 GB") throw new Exception("The Resources panel's busiest other program reads " + sheet.Others[0].Name.Text + " " + sheet.Others[0].Cpu.Text + " " + sheet.Others[0].Ram.Text + " " + sheet.Others[0].Gpu.Text + " " + sheet.Others[0].Vram.Text);
+                if (sheet.Others[1].Name.Text != "chrome ×31" || sheet.Others[1].Ram.Text != "2.2 GB") throw new Exception("The Resources panel's grouped chrome row reads " + sheet.Others[1].Name.Text + " " + sheet.Others[1].Ram.Text);
+                if (sheet.Others[2].Vram.Text != "0 MB" || sheet.Others[3].Vram.Text != "90 MB" || sheet.Others[4].Cpu.Text != "<1%" || sheet.Others[5].Name.Text != "explorer") throw new Exception("The Resources panel's other program rows read " + sheet.Others[2].Vram.Text + " " + sheet.Others[3].Vram.Text + " " + sheet.Others[4].Cpu.Text + " " + sheet.Others[5].Name.Text);
+                if (sheet.Others.Length != 6) throw new Exception("The Resources panel shows " + sheet.Others.Length + " other programs.");
+                string wrong = sheet.Shows(made);
+                if (wrong != null) throw new Exception("The Resources panel doesn't show its view: " + wrong);
+                string crowded = sheet.Crowded();
+                if (crowded != null) throw new Exception("The Resources panel is crowded: " + crowded);
+
+                ResourceView real = Resources.Sample();
+                if (OperatingSystem.IsMacOS())
+                {
+                    if (real.Cpu >= 0 || real.RamUsed >= 0 || real.Gpu >= 0 || real.Capri.Count != 0 || real.Others.Count != 0 || real.RamTotal <= 0)
+                        throw new Exception("The Mac Resources view invented a value: CPU " + real.Cpu + ", RAM " + real.RamUsed + " of " + real.RamTotal + ", GPU " + real.Gpu + ", " + real.Capri.Count + " of hers, " + real.Others.Count + " others");
+                    sheet.Fill(real);
+                    if (said("CPU amount") != "-" || said("RAM amount") != "-" || said("GPU amount") != "-") throw new Exception("The Mac Resources panel shows " + said("CPU amount") + " / " + said("RAM amount") + " / " + said("GPU amount"));
+                    if (said("Summary") != "" || sheet.Rows["Legend"].IsVisible) throw new Exception("The Mac Resources panel shows a summary or legend it can't read.");
+                    if (!said("Limits note").StartsWith("macOS doesn't share ", StringComparison.Ordinal)) throw new Exception("The Mac Resources panel's limits note says " + said("Limits note"));
+                }
+                else
+                {
+                    ResourceSampler sampler = new ResourceSampler();
+                    sampler.Read(true);
+                    Thread.Sleep(250);
+                    real = sampler.Read(true);
+                    if (real.RamTotal <= 0 || real.RamUsed <= 0 || real.RamUsed > real.RamTotal || real.Cpu < 0 || real.Cpu > 100 || real.Capri.Count == 0 || real.Capri[0].Name != "Capri" || real.CapriTotal.Count < 1 || real.Others.Count == 0)
+                        throw new Exception("The Resources view can't read this PC: CPU " + real.Cpu + ", RAM " + real.RamUsed + " of " + real.RamTotal + ", " + real.Capri.Count + " of hers (" + (real.Capri.Count == 0 ? "none" : real.Capri[0].Name) + " of " + real.CapriTotal.Count + "), " + real.Others.Count + " others");
+                    sheet.Fill(real);
+                    if (said("CPU amount") != ResourceView.Percent(real.Cpu) || said("CPU amount") == "-") throw new Exception("The Resources panel shows live CPU as " + said("CPU amount"));
+                    if (said("RAM amount") != ResourceView.Of(real.RamUsed, real.RamTotal) || said("Summary").Length == 0 || !sheet.Rows["Legend"].IsVisible) throw new Exception("The Resources panel's live RAM, summary or legend is missing: " + said("RAM amount") + " / " + said("Summary"));
+                }
+
+                frame.ShowSettings(false);
+                NeonCaption note = (NeonCaption)typeof(Mainframe).GetField("updateNote", fields).GetValue(frame);
+                NeonButton resources = frame.Button("Resources");
+                NeonButton spend = frame.Button("Spend");
+                if (resources == null || !resources.IsVisible) throw new Exception("The Mainframe's main page has no Resources key.");
+                if (Avalonia.Automation.AutomationProperties.GetName(resources) != "Resources: what's using your CPU, RAM and GPU, Capri's parts apart from other programs") throw new Exception("The Resources key's accessible name says " + Avalonia.Automation.AutomationProperties.GetName(resources));
+                if (!resources.Chevron) throw new Exception("The Resources key lost its chevron.");
+                if (Math.Abs(Canvas.GetTop(resources) - Canvas.GetTop(note) - 30) > 0.5) throw new Exception("The Resources key isn't 30 below her update note: " + Canvas.GetTop(resources) + " / " + Canvas.GetTop(note));
+                if (spend == null || Math.Abs(Canvas.GetTop(spend) - Canvas.GetTop(note) - 60) > 0.5) throw new Exception("The Spend key isn't 60 below her update note, under Resources: " + (spend == null ? "missing" : Canvas.GetTop(spend).ToString()));
+                Resources.Source = () => new ResourceView { Cpu = 12.4, RamUsed = 4L << 30, RamTotal = 16L << 30 };
+                frame.Sync();
+                if (frame.ResourcesLine != "CPU 12% · RAM 4.0/16 GB") throw new Exception("The Mainframe's Resources line says " + frame.ResourcesLine);
+                NeonCaption resourcesLine = (NeonCaption)typeof(Mainframe).GetField("resourcesLine", fields).GetValue(frame);
+                if (Avalonia.Automation.AutomationProperties.GetName(resourcesLine) != "CPU and RAM in use") throw new Exception("The Mainframe's Resources line is named " + (Avalonia.Automation.AutomationProperties.GetName(resourcesLine) ?? "nothing"));
+                frame.Press("Resources");
+                var sheets = (List<Window>)typeof(Mainframe).GetField("sheets", fields).GetValue(frame);
+                ResourcesSheet opened = null;
+                foreach (Window window in sheets) if (window is ResourcesSheet) opened = (ResourcesSheet)window;
+                if (opened == null) throw new Exception("The Resources key didn't open its panel.");
+                if (opened.Title != "Capri resources") throw new Exception("The Resources panel's title says " + opened.Title);
+                opened.Close();
+                string help = SelfKnow.Matching("what's using my CPU?") ?? "";
+                if (!help.StartsWith("Resources: ", StringComparison.Ordinal) || !help.Contains(OperatingSystem.IsMacOS() ? "macOS doesn't share CPU, memory or graphics card use with apps yet" : "OTHER PROGRAMS lists"))
+                    throw new Exception("Her Resources help says " + help);
+                checks.Add("PASS resources panel: CPU, RAM and GPU with Capri's share, her own parts and the busiest other programs from seeded values, a Mac's honest - rows and limits note, the CPU/RAM line under her update note named CPU and RAM in use, and the Resources and Spend keys 30 and 60 below it");
+            }
+            finally
+            {
+                Resources.Source = readWas;
+                if (sheet != null) sheet.Close();
+                frame.ShowSettings(pagedWas);
+                frame.Sync();
+            }
         }
 
         private void PlainChecks(Mainframe frame, System.Reflection.BindingFlags fields)
@@ -4560,13 +5491,13 @@ namespace CapriDesktop
             throw new Exception("No mod color entry: " + name);
         }
 
-        private static string ModSkin(string into, string id, string picture, int width, int height)
+        private static string ModSkin(string into, string id, string picture, int width, int height, string frames = null)
         {
             string file = Path.Combine(into, id + Mods.SkinExtension);
             if (File.Exists(file)) File.Delete(file);
             using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.Open(file, System.IO.Compression.ZipArchiveMode.Create))
             {
-                ModEntry(zip, "skin.json", Encoding.UTF8.GetBytes("{\"format\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\"}"));
+                ModEntry(zip, "skin.json", Encoding.UTF8.GetBytes("{\"format\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\"" + (frames == null ? "" : ",\"frames\":" + frames) + "}"));
                 using (SkiaSharp.SKBitmap art = new SkiaSharp.SKBitmap(width, height))
                 {
                     art.Erase(new SkiaSharp.SKColor(255, 0, 70));
@@ -4718,6 +5649,69 @@ namespace CapriDesktop
             public void Move(int x, int y, CancellationToken token) { throw new Exception("A skill read moved the pointer."); }
         }
 
+        private void ModDropChecks(Mainframe frame, string input)
+        {
+            Mods mods = pet.ModList;
+            Func<string, string> think = pet.Think;
+            Func<ModFile, string, bool> ask = frame.ModAsk;
+            var provider = pet.Brain.Provider;
+            string model = pet.Brain.Model, permissions = Security.Saved;
+            bool wake = Security.On(Security.Wake);
+            string names = ModSample(input, "drop-names", "\"wake_names\":[\"Dropsy\"]"), tools = Path.Combine(input, "drop-tools" + Mods.PluginExtension), notes = Path.Combine(input, "drop-notes.txt");
+            File.WriteAllText(notes, "MOD-DROP-NOTES");
+            if (File.Exists(tools)) File.Delete(tools);
+            FileParts(tools, new Dictionary<string, string> { { ".claude-plugin/plugin.json", "{\"name\":\"drop-tools\",\"displayName\":\"Drop Tools\",\"version\":\"1.0.0\",\"mcpServers\":{\"none\":{\"type\":\"capri\",\"builtin\":\"smoke-none\"}}}" } });
+            List<string> boxes = new List<string>();
+            try
+            {
+                pet.Think = null; pet.Brain.Model = null; pet.Brain.Provider = new FileToolBrain();
+                Security.Load("1111111111");
+                frame.ModAsk = (mod, hash) => { boxes.Add(mod.Id); return false; };
+                Func<string[], string> drop = files =>
+                {
+                    string plain = null;
+                    pet.Talk.Dismiss();
+                    MacFiles.Drop(files, words => plain = words, pet.HandMods);
+                    if (plain == null) RemoteBridgeWait(() => !pet.Talk.Thinks && pet.Talk.Reply != null, "a dropped mod file");
+                    return plain;
+                };
+                Func<string, string> answer = words =>
+                {
+                    pet.Talk.Dismiss(); pet.Hear(words);
+                    RemoteBridgeWait(() => !pet.Talk.Thinks && pet.Talk.Reply != null, "an answer about a dropped mod file");
+                    return pet.Talk.Reply;
+                };
+                const string offer = "Import drop-names.capri-mod into your mods? Say yes and I will.";
+                if (drop(new[] { names }) != null || pet.Talk.Reply != offer || Security.Holding != "import_mod" || mods.All.Exists(mod => mod.File.Id == "drop-names")) throw new Exception("A dropped mod file wasn't offered for import in her bubble: " + pet.Talk.Reply);
+                List<ChatMessage> told = pet.Brain.History;
+                if (told.Count < 2 || told[told.Count - 2].Content != Mods.Dropped || told[told.Count - 1].Content != offer) throw new Exception("Her ask about a dropped mod file didn't join her chat.");
+                string yes = answer("yes");
+                Mod got = mods.All.Find(mod => mod.File.Id == "drop-names");
+                if (yes != "drop-names is on." || got == null || !got.On || !Hands.HeardName("Dropsy") || Security.Holding != null || !frame.ModsShown || boxes.Count != 0) throw new Exception("Their yes didn't import a dropped mod file the way Mods > Import mod does: " + yes);
+                frame.RemoveMod(0);
+                if (mods.All.Count != 0 || Hands.HeardName("Dropsy")) throw new Exception("A dropped mod file didn't remove like an imported one.");
+                if (drop(new[] { tools }) != null || pet.Talk.Reply != "Import drop-tools.capri-plugin into your mods? Say yes and I will.") throw new Exception("A dropped plug-in wasn't offered for import: " + pet.Talk.Reply);
+                string refused = answer("yes");
+                if (boxes.Count != 1 || boxes[0] != "drop-tools" || refused != "Not imported. Nothing ran." || mods.All.Exists(mod => mod.File.Id == "drop-tools")) throw new Exception("A dropped plug-in skipped its own box: " + refused);
+                if (drop(new[] { tools }) != null || answer("no") != Security.Left || Security.Holding != null || boxes.Count != 1 || mods.All.Exists(mod => mod.File.Id == "drop-tools")) throw new Exception("A no to a dropped plug-in still imported or asked: " + pet.Talk.Reply);
+                string plainDrop = drop(new[] { names, notes });
+                if (plainDrop != Files.Dropped || Security.Holding != null || !MacFiles.Attachments.Waiting) throw new Exception("A mod dropped with another file didn't go the usual file way.");
+                if (Hands.Valid("import_mod", new ToolArguments { Path = notes }) || !Hands.Valid("import_mod", new ToolArguments { Path = tools }) || !Security.IsHold(Security.Gate("import_mod", new ToolArguments { Path = names })) || !Hands.KitFor().Tools.Contains("\"import_mod\""))
+                    throw new Exception("Her import_mod tool took a plain file, skipped asking first or isn't in her Mac and Linux tools.");
+                checks.Add("PASS a mod or plug-in file dropped on her is offered for import in her bubble, even on Blackwall and without a brain; their yes runs Mods > Import mod with its own box, their no leaves it alone, and a mod dropped with other files goes the usual file way");
+            }
+            finally
+            {
+                Security.Drop();
+                Mod left = mods.All.Find(mod => mod.File.Id == "drop-names");
+                if (left != null) mods.Remove(left);
+                MacFiles.Attachments.Clear();
+                pet.Talk.Dismiss(); pet.Think = think; pet.Brain.Model = model; pet.Brain.Provider = provider;
+                frame.ModAsk = ask;
+                Security.Load(permissions, wake);
+            }
+        }
+
         private void ModsChecks(Mainframe frame)
         {
             Mods mods = pet.ModList;
@@ -4753,6 +5747,7 @@ namespace CapriDesktop
                 frame.RemoveMod(0);
                 if (mods.All.Count != 0 || File.Exists(Path.Combine(mods.Folder, "smoke-names" + Mods.Extension)) || Hands.HeardName("Vee")) throw new Exception("Removing a settings mod left it applied.");
                 checks.Add("PASS mods settings: import, on, off, reload and remove share Windows' names, spellings, sounds-like and hearing-log behavior");
+                ModDropChecks(frame, input);
 
                 Clip idle = pet.Clips[0], walk = pet.Clips[10];
                 SkiaSharp.SKColor original = ModPixel(idle.Strip, 36, 74), accent = ModPixel(idle.Strip, 52, 218);
@@ -4817,6 +5812,72 @@ namespace CapriDesktop
                 if (ModPixel(idle.Strip, 0, 0).Blue < 200) throw new Exception("Colors did not apply to a skin.");
                 foreach (Mod left in mods.All.ToArray()) mods.Remove(left);
                 if (Pet.SkinFolder != null || ModPixel(idle.Strip, 36, 74) != original || Directory.Exists(Path.Combine(mods.Folder, "smoke-skin-skin"))) throw new Exception("Removing skins left her art changed.");
+                if (!frame.ImportMod(ModSkin(input, "smoke-half", "idle.png", size.Width / 2, size.Height, "[{\"strip\":\"idle\",\"fps\":12}]")) || idle.Count != 30 || idle.Fps != 12 || !idle.Reframed || idle.OwnCount != 60) throw new Exception("A skin with half her frames didn't re-frame her idle: " + idle.Count + " at " + idle.Fps + ".");
+                foreach (Mod left in mods.All.ToArray()) mods.Remove(left);
+                if (idle.Count != 60 || idle.Fps != 24 || idle.Reframed) throw new Exception("Removing a re-framed skin left her idle at " + idle.Count + " frames, " + idle.Fps + " fps.");
+                checks.Add("PASS mods frames: a skin strip with half her frames and a speed of its own re-frames her idle to 30 at 12 fps, and removing it brings back 60 at 24");
+                AnimationDraft draft = new AnimationDraft(mods, pet.Clips);
+                try
+                {
+                    AnimationDraft.Strip drawn = draft.Strips.Find(strip => strip.Title == "idle" && !strip.Left), shut = draft.Strips.Find(strip => strip.Title == "mouth");
+                    if (drawn == null || shut == null || !shut.Fixed || drawn.Fixed || !draft.Strips.Exists(strip => strip.Title == "perch" && strip.Left) || draft.Strips.Exists(strip => strip.Title == "walk" && strip.Left))
+                        throw new Exception("Her animation editor didn't list her strips and their facing-left sets.");
+                    draft.Load(drawn);
+                    if (drawn.Count != 60 || drawn.Frames[0].Width != drawn.Wide || drawn.Frames[0].Height != drawn.High || drawn.From != "her own art") throw new Exception("Her idle didn't load into her animation editor as her own 60 frames.");
+                    if (draft.Fits(drawn, Mods.MostFrames + 1) == null || draft.Fits(shut, shut.OwnCount + 1) == null || draft.Fits(drawn, 0) == null || draft.Fits(drawn, 61) != null) throw new Exception("Her animation editor let a strip take a frame count it can't.");
+                    drawn.Frames.Add(AnimationDraft.Copy(drawn.Frames[0]));
+                    drawn.Changed = true;
+                    foreach (AnimationDraft.Strip strip in draft.Strips) if (strip.Title == "idle") { strip.Fps = 30; strip.Retimed = true; }
+                    ModFrames[] rates;
+                    Dictionary<string, byte[]> packed = draft.Pack(out rates);
+                    if (packed.Count != 1 || !packed.ContainsKey("idle.png") || rates == null || rates.Length != 1 || rates[0].Strip != "idle" || rates[0].Fps != 30) throw new Exception("Her animation editor packed more or less than what changed.");
+                    string made = Path.Combine(input, "animations-test" + Mods.SkinExtension);
+                    Mods.PackSkin(made, new ModFile { Id = Mods.IdFor("Animations Test!"), Name = "Animations Test", Frames = rates }, packed);
+                    Mod worn = mods.WearOutfit(made);
+                    try { if (worn == null || worn.File.Id != "animations-test" || mods.Outfit != worn || idle.Count != 61 || idle.Fps != 30) throw new Exception("Wearing a skin from her animation editor didn't give her its 61 frames at 30 fps: " + idle.Count + " at " + idle.Fps); }
+                    finally { if (worn != null) mods.Remove(worn); }
+                    if (idle.Count != 60 || idle.Fps != 24) throw new Exception("Removing a skin from her animation editor didn't bring her own idle back.");
+                }
+                finally { draft.Dispose(); }
+                checks.Add("PASS animations: her editor lists her strips, fits, loads her own frames, keeps her mouth shapes fixed, and a frame and speed changed there are worn as a skin and taken off again");
+                AnimationDraft editing = new AnimationDraft(mods, pet.Clips);
+                try
+                {
+                    AnimationSheet editor = new AnimationSheet(pet, frame, editing);
+                    try
+                    {
+                        List<string> opened = new List<string>();
+                        editor.Opener = delegate(string file) { opened.Add(file); return true; };
+                        AnimationDraft.Strip standing = editing.Strips.Find(strip => strip.Title == "idle" && !strip.Left);
+                        Action<string, int, SkiaSharp.SKColor> draw = delegate(string file, int cells, SkiaSharp.SKColor paint)
+                        {
+                            using (SkiaSharp.SKBitmap made = new SkiaSharp.SKBitmap(standing.Wide * cells, standing.High))
+                            {
+                                made.Erase(paint);
+                                File.WriteAllBytes(file, AnimationDraft.Png(made));
+                            }
+                            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+                        };
+                        string one = editor.EditFile(false, true);
+                        if (one == null || opened.Count != 1 || opened[0] != one || !File.Exists(one)) throw new Exception("Edit frame in didn't write the frame and ask which app opens it.");
+                        draw(one, 1, new SkiaSharp.SKColor(255, 0, 0));
+                        editor.TakeNow();
+                        if (standing.Count != 60 || !standing.Changed || standing.Frames[0].GetPixel(10, 10) != new SkiaSharp.SKColor(255, 0, 0)) throw new Exception("A frame saved in another app didn't come back into her editor.");
+                        string whole = editor.EditFile(true, true);
+                        draw(whole, 30, new SkiaSharp.SKColor(0, 0, 255));
+                        editor.TakeNow();
+                        if (standing.Count != 30 || standing.Frames[29].GetPixel(10, 10) != new SkiaSharp.SKColor(0, 0, 255)) throw new Exception("A strip saved in another app didn't come back with its 30 frames.");
+                        File.WriteAllText(whole, "not a picture yet");
+                        File.SetLastWriteTimeUtc(whole, DateTime.UtcNow.AddSeconds(10));
+                        editor.TakeNow();
+                        if (standing.Count != 30) throw new Exception("A half-saved strip from another app replaced her frames.");
+                        editor.Close();
+                        if (File.Exists(one) || File.Exists(whole)) throw new Exception("Closing her editor left its files for other apps behind.");
+                    }
+                    finally { }
+                }
+                finally { editing.Dispose(); }
+                checks.Add("PASS animations edit in: Edit frame in and Edit strip in write a PNG, ask which app opens it, take each save back, and leave a half-saved file alone");
                 string[] badSkins = { ModSkin(input, "smoke-size", "idle.png", 10, 10), ModSkin(input, "smoke-path", "../idle.png", size.Width, size.Height), ModSkin(input, "smoke-unknown", "other.png", size.Width, size.Height) };
                 foreach (string bad in badSkins)
                 {
@@ -4833,9 +5894,11 @@ namespace CapriDesktop
                 foreach (Mod left in mods.All.ToArray()) mods.Remove(left);
                 if (idle.Old || idle.Count != 60 || idle.Fps != 24 || idle.Wide != 116) throw new Exception("Taking an old skin off didn't bring her new stand back.");
                 checks.Add("PASS mods old skins: a 3840 x 384 idle.png keeps its 16 cells at 8 fps through a reload, and off brings her new stand back");
+                pet.CheckMoves(checks, input);
                 LegacyChecks(frame, idle, blue, input);
 
                 CodeModChecks(frame, mods, input);
+                mods.CheckTools(checks, input);
 
                 string skill = Path.Combine(input, "smoke-skill" + Mods.SkillExtension);
                 File.WriteAllText(skill, "---\ncapri-skill: 1\nid: smoke-skill\nname: Smoke skill\ngames: Minecraft\n---\nOnly dig straight down with a ladder.\n");
@@ -4908,6 +5971,7 @@ namespace CapriDesktop
                 checks.Add("PASS mods skills: a .capri-skill imports, reaches her jobs only while its game is open, and removing it takes it out");
 
                 ModDirectoryChecks(frame, sheet, input, blue, skin);
+                ModDirectoryPluginChecks(frame, sheet);
             }
             finally
             {
@@ -4925,8 +5989,8 @@ namespace CapriDesktop
             string text = Encoding.UTF8.GetString(json);
             byte[] rawTree = Encoding.UTF8.GetBytes(text.Substring(0, text.LastIndexOf('}')) + ",\"commit\":\"" + commit + "\"}");
             List<ModListing> listed = ModDirectory.Parse(json);
-            bool rawDown = false, rawBroken = false, apiDown = false;
-            int apiGets = 0, blobGets = 0;
+            bool rawDown = false, rawBroken = false, apiDown = false, mirrorDown = true;
+            int apiGets = 0, blobGets = 0, mirrorGets = 0;
             List<string> pinnedGets = new List<string>();
             ModDirectory.KeptFolder = kept;
             ModDirectory.Get = delegate(string url, long most)
@@ -4942,9 +6006,19 @@ namespace CapriDesktop
                     if (apiDown) throw new WebException("stand-in", WebExceptionStatus.NameResolutionFailure);
                     return json;
                 }
+                if (url.StartsWith(ModDirectory.MirrorRoot, StringComparison.Ordinal))
+                {
+                    Interlocked.Increment(ref mirrorGets);
+                    if (mirrorDown) throw new WebException("stand-in", WebExceptionStatus.NameResolutionFailure);
+                    if (url == ModDirectory.TreeMirror) return rawTree;
+                    ModListing copy = listed.Find(each => ModDirectory.MirrorRoot + commit + "/mods/" + each.Folder + "/" + each.FileName == url);
+                    if (copy == null) throw new WebException("stand-in", WebExceptionStatus.NameResolutionFailure);
+                    return blobs[copy.Sha];
+                }
                 if (url.Contains("/blobs/")) Interlocked.Increment(ref blobGets);
                 if (url.StartsWith(pinned, StringComparison.Ordinal) && !url.EndsWith("/preview.png", StringComparison.Ordinal))
                 {
+                    if (rawDown) throw new WebException("stand-in", WebExceptionStatus.ConnectFailure);
                     lock (pinnedGets) pinnedGets.Add(url);
                     ModListing match = listed.Find(each => pinned + each.Folder + "/" + each.FileName == url);
                     if (match == null) throw new Exception("Unexpected pinned mods request: " + url);
@@ -4961,9 +6035,14 @@ namespace CapriDesktop
                 int blobsBefore = blobGets;
                 string file = ModDirectory.Download(fresh[0], under);
                 bool exact = ModDirectory.BlobSha(File.ReadAllBytes(file)) == fresh[0].Sha;
+                string fetchedHash = Mods.HashOf(File.ReadAllBytes(file));
+                ModFile fetchedCode = new ModFile { Id = "fetched", Name = "Fetched" }, fetchedPlugin = new ModFile { Id = "fetched", Name = "Fetched", Plugin = true };
+                if (!Mods.Consent(fetchedCode, fetchedHash).Contains(Mods.Reviewed) || !Mods.Consent(fetchedPlugin, fetchedHash).Contains(Mods.Reviewed) || Mods.Consent(fetchedCode, fetchedHash).Contains("Only run it if")
+                    || Mods.Consent(fetchedCode, new string('0', 64)).Contains(Mods.Reviewed) || !Mods.Consent(fetchedCode, new string('0', 64)).Contains("Only run it if") || Mods.Consent(fetchedPlugin, new string('0', 64)).Contains(Mods.Reviewed))
+                    throw new Exception("Her approve box didn't say a directory download was reviewed, or said it of a file from elsewhere.");
                 ModDirectory.Clean(file);
                 if (!exact || pinnedGets.Count != 1 || pinnedGets[0] != pinned + fresh[0].Folder + "/" + fresh[0].FileName || blobGets != blobsBefore) throw new Exception("A mod from tree.json wasn't downloaded from its pinned commit: " + string.Join(" | ", pinnedGets));
-                checks.Add("PASS mods directory: tree.json from raw.githubusercontent.com lists the mods without the API, and a download comes from the commit it names and matches its fingerprint");
+                checks.Add("PASS mods directory: tree.json from raw.githubusercontent.com lists the mods without the API, and a download comes from the commit it names and matches its fingerprint, and only that exact file's approve box says the Capri team reviewed it");
                 rawBroken = true;
                 List<ModListing> fallback = ModDirectory.Browse(out trouble);
                 rawBroken = false;
@@ -4971,6 +6050,16 @@ namespace CapriDesktop
                 List<ModListing> unreachable = ModDirectory.Browse(out trouble);
                 if (trouble != null || apiGets != 2 || fallback.Count != listed.Count || unreachable.Count != listed.Count || fallback[0].Commit != null || unreachable[0].Commit != null) throw new Exception("A broken or missing tree.json didn't fall back to the API: " + apiGets);
                 checks.Add("PASS mods directory: a broken or missing tree.json falls back to GitHub's API");
+                mirrorDown = false;
+                int apiBefore = apiGets, blobsBeforeMirror = blobGets;
+                List<ModListing> mirrored = ModDirectory.Browse(out trouble);
+                string copied = ModDirectory.Download(mirrored[0], under);
+                bool copiedExact = ModDirectory.BlobSha(File.ReadAllBytes(copied)) == mirrored[0].Sha;
+                ModDirectory.Clean(copied);
+                mirrorDown = true;
+                ModDirectory.RawBack();
+                if (trouble != null || apiGets != apiBefore || blobGets != blobsBeforeMirror || mirrored.Count != listed.Count || mirrored[0].Commit != commit || !copiedExact || mirrorGets < 2) throw new Exception("With GitHub's raw host unreachable, the directory didn't come from her worker's copy: " + trouble + " / " + apiGets + " / " + mirrorGets);
+                checks.Add("PASS mods directory: where raw.githubusercontent.com can't be reached, the list and downloads come from her worker's copy at the listed commit, without GitHub's API");
                 rawDown = false;
                 ModDirectory.Browse();
                 rawDown = apiDown = true;
@@ -5005,6 +6094,52 @@ namespace CapriDesktop
                 catch (IOException) { }
                 sheet.LoadMods(); MainframeWait(delegate { return !sheet.Working; }, "the directory after the fallback checks");
             }
+        }
+
+        private void ModDirectoryPluginChecks(Mainframe frame, ModsWindow sheet)
+        {
+            Func<string, long, byte[]> get = ModDirectory.Get;
+            Func<string, string, byte[]> post = ModDirectory.Post;
+            Func<ModFile, string, bool> ask = frame.ModAsk;
+            byte[] plugin;
+            using (MemoryStream held = new MemoryStream())
+            {
+                using (System.IO.Compression.ZipArchive zip = new System.IO.Compression.ZipArchive(held, System.IO.Compression.ZipArchiveMode.Create, true))
+                    ModEntry(zip, ".claude-plugin/plugin.json", Encoding.UTF8.GetBytes("{\"name\":\"far-tools\",\"displayName\":\"Far Tools\",\"version\":\"1.2.0\",\"capri\":{\"permissions\":[\"accounts\"]},\"mcpServers\":{\"inside\":{\"type\":\"capri\",\"builtin\":\"smoke-directory\"}}}"));
+                plugin = held.ToArray();
+            }
+            string sha = ModDirectory.BlobSha(plugin);
+            byte[] tree = Encoding.UTF8.GetBytes("{\"tree\":[{\"path\":\"mods/far-tools/far-tools.capri-plugin\",\"type\":\"blob\",\"sha\":\"" + sha + "\",\"size\":" + plugin.Length + "},{\"path\":\"mods/far-tools/far-tools.capri-tool\",\"type\":\"blob\",\"sha\":\"" + sha + "\",\"size\":10}]}");
+            byte[] index = Encoding.UTF8.GetBytes("{\"format\":1,\"mods\":[{\"folder\":\"far-tools\",\"file\":\"far-tools.capri-plugin\",\"name\":\"Far Tools\",\"author\":\"Vocyn\",\"about\":\"Gives her a tool from a server she runs inside herself.\",\"kind\":\"plugin\"}]}");
+            int counted = 0;
+            string consent = null;
+            ModDirectory.Get = delegate(string url, long most)
+            {
+                if (url.Contains("/trees/") || url == ModDirectory.TreePage) return tree;
+                if (url == ModDirectory.IndexPage) return index;
+                if (url.EndsWith("/far-tools.capri-plugin", StringComparison.Ordinal) || url.EndsWith(sha, StringComparison.Ordinal)) return plugin;
+                throw new System.Net.WebException("stand-in");
+            };
+            ModDirectory.Post = delegate(string url, string body) { Interlocked.Increment(ref counted); return Encoding.UTF8.GetBytes("{}"); };
+            try
+            {
+                List<ModListing> found = ModDirectory.Browse();
+                if (found.Count != 1 || found[0].Kind != "PLUG-IN." || found[0].KindIndex != 5 || found[0].Title != "Far Tools" || ModDirectory.Kinds.Length != 6 || ModDirectory.Kinds[5] != "Plug-ins" || ModDirectory.Filter(found, "", 5).Count != 1 || ModDirectory.Filter(found, "", 1).Count != 0)
+                    throw new Exception("The Mac and Linux mods directory didn't list a plug-in under Plug-ins.");
+                sheet.LoadMods(); MainframeWait(delegate { return !sheet.Working; }, "a directory with a plug-in");
+                sheet.Search(""); sheet.PickKind(5);
+                if (sheet.TitleOf(0) != "Far Tools" || sheet.MetaOf(0) != "PLUG-IN." || !sheet.CanDownload(0)) throw new Exception("The Plug-ins filter didn't show the plug-in card on Mac and Linux: " + sheet.MetaOf(0));
+                string wrong = sheet.Crowded();
+                if (wrong != null) throw new Exception("The Mac and Linux mods window with six filters doesn't fit: " + wrong);
+                sheet.SavePicture(Path.Combine(folder, "mainframe-mods-plugins.png"));
+                frame.ModAsk = delegate(ModFile mod, string hash) { consent = Mods.Consent(mod, hash); return false; };
+                sheet.Install(0); MainframeWait(delegate { return !sheet.Working; }, "a declined directory plug-in");
+                if (consent == null || !consent.Contains(Mods.Reviewed) || !consent.EndsWith("Turn this plug-in on?", StringComparison.Ordinal) || pet.ModList.All.Exists(m => m.File.Id == "far-tools") || counted != 0 || frame.ModStatusText != "Not imported. Nothing ran.")
+                    throw new Exception("A plug-in from the Mac and Linux directory didn't ask with the directory's line, or a no left something: " + frame.ModStatusText);
+                sheet.PickKind(0);
+                checks.Add("PASS mods directory on Mac and Linux: a plug-in shows under Plug-ins as PLUG-IN., six filters fit, and installing one asks Turn this plug-in on? with the line saying the Capri team reviewed that exact file; a no leaves nothing and isn't counted (mainframe-mods-plugins.png)");
+            }
+            finally { frame.ModAsk = ask; ModDirectory.Get = get; ModDirectory.Post = post; }
         }
 
         private void ModDirectoryChecks(Mainframe frame, ModsWindow sheet, string input, string blue, string skin)
@@ -5142,13 +6277,12 @@ namespace CapriDesktop
                 if (!pet.ModList.All.Exists(m => m.Skin && m.On)) throw new Exception("A directory skin did not install.");
                 frame.ImportMod(names);
                 frame.ImportMod(ModSample(input, "smoke-extra-a", "\"wake_names\":[\"Ari\"]"));
-                frame.ImportMod(ModSample(input, "smoke-extra-b", "\"wake_names\":[\"Bea\"]"));
                 frame.NextInstalledPage();
                 if (frame.InstalledPageText != "Page 2 of 2") throw new Exception("Installed mods did not reach their second page.");
                 frame.SwitchMod(0);
                 if (pet.ModList.All.Find(m => m.File.Id == "smoke-skin").On) throw new Exception("The second installed page switched the wrong mod.");
                 frame.RemoveMod(0);
-                if (pet.ModList.All.Count != 4 || frame.InstalledPageText != null) throw new Exception("Removing the last installed page did not bring the list back to one page.");
+                if (pet.ModList.All.Count != 3 || frame.InstalledPageText != null) throw new Exception("Removing the last installed page did not bring the list back to one page.");
                 foreach (Mod extra in pet.ModList.All.ToArray()) if (extra.File.Id.StartsWith("smoke-extra-", StringComparison.Ordinal)) pet.ModList.Remove(extra);
                 string older = Path.Combine(input, "older"); Directory.CreateDirectory(older);
                 if (!frame.ImportMod(ModSample(older, "smoke-directory-names", "\"version\":\"0.1\",\"wake_names\":[\"Vee\"]"))) throw new Exception("An older copy of a directory mod didn't import: " + frame.ModStatusText);
@@ -5189,10 +6323,16 @@ namespace CapriDesktop
                     pet.SetMainframeSize(scale); sheet.Sync(); sheet.UpdateLayout();
                     string wrong = sheet.Crowded();
                     if (sheet.TitleOf(1) == null || sheet.TitleOf(1).Length != 120 || sheet.AuthorOf(1) == null || sheet.AuthorOf(1).Length != 83 || sheet.AboutOf(1) == null || sheet.AboutOf(1).Length != 600) throw new Exception("A full page lost its capped metadata.");
-                    if (wrong != null || Math.Abs(sheet.Zoom - scale / 100.0) > 0.001) throw new Exception("Mods layout at " + scale + "%: " + wrong);
+                    if (wrong != null || Math.Abs(sheet.Zoom - sheet.FittedZoom(scale / 100.0)) > 0.001) throw new Exception("Mods layout at " + scale + "%: " + (wrong ?? "zoom " + sheet.Zoom));
                     sheet.SavePicture(Path.Combine(folder, "mainframe-mods-" + scale + ".png"));
                 }
                 ModsPageChecks(frame);
+                PlugSectionChecks(frame);
+                double small = MainframeWindow.FittedZoom(1, ModsWindow.Wide, ModsWindow.Tall, new PixelRect(0, 36, 1280, 684), 1);
+                double roomy = MainframeWindow.FittedZoom(1.5, ModsWindow.Wide, ModsWindow.Tall, new PixelRect(0, 0, 3840, 2160), 1);
+                double tiny = MainframeWindow.FittedZoom(1, ModsWindow.Wide, ModsWindow.Tall, new PixelRect(0, 0, 800, 480), 1);
+                if (small >= 1 || ModsWindow.Tall * small > 684 - 48 + 0.5 || roomy != 1.5 || tiny != 0.75) throw new Exception("The Mods directory doesn't shrink to fit a small screen: " + small + ", " + roomy + ", " + tiny);
+                checks.Add("PASS Mods directory fits a 720p screen by shrinking, down to 75%, so Close, Back, Next and her messages stay on screen");
                 indexJson = goodIndex; json = fewJson;
                 sheet.LoadMods(); MainframeWait(delegate { return !sheet.Working; }, "the named directory after layout checks");
                 pet.SetMainframeSize(100); sheet.Sync(); sheet.SavePicture(Path.Combine(folder, "mainframe-mods.png"));
@@ -5232,8 +6372,8 @@ namespace CapriDesktop
                 Rect card = sheet.CardBox(i), want = new Rect(28 + 233 * (i % 3), 140 + 284 * (i / 3), 222, 272);
                 if (sheet.TitleOf(i) == null || !sheet.HasPreview(i) || card != want) wrong = "card " + i + " is at " + card;
             }
-            string[] names = { "Search the mods directory", "Show all in the mods directory", "Show skills in the mods directory", "Sort the mods directory by a to z", "Sort the mods directory by top rated", "Refresh", "Close", "Back", "Next" };
-            Rect[] boxes = { new Rect(28, 74, 270, 26), new Rect(306, 76, 76, 22), new Rect(634, 76, 76, 22), new Rect(476, 106, 76, 22), new Rect(640, 106, 76, 22), new Rect(604, 20, 80, 22), new Rect(690, 20, 26, 22), new Rect(28, 710, 60, 22), new Rect(656, 710, 60, 22) };
+            string[] names = { "Search the mods directory", "Show all in the mods directory", "Show skills in the mods directory", "Show plug-ins in the mods directory", "Sort the mods directory by a to z", "Sort the mods directory by top rated", "Refresh", "Close", "Back", "Next" };
+            Rect[] boxes = { new Rect(28, 74, 270, 26), new Rect(306, 76, 64, 22), new Rect(578, 76, 64, 22), new Rect(646, 76, 64, 22), new Rect(476, 106, 76, 22), new Rect(640, 106, 76, 22), new Rect(604, 20, 80, 22), new Rect(690, 20, 26, 22), new Rect(28, 710, 60, 22), new Rect(656, 710, 60, 22) };
             for (int i = 0; wrong == null && i < names.Length; i++) if (sheet.BoxOf(names[i]) != boxes[i]) wrong = names[i] + " is at " + sheet.BoxOf(names[i]);
             if (wrong == null && (sheet.PageText != "Page 1 of 2" || sheet.EmptyText != null)) wrong = "eight mods show " + sheet.PageText;
             if (wrong == null) wrong = sheet.Crowded();
@@ -5249,7 +6389,7 @@ namespace CapriDesktop
             if (wrong == null && (sheet.EmptyText != "No mods match that." || sheet.PageText != null || sheet.TitleOf(0) != null)) wrong = "a search with no match shows " + sheet.EmptyText;
             sheet.Search("");
             if (wrong != null) throw new Exception("The mods directory isn't Windows' 3 x 2 grid: " + wrong);
-            checks.Add("PASS mods directory grid: a 744 x 782 window like Windows with three cards across and two down, 222 wide at 28 + 233 across and 140 + 284 down; search, the five kinds, the three sorts, Refresh, Close, Back and Next where Windows has them; eight mods page 1 of 2 to 2 of 2, a new sort goes back to page 1, and no match says so; mods-directory-100.png and mods-directory-150.png");
+            checks.Add("PASS mods directory grid: a 744 x 782 window like Windows with three cards across and two down, 222 wide at 28 + 233 across and 140 + 284 down; search, the six kinds, the three sorts, Refresh, Close, Back and Next where Windows has them; eight mods page 1 of 2 to 2 of 2, a new sort goes back to page 1, and no match says so; mods-directory-100.png and mods-directory-150.png");
         }
 
         // Mods beside Settings in her title bar and her version beside Support, where Windows has them.
@@ -5282,13 +6422,337 @@ namespace CapriDesktop
 
         // Her Mods page in the Mainframe like Windows': its keys where Windows has them, the installed rows, their pages and her
         // colors, nothing out of place at 100%, 150% and 200%, and pictures of it.
+        private void MemoryPageChecks(Mainframe frame)
+        {
+            string root = Path.Combine(Path.GetTempPath(), "capri-memory-page-" + Guid.NewGuid().ToString("N"));
+            string notesWas = Brain.MemoryPath, memoriesWas = Brain.MemoriesPath, transcriptsWas = Brain.TranscriptPath, gamesWas = GameNotes.Folder;
+            bool keepingWas = Brain.Keeping;
+            MemorySheet sheet = null;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(root, "transcripts"));
+                Directory.CreateDirectory(Path.Combine(root, "games"));
+                Brain.MemoryPath = Path.Combine(root, "me.md");
+                Brain.MemoriesPath = Path.Combine(root, "memories.md");
+                Brain.TranscriptPath = Path.Combine(root, "transcripts");
+                GameNotes.Folder = Path.Combine(root, "games");
+                Brain.Keeping = true;
+                File.WriteAllText(Brain.MemoryPath, Brain.NotesHead + "- Pronouns: she/her\n- They like cats\n- They are learning piano and want to play slowly through a whole album before the end of the year, one song at a time\n");
+                File.WriteAllText(Brain.MemoriesPath, Brain.MemoriesHead + "## Wednesday 28 October 2026\n- They beat Malenia after 40 tries.\n\n## Thursday 29 October 2026\n- They started a new piano book.\n- I helped them fix their mic.\n");
+                File.WriteAllText(Path.Combine(Brain.TranscriptPath, "2026-10-28.md"), "# Capri and you, Wednesday 28 October 2026\n> Kept on this PC only.\n\n**10:00 You:** hi\n**10:00 Capri:** hey choom\n*10:01 She glanced at your screen: Elden Ring.*\n");
+                File.WriteAllText(Path.Combine(Brain.TranscriptPath, "2026-10-29.md"), "# Capri and you\n\n**09:00 You:** piano time\n");
+                File.WriteAllText(Path.Combine(GameNotes.Folder, "fortnite.md"), "# Fortnite\n\n- Sprint is shift\n");
+                pet.SetMainframeSize(100);
+                frame.ShowSettings(true);
+                frame.Press("Open her memories");
+                sheet = frame.Memory;
+                if (sheet == null) throw new Exception("Open her memories didn't open HER MEMORY.");
+                MainframeWait(() => sheet.Ready, "reading her memory");
+                sheet.UpdateLayout();
+                foreach (string name in new[] { "Forget everything about me", "Forget game notes", "Edit as text", "Add", "Undo" })
+                    if (name != "Undo" && sheet.Button(name) == null) throw new Exception("HER MEMORY has no " + name + " key.");
+                int edits = sheet.Count("Edit"), forgets = sheet.Count("Forget");
+                if (edits != 7 || forgets != 7 || sheet.Button("2026-10-29") == null || sheet.Button("2026-10-28") == null) throw new Exception("HER MEMORY rows: " + edits + " edit, " + forgets + " forget keys.");
+                string crowded = sheet.Crowded();
+                if (crowded != null) throw new Exception("HER MEMORY is crowded: " + crowded);
+                string shot = Path.Combine(folder, "mainframe-memory.png");
+                sheet.SavePicture(shot);
+                File.Copy(shot, Path.Combine(folder, "mainframe-memory-1.png"), true);
+                sheet.EditRow("They like cats", "They love cats and dogs");
+                MainframeWait(() => sheet.Ready && sheet.Strip != null, "saving an edit");
+                if (!File.ReadAllText(Brain.MemoryPath).Contains("- They love cats and dogs") || sheet.Button("Undo") == null) throw new Exception("An edit through HER MEMORY didn't save or show Undo.");
+                sheet.Press("Undo");
+                MainframeWait(() => sheet.Ready && !File.ReadAllText(Brain.MemoryPath).Contains("dogs"), "undoing an edit");
+                if (!File.ReadAllText(Brain.MemoryPath).Contains("- They like cats")) throw new Exception("Undo through HER MEMORY didn't bring the note back.");
+                ((NeonEntry)sheet.Rows["Tell her something to remember"]).Box.Text = "they main Sukuna";
+                sheet.Press("Add");
+                MainframeWait(() => sheet.Ready && File.ReadAllText(Brain.MemoryPath).Contains("They main Sukuna"), "adding a memory");
+                ((NeonEntry)sheet.Rows["Search her memory"]).Box.Text = "piano";
+                MainframeWait(() => sheet.Count("Forget") == 2, "searching");
+                ((NeonEntry)sheet.Rows["Search her memory"]).Box.Text = "";
+                MainframeWait(() => sheet.Count("Forget") == 8, "clearing the search");
+                sheet.Press("2026-10-28");
+                MainframeWait(() => sheet.OpenDayShown == "2026-10-28" && sheet.Ready, "opening a chat day");
+                sheet.UpdateLayout();
+                if (sheet.Button("Back") == null || sheet.Button("Forget this day") == null) throw new Exception("The chat day has no Back or Forget this day.");
+                sheet.SavePicture(Path.Combine(folder, "mainframe-memory-day.png"));
+                sheet.Press("Forget this day");
+                if (File.Exists(Path.Combine(Brain.TranscriptPath, "2026-10-28.md")) == false) throw new Exception("Forget this day went through on the first click.");
+                sheet.Press("Back");
+                if (sheet.OpenDayShown != null) throw new Exception("Back left the chat day open.");
+                checks.Add("PASS her memory page: HER MEMORY lists about, chat, game and chat-log rows, searches them, edits then undoes a note through its own keys, adds one, opens a chat day with Back and a Forget this day that needs a second click, and fits without overlap; mainframe-memory-1.png and mainframe-memory-day.png");
+            }
+            finally
+            {
+                sheet?.Close();
+                frame.ShowSettings(false);
+                Brain.MemoryPath = notesWas; Brain.MemoriesPath = memoriesWas; Brain.TranscriptPath = transcriptsWas; GameNotes.Folder = gamesWas; Brain.Keeping = keepingWas;
+                try { Directory.Delete(root, true); } catch (Exception) { }
+            }
+        }
+
+        // Her plug-ins on the Mods page like Windows': Email, Notion and Linear as tiles with their pictures under PLUG-INS and none
+        // under INSTALLED, a tile opening that plug-in's window, Connect asking first, pages past four, and Set up Email's three steps.
+        private void PlugSectionChecks(Mainframe frame)
+        {
+            Mods mods = pet.ModList;
+            string startersFile = Path.Combine(mods.PluginFolder, "starters.txt"), mailDir = Path.Combine(folder, "plug-section-mail");
+            Func<ModFile, string, bool> askWas = frame.ModAsk;
+            Action<string> openWas = Plugins.OpenBrowser;
+            Func<MailAccount, string> testWas = Mainframe.MailTest;
+            string mailWas = MailTools.Folder;
+            MailAccount accountWas = MailTools.Account;
+            List<string> extra = new List<string>();
+            try
+            {
+                Directory.CreateDirectory(mailDir);
+                MailTools.Folder = mailDir;
+                MailTools.Reload();
+                string opened = null;
+                Plugins.OpenBrowser = delegate(string url) { opened = url; };
+                mods.AddStarters();
+                mods.Load();
+                pet.SetMainframeSize(100); frame.ShowMods(true); frame.SearchInstalled(""); frame.Sync(); frame.UpdateLayout();
+                PlugTile[] tiles = frame.PlugTileRow;
+                string[] names = { "Email", "Notion", "Linear", "Todoist" };
+                int[] pictures = { Mods.Envelope, Mods.Page, Mods.Checklist, Mods.Plug };
+                ServiceLogo[] logos = { null, ServiceLogo.Notion, ServiceLogo.Linear, ServiceLogo.Todoist };
+                for (int i = 0; i < 4; i++)
+                    if (!tiles[i].IsVisible || tiles[i].Text != names[i] || tiles[i].Picture != pictures[i] || tiles[i].Logo != logos[i] || tiles[i].State != "Off" || tiles[i].Lit)
+                        throw new Exception("PLUG-INS didn't show " + names[i] + " with its logo or picture, off: " + tiles[i].Text + " " + tiles[i].State);
+                if (frame.PlugEmptyShown || !frame.PlugBack.IsVisible || !frame.PlugNext.IsVisible || frame.PlugBack.IsEnabled || !frame.PlugNext.IsEnabled || frame.InstalledHasPlugins)
+                    throw new Exception("The starters did not page separately from INSTALLED.");
+                frame.ModStatusText = "";
+                foreach (int scale in new[] { 100, 150, 200 })
+                {
+                    pet.SetMainframeSize(scale); frame.Sync(); frame.UpdateLayout();
+                    string crowded = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
+                    if (crowded != null) throw new Exception("The Mods page with PLUG-INS at " + scale + "%: " + crowded);
+                }
+                pet.SetMainframeSize(100); frame.Sync(); frame.UpdateLayout();
+                frame.SavePicture(Path.Combine(folder, "mods-plugins.png"));
+                checks.Add("PASS plug-ins on Mac and Linux: PLUG-INS on the Mods page shows Email, Notion, Linear and Todoist as tiles, Email with an envelope and the others with their own logos, each saying Off, INSTALLED lists none of them, and nothing overlaps at 100%, 150% and 200%; mods-plugins.png");
+
+                tiles[1].Press();
+                PluginWindow notion = frame.PluginSheet;
+                if (notion == null || notion.ModId != "notion" || notion.Art.Logo != ServiceLogo.Notion || notion.Main.Text != "Connect" || notion.TurnOff.IsVisible || notion.Remove.IsVisible
+                    || notion.About.Text != "Searches, reads and edits your Notion pages." || notion.State.Text != "Off. Connect, then sign in on its page.")
+                    throw new Exception("Notion's tile didn't open Notion's window with Connect: " + (notion == null ? "none" : notion.Main.Text + " / " + notion.State.Text));
+                notion.UpdateLayout();
+                string tight = notion.Crowded();
+                if (tight != null) throw new Exception("Notion's window doesn't fit: " + tight);
+                notion.SavePicture(Path.Combine(folder, "plugin-sheet-notion.png"));
+                notion.Close();
+                MainframeWait(delegate { return frame.PluginSheet == null; }, "closing Notion's window");
+
+                foreach (string tokenId in new[] { "github", "context7" })
+                {
+                    Mod tokenMod = mods.All.Find(one => one.File.Id == tokenId);
+                    frame.OpenPluginToken(tokenMod);
+                    PluginTokenWindow tokenSetup = frame.PluginTokenSheet;
+                    tokenSetup.UpdateLayout();
+                    string tokenFit = tokenSetup.Crowded();
+                    if (tokenFit != null || !string.IsNullOrEmpty(tokenSetup.Token.Box.Text) || tokenSetup.Token.Box.PasswordChar == '\0' || Avalonia.Automation.AutomationProperties.GetName(tokenSetup.Token.Box) != Mods.TokenLabel(tokenMod) + " for " + tokenMod.File.Name) throw new Exception("API-key or personal-token setup is not empty, masked, labelled or doesn't fit: " + tokenFit);
+                    tokenSetup.SavePicture(Path.Combine(folder, "plugin-token-" + tokenId + ".png"));
+                    tokenSetup.Close();
+                    MainframeWait(delegate { return frame.PluginTokenSheet == null; }, "closing credential setup");
+                }
+
+                string consent = null;
+                frame.ModAsk = delegate(ModFile file, string hash) { consent = Mods.Consent(file, hash); return false; };
+                tiles[0].Press();
+                PluginWindow email = frame.PluginSheet;
+                if (email == null || email.ModId != Mods.MailStarter || email.Main.Text != "Connect") throw new Exception("Email's tile didn't open Email's window with Connect.");
+                email.Main.Press();
+                Mod mail = mods.All.Find(one => one.File.Id == Mods.MailStarter);
+                if (consent == null || !consent.EndsWith("Turn this plug-in on?", StringComparison.Ordinal) || mail.On || frame.ModStatusText != "Email stays off. Nothing ran." || email.Main.Text != "Connect")
+                    throw new Exception("Connect on Email didn't ask with her plug-in box first, or a no still turned it on: " + frame.ModStatusText);
+                frame.ModAsk = delegate(ModFile file, string hash) { return true; };
+                email.Main.Press();
+                mail = mods.All.Find(one => one.File.Id == Mods.MailStarter);
+                if (!mail.On || tiles[0].State != "Set up" || !tiles[0].Lit || email.Main.Text != "Set up email" || !email.TurnOff.IsVisible || email.State.Text != "On. Set up your email next.")
+                    throw new Exception("Connect on Email didn't turn it on and ask for its setup: " + tiles[0].State + " / " + email.Main.Text + " / " + email.State.Text);
+                email.Main.Press();
+                if (frame.MailSetupWindow == null || frame.MailSetupWindow.Step != 1) throw new Exception("Set up email in Email's window didn't open Set up Email at its first step.");
+                frame.MailSetupWindow.Close();
+                MainframeWait(delegate { return frame.MailSetupWindow == null; }, "closing Set up Email");
+                email.TurnOff.Press();
+                if (mods.All.Find(one => one.File.Id == Mods.MailStarter).On || tiles[0].State != "Off" || email.Main.Text != "Connect") throw new Exception("Turn off in Email's window didn't turn it off.");
+                email.Close();
+                MainframeWait(delegate { return frame.PluginSheet == null; }, "closing Email's window");
+                MailTools.Account = new MailAccount { Address = "capri.demo@gmail.com", Password = "demo-tile-pass" };
+                frame.Sync();
+                if (tiles[0].Logo != ServiceLogo.Gmail || tiles[0].Picture != Mods.Envelope) throw new Exception("Email's tile didn't show Gmail's logo once a Gmail account was connected.");
+                MailTools.Account = null;
+                frame.Sync();
+                if (tiles[0].Logo != null) throw new Exception("Email's tile kept a logo with no account connected.");
+                checks.Add("PASS plug-ins on Mac and Linux: a tile opens that plug-in's own window, Notion's with its page and Connect and no Remove, and Connect on Email asks with her plug-in box, stays off on a no, and on a yes turns it on and asks for its setup, and Email's tile shows Gmail's logo once a Gmail account is connected; plugin-sheet-notion.png");
+
+                for (int i = 0; i < 2; i++)
+                {
+                    string id = "smoke-plug-" + (char)('a' + i), file = Path.Combine(mods.Folder, id + Mods.PluginExtension);
+                    WritePlugin(file, id, "Smoke Plug " + (char)('A' + i));
+                    extra.Add(file);
+                }
+                mods.Load();
+                frame.Sync();
+                if (!frame.PlugBack.IsVisible || !frame.PlugNext.IsVisible || frame.PlugBack.IsEnabled || !frame.PlugNext.IsEnabled || !tiles[3].IsVisible || tiles[3].Picture != Mods.Plug)
+                    throw new Exception("The starters and imported plug-ins didn't page under PLUG-INS.");
+                string paged = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
+                if (paged != null) throw new Exception("PLUG-INS with Back and Next overlaps " + paged);
+                List<Mod> expectedPlugs = Mods.PluginsOf(mods.All);
+                Dictionary<string, ServiceLogo> logosOnLaterPages = new Dictionary<string, ServiceLogo>
+                {
+                    { "github", ServiceLogo.GitHub }, { "atlassian", ServiceLogo.Atlassian },
+                    { "monday", ServiceLogo.Monday }, { "miro", ServiceLogo.Miro },
+                    { "cloudflare-docs", ServiceLogo.Cloudflare }, { "context7", ServiceLogo.Context7 }
+                };
+                for (int first = 0; first < expectedPlugs.Count; first += tiles.Length)
+                {
+                    if (frame.PlugFirst != first || frame.PlugBack.IsEnabled != (first > 0) || frame.PlugNext.IsEnabled != (first + tiles.Length < expectedPlugs.Count)) throw new Exception("Plug-in paging controls did not match the current page.");
+                    for (int slot = 0; slot < tiles.Length; slot++)
+                    {
+                        int at = first + slot;
+                        if (tiles[slot].IsVisible != (at < expectedPlugs.Count) || at < expectedPlugs.Count && tiles[slot].Text != expectedPlugs[at].File.Name) throw new Exception("Plug-in paging skipped or repeated an expected starter or import.");
+                        if (at < expectedPlugs.Count && logosOnLaterPages.TryGetValue(expectedPlugs[at].File.Id, out ServiceLogo logo) && tiles[slot].Logo != logo)
+                            throw new Exception("PLUG-INS didn't show the service logo for " + tiles[slot].Text);
+                    }
+                    if (frame.PlugNext.IsEnabled) frame.PlugNext.Press();
+                }
+                while (frame.PlugBack.IsEnabled) frame.PlugBack.Press();
+                if (frame.PlugFirst != 0 || tiles[0].Text != "Email") throw new Exception("Back didn't go back to the first plug-ins.");
+                checks.Add("PASS plug-ins on Mac and Linux: more than four plug-ins page with Back and Next in the PLUG-INS band");
+
+                frame.OpenMailSetup(null);
+                MailWindow sheet = frame.MailSetupWindow;
+                sheet.Inline = true;
+                if (sheet.Step != 1 || sheet.Question.Text != "Which email?" || string.Join(",", Array.ConvertAll(sheet.Tiles, tile => tile.Text)) != "Gmail,iCloud,Yahoo,AOL,Fastmail,Outlook / Hotmail,Other"
+                    || Array.Exists(sheet.Tiles, tile => tile.Lit || tile.Picture != Mods.Envelope || !tile.IsVisible) || sheet.NextKey.IsEnabled || sheet.BackKey.IsVisible || sheet.Password.IsVisible)
+                    throw new Exception("Set up Email didn't open on Which email? with its seven envelopes and nothing picked.");
+                if (sheet.Tiles[0].Logo != ServiceLogo.Gmail || sheet.Tiles[1].Logo != ServiceLogo.ICloud || Array.FindAll(sheet.Tiles, tile => tile.Logo != null).Length != 2)
+                    throw new Exception("Set up Email's Gmail and iCloud picks didn't show their own logos, or another pick did.");
+                sheet.UpdateLayout();
+                tight = sheet.Crowded();
+                if (tight != null) throw new Exception("Set up Email's first step doesn't fit: " + tight);
+                sheet.SavePicture(Path.Combine(folder, "mail-step1.png"));
+                sheet.Tiles[5].Press();
+                if (sheet.Picked == null || !sheet.Picked.Closed || sheet.PickNote.Text != MailAccount.OutlookNote || sheet.NextKey.IsEnabled || !sheet.Tiles[5].Lit) throw new Exception("Outlook didn't stop at its note.");
+                sheet.NextKey.Press();
+                if (sheet.Step != 1) throw new Exception("Outlook went on past its note.");
+                sheet.Address.Box.Text = "sam@hotmail.co.uk";
+                if (!sheet.Picked.Closed || sheet.NextKey.IsEnabled) throw new Exception("A Hotmail address didn't pick Outlook / Hotmail.");
+                sheet.Address.Box.Text = "sam@icloud.com";
+                if (sheet.Picked.Name != "iCloud" || !sheet.Tiles[1].Lit || sheet.Tiles[5].Lit || !sheet.NextKey.IsEnabled) throw new Exception("Typing an iCloud address didn't pick iCloud.");
+                sheet.Tiles[0].Press();
+                if (sheet.Picked.Name != "Gmail" || !string.IsNullOrEmpty(sheet.Address.Box.Text) || !sheet.NextKey.IsEnabled) throw new Exception("Picking Gmail kept an iCloud address, or left Next off.");
+                sheet.NextKey.Press();
+                Mods.MailProvider gmail = Mods.MailProviders[0];
+                if (sheet.Step != 2 || sheet.Question.Text != "Make an app password" || sheet.StepLine.Text != "STEP 2 OF 3: GMAIL" || sheet.Lines[0].Text != gmail.Steps[0] || sheet.Lines[2].Text != gmail.Steps[2]
+                    || !sheet.OpenPage.IsVisible || sheet.OpenPage.Text != "Open Gmail's app password page" || !sheet.Separate.Text.StartsWith(Mods.AppPasswordLine, StringComparison.Ordinal) || !sheet.Separate.IsVisible || sheet.Tiles[0].IsVisible)
+                    throw new Exception("Gmail's app password step didn't show its own lines and page key: " + sheet.Lines[0].Text);
+                sheet.OpenPage.Press();
+                if (opened != "https://myaccount.google.com/apppasswords") throw new Exception("Open Gmail's app password page opened " + opened);
+                sheet.UpdateLayout();
+                tight = sheet.Crowded();
+                if (tight != null) throw new Exception("Set up Email's second step doesn't fit: " + tight);
+                sheet.SavePicture(Path.Combine(folder, "mail-step2.png"));
+                sheet.NextKey.Press();
+                if (sheet.Step != 3 || sheet.Question.Text != "Paste it" || !sheet.Address.IsVisible || !sheet.Password.IsVisible || sheet.Incoming.IsVisible || sheet.Outgoing.IsVisible || !sheet.Connect.IsVisible || sheet.NextKey.IsVisible)
+                    throw new Exception("Gmail's paste step didn't ask for just the address and app password.");
+                sheet.Address.Box.Text = "capri.demo@gmail.com";
+                sheet.UpdateLayout();
+                tight = sheet.Crowded();
+                if (tight != null) throw new Exception("Set up Email's third step doesn't fit: " + tight);
+                sheet.SavePicture(Path.Combine(folder, "mail-step3.png"));
+                sheet.BackKey.Press();
+                sheet.BackKey.Press();
+                sheet.Tiles[6].Press();
+                sheet.NextKey.Press();
+                if (sheet.Step != 2 || sheet.OpenPage.IsVisible || sheet.Lines[0].Text != Mods.OtherMail.Steps[0]) throw new Exception("Other's app password step showed a page key or another email's lines.");
+                sheet.NextKey.Press();
+                if (sheet.Step != 3 || !sheet.Incoming.IsVisible || !sheet.Outgoing.IsVisible || !sheet.IncomingName.IsVisible) throw new Exception("Other didn't ask for its IMAP and SMTP servers.");
+                sheet.Address.Box.Text = "sam@example.org";
+                if (sheet.Picked != Mods.OtherMail || !sheet.Incoming.IsVisible) throw new Exception("An address Capri doesn't know didn't keep its server fields.");
+                sheet.UpdateLayout();
+                tight = sheet.Crowded();
+                if (tight != null) throw new Exception("Set up Email's third step for Other doesn't fit: " + tight);
+                sheet.SavePicture(Path.Combine(folder, "mail-step3-other.png"));
+                checks.Add("PASS mail on Mac and Linux: Set up Email goes Which email?, Make an app password, Paste it; Gmail and iCloud show their own logos, Gmail shows its own steps and opens its app password page, Other asks for its servers, and Outlook / Hotmail stops at its note; mail-step1.png, mail-step2.png and mail-step3.png");
+
+                MailAccount tested = null;
+                Mainframe.MailTest = delegate(MailAccount account) { tested = account; return null; };
+                sheet.Address.Box.Text = "capri.demo@gmail.com";
+                sheet.Password.Box.Text = "demo-panel-pass-1";
+                sheet.Connect.Press();
+                if (tested == null || tested.Address != "capri.demo@gmail.com" || tested.ImapHost != "imap.gmail.com" || MailTools.Account == null || MailTools.Account.Password != "demo-panel-pass-1" || !File.Exists(MailAccount.FilePath(mailDir))
+                    || sheet.Step != 4 || sheet.Question.Text != "Connected as capri.demo@gmail.com" || !string.IsNullOrEmpty(sheet.Password.Box.Text) || !sheet.Forget.IsVisible || !sheet.WatchSwitch.IsVisible)
+                    throw new Exception("Connect didn't sign in with the pasted address and app password, save them and show who it's connected as: " + sheet.Question.Text + " / " + sheet.Status.Text);
+                if (sheet.WatchSwitch.Checked || sheet.HandsSwitch.Checked || sheet.HandsSwitch.Opacity >= 1 || MailTools.Watch || MailTools.OwnHands)
+                    throw new Exception("Email's settings didn't open with both new switches off, and dealing with phishing waiting on watching.");
+                sheet.UpdateLayout();
+                tight = sheet.Crowded();
+                if (tight != null) throw new Exception("Email's connected window doesn't fit: " + tight);
+                sheet.SavePicture(Path.Combine(folder, "mail-connected.png"));
+                sheet.WatchSwitch.Flip();
+                if (!sheet.WatchSwitch.Checked || !MailTools.Watch || MailTools.OwnHands || sheet.HandsSwitch.Opacity < 1) throw new Exception("Turning on Watch for new mail didn't save it, or let her deal with phishing on her own.");
+                sheet.HandsSwitch.Flip();
+                string watching = File.ReadAllText(Path.Combine(mailDir, MailTools.WatchName));
+                if (!MailTools.OwnHands || !watching.Contains("\"watch\":true") || !watching.Contains("\"own_hands\":true") || watching.Contains("demo-panel-pass-1"))
+                    throw new Exception("Email's switches weren't saved on their own, apart from the account and its password: " + watching);
+                sheet.WatchSwitch.Flip();
+                if (MailTools.Watch || MailTools.OwnHands || !MailTools.HandsSet || sheet.HandsSwitch.Opacity >= 1) throw new Exception("Turning watching off didn't stop her dealing with phishing on her own.");
+                sheet.Close();
+                MainframeWait(delegate { return frame.MailSetupWindow == null; }, "closing Set up Email");
+                frame.OpenMailSetup(null);
+                sheet = frame.MailSetupWindow;
+                if (sheet.Step != 4 || sheet.Question.Text != "Connected as capri.demo@gmail.com" || sheet.WatchSwitch.Checked || !sheet.HandsSwitch.Checked) throw new Exception("Set up Email didn't open on who it's connected as once it was.");
+                sheet.Forget.Press();
+                if (MailTools.Account != null || MailTools.Watch || MailTools.HandsSet || File.Exists(Path.Combine(mailDir, MailTools.WatchName)) || File.Exists(MailAccount.FilePath(mailDir)) || sheet.Step != 1 || sheet.WatchSwitch.Checked)
+                    throw new Exception("Forget account kept the account or its mail switches.");
+                sheet.Close();
+                checks.Add("PASS mail on Mac and Linux: Connect signs in with the pasted address and app password, then shows who it's connected as with Watch for new mail and Deal with phishing on her own, both off and saved apart from the password, and Forget account takes all of it away; mail-connected.png");
+            }
+            finally
+            {
+                frame.ModAsk = askWas;
+                Plugins.OpenBrowser = openWas;
+                Mainframe.MailTest = testWas;
+                if (frame.MailSetupWindow != null) frame.MailSetupWindow.Close();
+                if (frame.PluginSheet != null) frame.PluginSheet.Close();
+                foreach (Mod one in mods.All.ToArray()) if (one.Plugin) mods.Remove(one);
+                foreach (string file in extra) try { if (File.Exists(file)) File.Delete(file); } catch (IOException) { }
+                try { if (File.Exists(startersFile)) File.Delete(startersFile); } catch (IOException) { }
+                mods.Load();
+                MailTools.Folder = mailWas;
+                MailTools.Account = accountWas;
+                pet.SetMainframeSize(100);
+                frame.Sync();
+            }
+        }
+
+        // A plug-in file dropped straight into her mods folder, so PLUG-INS has more than four.
+        private static void WritePlugin(string file, string id, string name)
+        {
+            string manifest = "{\"name\":\"" + id + "\",\"displayName\":\"" + name + "\",\"version\":\"1.0.0\",\"author\":{\"name\":\"Smoke\"},\"description\":\"A plug-in for the Mods page.\",\"mcpServers\":{\"web\":{\"type\":\"http\",\"url\":\"https://example.com/mcp\"}},\"capri\":{\"permissions\":[\"network\"]}}";
+            using (MemoryStream bytes = new MemoryStream())
+            {
+                using (System.IO.Compression.ZipArchive zip = new System.IO.Compression.ZipArchive(bytes, System.IO.Compression.ZipArchiveMode.Create, true))
+                using (Stream into = zip.CreateEntry(".claude-plugin/plugin.json").Open())
+                {
+                    byte[] text = new UTF8Encoding(false).GetBytes(manifest);
+                    into.Write(text, 0, text.Length);
+                }
+                File.WriteAllBytes(file, bytes.ToArray());
+            }
+        }
+
         private void ModsPageChecks(Mainframe frame)
         {
             frame.ShowMods(true); frame.SearchInstalled("");
             pet.SetMainframeSize(100); frame.Sync(); frame.UpdateLayout();
             string wrong = null;
-            string[] names = { "Import mod", "Browse mods", "Mods folder", "Update mods", "Save colors", "Reset colors", "Mods", "Back" };
-            Rect[] boxes = { new Rect(28, 104, 100, 28), new Rect(134, 104, 100, 28), new Rect(240, 104, 116, 28), new Rect(256, 204, 100, 26), new Rect(28, 688, 160, 24), new Rect(196, 688, 160, 24), new Rect(234, 20, 56, 22), new Rect(146, 20, 84, 22) };
+            string[] names = { "Import mod", "Browse mods", "Mods folder", "Update mods", "Save colors", "Reset colors", "Animations", "Mods", "Back" };
+            Rect[] boxes = { new Rect(28, 104, 100, 28), new Rect(134, 104, 100, 28), new Rect(240, 104, 116, 28), new Rect(256, 336, 100, 26), new Rect(28, 758, 104, 24), new Rect(140, 758, 104, 24), new Rect(252, 758, 104, 24), new Rect(234, 20, 56, 22), new Rect(146, 20, 84, 22) };
             for (int i = 0; wrong == null && i < names.Length; i++)
             {
                 NeonButton key = frame.Button(names[i]);
@@ -5296,9 +6760,9 @@ namespace CapriDesktop
                 if (box != boxes[i]) wrong = names[i] + " is at " + box;
             }
             Control search = frame.Row("Search your installed mods"), hair = frame.Row("Hair color");
-            NeonButton remove = frame.Button("Remove"), on = frame.Button(pet.ModList.All[0].On ? "On" : "Off");
-            if (wrong == null && (Canvas.GetLeft(search) != 28 || Canvas.GetTop(search) != 204 || search.Width != 222 || Canvas.GetLeft(hair) != 184 || Canvas.GetTop(hair) != 543)) wrong = "the search or colors are out of place";
-            if (wrong == null && (remove == null || on == null || Canvas.GetLeft(remove) != 290 || Canvas.GetTop(remove) != 238 || Canvas.GetLeft(on) != 230 || Canvas.GetTop(on) != 238)) wrong = "the first installed row is out of place";
+            NeonButton remove = frame.Button("Remove"), on = frame.Button(pet.ModList.All.Find(mod => !mod.Plugin).On ? "On" : "Off");
+            if (wrong == null && (Canvas.GetLeft(search) != 28 || Canvas.GetTop(search) != 336 || search.Width != 222 || Canvas.GetLeft(hair) != 184 || Canvas.GetTop(hair) != 613)) wrong = "the search or colors are out of place";
+            if (wrong == null && (remove == null || on == null || Canvas.GetLeft(remove) != 290 || Canvas.GetTop(remove) != 370 || Canvas.GetLeft(on) != 230 || Canvas.GetTop(on) != 370)) wrong = "the first installed row is out of place";
             if (wrong == null && (frame.Page.Width != 380 || frame.Button("Import mod").Accent != MainframeTheme.Cyan)) wrong = "the page is " + frame.Page.Width + " wide";
             foreach (int scale in new[] { 100, 150, 200 })
             {
@@ -5312,7 +6776,7 @@ namespace CapriDesktop
             if (wrong == null && (frame.Button("Remove") != null || frame.Button("Import mod") == null)) wrong = "a search with no match still showed a row";
             frame.SearchInstalled("");
             if (wrong != null) throw new Exception("Her Mods page isn't like Windows': " + wrong);
-            checks.Add("PASS Mods page: her Mainframe's Mods page has Import mod, Browse mods and Mods folder under MODS, search and Update mods over four installed rows under INSTALLED, and her colors under COLORS, where Windows has them, and fits at 100%, 150% and 200%; mainframe-mods-page-100.png and mainframe-mods-page-150.png");
+            checks.Add("PASS Mods page: her Mainframe's Mods page has Import mod, Browse mods and Mods folder under MODS, then PLUG-INS, search and Update mods over three installed rows under INSTALLED, and her colors under COLORS, where Windows has them, and fits at 100%, 150% and 200%; mainframe-mods-page-100.png and mainframe-mods-page-150.png");
         }
 
         private void MainframePictures(Mainframe frame, Voice voice)
@@ -5328,10 +6792,245 @@ namespace CapriDesktop
             frame.ShowSettings(false);
         }
 
+        private void HearingChecks(Mainframe frame)
+        {
+            Func<bool> installedWas = pet.HearingInstalled;
+            Func<Action<double>, CancellationToken, Task> tapWas = pet.HearingTapRun;
+            Func<Action, CancellationToken, Task<string>> listenWas = pet.Listen;
+            bool listenCapriWas = pet.Saved.ListenCapri;
+            try
+            {
+                var line = new HearingLine();
+                Action<HearingStatus, string, string> expect = delegate(HearingStatus status, string buttons, string what)
+                {
+                    string shown = string.Join(" | ", Array.ConvertAll(status.Actions, action => HearingStatus.Name(action)));
+                    if (shown != buttons) throw new Exception("The hearing line's " + what + " offered " + shown + " instead of " + buttons + ".");
+                };
+                if (line.Read(true).Text != "Hearing: her own ears · default mic · ready" || line.Read(true).Problem) throw new Exception("A ready mic didn't say how she hears you: " + line.Read(true).Text);
+                expect(line.Read(true), "", "ready state");
+                if (line.Read(false).Text != HearingStatus.NoEars || !line.Read(false).Problem) throw new Exception("A missing ears folder didn't say her ears aren't installed: " + line.Read(false).Text);
+                expect(line.Read(false), "Open ears folder", "missing ears");
+                line.Listening(true);
+                if (line.Read(true).Text != "Hearing: her own ears · default mic · starting") throw new Exception("A TALK that hadn't reached her mic didn't say starting: " + line.Read(true).Text);
+                line.Level(0);
+                if (line.Read(true).Text != "Hearing: her own ears · default mic · working") throw new Exception("A TALK that reached her mic didn't say working: " + line.Read(true).Text);
+                line.Listening(false);
+                line.Heard();
+                if (line.Read(true).Text != "Hearing: her own ears · default mic · ready") throw new Exception("Words coming back didn't put the hearing line back to ready: " + line.Read(true).Text);
+                line.Listening(true);
+                line.Level(0.002);
+                line.Missed();
+                line.Listening(false);
+                if (line.Read(true).Text != HearingStatus.Quiet || !line.Read(true).Problem) throw new Exception("A TALK that only heard a faint mic didn't say it's too quiet: " + line.Read(true).Text);
+                expect(line.Read(true), "Test mic | Type instead", "quiet mic");
+                line.Listening(true);
+                line.Level(0.006);
+                line.Missed();
+                line.Listening(false);
+                if (line.Read(true).Text != HearingStatus.NoWords || !line.Read(true).Problem) throw new Exception("A loud mic with no words didn't say no words came back: " + line.Read(true).Text);
+                expect(line.Read(true), "Test mic | Type instead", "no words");
+                line.StartTest(10);
+                line.Level(0.03);
+                line.TestDone();
+                if (line.Read(true).Text != "Hearing: her own ears · default mic · ready" || line.Read(true).Problem) throw new Exception("A mic test that heard sound didn't clear the line: " + line.Read(true).Text);
+                line.StartTest(20);
+                line.TestDone();
+                if (line.Read(true).Text != HearingStatus.TestSilent || !line.Read(true).Problem) throw new Exception("A silent mic test didn't say no sound reached it: " + line.Read(true).Text);
+                expect(line.Read(true), "Test mic | Type instead", "silent mic test");
+                line.StartTest(30);
+                line.Level(0.002);
+                line.TestDone();
+                if (line.Read(true).Text != HearingStatus.Quiet) throw new Exception("A quiet mic test didn't say it's too quiet: " + line.Read(true).Text);
+                line.Failed("Install parec (PulseAudio tools) so I can hear your mic.");
+                if (line.Read(true).Text != "Mic failed: Install parec (PulseAudio tools) so I can hear your mic" || !line.Read(true).Problem) throw new Exception("A missing parec didn't say her mic failed with its reason: " + line.Read(true).Text);
+                expect(line.Read(true), "Type instead", "mic failure");
+                line.Listening(true); line.Level(0.03); line.Missed(); line.Listening(false);
+                if (line.Read(true).Text != HearingStatus.NoWords) throw new Exception("A loud capture after her mic failed kept the old failure: " + line.Read(true).Text);
+                line.Heard();
+                if (line.Read(true).Text != "Hearing: her own ears · default mic · ready") throw new Exception("Her mic working again didn't clear its failure: " + line.Read(true).Text);
+                line.Failed("My offline ears couldn't read that. Check the sherpa-onnx and Parakeet setup.");
+                if (line.Read(true).Text != "Her ears failed: My offline ears couldn't read that" || !line.Read(true).Problem) throw new Exception("Her offline ears failing to read didn't say so: " + line.Read(true).Text);
+                expect(line.Read(true), "Test mic | Type instead", "ears failure");
+                line.Failed("Put my English Parakeet model in /tmp/ears, or a sherpa-onnx model that hears French.");
+                if (line.Read(true).Text != HearingStatus.NoEars || line.Read(false).Text != HearingStatus.NoEars) throw new Exception("A missing speech model didn't send them to her ears folder: " + line.Read(true).Text);
+                line.StartTest(40);
+                if (!line.Testing || line.TestDue(49.9) || !line.TestDue(50)) throw new Exception("The mic test doesn't run for ten seconds.");
+                line.TestDone();
+
+                pet.HearingInstalled = delegate { return true; };
+                frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingText != "Hearing: her own ears · default mic · ready" || frame.HearingWarning || frame.HearingButtons != "" || !frame.HearingActionsFit)
+                    throw new Exception("Her Mainframe's hearing line didn't start ready on VOICE: " + frame.HearingText + " / " + frame.HearingButtons);
+                pet.HearingTapRun = delegate(Action<double> level, CancellationToken stop) { level(0.03); return Task.CompletedTask; };
+                pet.Listen = delegate(Action decoding, CancellationToken stop) { return Task.FromResult(""); };
+                pet.Saved.ListenCapri = false;
+                pet.Talk.Dismiss();
+                pet.VoiceTurn();
+                MainframeWait(delegate { return pet.Talk.Reply == "I didn't catch that. Try TALK again."; }, "her hearing line's TALK");
+                frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingText != HearingStatus.NoWords || !frame.HearingWarning || frame.HearingButtons != "Test mic | Type instead" || !frame.HearingActionsFit)
+                    throw new Exception("A TALK with sound and no words didn't reach her hearing line: " + frame.HearingText + " / " + frame.HearingButtons);
+                if (pet.Talk.Reply == frame.HearingText || pet.Talk.ThinkingNow) throw new Exception("Her hearing line was said out loud instead of staying on VOICE.");
+                {
+                    var restoreTap = pet.HearingTapRun;
+                    CancellationToken tap = default;
+                    try
+                    {
+                        pet.HearingTapRun = (_, token) => { tap = token; return Task.CompletedTask; };
+                        frame.PressHearing(0);
+                        frame.Sync();
+                        if (frame.HearingButtons != "Stop") throw new Exception("Mic test did not start.");
+                        frame.PressHearing(0);
+                        frame.Sync();
+                        if (!tap.IsCancellationRequested || frame.HearingText != "No words came back")
+                            throw new Exception("Stop did not cancel the tap and restore the prior hearing line.");
+                    }
+                    finally { pet.HearingTapRun = restoreTap; }
+                }
+                pet.HearingTapRun = delegate(Action<double> level, CancellationToken stop) { level(0.04); return Task.CompletedTask; };
+                frame.PressHearing(0);
+                frame.Sync(); frame.UpdateLayout();
+                if (!pet.HearingTesting || frame.HearingButtons != "Stop" || frame.HearingText != "Hearing: her own ears · default mic · working") throw new Exception("Test mic didn't listen with Stop beside it: " + frame.HearingText + " / " + frame.HearingButtons);
+                pet.StopHearingTest();
+                frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingText != HearingStatus.NoWords || !frame.HearingWarning || frame.HearingButtons != "Test mic | Type instead" || !frame.HearingActionsFit) throw new Exception("Stopping a mic test didn't restore the hearing line it started from: " + frame.HearingText + " / " + frame.HearingButtons);
+                pet.HearingTapRun = delegate(Action<double> level, CancellationToken stop) { level(0.03); return Task.CompletedTask; };
+                pet.Talk.Dismiss();
+                pet.VoiceTurn();
+                MainframeWait(delegate { return pet.Talk.Reply == "I didn't catch that. Try TALK again."; }, "her hearing line's second TALK");
+                frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingText != HearingStatus.NoWords || frame.HearingButtons != "Test mic | Type instead") throw new Exception("A second TALK with sound and no words didn't offer Test mic again: " + frame.HearingText + " / " + frame.HearingButtons);
+                pet.HearingTapRun = delegate(Action<double> level, CancellationToken stop) { level(16.0 / 32768); return Task.CompletedTask; };
+                pet.Talk.Dismiss();
+                pet.VoiceTurn();
+                MainframeWait(delegate { return pet.Talk.Reply == "I didn't catch that. Try TALK again."; }, "her hearing line's quiet TALK");
+                frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingText != HearingStatus.Quiet || !frame.HearingWarning || frame.HearingButtons != "Test mic | Type instead" || !frame.HearingActionsFit) throw new Exception("A TALK that only heard sound under her 0.0005 threshold didn't say the mic is too quiet: " + frame.HearingText + " / " + frame.HearingButtons);
+                if (pet.Talk.Reply == frame.HearingText) throw new Exception("The hearing line's quiet result was said out loud.");
+                frame.PressHearing(0);
+                frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingButtons != "Stop") throw new Exception("Test mic didn't start from her quiet line: " + frame.HearingText + " / " + frame.HearingButtons);
+                pet.StopHearingTest();
+                frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingText != HearingStatus.Quiet || !frame.HearingWarning || frame.HearingButtons != "Test mic | Type instead" || !frame.HearingActionsFit) throw new Exception("Stopping a test started from her quiet line didn't bring it back: " + frame.HearingText + " / " + frame.HearingButtons);
+                frame.SavePicture(Path.Combine(folder, "hearing-quiet-100.png"));
+                foreach (int scale in new[] { 100, 150, 200 })
+                {
+                    pet.SetMainframeSize(scale); frame.Sync(); frame.UpdateLayout();
+                    string wrong = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
+                    if (wrong != null || !frame.HearingActionsFit) throw new Exception("The hearing line's two fixes don't fit at " + scale + "%: " + wrong);
+                }
+                pet.SetMainframeSize(100); frame.Sync(); frame.UpdateLayout();
+                frame.PressHearing(1);
+                if (!pet.Talk.Typing) throw new Exception("Type instead didn't open her type box.");
+                pet.Talk.Typer.Hide();
+
+                var firstTurn = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var secondTurn = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                int calls = 0;
+                var tokens = new List<CancellationToken>();
+                pet.HearingTapRun = (level, token) => { tokens.Add(token); level(0.03); return Task.CompletedTask; };
+                pet.Listen = (_, _) => Interlocked.Increment(ref calls) == 1 ? firstTurn.Task : secondTurn.Task;
+                frame.PressHearing(0);
+                if (!pet.HearingTesting || tokens.Count != 1) throw new Exception("The race fixture did not start Test mic.");
+                Task oldTalk = pet.RunVoiceTurn();
+                MainframeWait(() => calls == 1, "the first TALK in the microphone ownership check");
+                if (pet.HearingTesting || tokens.Count != 2 || !tokens[0].IsCancellationRequested)
+                    throw new Exception("TALK did not stop Test mic before starting the recorder.");
+                pet.VoiceTurn();
+                Task newTalk = pet.RunVoiceTurn();
+                MainframeWait(() => calls == 2, "the restarted TALK");
+                firstTurn.SetResult("");
+                MainframeWait(() => oldTalk.IsCompleted, "the cancelled TALK's cleanup");
+                if (tokens.Count != 3 || !tokens[1].IsCancellationRequested || tokens[2].IsCancellationRequested || !pet.Listening)
+                    throw new Exception("The cancelled TALK stopped a newer recorder.");
+                pet.StopListening();
+                secondTurn.SetResult("");
+                MainframeWait(() => newTalk.IsCompleted, "the restarted TALK's cleanup");
+                pet.Listen = (_, _) => Task.FromResult("");
+                void QuietMic()
+                {
+                    pet.HearingReset();
+                    pet.HearingTapRun = (level, _) => { level(16.0 / 32768); return Task.CompletedTask; };
+                    pet.VoiceTurn();
+                    MainframeWait(() => pet.HearingNow.Text == HearingStatus.Quiet, "restoring the quiet mic fixture");
+                }
+                QuietMic();
+                pet.HearingTapRun = (_, token) => HearingTap.RunRecorder(null, _ => { }, token);
+                frame.PressHearing(0);
+                MainframeWait(() => !pet.HearingTesting && pet.HearingNow.Text == HearingStatus.MicFailed + HearingTap.Missing, "the missing mic recorder error");
+                QuietMic();
+
+                if (OperatingSystem.IsLinux())
+                {
+                    string fake = Path.Combine(folder, "hearing-tap");
+                    Directory.CreateDirectory(fake);
+                    string script = Path.Combine(fake, "parec");
+                    File.WriteAllText(script, "#!/usr/bin/env python3\nimport math, struct, sys, time\nframe = b\"\".join(struct.pack(\"<h\", int(12000 * math.sin(2 * math.pi * 440 * i / 16000))) for i in range(320))\nwhile True:\n    sys.stdout.buffer.write(frame)\n    sys.stdout.buffer.flush()\n    time.sleep(0.02)\n");
+                    File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    string pathWas = Environment.GetEnvironmentVariable("PATH") ?? "";
+                    try
+                    {
+                        Environment.SetEnvironmentVariable("PATH", fake + Path.PathSeparator + pathWas);
+                        pet.HearingTapRun = HearingTap.Run;
+                        frame.PressHearing(0);
+                        MainframeWait(delegate { return frame.HearingText == HearingStatus.Working; }, "her real level tap");
+                        pet.StopHearingTest();
+                        frame.Sync(); frame.UpdateLayout();
+                        if (frame.HearingText != HearingStatus.Quiet || !frame.HearingWarning) throw new Exception("A stand-in parec's sound didn't clear her level tap, or stopping it didn't restore her quiet line: " + frame.HearingText);
+                        File.WriteAllText(script, "#!/bin/sh\nexit 1\n");
+                        frame.PressHearing(0);
+                        MainframeWait(() => !pet.HearingTesting && pet.HearingNow.Text == HearingStatus.MicFailed + HearingTap.Stopped, "the crashed recorder error");
+                    }
+                    finally
+                    {
+                        Environment.SetEnvironmentVariable("PATH", pathWas);
+                        pet.HearingTapRun = tapWas;
+                    }
+                }
+                pet.HearingInstalled = delegate { return false; };
+                frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingText != HearingStatus.NoEars || !frame.HearingWarning || frame.HearingButtons != "Open ears folder" || !frame.HearingActionsFit) throw new Exception("Missing ears didn't show the ears folder fix: " + frame.HearingText + " / " + frame.HearingButtons);
+                frame.SavePicture(Path.Combine(folder, "hearing-no-ears-100.png"));
+                foreach (int scale in new[] { 100, 150, 200 })
+                {
+                    pet.SetMainframeSize(scale); frame.Sync(); frame.UpdateLayout();
+                    string wrong = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
+                    if (wrong != null || !frame.HearingActionsFit) throw new Exception("The hearing line's ears folder fix doesn't fit at " + scale + "%: " + wrong);
+                }
+                pet.SetMainframeSize(100); frame.Sync(); frame.UpdateLayout();
+                pet.SetAdvancedSettings(true); frame.ShowSettings(true); frame.Sync(); frame.UpdateLayout();
+                if (frame.HearingRow.IsVisible || frame.HearingButtons != "") throw new Exception("The hearing line or its fix showed over Settings: " + frame.HearingButtons);
+                pet.SetAdvancedSettings(false); frame.ShowSettings(false); frame.Sync(); frame.UpdateLayout();
+                TextBlock tip = ToolTip.GetTip(frame.HearingRow) as TextBlock;
+                if (tip == null || tip.Text.IndexOf("TALK", StringComparison.Ordinal) < 0 || tip.Text.IndexOf("default mic", StringComparison.Ordinal) < 0 || tip.Text.IndexOf("10 seconds", StringComparison.Ordinal) < 0 || tip.Text.IndexOf("Pick another mic", StringComparison.Ordinal) >= 0)
+                    throw new Exception("The hearing line's tip doesn't say what Mac and Linux do: " + (tip == null ? "none" : tip.Text));
+                foreach (string ask in new[] { "why can't you hear me", "how do I change how you hear me" })
+                {
+                    string facts = SelfKnow.Matching(ask);
+                    if (facts == null || facts.IndexOf("Hearing", StringComparison.Ordinal) < 0 || facts.IndexOf("hearing line", StringComparison.Ordinal) < 0 || facts.IndexOf('\u2014') >= 0) throw new Exception("Hearing help didn't match " + ask + ": " + facts);
+                }
+                checks.Add("PASS hearing: the line under VOICE says ready, starting, working, her ears aren't installed, a mic failure with its reason, no words came back, a quiet mic down to sound under 0.0005, and no sound reached the mic test, with Windows' exact words; the tap she runs reads a stand-in parec's frames end to end on Linux, choosing parec there and capri-mic on a Mac, keeping Windows' 0.0005 and 0.006 thresholds; Test mic runs for ten seconds with Stop, which restores the line the test started from instead of reporting it, Type instead opens her type box and Open ears folder points at her ears, every state recovers, and none is ever said out loud; hearing-quiet-100.png and hearing-no-ears-100.png");
+            }
+            finally
+            {
+                pet.StopHearingTest();
+                pet.HearingReset();
+                pet.HearingInstalled = installedWas;
+                pet.HearingTapRun = tapWas;
+                pet.Listen = listenWas;
+                pet.Saved.ListenCapri = listenCapriWas;
+                pet.Talk.Typer.Hide();
+                pet.Talk.Dismiss();
+                pet.Talk.Update(pet.Now);
+                frame.Sync(); frame.UpdateLayout();
+            }
+        }
+
         private void MainframeLayout(Mainframe frame, Voice voice)
         {
             pet.SetLanguage("English"); pet.SetMainframeSize(100);
-            string[] brainRows = { "Code/Husk Mode", "Thinking", "Extra request JSON", "Verbosity", "Stay on my model", "Replies", "Memory", "Memory size", "Max reply", "Bubble", "Follow-up messages" };
+            string[] brainRows = { "Code/Husk Mode", "Thinking", "Extra request JSON", "Stay on my model", "Replies", "Memory", "Bubble", "Follow-up messages" };
             foreach (int tier in new[] { 0, 1, 2 })
                 foreach (int mode in new[] { 0, 2, 3 })
                     foreach (bool savedKey in new[] { false, true })
@@ -5347,11 +7046,15 @@ namespace CapriDesktop
                                 string wrong = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
                                 if (wrong != null) throw new Exception("Mainframe layout at " + scale + "%, page " + page + ", tier " + tier + ", voice " + mode + ": " + wrong);
                                 if (Math.Abs(frame.Zoom - scale / 100.0) > 0.001 || frame.Page.Width != (page == 0 ? 380 : 760)) throw new Exception("The Mainframe changed its design coordinates while scaling.");
+                                Control above = null;
                                 for (int row = 0; row < brainRows.Length; row++)
                                 {
                                     Control control = frame.Row(brainRows[row]);
-                                    if (control.IsVisible != (page == 2)) throw new Exception("A BRAIN row has the wrong Settings view: " + brainRows[row]);
-                                    if (page == 2 && row > 0 && Math.Abs(Canvas.GetTop(control) - Canvas.GetTop(frame.Row(brainRows[row - 1])) - 28) > 0.001) throw new Exception("A BRAIN row is out of place: " + brainRows[row]);
+                                    bool shown = page == 2 && (brainRows[row] != "Stay on my model" || pet.NvidiaBrain);
+                                    if (control.IsVisible != shown) throw new Exception("A BRAIN row has the wrong Settings view: " + brainRows[row]);
+                                    if (!shown) continue;
+                                    if (above != null && Math.Abs(Canvas.GetTop(control) - Canvas.GetTop(above) - 28) > 0.001) throw new Exception("A BRAIN row is out of place: " + brainRows[row]);
+                                    above = control;
                                 }
                             }
                     }
@@ -5546,6 +7249,11 @@ namespace CapriDesktop
                 if (found == null || found.On || !found.Changed || pet.ModRunningNow("dropped")) throw new Exception("A code mod dropped into the folder ran without their OK.");
                 mods.Remove(found);
                 checks.Add("PASS mods code: off stops a code mod and on starts it again without asking, removing takes everything it added, and one dropped into the folder waits for their OK");
+                Mods.CheckCompanions(mods, checks, Path.Combine(input, "companions-test"));
+                string pluginsOut = Path.Combine(input, "plugins-test");
+                Directory.CreateDirectory(pluginsOut);
+                Mods.CheckPlugins(mods, checks, pluginsOut);
+                ModFloor.Fresh();
 
                 PixelSize art = Pet.ArtSize("Capri.Sprite.idle.png");
                 if (!frame.ImportMod(ModSkin(input, "smoke-guard-skin", "idle.png", art.Width, art.Height))) throw new Exception("The approve box check couldn't put a skin on: " + frame.ModStatusText);
@@ -5673,7 +7381,59 @@ namespace CapriDesktop
                     if (pet.Saved.ServerModel != "server-other") throw new Exception("The Mainframe did not save its server model.");
                     MainframeEnter(frame, "Local server address", ""); MainframeWait(() => pet.Brain.Server == null && pet.Brain.Model != null && Array.IndexOf(pet.MainframeModels, Pet.Starter) >= 0, "returning to Ollama");
                     if (!server.Requests.Exists(line => line.Contains("/api/pull") && line.Contains(Pet.Starter))) throw new Exception("Set up did not use the existing model download.");
-                    checks.Add("PASS Mainframe connections: local download and refresh, NVIDIA, Gemini and free OpenRouter, paid keys, tier switching, ElevenLabs keys and voices, and her own brain server use loopback fakes");
+                    // A custom OpenAI-compatible provider, set up from the Mainframe with any address and a key, not just a preset provider's key.
+                    frame.ShowSettings(false);
+                    if (frame.Button("Provider") == null) throw new Exception("The Mainframe BRAIN panel has no Provider button.");
+                    var provider = new MainframeSheet(pet, "BRAIN PROVIDER", "provider"); provider.Show(frame);
+                    try
+                    {
+                        var address = ((NeonEntry)provider.Rows["Address"]).Box;
+                        var key = ((NeonEntry)provider.Rows["API key"]).Box;
+                        var connect = (NeonButton)provider.Rows["Connect"];
+                        var forget = (NeonButton)provider.Rows["Forget"];
+                        var note = (NeonCaption)provider.Rows["Note"];
+                        if (key.PasswordChar == '\0' || forget.IsEnabled) throw new Exception("The provider key should be masked and there is no provider to forget yet.");
+
+                        address.Text = "http://example.invalid/v1";
+                        key.Text = "provider-key-test";
+                        connect.Press();
+                        if (pet.Brain.Server != null || !note.Text.Contains("Use https://") || !string.IsNullOrEmpty(key.Text))
+                            throw new Exception("The sheet did not reject an insecure keyed endpoint and clear the key.");
+
+                        address.Text = server.Address + "/v1";
+                        key.Text = "provider-key-test";
+                        connect.Press();
+                        MainframeWait(() => note.Text == "Provider connected.", "the custom provider from its panel");
+                        if (pet.Saved.BrainServer != server.Address || pet.Brain.Server != server.Address || pet.Brain.ServerKey != "provider-key-test")
+                            throw new Exception("The custom provider address and key did not save together.");
+                        forget.Press();
+                        MainframeWait(() => note.Text == "Provider forgotten.", "forgetting the custom provider");
+                        if (pet.Brain.Server != null || pet.Brain.ServerKey != null || pet.Saved.BrainServer != null || forget.IsEnabled)
+                            throw new Exception("The sheet did not remove the custom provider pair.");
+
+                        var saved = (NeonPicker)provider.Rows["Saved providers"];
+                        var name = ((NeonEntry)provider.Rows["Provider name"]).Box;
+                        var model = (NeonPicker)provider.Rows["Model"];
+                        var add = (NeonButton)provider.Rows["Add"];
+                        name.Text = "Local test provider";
+                        address.Text = server.Address + "/v1";
+                        key.Text = "named-provider-key";
+                        add.Press();
+                        if (saved.Selected != 1 || pet.Brain.Server != null || note.Text != "Added Local test provider.")
+                            throw new Exception("The provider sheet did not save and select a new provider.");
+                        connect.Press();
+                        MainframeWait(() => note.Text == "Connected to Local test provider.", "the saved provider from its panel");
+                        if (pet.Brain.ServerKey != "named-provider-key" || model.Choices.Length != 2 || !model.IsEnabled)
+                            throw new Exception("The sheet did not connect with the named key and model list.");
+                        model.Pick(1);
+                        if (Pet.ProviderModel(pet.Saved, pet.Saved.BrainProvider, 0) != "server-other")
+                            throw new Exception("The sheet did not remember the named model separately.");
+                        forget.Press();
+                        if (saved.Choices.Length != 1 || pet.Brain.Server != null || note.Text != "Forgot Local test provider.")
+                            throw new Exception("The provider sheet did not forget the named provider.");
+                    }
+                    finally { provider.Close(); }
+                    checks.Add("PASS Mainframe connections: local download and refresh, NVIDIA, Gemini and free OpenRouter, paid keys, tier switching, ElevenLabs keys and voices, her own brain server and any OpenAI-compatible provider address with a key use loopback fakes");
                 }
                 finally
                 {
@@ -5788,7 +7548,7 @@ namespace CapriDesktop
                 string[,] sliders =
                 {
                     { "size", "", "Size" }, { "wander", "wanderPicks", "Wander" }, { "pop_ins", "popPicks", "PopPace" }, { "music_app", "", "MusicApp" }, { "sleep", "sleepPicks", "SleepAfter" }, { "volume", "volumePicks", "Volume" },
-                    { "voice_speed", "pacePicks", "Pace" }, { "replies", "replyPicks", "Replies" }, { "bubble", "bubblePicks", "Bubble" }, { "glance_gap", "gapPicks", "GlanceGap" },
+                    { "voice_speed", "pacePicks", "Pace" }, { "replies", "replyPicks", "Replies" }, { "bubble", "bubblePicks", "Bubble" }, { "glance_gap", "", "GlanceGap" },
                     { "voice_pitch", "pitchPicks", "Pitch" }, { "voice_robot", "robotPicks", "Robot" }, { "voice_glitch", "glitchPicks", "Glitch" }, { "sounds", "soundPicks", "Sounds" }, { "language", "languagePicks", "Language" }, { "typing_sound", "", "Typing" }
                 };
                 for (int i = 0; i < sliders.GetLength(0); i++)
@@ -5888,7 +7648,9 @@ namespace CapriDesktop
 
         // Security on Mac and Linux, like Windows' SECURITY window: each preset ticks its toggles, a flip makes it Custom and is
         // saved, settings from before it get Trusted, and a toggle that's off holds her tool call so she asks first and does it
-        // on their yes. Mac and Linux have the first five toggles; her mouse and keyboard jobs and "Hey Capri" are Windows-only.
+        // on their yes. Mac and Linux have the first five toggles, Keep personal details out of her memories, Use tools your mods
+        // added, Run terminal commands and Use your mouse and keyboard for jobs once her hands are ready; the "Hey Capri" toggle
+        // has no row on any platform, since Listen for Capri sits under VOICE.
         private void SecurityChecks()
         {
             Func<string> bits = delegate { StringBuilder all = new StringBuilder(); for (int i = 0; i < Security.Count; i++) all.Append(Security.On(i) ? '1' : '0'); return all.ToString(); };
@@ -5902,7 +7664,7 @@ namespace CapriDesktop
                 if (OperatingSystem.IsLinux() && !Security.Has(Security.Mouse)) { want.Add("-"); want.Add("Set up mouse and keyboard..."); }
                 return string.Join(" | ", want);
             };
-            string[] presetBits = { "000000000000100", "111000000000100", "111111100000110", "111111111110011" };
+            string[] presetBits = { "000000000000100", "111000000000100", "111111100000110", "111111111100011" };
             List<string> wrong = new List<string>();
             string first = pet.SecurityShown;
             bool startedTrusted = Security.Preset == Security.Trusted && first == menu(Security.Trusted, Security.MaskOf(Security.Trusted));
@@ -5952,7 +7714,7 @@ namespace CapriDesktop
             Security.Load(pet.Saved.Permissions);
             if (wrong.Count > 0 || !startedTrusted || !custom || !written || !reloaded || !back || !windowsOnly || !lines || !olderTrusted || !olderBits || !unreadable || !personal)
                 throw new Exception("Security's menu went wrong: " + string.Join(" / ", wrong) + " / first " + first + " / custom " + customShown + " / " + written + " " + reloaded + " " + back + " " + windowsOnly + " " + lines + " " + olderTrusted + " " + olderBits + " " + unreadable + " " + personal);
-            checks.Add("PASS Security menu: Settings > Security starts on Trusted; Lockdown, Guarded, Trusted and Blackwall tick the toggles under them (the five Mac and Linux have and Keep personal details out of her memories, each with its plain line), a toggle click makes it Custom and is saved for next time, ticking it again is Trusted, and settings from before it, or unreadable ones, get Trusted; a save from before Keep personal details out of her memories gets it off for Blackwall's ten and on otherwise, and only turning it the other way adds a 12th mark");
+            checks.Add("PASS Security menu: Settings > Security starts on Trusted; Lockdown, Guarded, Trusted and Blackwall tick the toggles under them (the five Mac and Linux have, Keep personal details out of her memories, Use tools your mods added and Run terminal commands when she has them, each with its plain line), a toggle click makes it Custom and is saved for next time, ticking it again is Trusted, and settings from before it, or unreadable ones, get Trusted; a save from before Keep personal details out of her memories gets it off for Blackwall's ten and on otherwise, and only turning it the other way adds a 12th mark");
 
             // A toggle that's off holds the call and she asks first; a yes runs it once, a no leaves it and anything else drops it.
             List<string> did = new List<string>();
@@ -6016,7 +7778,7 @@ namespace CapriDesktop
                 talker.Act = pet.Brain.Act;
                 string talkAsked = talker.Ask("turn the volume up"), talkEarly = string.Join(",", did);
                 textChat = talkAsked + " / " + talkEarly + " / " + talker.Ask("yes") + " [" + string.Join(",", did) + "]";
-                // Mac and Linux don't have her mouse and keyboard jobs yet, so even Lockdown never holds one, what's playing never
+                // The smoke's computer has no hands, so even Lockdown never holds a mouse and keyboard job, what's playing never
                 // asks, and her prompt names only the toggles this computer has.
                 Security.Pick(Security.Lockdown);
                 ToolArguments job = new ToolArguments { Task = "message Sam hi on Discord" };
@@ -6047,7 +7809,7 @@ namespace CapriDesktop
             if (mouseFree != "free / False / free" || lockdownNote.IndexOf("switch to or close apps and tabs or shut down, restart, sleep, lock or sign out of their PC. Still call the tool as soon as they ask", StringComparison.Ordinal) < 0 || lockdownNote.IndexOf("mouse and keyboard", StringComparison.Ordinal) >= 0
                 || trustedPrompt.IndexOf("SECURITY", StringComparison.Ordinal) >= 0 || openPrompt.IndexOf("Call the tool.\nThey've set her SECURITY settings to ask first before you open apps, games or sites. Still call the tool as soon as they ask", StringComparison.Ordinal) < 0)
                 throw new Exception("Security asked about something Mac and Linux don't have, or her prompt didn't follow it: " + mouseFree + " / " + lockdownNote);
-            checks.Add("PASS Security gates: with each of the five toggles off she holds the call and asks (\"Open spotify? Say yes and I will.\", \"Lock your PC? Say yes and I will.\"), nothing runs until a yes, a yes runs it once through her own hands, a no leaves it alone and a new message drops it; two held calls are one question and one yes; in text chat her question goes out word for word and the next message's yes does it; mouse and keyboard jobs, which Mac and Linux don't have yet, never ask; and her brain is told to still call a tool that's off and let her ask");
+            checks.Add("PASS Security gates: with each of the five toggles off she holds the call and asks (\"Open spotify? Say yes and I will.\", \"Lock your PC? Say yes and I will.\"), nothing runs until a yes, a yes runs it once through her own hands, a no leaves it alone and a new message drops it; two held calls are one question and one yes; in text chat her question goes out word for word and the next message's yes does it; mouse and keyboard jobs, which this test's computer has no hands for, never ask; and her brain is told to still call a tool that's off and let her ask");
         }
 
         private sealed class FileToolBrain : IBrainProvider
@@ -6114,6 +7876,59 @@ namespace CapriDesktop
             throw new Exception("A file check reached a real command: " + start.FileName);
         }
 
+        private void OwnEngineChecks()
+        {
+            System.Runtime.InteropServices.Architecture arm = System.Runtime.InteropServices.Architecture.Arm64, x64 = System.Runtime.InteropServices.Architecture.X64;
+            EngineAsset macArm = Engine.AssetFor(true, false, arm), macIntel = Engine.AssetFor(true, false, x64), linuxIntel = Engine.AssetFor(false, true, x64), linuxArm = Engine.AssetFor(false, true, arm);
+            if (macArm == null || macIntel == null || linuxIntel == null || linuxArm == null) throw new Exception("A Mac or Linux build has no llama.cpp download.");
+            if (Engine.AssetFor(false, false, x64) != null || Engine.AssetFor(true, false, System.Runtime.InteropServices.Architecture.X86) != null) throw new Exception("An unsupported computer got a llama.cpp download.");
+            foreach (EngineAsset asset in Engine.Assets)
+                if (!asset.Url.StartsWith("https://github.com/ggml-org/llama.cpp/releases/download/" + Engine.Build + "/", StringComparison.Ordinal) || !asset.Url.EndsWith("-bin-" + asset.Name + ".tar.gz", StringComparison.Ordinal) || !Regex.IsMatch(asset.Sha256, "^[0-9a-f]{64}$") || asset.Size < (1 << 20)) throw new Exception("A llama.cpp download isn't pinned: " + asset.Name);
+            if (macArm.Name != "macos-arm64" || macIntel.Name != "macos-x64" || linuxIntel.Name != "ubuntu-x64" || linuxArm.Name != "ubuntu-arm64" || linuxIntel.Url.Contains("vulkan")) throw new Exception("The llama.cpp pick for a platform is wrong.");
+            checks.Add("PASS own brain downloads: Mac arm64 and x64 and Linux x64 and arm64 each pick their pinned llama.cpp " + Engine.Build + " tar.gz with a SHA-256 and size (Linux x64 takes the CPU build), and anything else gets none");
+            Pick small = Engine.Fit(new Machine { Ram = 8L << 30 }), big = Engine.Fit(new Machine { Ram = 24L << 30, Vram = 16L << 30 });
+            if (small != Engine.Picks[1] || big != Engine.Picks[0]) throw new Exception("The model fit for a Mac or Linux computer is wrong.");
+            string work = Path.Combine(folder, "own-engine-check");
+            if (Directory.Exists(work)) Directory.Delete(work, true);
+            Directory.CreateDirectory(work);
+            string archive = Path.Combine(work, "tiny.tar.gz");
+            using (FileStream file = File.Create(archive))
+            using (System.IO.Compression.GZipStream gzip = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Optimal))
+            using (System.Formats.Tar.TarWriter tar = new System.Formats.Tar.TarWriter(gzip))
+            {
+                string[] names = { "llama-b0/llama-server", "llama-b0/libggml.so", "llama-b0/LICENSE" };
+                foreach (string name in names)
+                {
+                    System.Formats.Tar.PaxTarEntry entry = new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.RegularFile, name);
+                    entry.DataStream = new MemoryStream(Encoding.ASCII.GetBytes("#!/bin/sh\necho engine-ran\n"));
+                    if (!OperatingSystem.IsWindows()) entry.Mode = (UnixFileMode)Convert.ToInt32("644", 8);
+                    tar.WriteEntry(entry);
+                }
+            }
+            string target = Path.Combine(work, "engine");
+            Engine.Unpack(archive, target);
+            string server = Path.Combine(target, "llama-server");
+            if (!File.Exists(server) || !File.Exists(Path.Combine(target, "LICENSE"))) throw new Exception("The tiny engine archive didn't unpack its top folder flat.");
+            if (!OperatingSystem.IsWindows())
+            {
+                UnixFileMode run = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+                if ((File.GetUnixFileMode(server) & run) != run || (File.GetUnixFileMode(Path.Combine(target, "libggml.so")) & run) != run) throw new Exception("The unpacked llama-server isn't executable.");
+                if ((File.GetUnixFileMode(Path.Combine(target, "LICENSE")) & UnixFileMode.UserExecute) != 0) throw new Exception("A plain file in the engine became executable.");
+                ProcessStartInfo info = new ProcessStartInfo(server) { UseShellExecute = false, RedirectStandardOutput = true };
+                using (Process started = Process.Start(info))
+                {
+                    string said = started.StandardOutput.ReadToEnd();
+                    started.WaitForExit(5000);
+                    if (said.Trim() != "engine-ran") throw new Exception("The unpacked llama-server didn't start: " + said);
+                }
+                checks.Add("PASS own brain unpack: a tiny generated tar.gz unpacks flat into her data folder, llama-server and its libraries get the executable bit while plain files don't, and the unpacked server starts");
+            }
+            else checks.Add("LIMIT own brain unpack: executable bits and starting the server are Mac and Linux only");
+            Directory.Delete(work, true);
+            if (!Pet.BrainViaEngine(false, true) || Pet.BrainViaEngine(true, true) || Pet.BrainViaEngine(false, false)) throw new Exception("Set up her brain chose the wrong path for Ollama being up or down.");
+            checks.Add("PASS own brain setup: with no Ollama reachable Set up her brain downloads her own llama.cpp engine and model, with Ollama running it keeps pulling through Ollama, and a computer with no engine download falls back to Ollama");
+        }
+
         private void BrainlessFileChecks(string path)
         {
             var think = pet.Think; var provider = pet.Brain.Provider; var changed = Security.Changed; var opener = Hands.Run;
@@ -6137,7 +7952,7 @@ namespace CapriDesktop
                 pet.Brain.Attachments.Clear();
                 string heard = null;
                 pet.Talk.Dismiss();
-                MacFiles.Drop(new[] { path }, words => { heard = words; pet.Hear(words); });
+                MacFiles.Drop(new[] { path }, words => { heard = words; pet.HearNotTyped(words); });
                 RemoteBridgeWait(() => !pet.Talk.Thinks && pet.Talk.Reply != null, "a drop without a brain");
                 if (heard != Files.Dropped || pet.Talk.Reply != listed || pet.Brain.Attachments.Waiting || !pet.Brain.Attachments.Message("").Contains("made up")) throw new Exception("A drop without a brain wasn't read and listed like Windows: " + pet.Talk.Reply);
                 string opened = null; Hands.Run = value => opened = value;
@@ -6168,10 +7983,231 @@ namespace CapriDesktop
             }
         }
 
+        private void FavouritesChecks()
+        {
+            string keptWas = Favourites.Kept;
+            Func<DateTime> nowWas = Favourites.Now;
+            Func<string> frontWas = Favourites.Front;
+            Func<List<InstalledApp>> catalogWas = Hands.Catalog;
+            Action<string> runWas = Hands.Run;
+            Func<string, string> openedWas = Hands.Opened;
+            bool macWas = Hands.OnMac;
+            DateTime morning = new DateTime(2026, 11, 24, 9, 0, 0);
+            DateTime when = morning;
+            string file = Path.Combine(folder, "apps-used-check.txt");
+            List<string> ran = new List<string>();
+            try
+            {
+                File.Delete(file);
+                Favourites.Kept = file;
+                Favourites.Now = delegate { return when; };
+                Hands.Run = delegate(string id) { ran.Add(id); };
+                Hands.Opened = delegate(string name) { return ""; };
+                Favourites.Reload();
+
+                string[][] kinds = {
+                    new[] { "open my browser", "browser" }, new[] { "please launch the music player", "music" },
+                    new[] { "start our image viewer now", "images" }, new[] { "run a code editor for me", "editor" },
+                    new[] { "open my chat app", "chat" }, new[] { "my calendar", "calendar" },
+                    new[] { "open the internet", "browser" }, new[] { "open my diary", "calendar" },
+                    new[] { "open tunes", "music" }, new[] { "open the gallery", "images" },
+                    new[] { "open my ide", "editor" }, new[] { "open the messenger", "chat" }
+                };
+                List<string> wrong = new List<string>();
+                foreach (string[] pair in kinds)
+                    if (Favourites.KindOf(pair[0]) != pair[1]) wrong.Add(pair[0] + " -> " + (Favourites.KindOf(pair[0]) ?? "null"));
+                foreach (string said in new[] { "open the fridge", "what is my browser", "" })
+                    if (Favourites.KindOf(said) != null) wrong.Add(said + " -> " + Favourites.KindOf(said));
+                if (Favourites.KindOf(null) != null) wrong.Add("null -> " + Favourites.KindOf(null));
+                if (wrong.Count > 0) throw new Exception("Favourites' kind words went wrong: " + string.Join(" / ", wrong));
+                // The plain app names the rest of the smoke opens keep their own path: none of them is a kind.
+                foreach (string plainName in new[] { "spotify", "hades", "minecraft", "modrinth", "Discord", "Notepad", "Fake app", "Awake app", "Bridge App" })
+                    if (Favourites.KindOf(plainName) != null) throw new Exception("Favourites took a plain app name as a kind: " + plainName);
+                if (Favourites.Best("browser") != null) throw new Exception("Favourites had a best browser before anything was seen.");
+
+                // Three sittings four minutes apart: a repeat inside four minutes is the same sitting.
+                Favourites.Seen("firefox", morning);
+                Favourites.Seen("firefox", morning.AddMinutes(1));
+                bool spell = Favourites.Best("browser") == null;
+                Favourites.Seen("firefox", morning.AddMinutes(4));
+                Favourites.Seen("firefox", morning.AddMinutes(8));
+                if (!spell || Favourites.Best("browser") != "firefox") throw new Exception("Favourites didn't learn three uses four minutes apart, or counted a repeat inside four minutes: " + (Favourites.Best("browser") ?? "null"));
+
+                // Her own open is marked, so the sampler doesn't count it back as their choice.
+                when = morning.AddMinutes(20);
+                Favourites.SheOpened("vlc");
+                Favourites.Seen("vlc", morning.AddMinutes(21));
+                bool markHeld = Favourites.Best("music") == null;
+                Favourites.Seen("vlc", morning.AddMinutes(25));
+                Favourites.Seen("vlc", morning.AddMinutes(29));
+                Favourites.Seen("vlc", morning.AddMinutes(33));
+                if (!markHeld || Favourites.Best("music") != "vlc") throw new Exception("Favourites counted her own open as their choice: " + (Favourites.Best("music") ?? "null"));
+
+                // The file is Windows' apps-used.txt: faded, then a count for each program.
+                Favourites.Save();
+                string[] rows = File.ReadAllLines(file);
+                if (rows.Length != 3 || rows[0] != "faded\t2026-11-24" || Array.IndexOf(rows, "firefox\t3") < 0 || Array.IndexOf(rows, "vlc\t3") < 0)
+                    throw new Exception("Favourites' apps-used.txt was wrong: " + string.Join(" | ", rows));
+
+                // A day later each count is 0.95 of itself, and the file reads back.
+                Favourites.Seen("firefox", morning.AddDays(1));
+                Favourites.Reload();
+                if (Favourites.Best("browser") != "firefox" || Favourites.Best("music") != null) throw new Exception("Favourites didn't fade a day's counts or read them back: " + (Favourites.Best("browser") ?? "null") + " / " + (Favourites.Best("music") ?? "null"));
+                rows = File.ReadAllLines(file);
+                if (Array.IndexOf(rows, "faded\t2026-11-25") < 0 || Array.IndexOf(rows, "firefox\t3.85") < 0 || Array.IndexOf(rows, "vlc\t2.85") < 0)
+                    throw new Exception("Favourites faded its counts wrong: " + string.Join(" | ", rows));
+
+                // Ninety days of fade takes a count under 0.2 and it's gone.
+                Favourites.Seen("zen", morning.AddDays(92));
+                rows = File.ReadAllLines(file);
+                if (Array.IndexOf(rows, "faded\t2027-02-24") < 0 || Array.IndexOf(rows, "zen\t1") < 0 || Array.FindIndex(rows, row => row.StartsWith("firefox\t", StringComparison.Ordinal)) >= 0 || Array.FindIndex(rows, row => row.StartsWith("vlc\t", StringComparison.Ordinal)) >= 0)
+                    throw new Exception("Favourites kept a count under 0.2: " + string.Join(" | ", rows));
+                if (Favourites.Best("browser") != null || Favourites.Best("music") != null) throw new Exception("Favourites had a best app after ninety days of fade.");
+
+                // A Windows-written file's pick: and notthat: rows stay out of the counts.
+                File.WriteAllText(file, "faded\t2026-11-24\npick:browser\tfirefox\nnotthat:browser\tchromium\n \t  \nfirefox\t3\n");
+                Favourites.Reload();
+                if (Favourites.Best("browser") != "firefox") throw new Exception("Favourites didn't keep a Windows apps-used.txt's counts, or counted a pick: " + (Favourites.Best("browser") ?? "null"));
+                string portable = File.ReadAllText(file).ReplaceLineEndings("\n");
+                Favourites.Save();
+                if (File.ReadAllText(file).ReplaceLineEndings("\n") != portable)
+                    throw new Exception("Saving learned counts discarded Windows preference records.");
+
+                Hands.Catalog = delegate
+                {
+                    return new List<InstalledApp>
+                    {
+                        new InstalledApp("Brave", "exec:brave"),
+                        new InstalledApp("Google Chrome", "argv:[\"/usr/bin/google-chrome-stable\"]"),
+                        new InstalledApp("Firefox", "exec:firefox"),
+                        new InstalledApp("Visual Studio Code", "argv:[\"/usr/bin/code\"]"),
+                        new InstalledApp("Spotify", "exec:spotify")
+                    };
+                };
+                Hands.Forget();
+                File.Delete(file);
+                Favourites.Reload();
+                when = morning;
+                Favourites.Seen("firefox", morning);
+                Favourites.Seen("firefox", morning.AddMinutes(4));
+                Favourites.Seen("firefox", morning.AddMinutes(8));
+                ran.Clear();
+                when = morning.AddMinutes(8);
+                string learnedOpen = Hands.Do("open_app", new ToolArguments { Name = "my browser" });
+                if (learnedOpen != "Opened Firefox." || string.Join(",", ran) != "exec:firefox") throw new Exception("A learned browser didn't open: " + learnedOpen + " / " + string.Join(",", ran));
+
+                // Her own open through open_app is marked too, so a front sample right after doesn't count.
+                Favourites.Seen("firefox", morning.AddMinutes(9));
+                Favourites.Save();
+                rows = File.ReadAllLines(file);
+                if (Array.IndexOf(rows, "firefox\t3") < 0) throw new Exception("Her own open was counted as their choice: " + string.Join(" | ", rows));
+                Favourites.Seen("firefox", morning.AddMinutes(13));
+                if (Favourites.Best("browser") != "firefox" || Array.IndexOf(File.ReadAllLines(file), "firefox\t4") < 0) throw new Exception("A use five minutes after her own open wasn't counted.");
+
+                // A learned browser that isn't installed falls back to the first known browser.
+                Hands.Catalog = delegate { return new List<InstalledApp> { new InstalledApp("Google Chrome", "argv:[\"/usr/bin/google-chrome-stable\"]"), new InstalledApp("Firefox", "exec:firefox") }; };
+                Hands.Forget();
+                File.Delete(file);
+                Favourites.Reload();
+                when = morning;
+                Favourites.Seen("brave", morning);
+                Favourites.Seen("brave", morning.AddMinutes(4));
+                Favourites.Seen("brave", morning.AddMinutes(8));
+                ran.Clear();
+                string fallback = Hands.Do("open_app", new ToolArguments { Name = "my browser" });
+                if (fallback != "Opened Google Chrome." || string.Join(",", ran) != "argv:[\"/usr/bin/google-chrome-stable\"]") throw new Exception("A learned browser that isn't installed didn't fall back to the first known browser: " + fallback + " / " + string.Join(",", ran));
+
+                // No known browser installed: the cross line keeps no promise.
+                Hands.Catalog = delegate { return new List<InstalledApp> { new InstalledApp("Spotify", "exec:spotify") }; };
+                Hands.Forget();
+                File.Delete(file);
+                Favourites.Reload();
+                ran.Clear();
+                string none = Hands.Do("open_app", new ToolArguments { Name = "my browser" });
+                if (none != "I can't tell which browser is yours yet." || ran.Count != 0) throw new Exception("A browser with none installed said the wrong thing: " + none + " / " + string.Join(",", ran));
+
+                // A non-browser kind opens its learned app, and one with nothing learned keeps its usual line.
+                Hands.Catalog = delegate { return new List<InstalledApp> { new InstalledApp("Visual Studio Code", "argv:[\"/usr/bin/code\"]") }; };
+                Hands.Forget();
+                File.Delete(file);
+                Favourites.Reload();
+                when = morning;
+                Favourites.Seen("code", morning);
+                Favourites.Seen("code", morning.AddMinutes(4));
+                Favourites.Seen("code", morning.AddMinutes(8));
+                ran.Clear();
+                string editor = Hands.Do("open_app", new ToolArguments { Name = "my editor" });
+                if (editor != "Opened Visual Studio Code." || string.Join(",", ran) != "argv:[\"/usr/bin/code\"]") throw new Exception("A learned editor didn't open: " + editor + " / " + string.Join(",", ran));
+                string calendar = Hands.Do("open_app", new ToolArguments { Name = "my calendar" });
+                if (calendar != "No app called my calendar is installed on this PC." || ran.Count != 1) throw new Exception("A kind with no learned app and no browser fallback changed its line: " + calendar);
+
+                // The sampler takes the app in front; Mac has no front-app signal, so it learns nothing.
+                File.Delete(file);
+                Favourites.Reload();
+                Favourites.Front = delegate { return "firefox"; };
+                when = morning;
+                Favourites.Sample();
+                when = morning.AddMinutes(1);
+                Favourites.Sample();
+                when = morning.AddMinutes(4);
+                Favourites.Sample();
+                when = morning.AddMinutes(8);
+                Favourites.Sample();
+                if (Favourites.Learning != !OperatingSystem.IsMacOS()) throw new Exception("Favourites' learning flag doesn't follow the OS.");
+                if (Favourites.Learning)
+                {
+                    if (Favourites.Best("browser") != "firefox") throw new Exception("The app-in-front sample didn't learn: " + (Favourites.Best("browser") ?? "null"));
+                    using ManualResetEventSlim started = new ManualResetEventSlim();
+                    using ManualResetEventSlim release = new ManualResetEventSlim();
+                    Favourites.Front = delegate { started.Set(); release.Wait(TimeSpan.FromSeconds(5)); return "vlc"; };
+                    Task sample = Favourites.SampleInBackground();
+                    try
+                    {
+                        if (sample == null || !started.Wait(TimeSpan.FromSeconds(5)) || sample.IsCompleted)
+                            throw new Exception("The foreground sampler didn't run independently of its caller.");
+                        if (Favourites.SampleInBackground() != null)
+                            throw new Exception("Another foreground sample started while the first was still waiting.");
+                        Favourites.SheOpened("code");
+                    }
+                    finally { release.Set(); sample?.GetAwaiter().GetResult(); }
+                    Favourites.Save();
+                    if (Array.Exists(File.ReadAllLines(file), row => row.StartsWith("vlc\t", StringComparison.Ordinal)))
+                        throw new Exception("A stale foreground sample was recorded after her own open.");
+                }
+                else if (Favourites.Best("browser") != null || Favourites.FrontProgram() != null) throw new Exception("Mac learned an app with no front-app signal, or FrontProgram wasn't null.");
+
+                Hands.OnMac = false;
+                string linuxAppsHelp = SelfKnow.Matching("which browser do you open") ?? "";
+                Hands.OnMac = true;
+                string macAppsHelp = SelfKnow.Matching("which browser do you open") ?? "";
+                Hands.OnMac = macWas;
+                if (!linuxAppsHelp.Contains("She learns from the app in front") || !linuxAppsHelp.Contains("apps-used.txt")
+                    || !macAppsHelp.Contains("Learning which app you use most is off on a Mac") || macAppsHelp == linuxAppsHelp)
+                    throw new Exception("Cross app help lost its learning description or its Mac answer: " + linuxAppsHelp + " / " + macAppsHelp);
+
+                checks.Add(Favourites.Learning
+                    ? "PASS Favourites: her six app kinds and their words resolve (browser, calendar, music, images, editor and chat, with internet, diary, tunes, gallery, ide and messenger), junk and questions don't, three uses four minutes apart make an app hers while a repeat inside four minutes or her own open isn't counted, each count fades 0.95 a day and is dropped under 0.2, apps-used.txt reads back, keeps Windows' pick: and notthat: rows out of the counts and writes them back on save, the app help gives Linux's learning description and Mac's learning-off answer, open my browser opens the learned app or else the first installed known browser and says \"I can't tell which browser is yours yet.\" when there's none, my editor opens the learned editor, and the sampler learns the app in front"
+                    : "PASS Favourites: on Mac learning is off because the shared surface has no front app, so the sampler counts nothing and FrontProgram is null, while her six app kinds and their words still resolve, three uses four minutes apart make an app hers, each count fades 0.95 a day and is dropped under 0.2, apps-used.txt reads back and saving writes back the rows it doesn't own, the app help gives Mac's learning-off answer and Linux's learning description, and open my browser still tries the known browsers in order and says \"I can't tell which browser is yours yet.\" when there's none");
+            }
+            finally
+            {
+                Hands.Catalog = catalogWas;
+                Hands.Run = runWas;
+                Hands.Opened = openedWas;
+                Hands.OnMac = macWas;
+                Hands.Forget();
+                Favourites.Front = frontWas;
+                Favourites.Now = nowWas;
+                Favourites.Kept = keptWas;
+                Favourites.Reload();
+                File.Delete(file);
+            }
+        }
+
         private void FileToolChecks()
         {
             var run = MacFiles.Run; var home = MacFiles.Home; var now = MacFiles.Now; var attachments = MacFiles.Attachments;
-            var read = Hands.ReadFile; var websites = Hands.Websites; var finder = Hands.Finder;
+            var read = Hands.ReadFile; var websites = Hands.Websites; var finder = Hands.Finder; var keeper = Hands.Keeper;
             var fields = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
             var lastField = typeof(MacFiles).GetField("last", fields); var atField = typeof(MacFiles).GetField("foundAt", fields);
             var last = new List<string>((List<string>)lastField.GetValue(null)); object foundAt = atField.GetValue(null);
@@ -6335,12 +8371,16 @@ namespace CapriDesktop
                 checks.Add("PASS cross reading: Windows-1252 text falls back the way Windows reads it");
                 checks.Add("PASS cross reading: DOCX and XLSX parts that unpack past " + (Files.LargestPart >> 20) + " MB or nest past " + Files.DeepestXml + " levels are turned away with a plain line, and ordinary ones still read");
                 checks.Add("PASS cross reading: spreadsheet scratch files are private to their user and leave the temp folder at once");
+                Hands.OnMac = OperatingSystem.IsMacOS();
+                checks.AddRange(FileKeeperChecks.Run());
+                checks.AddRange(TimelineChecks.Run());
+                checks.AddRange(NightCity.Checks());
             }
             finally
             {
                 MacFiles.Run = run; MacFiles.Home = home; MacFiles.Now = now; MacFiles.Attachments = attachments;
                 lastField.SetValue(null, last); atField.SetValue(null, foundAt);
-                Hands.ReadFile = read; Hands.Websites = websites; Hands.Finder = finder; Hands.Run = open; Hands.NativeWebsite = native; Hands.Catalog = catalog; Hands.GameOpen = game;
+                Hands.ReadFile = read; Hands.Websites = websites; Hands.Finder = finder; Hands.Keeper = keeper; Hands.Run = open; Hands.NativeWebsite = native; Hands.Catalog = catalog; Hands.GameOpen = game;
                 CatchUp.Executable = executable; CatchUp.Release = release; Hands.OnMac = mac; GameNotes.Folder = notes; Files.Temp = temp;
                 Security.Drop(); Security.Load(permissions); Security.Changed = changed;
                 Directory.Delete(root, true);
@@ -6844,6 +8884,50 @@ namespace CapriDesktop
             else checks.Add("INFO no local python3: Mac process fixtures skipped; fake adapter and Security checks passed");
         }
 
+        private void CareClockChecks()
+        {
+            if (Pet.CareQuiet(30, true) != 30000 || Pet.CareQuiet(0, null) != 0 || Pet.CareQuiet(-1, false) != 0 || Pet.CareQuiet(-1, null) != 0 || Pet.CareQuiet(double.NaN, null) != 0
+                || Pet.CareQuiet(-1, true) <= Care.Away || Pet.CareQuiet(double.PositiveInfinity, true) <= Care.Away) throw new Exception("An unknown idle time lost its stand-in.");
+            double clock = 1000;
+            DateTime day = new DateTime(2026, 11, 16, 15, 0, 0);
+            Func<CareKind, bool> on = kind => kind == CareKind.Eyes;
+            Func<CareKind, int> time = kind => kind == CareKind.Late ? 1 : kind == CareKind.Meal ? 360 : 25;
+            long night = 0;
+            Care care = new Care(() => clock, () => day.AddSeconds(clock - 1000), kind => "Look away.");
+            Func<bool?, string> check = absent => { long quiet = Pet.CareQuiet(-1, absent); return care.Check(true, on, time, ref night, quiet, quiet <= 60000, null, -1, 1); };
+            if (check(false) != null) throw new Exception("A check-in came before its time.");
+            clock += 25 * 60 + 1;
+            if (check(false) != "Look away." || care.Said != CareKind.Eyes) throw new Exception("A due check-in wasn't said without an idle clock.");
+            clock += 25 * 60 + 1;
+            if (check(null) != "Look away.") throw new Exception("A due check-in wasn't said without logind.");
+            clock += 25 * 60 + 1;
+            if (check(true) != null) throw new Exception("A check-in was said to a locked screen.");
+            clock += 3600;
+            if (check(false) != null) throw new Exception("A check-in was waiting after the screen was unlocked.");
+            clock += 25 * 60 - 5;
+            if (check(false) != null) throw new Exception("A check-in came early after the screen was unlocked.");
+            clock += 10;
+            if (check(false) != "Look away.") throw new Exception("Check-ins did not start again after the screen was unlocked.");
+            if (OperatingSystem.IsLinux())
+            {
+                Func<string, string[], string> runWas = Music.Run;
+                string asked = null, hints = null;
+                try
+                {
+                    Music.Run = (file, args) => { asked = file + " " + string.Join(" ", args); return hints; };
+                    bool? none = Limbs.SessionAway();
+                    hints = "b false\nb false\n"; bool? here = Limbs.SessionAway();
+                    hints = "b false\nb true\n"; bool? locked = Limbs.SessionAway();
+                    hints = "b true\nb false\n"; bool? idle = Limbs.SessionAway();
+                    hints = "Failed to get property: No session\n"; bool? failed = Limbs.SessionAway();
+                    if (none != null || here != false || locked != true || idle != true || failed != null || asked != "busctl get-property org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session IdleHint LockedHint")
+                        throw new Exception("logind's locked and idle hints were misread: " + none + " " + here + " " + locked + " " + idle + " " + failed + " | " + asked);
+                }
+                finally { Music.Run = runWas; }
+            }
+            checks.Add("PASS check-ins without an idle clock: where the desktop can't say how long since any input, like KDE on Wayland, she checks in by the clock, rests while logind says the session is locked or idle, and starts each wait again after an unlock");
+        }
+
         private void TerminalSecurityChecks()
         {
             if (!TerminalJobs.Supported) return;
@@ -7040,6 +9124,21 @@ namespace CapriDesktop
             pet.SetSpeak(true);
             pet.SetVoiceProvider(Speakers.Off);
             fail("Off", !pet.Speaks && pet.VoiceStatus == "off | no voice | quiet" && pet.VoiceMenu == "Provider: Off | - | No voice provider. She types her replies. (off)" && pet.Speaker.Name == "none");
+            foreach (string cloud in new[] { Speakers.Fish, Speakers.OpenAi })
+            {
+                pet.SetVoiceProvider(cloud);
+                string disclosure = pet.VoiceMenu;
+                fail("cloud voice lifetime disclosed for " + cloud,
+                    disclosure.Contains("If voice fails, I type; no automatic paid fallback") &&
+                    (cloud == Speakers.Fish ? disclosure.Contains("Free window advertised through 30 November 2026") && disclosure.Contains("Availability after that is unconfirmed")
+                        : disclosure.Contains("Speech model shuts down 6 January 2027") && disclosure.Contains("Needs a separate Realtime migration") && disclosure.Contains("Changing the model here cannot migrate it")));
+                pet.SetSpeak(true);
+                pet.MainframeVoiceModePick(0);
+                bool keptWhileMuted = pet.Saved.Silent && pet.Saved.VoiceProvider == cloud;
+                pet.MainframeVoiceModePick(3);
+                fail("Mainframe mute and resume keep " + cloud,
+                    keptWhileMuted && !pet.Saved.Silent && pet.Saved.VoiceProvider == cloud);
+            }
             pet.SetVoiceProvider(Speakers.ElevenLabs);
             fail("back to ElevenLabs", pet.VoiceStatus == "no key | no voice | quiet" && pet.VoiceMenu == "Provider: ElevenLabs | - | Add ElevenLabs key...");
             pet.SetLocalVoice("url", "");
@@ -7154,8 +9253,8 @@ namespace CapriDesktop
             Func<PixelPoint?> mouse = pet.MouseAt;
             string display = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY");
             Mainframe frame = null;
-            const string missing = "There's no /dev/uinput yet; use Set up mouse and keyboard in Capri Mainframe > Settings > KEYS, then run its command and ask again.";
-            const string denied = "I can't write to /dev/uinput yet; use Set up mouse and keyboard in Capri Mainframe > Settings > KEYS, then run its command and ask again.";
+            const string missing = "There's no /dev/uinput yet; use Set up mouse and keyboard in Mainframe > Settings > KEYS, then run its command and ask again.";
+            const string denied = "I can't write to /dev/uinput yet; use Set up mouse and keyboard in Mainframe > Settings > KEYS, then run its command and ask again.";
             const string run = " Run this in a terminal and type your password:\n\n";
             try
             {
@@ -7283,6 +9382,58 @@ namespace CapriDesktop
             }
         }
 
+        // Issue #421: Plasma 6.8 Wayland with a writable /dev/uinput. The compositor helper is Hyprland-only, so her
+        // use_computer tool must reach her uinput chores path instead of answering with the Hyprland-only line.
+        private void PlasmaHandsChecks()
+        {
+            if (!OperatingSystem.IsLinux() || HyprlandDesktop.Current != null) return;
+            Func<bool> present = Fingers.Present, writable = Fingers.Writable;
+            Func<ToolArguments, string> native = Hands.NativeWork;
+            Func<ToolArguments, string> fallback = Hands.FallbackWork;
+            Func<string, string, string> work = Hands.Work;
+            Func<string, string> resume = Hands.Resume;
+            Action<string, System.Text.Json.JsonElement> doing = Chores.Doing;
+            bool own = Hands.OwnHands;
+            System.Reflection.FieldInfo field = typeof(ComputerJobs).GetField("brain", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            Brain brain = (Brain)field.GetValue(null);
+            try
+            {
+                Fingers.Present = delegate { return true; };
+                Fingers.Writable = delegate { return true; };
+                Hands.OwnHands = true;
+                Hands.NativeWork = null;
+                Hands.Work = null;
+                Chores.Doing = null;
+                ComputerJobs.Attach(new Brain());
+                string workLine = Hands.Work("write something in Claude", "write something in Claude");
+                string cancelled = Hands.Do("use_computer", new ToolArguments
+                {
+                    Task = "edit a test document",
+                    Current = () => false
+                });
+                string nativeLine = ComputerJobs.Run("write something in Claude", "write something in Claude");
+                const string offline = "Couldn't do that: your brain is offline.";
+                const string nativeOnly = "Native screen jobs need Hyprland and Capri's native/capri-input helper.";
+                const string nativeFallback = nativeOnly + " Every other Linux desktop runs them through her /dev/uinput mouse and keyboard instead.";
+                if (Hands.NativeWork != null || workLine != offline || nativeLine != nativeFallback)
+                    throw new Exception("A writable /dev/uinput without Hyprland didn't reach her uinput hands: native " + (Hands.NativeWork != null) + ", work " + workLine + ", native line " + nativeLine);
+                if (cancelled != "That job has ended.")
+                    throw new Exception("A cancelled use_computer request reached her uinput hands: " + cancelled);
+                checks.Add("PASS Plasma Wayland with a writable /dev/uinput leaves the Hyprland-only runner unclaimed, so use_computer reaches her uinput hands, and a native refusal names Hyprland's helper as its own requirement instead of telling every desktop to reopen Capri in a Hyprland session");
+                Fingers.Writable = delegate { return false; };
+                if (ComputerJobs.Run("enter sample text in a test editor", "") != nativeOnly)
+                    throw new Exception("Native refusal overclaims the uinput fallback.");
+                checks.Add("PASS Plasma Wayland without a writable /dev/uinput keeps a native refusal to Hyprland's own requirement instead of promising her uinput hands");
+            }
+            finally
+            {
+                Fingers.Present = present; Fingers.Writable = writable;
+                Hands.OwnHands = own; Hands.NativeWork = native; Hands.FallbackWork = fallback; Hands.Work = work; Hands.Resume = resume;
+                Chores.Doing = doing;
+                field.SetValue(null, brain);
+            }
+        }
+
         // Her mouse and keyboard jobs on Linux: a screenshot to her brain, one JSON step back, done with her own uinput mouse and
         // keyboard (watched here instead), again until the brain says done or stop; and its replies, keys and secrets read right.
         private void ChoresChecks()
@@ -7311,6 +9462,25 @@ namespace CapriDesktop
                 string unsafeStream = Chores.Run(brain, "stream mode", null);
                 if (streamCaptures != 0 || Hands.Streaming || unsafeStream.IndexOf("can't check permissions", StringComparison.Ordinal) < 0)
                     throw new Exception("The fallback stream continued without enforceable action permissions.");
+                bool current = true;
+                Chores.Shoot = delegate { current = false; return null; };
+                string cancelled = Chores.Run(brain, "open a folder", null, () => current);
+                if (cancelled != "Stopped my job.")
+                    throw new Exception("The fallback continued processing after a capture cancelled its request: " + cancelled);
+                if (!OperatingSystem.IsMacOS())
+                {
+                    Func<string, bool> copy = Fingers.Copy;
+                    try
+                    {
+                        current = true;
+                        Fingers.Copy = delegate { current = false; return true; };
+                        bool stoppedBeforePaste = false;
+                        try { Fingers.Type("é", () => current); }
+                        catch (OperationCanceledException) { stoppedBeforePaste = true; }
+                        if (!stoppedBeforePaste) throw new Exception("The fallback pasted after its request was cancelled.");
+                    }
+                    finally { Fingers.Copy = copy; }
+                }
                 int runs = 0;
                 Chores.Doing = delegate { };
                 Chores.Skills = null;
@@ -7714,7 +9884,7 @@ namespace CapriDesktop
                 Self("move_yourself", "stand_up");
                 bool letGo = !pet.Hanging;
                 string frameMoved = Self("move_yourself", "move_mainframe", "other");
-                if (pet.Frame == null || frameMoved != (pet.Screens.All.Count < 2 ? "There's no other screen to go to." : "Moved Capri Mainframe.")) throw new Exception("She did not open or move her Mainframe: " + frameMoved);
+                if (pet.Frame == null || frameMoved != (pet.Screens.All.Count < 2 ? "There's no other screen to go to." : "Moved the Mainframe.")) throw new Exception("She did not open or move her Mainframe: " + frameMoved);
                 pet.CloseMainframe();
                 Self("animate", "glitch");
                 bool glitched = pet.Playing == "glitch";
@@ -8020,6 +10190,7 @@ namespace CapriDesktop
             RemoteLink.SmokeJobs(checks);
             RemotePush.Smoke(checks);
             RemoteLink.SmokePush(checks);
+            MemoryBook.Smoke(checks);
             RemoteStoreChecks();
 
             string diskRoot = Path.Combine(folder, "remote-core-" + Guid.NewGuid().ToString("N"));
@@ -8144,7 +10315,7 @@ namespace CapriDesktop
         {
             RemoteState state = RemoteState.Fresh();
             using RemoteWire wire = new RemoteWire(state);
-            if (!wire.Link.Ready || wire.Link.Status != "online" || string.Join(",", wire.Link.FeaturesNow) != "chat,pair,wake") throw new Exception("Remote text core offered unsupported features.");
+            if (!wire.Link.Ready || wire.Link.Status != "online" || string.Join(",", wire.Link.FeaturesNow) != (MemoryBook.Ready ? "chat,pair,wake,memory" : "chat,pair,wake")) throw new Exception("Remote text core offered unsupported features.");
             RemoteJson.Map woke = RemoteJson.ParseMap(RemoteWake.Info());
             if (woke == null || woke.Text("type") != "wake.info" || woke.Items("cards") == null || woke.Items("cards").Count > 4) throw new Exception("Remote wake info was malformed.");
             foreach (object item in woke.Items("cards"))
@@ -9154,7 +11325,7 @@ namespace CapriDesktop
                     new[] { "sit", "Couldn't sit down.", "failed", null },
                     new[] { "lie_down", "That window isn't open.", "failed", null },
                     new[] { "sit", "throw", "failed", null },
-                    new[] { "lie_down", "Lying down on a window you name is only on Windows so far.", "failed", null },
+                    new[] { "lie_down", "Lying down on a window you name isn't on a Mac yet.", "failed", null },
                     new[] { "sit_on", "Which window?", "failed", null },
                     new[] { "sit_on", "I can't see Bridge App open.", "failed", null },
                     new[] { "sit_on", "I couldn't find an open window with that name.", "failed", null },
@@ -9365,7 +11536,7 @@ namespace CapriDesktop
         private void RemoteFileToolChecks(RemoteBridgeFake bridge)
         {
             var run = MacFiles.Run; var home = MacFiles.Home; var now = MacFiles.Now; var attachments = MacFiles.Attachments;
-            var read = Hands.ReadFile; var websites = Hands.Websites; var finder = Hands.Finder;
+            var read = Hands.ReadFile; var websites = Hands.Websites; var finder = Hands.Finder; var keeper = Hands.Keeper;
             var fields = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
             var lastField = typeof(MacFiles).GetField("last", fields); var atField = typeof(MacFiles).GetField("foundAt", fields);
             var last = new List<string>((List<string>)lastField.GetValue(null)); object foundAt = atField.GetValue(null);
@@ -9441,7 +11612,7 @@ namespace CapriDesktop
             {
                 MacFiles.Run = run; MacFiles.Home = home; MacFiles.Now = now; MacFiles.Attachments = attachments;
                 lastField.SetValue(null, last); atField.SetValue(null, foundAt);
-                Hands.ReadFile = read; Hands.Websites = websites; Hands.Finder = finder; Hands.Run = open; Hands.NativeWebsite = native; Hands.Catalog = catalog; pet.Think = think;
+                Hands.ReadFile = read; Hands.Websites = websites; Hands.Finder = finder; Hands.Keeper = keeper; Hands.Run = open; Hands.NativeWebsite = native; Hands.Catalog = catalog; pet.Think = think;
                 Hands.OnMac = mac; GameNotes.Folder = notes; pet.Brain.Model = model; pet.Brain.Provider = provider;
                 Security.Changed = null; Security.Drop(); Security.Load(permissions); Security.Changed = changed;
                 Directory.Delete(root, true);
@@ -9688,18 +11859,42 @@ namespace CapriDesktop
                         if (started == null || first == null || !first.Is("done", false) || (double)first["n"] != 1 || runs != before + 1) throw new Exception("A permitted job lost its running state or first step.");
                         string id = started.Text("id");
                         release.Set(); rows.Clear();
-                        RemoteBridgeWait(delegate
+                        Func<string> stepFrames = () => string.Join(", ", rows.Where(row => row.Text("id") == id && (row.Text("type") == "job.step" || row.Text("type") == "job.state"))
+                            .Select(row => row.Text("device") + ":" + row.Text("type") + ":" + (row.ContainsKey("n") ? Convert.ToString(row["n"], System.Globalization.CultureInfo.InvariantCulture) : row.Text("state")) + ":done=" + row.Is("done", true) + ":failed=" + row.Is("failed", true)));
+                        Func<bool> finishedSteps = delegate
                         {
-                            rows.AddRange(bridge.DrainJobs());
-                            return !SelfJobs.Active && rows.Exists(row => row.Text("type") == "job.state" && row.Text("id") == id && row.Text("state") == "done")
-                                && rows.Exists(row => row.Text("type") == "chat.reply" && row.Text("re") == "jobs-toggle-on" && row.Is("done", true));
-                        }, "the permitted job completion");
-                        all.AddRange(rows);
-                        foreach (string device in bridge.Phones.Select(phone => phone.Id))
+                            bool finished = true;
+                            foreach (string device in bridge.Phones.Select(phone => phone.Id))
+                            {
+                                int last = 0;
+                                bool[] done = new bool[3];
+                                foreach (RemoteJson.Map step in rows.Where(row => row.Text("type") == "job.step" && row.Text("id") == id && row.Text("device") == device))
+                                {
+                                    double number;
+                                    if (!step.Number("n", out number) || (number != 1 && number != 2) || number < last || step.Is("failed", true)
+                                        || (done[(int)number] && !step.Is("done", true)) || (number == 2 && !done[1]))
+                                        throw new Exception("A successful job had invalid, failed or regressing step replacements for " + id + ": " + stepFrames());
+                                    last = (int)number;
+                                    done[last] = step.Is("done", true);
+                                }
+                                if (!done[1] || !done[2]) finished = false;
+                            }
+                            return finished;
+                        };
+                        try
                         {
-                            List<RemoteJson.Map> steps = rows.FindAll(row => row.Text("type") == "job.step" && row.Text("device") == device);
-                            if (steps.Count != 2 || (double)steps[0]["n"] != 1 || (double)steps[1]["n"] != 2 || steps.Any(row => !row.Is("done", true) || row.Is("failed", true))) throw new Exception("A successful job lost its ordered finished step replacements.");
+                            RemoteBridgeWait(delegate
+                            {
+                                rows.AddRange(bridge.DrainJobs());
+                                bool finished = finishedSteps();
+                                if (rows.Any(row => row.Text("type") == "job.state" && row.Text("id") == id && (row.Text("state") == "failed" || row.Text("state") == "stopped")))
+                                    throw new Exception("The permitted successful job " + id + " failed or stopped: " + stepFrames());
+                                return finished && !SelfJobs.Active && bridge.Phones.All(phone => rows.Exists(row => row.Text("type") == "job.state" && row.Text("device") == phone.Id && row.Text("id") == id && row.Text("state") == "done"))
+                                    && rows.Exists(row => row.Text("type") == "chat.reply" && row.Text("re") == "jobs-toggle-on" && row.Is("done", true));
+                            }, "the permitted job completion and both phones' finished steps");
                         }
+                        catch (Exception error) { throw new Exception(error.Message + " Job " + id + " frames: " + stepFrames(), error); }
+                        all.AddRange(rows);
                         bridge.SendJobJson(1, "{\"type\":\"job.list\"}");
                         rows = bridge.DrainJobs(); all.AddRange(rows);
                         RemoteJson.Map recent = rows.Find(row => row.Text("type") == "job.recent");
@@ -11629,6 +13824,172 @@ namespace CapriDesktop
             public void Error(string device, string code, string re) { wire.Error(device, code, re); record.Error(device, code, re); }
         }
 
+        private void CompanionBridgeCheck()
+        {
+            string root = Path.Combine(folder, "companion");
+            Directory.CreateDirectory(root);
+            ConcurrentDictionary<string, bool> seen = new ConcurrentDictionary<string, bool>();
+            CompanionBridge bridge = new CompanionBridge(root);
+            bridge.Received = delegate(Dictionary<string, object> request)
+            {
+                string kind = HuskJson.Text(request, "kind");
+                seen[kind] = true;
+                if (kind == "state") return HuskJson.Map("ok", true, "version", 1, "quiet", false, "visible", true, "guards", new List<object>(), "capabilities", new List<object>());
+                if (kind == "nope") return HuskJson.Map("ok", false, "error", "unknown_kind");
+                return HuskJson.Map("ok", true);
+            };
+            try
+            {
+                string file = Path.Combine(root, CompanionBridge.Discovery);
+                File.WriteAllText(file, "{}");
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+                bridge.Start();
+                if (!File.Exists(file)) throw new Exception("The companion discovery file is missing.");
+                if (!OperatingSystem.IsWindows() && File.GetUnixFileMode(file) != (UnixFileMode.UserRead | UnixFileMode.UserWrite)) throw new Exception("The companion discovery file is not private.");
+                Dictionary<string, object> route = HuskJson.Read(File.ReadAllText(file)) as Dictionary<string, object>;
+                HuskNumber number = HuskJson.Get(route, "port") as HuskNumber;
+                int port;
+                if (number == null || !int.TryParse(number.Text, out port) || port < 1) throw new Exception("The companion port is unreadable.");
+                string token = HuskJson.Text(route, "token");
+                if (token.Length < 32) throw new Exception("The companion token is too short.");
+                if (CompanionPost(port, token, "{\"kind\":\"state\"}", null, null) != 200 || !seen.ContainsKey("state")) throw new Exception("The companion state request failed.");
+                if (CompanionPost(port, "wrong", "{\"kind\":\"state\"}", null, null) != 403) throw new Exception("The companion bridge accepted a bad token.");
+                if (CompanionPost(port, token, "{\"kind\":\"state\"}", "Origin", "http://example.invalid") != 403) throw new Exception("The companion bridge accepted a browser origin.");
+                if (CompanionPostBody(port, token, "{\"kind\":\"nope\"}") != "{\"ok\":false,\"error\":\"unknown_kind\"}" || !seen.ContainsKey("nope")) throw new Exception("The companion bridge lost an unknown kind.");
+                // Let the bridge reject the declared length before the test client starts sending the body.
+                if (CompanionPost(port, token, new string('x', CompanionBridge.BodyLimit + 1), "Expect", "100-continue") != 413) throw new Exception("The companion bridge accepted an oversized body.");
+                if (CompanionGet(port, token) != 404) throw new Exception("The companion bridge answered a GET.");
+                bridge.Dispose();
+                bridge = null;
+                if (File.Exists(file)) throw new Exception("The companion bridge left its discovery file behind.");
+                checks.Add("PASS companion: the local bridge keeps its discovery file private, refuses bad tokens and browser origins, caps the body, answers POST /event, ignores GETs and refuses unknown kinds, and removes its file when it stops");
+            }
+            finally
+            {
+                if (bridge != null) bridge.Dispose();
+                try { Directory.Delete(root, true); } catch (Exception) { }
+            }
+        }
+
+        private void CompanionGuardExpiryCheck()
+        {
+            if (Dispatcher.UIThread.CheckAccess()) RunCompanionGuardExpiry();
+            else Dispatcher.UIThread.InvokeAsync(RunCompanionGuardExpiry).GetAwaiter().GetResult();
+            checks.Add("PASS companion guard expiry: a guard the plugin set is dropped when no companion event arrives for 30 s");
+        }
+
+        private void RunCompanionGuardExpiry()
+        {
+            pet.SetCompanionGuard("call", true);
+            pet.companionSeen = Environment.TickCount - 60000;
+            pet.ExpireCompanionGuards();
+            Dictionary<string, object> state = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"state\"}") as Dictionary<string, object>);
+            List<object> guards = HuskJson.Get(state, "guards") as List<object>;
+            if (guards == null || guards.Count != 0) throw new Exception("The companion guard did not expire once the plugin went quiet.");
+        }
+
+        private void CompanionRateCheck()
+        {
+            string root = Path.Combine(folder, "companion-rate");
+            Directory.CreateDirectory(root);
+            CompanionBridge bridge = new CompanionBridge(root);
+            bridge.Received = delegate(Dictionary<string, object> request) { return HuskJson.Map("ok", true); };
+            try
+            {
+                bridge.Start();
+                Dictionary<string, object> route = HuskJson.Read(File.ReadAllText(Path.Combine(root, CompanionBridge.Discovery))) as Dictionary<string, object>;
+                HuskNumber number = HuskJson.Get(route, "port") as HuskNumber;
+                int port;
+                if (number == null || !int.TryParse(number.Text, out port)) throw new Exception("The companion rate bridge has no port.");
+                string token = HuskJson.Text(route, "token");
+                for (int i = 0; i < CompanionBridge.EventLimit; i++) if (CompanionPost(port, token, "{\"kind\":\"say\",\"text\":\"hi\"}", null, null) != 200) throw new Exception("The companion bridge rate limit turned away event " + (i + 1) + ".");
+                if (CompanionPost(port, token, "{\"kind\":\"say\",\"text\":\"hi\"}", null, null) != 429) throw new Exception("The companion bridge has no rate limit.");
+                if (!CompanionBridge.TimedOut(-1701967296, 1000000, 60000)) throw new Exception("The companion rate window did not expire across 30 days of tick wrap.");
+                if (CompanionBridge.TimedOut(int.MinValue + 5, int.MaxValue - 10, 60000)) throw new Exception("The companion rate window expired across a tick wrap after only 16 ticks.");
+                checks.Add("PASS companion rate: 60 events in a minute pass and the next one is refused with 429");
+            }
+            finally
+            {
+                bridge.Dispose();
+                try { Directory.Delete(root, true); } catch (Exception) { }
+            }
+        }
+
+        private void CompanionAllowlistCheck()
+        {
+            if (Dispatcher.UIThread.CheckAccess()) RunCompanionAllowlist();
+            else Dispatcher.UIThread.InvokeAsync(RunCompanionAllowlist).GetAwaiter().GetResult();
+            checks.Add("PASS companion allowlists: react, guard, ambient, show, quiet and say refuse unknown names, missing or wrong-typed values and bad text, while state answers with a set guard and an ambient event is accepted");
+        }
+
+        private void RunCompanionAllowlist()
+        {
+            pet.SetCompanionGuard("fullscreen", true);
+            Dictionary<string, object> answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"react\",\"name\":\"nope\"}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "unknown_react") throw new Exception("The companion bridge accepted an unknown react name.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"guard\",\"name\":\"nope\",\"on\":true}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "bad_guard") throw new Exception("The companion bridge accepted an unknown guard name.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"guard\",\"name\":\"call\"}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "bad_guard") throw new Exception("The companion bridge accepted a guard without a value.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"ambient\",\"event\":\"nope\"}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "unknown_event") throw new Exception("The companion bridge accepted an unknown ambient event.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"show\",\"target\":\"nope\"}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "bad_target") throw new Exception("The companion bridge accepted an unknown show target.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"quiet\",\"on\":\"yes\"}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "bad_quiet") throw new Exception("The companion bridge accepted a non-boolean quiet.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"say\",\"text\":\"\"}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "bad_text") throw new Exception("The companion bridge accepted empty speech.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"say\",\"text\":\"" + new string('x', 281) + "\"}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "bad_text") throw new Exception("The companion bridge accepted overly long speech.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"nope\"}") as Dictionary<string, object>);
+            if ((string)HuskJson.Get(answer, "error") != "unknown_kind") throw new Exception("The companion bridge accepted an unknown kind.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"state\"}") as Dictionary<string, object>);
+            object ok = HuskJson.Get(answer, "ok");
+            List<object> guards = HuskJson.Get(answer, "guards") as List<object>;
+            if (!(ok is bool && (bool)ok)) throw new Exception("The companion bridge refused a state request.");
+            if (guards == null || !guards.Contains("fullscreen")) throw new Exception("The companion state lost an active guard.");
+            answer = pet.HandleCompanion(HuskJson.Read("{\"kind\":\"ambient\",\"event\":\"idle\"}") as Dictionary<string, object>);
+            ok = HuskJson.Get(answer, "ok");
+            if (!(ok is bool && (bool)ok)) throw new Exception("The companion bridge refused an ambient event.");
+            pet.SetCompanionGuard("fullscreen", false);
+        }
+
+        private static string CompanionPostBody(int port, string token, string body)
+        {
+            using (HttpClient client = new HttpClient(new HttpClientHandler { UseProxy = false }))
+            {
+                client.Timeout = TimeSpan.FromSeconds(3);
+                HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:" + port + "/event");
+                request.Headers.TryAddWithoutValidation("X-Capri-Token", token);
+                request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                using (HttpResponseMessage response = client.SendAsync(request).GetAwaiter().GetResult()) return response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            }
+        }
+
+        private static int CompanionPost(int port, string token, string body, string header, string value)
+        {
+            using (HttpClient client = new HttpClient(new HttpClientHandler { UseProxy = false }))
+            {
+                client.Timeout = TimeSpan.FromSeconds(3);
+                HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:" + port + "/event");
+                request.Headers.TryAddWithoutValidation("X-Capri-Token", token);
+                if (header != null) request.Headers.TryAddWithoutValidation(header, value);
+                request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                using (HttpResponseMessage response = client.SendAsync(request).GetAwaiter().GetResult()) return (int)response.StatusCode;
+            }
+        }
+
+        private static int CompanionGet(int port, string token)
+        {
+            using (HttpClient client = new HttpClient(new HttpClientHandler { UseProxy = false }))
+            {
+                client.Timeout = TimeSpan.FromSeconds(3);
+                HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "http://127.0.0.1:" + port + "/event");
+                request.Headers.TryAddWithoutValidation("X-Capri-Token", token);
+                using (HttpResponseMessage response = client.SendAsync(request).GetAwaiter().GetResult()) return (int)response.StatusCode;
+            }
+        }
+
         private void Finish(string failure)
         {
             if (finished) return;
@@ -11645,29 +14006,16 @@ namespace CapriDesktop
             }
             List<string> lines = new List<string>(checks);
             lines.Insert(0, "Capri cross-platform smoke test on " + System.Runtime.InteropServices.RuntimeInformation.OSDescription);
-            if (failure != null) lines.Add("FAIL " + failure);
-            File.WriteAllLines(Path.Combine(folder, "smoke-test.txt"), lines);
-            if (failure != null || !SystemQuit(lines)) pet.Finish(1);
+            if (!SmokeReport.Write(Path.Combine(folder, "smoke-test.txt"), lines, failure, SystemQuit)) pet.Finish(1);
         }
 
         // Last of all, because it ends her. A Mac's Quit and logging out close her windows this way, and one window saying no leaves
         // her half gone with no way to quit (#154). The FAIL goes in first, so dying in here fails the run too.
-        private bool SystemQuit(List<string> lines)
+        private bool SystemQuit()
         {
-            string file = Path.Combine(folder, "smoke-test.txt");
-            lines.Add("FAIL A system quit with her Mainframe and a sheet open did not end her.");
-            File.WriteAllLines(file, lines);
-            bool ended = false;
-            try
-            {
-                pet.OpenMainframe();
-                pet.Frame.OpenServer();
-                ended = ((Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)Application.Current.ApplicationLifetime).TryShutdown(0);
-            }
-            catch (Exception error) { lines.Add("INFO " + error.Message); }
-            if (ended) lines[lines.Count - 1] = "PASS a system quit with her Mainframe and a sheet open closes every window and ends her";
-            File.WriteAllLines(file, lines);
-            return ended;
+            pet.OpenMainframe();
+            pet.Frame.OpenServer();
+            return ((Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)Application.Current.ApplicationLifetime).TryShutdown(0);
         }
     }
 }

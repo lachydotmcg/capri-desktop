@@ -991,7 +991,7 @@ namespace CapriDesktop
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            Cursor want = chat != null && titleBox.Contains(e.Location) ? Cursors.IBeam : chat != null && folderBox.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
+            Cursor want = chat != null && titleBox.Contains(e.Location) ? Cursors.IBeam : chat != null && folderBox.Contains(e.Location) ? Look.Hand : Cursors.Default;
             if (Cursor != want) Cursor = want;
         }
 
@@ -1453,7 +1453,7 @@ namespace CapriDesktop
                     return;
                 }
                 int over = At(e.Location);
-                Cursor = over >= 0 ? Cursors.Hand : Cursors.Default;
+                Cursor = over >= 0 ? Look.Hand : Cursors.Default;
                 if (over != hover) { hover = over; Invalidate(); }
             }
 
@@ -1709,7 +1709,7 @@ namespace CapriDesktop
             {
                 base.OnMouseMove(e);
                 int over = ChipAt(e.Location);
-                Cursor = over >= 0 ? Cursors.Hand : e.Y < Input.Bottom ? Cursors.IBeam : Cursors.Default;
+                Cursor = over >= 0 ? Look.Hand : e.Y < Input.Bottom ? Cursors.IBeam : Cursors.Default;
                 if (over != hover) { hover = over; Invalidate(); }
             }
 
@@ -2327,7 +2327,9 @@ namespace CapriDesktop
             {
                 return item.Kind == "approval" && item.Decision.Length == 0 && item.Ask != null
                     || item.Kind == "trust" && item.Decision.Length == 0
-                    || item.Kind == "undo-ask" && item.Undo != null;
+                    || item.Kind == "undo-ask" && item.Undo != null
+                    || item.Kind == "files" && item.Decision.Length == 0
+                    || item.Kind == "deed" && item.Decision.Length == 0;
             }
 
             // The keys a card needs right now: Allow, Always allow and Deny with a reason box while an approval waits, Trust and
@@ -2353,6 +2355,8 @@ namespace CapriDesktop
                     Key(block, item.Text.StartsWith("Claude Code will run these", StringComparison.Ordinal) ? "Trust them" : "Trust", Neon.Cyan, delegate { window.Try(delegate { window.workspace.Trust(chat, true); window.RefreshChat(); }); });
                     Key(block, "Not now", Neon.Rose, delegate { window.Try(delegate { window.workspace.Trust(chat, false); window.RefreshChat(); }); });
                 }
+                else if (item.Kind == "files") Key(block, "Undo", Neon.Cyan, delegate { window.Try(delegate { window.workspace.UndoFile(chat, item); window.RefreshChat(); }); });
+                else if (item.Kind == "deed") Key(block, "Undo", Neon.Cyan, delegate { window.Try(delegate { window.workspace.UndoDeed(chat, item); window.RefreshChat(); }); });
                 else
                 {
                     Key(block, "Undo all", Neon.Cyan, delegate { window.Try(delegate { window.workspace.AnswerUndo(chat, item.Undo, true); window.RefreshChat(); }); });
@@ -2682,7 +2686,7 @@ namespace CapriDesktop
                             else server = char.ToUpperInvariant(server[0]) + server.Substring(1);
                             return server + " call";
                         }
-                    default: return name + " call";
+                    default: return name == "files" ? "file job" : name + " call";
                 }
             }
 
@@ -3655,8 +3659,8 @@ namespace CapriDesktop
                     return;
                 }
                 int inner = width - pad * 2, at = y + pad;
-                string label = kind == "approval" ? "NEEDS YOUR OK" : kind == "trust" ? "TRUST" : kind == "error" ? "ERROR" : kind == "undo" || kind == "undo-ask" ? "UNDO" : kind.ToUpperInvariant();
-                Color tone = kind == "approval" || kind == "error" ? Neon.Hot : kind == "trust" ? Neon.Cyan : Neon.Amber;
+                string label = kind == "approval" ? "NEEDS YOUR OK" : kind == "trust" ? "TRUST" : kind == "error" ? "ERROR" : kind == "undo" || kind == "undo-ask" ? "UNDO" : kind == "deed" ? "TIMELINE" : kind.ToUpperInvariant();
+                Color tone = kind == "approval" || kind == "error" ? Neon.Hot : kind == "trust" || kind == "deed" ? Neon.Cyan : Neon.Amber;
                 Add(block, label, window.caption, tone, new Rectangle(left + pad, at, inner, Z(14))).Line = true;
                 at += Z(20);
                 if (kind == "approval")
@@ -4073,7 +4077,7 @@ namespace CapriDesktop
                 CopyHover(e.Location);
                 bool key = !copyKey.IsEmpty && copyKey.Contains(new Point(e.X, e.Y + Offset));
                 string page = LinkAt(new Point(e.X, e.Y + Offset));
-                Cursor = head || link || more || key || page != null ? Cursors.Hand : OnText(new Point(e.X, e.Y + Offset)) ? Cursors.IBeam : Cursors.Default;
+                Cursor = head || link || more || key || page != null ? Look.Hand : OnText(new Point(e.X, e.Y + Offset)) ? Cursors.IBeam : Cursors.Default;
                 if (page != null) { if (page != tipShown) { tipShown = page; tips.SetToolTip(this, page); } return; }
                 Block hot = head || link && Row(over) ? over : null;
                 if (hot != hovered || head != hoveredHead)

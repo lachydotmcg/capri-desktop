@@ -145,17 +145,20 @@ namespace CapriDesktop
             Explain(micLoudness, "Her voice in your mic: loudness", "Mainframe.cs", micLoudnessName, "Her voice in your mic: loudness");
             Explain(showHide, "Hide Capri", "Mainframe.cs", null, "Hide / Show Capri");
             Explain(perch, "Ride cursor", "Mainframe.cs", null, "Ride cursor / Hop off");
+            if (discordBotKey != null) Explain(discordBotKey, "Discord Bot", "MainframeDiscordBot.cs");
             Explain(notesKey, "Open her notes");
             Explain(memoriesKey, "Remember our chats", "Mainframe.cs", null, "Her memories");
             Explain(popTimes, "Pop-ins", "Mainframe.cs", null, "Pop-in times");
             Explain(gameNotes, "game_notes", "Hands.cs", null, "Game controls");
             Explain(miniGames, "mini_game", "Hands.cs", null, "Mini-games");
-            Explain(languages, "Language", "Mainframe.cs", FindHintLabel("Language"), "Language");
+            Explain(languages, "I speak", "Mainframe.cs", FindHintLabel("I speak"), "I speak");
+            Explain(answers, "She answers in", "Mainframe.cs", FindHintLabel("She answers in"), "She answers in");
             Explain(nickname, "What should she call you?", "Mainframe.cs", FindHintLabel("What should she call you?"), "What should she call you?");
             Explain(layersKey, "Voice layers", "Mainframe.cs", null, "Layers");
             layersKey.StateValue = true;
             Explain(remoteKey, "Remote", "MainframeRemote.cs", null, "Capri Remote");
             Explain(resourcesKey, "Resources", "MainframeSystem.cs", null, "Resources");
+            Explain(spendKey, "Spend", "MainframeSpend.cs", null, "Spend");
             Explain(personalityKey, "Edit personality.md", "Mainframe.cs", null, "Her personality");
             Explain(huskMode, "Code/Husk Mode", "Mainframe.cs", FindHintLabel("Code/Husk Mode"), "Code/Husk Mode");
             Explain(thinkingLevel, "Thinking", "Mainframe.cs", FindHintLabel("Thinking"), "Thinking");
@@ -165,12 +168,12 @@ namespace CapriDesktop
             for (int i = 0; i < bindings.Length; i++) Explain(bindings[i], i == 4 ? "Push to talk: not set" : "KEYS >", "Mainframe.cs", null, names[i]);
             Explain(quietKeys, "Quiet: Ctrl + Alt + P", "Mainframe.cs", null, "Quiet key");
             Explain(frameKeys, "Mainframe: Ctrl + Alt + M", "Mainframe.cs", null, "Mainframe key");
+            Explain(scanKeys, "Scanner: Ctrl + Alt + S", "Mainframe.cs", null, "Scanner key");
             Explain(custom, "Custom model name", "Mainframe.cs", null, "Custom model name");
             Explain(localAddress, "Local server address", "Mainframe.cs", FindHintLabel("Local server address"), "Local server address");
             Explain(security, "SECURITY >", "Mainframe.cs", null, "Security");
             Explain(checkIns, "Check in on me");
             Explain(jealousAIs, "Jealous of other AIs");
-            Explain(closeAIs, "Close other AIs for me");
             Explain(jealousApps, "Apps she may close");
             for (int i = 0; i < careTimes.Length; i++) Explain(careTimes[i], Care.Names[i], "Care.cs", null, Care.Names[i] + " time");
             Explain(clipChoose, "Save folder", "Mainframe.cs", FindHintLabel("Save folder"), "Save folder");
@@ -245,7 +248,7 @@ namespace CapriDesktop
         {
             hintDelay.Stop();
             SettingHint hint = waitingHint;
-            if (hint == null || !HintShows(hint) || Control.MouseButtons != MouseButtons.None || (mouseHint ? overHint != hint : !hint.Control.ContainsFocus)) { DismissHint(); return; }
+            if (hint == null || !HintShows(hint) || Control.MouseButtons != MouseButtons.None || (mouseHint ? overHint != hint : !hint.Control.ContainsFocus) || hint.Control == searchBox && SearchOpen) { DismissHint(); return; }
             if (hintCard == null) hintCard = new HintCard();
             Rectangle area = Screen.FromRectangle(hint.Bounds).WorkingArea;
             if (!hintCard.Place(hint.Title, HintFacts(hint), Unit(), hint.Bounds, area)) { DismissHint(); return; }

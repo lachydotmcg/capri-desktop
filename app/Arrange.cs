@@ -550,7 +550,7 @@ namespace CapriDesktop
                 screen.Name = screen.Primary ? "main screen" : "screen " + (screen.Number > 0 ? screen.Number : order.IndexOf(screen) + 1);
         }
 
-        internal static int DpiAt(Point point)
+        internal static int DpiAt(Point point, int unknown = 96)
         {
             try
             {
@@ -560,7 +560,7 @@ namespace CapriDesktop
             }
             catch (DllNotFoundException) { }
             catch (EntryPointNotFoundException) { }
-            return 96;
+            return unknown;
         }
 
         private static Spot ReadSpot(IntPtr window)
@@ -574,7 +574,7 @@ namespace CapriDesktop
         }
 
         // The window's edges as people see them: Windows 10 and 11 pad a window with invisible borders for resizing.
-        private static Rectangle Visible(IntPtr window)
+        internal static Rectangle Visible(IntPtr window)
         {
             Edges frame;
             if (DwmGetWindowAttribute(window, 9, out frame, Marshal.SizeOf(typeof(Edges))) == 0 && frame.Right > frame.Left) return Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom);
