@@ -439,7 +439,7 @@ namespace CapriSetup
 
         // Her shortcuts go through Windows' own shell link instead of Windows Script Host, and an old read-only one is
         // replaced. When Windows still won't save one, its reason comes back instead of an error.
-        private static string Shortcut(string path, string target)
+        internal static string Shortcut(string path, string target)
         {
             try
             {
@@ -459,7 +459,7 @@ namespace CapriSetup
             catch (Exception error) { return error.Message; }
         }
 
-        private static string LinkTarget(string path)
+        internal static string LinkTarget(string path)
         {
             IShellLinkW link = (IShellLinkW)new ShellLink();
             try

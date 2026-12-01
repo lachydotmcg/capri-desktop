@@ -3059,6 +3059,8 @@ namespace CapriDesktop
 
         internal Companion(string data, EventWaitHandle signal, EventWaitHandle shownSignal, bool smoke, RunMark running)
         {
+            // A Run key entry from before becomes her Startup shortcut.
+            if (!smoke && !Packaged.Is) Startup.Moved(Application.ExecutablePath);
             Clip.ArtChanged += bodyCells.Clear;
             Program.FirstFrame += FirstFrame;
             this.running = running;
@@ -6130,7 +6132,7 @@ namespace CapriDesktop
                     if (!testing) { balloonPage = null; balloonUpdate = false; balloonMainframe = false; tray.ShowBalloonTip(8000, "Capri", refused, ToolTipIcon.Info); }
                 }
             }
-            else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Run entry.");
+            else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Startup shortcut.");
             mainframe.Sync();
         }
 
@@ -31652,6 +31654,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = startupRoot + "\\Run";
                 Startup.ApprovedKey = startupRoot + "\\Approved";
+                Startup.Aside(startupRoot);
                 File.WriteAllText(marker, "installed");
                 File.WriteAllText(file, "current uninstaller");
                 File.WriteAllText(old, "previous uninstaller");
@@ -31746,6 +31749,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = runWas;
                 Startup.ApprovedKey = approvedWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                 foreach (string each in Directory.GetFiles(folder)) File.Delete(each);
                 Directory.Delete(folder);
@@ -32170,6 +32174,7 @@ namespace CapriDesktop
 
                 Startup.RunKey = startupRoot + "\\Run";
                 Startup.ApprovedKey = startupRoot + "\\StartupApproved";
+                Startup.Aside(startupRoot);
                 bool taskOn = false;
                 string answer = null;
                 int sets = 0;
@@ -32211,6 +32216,7 @@ namespace CapriDesktop
                 cableSetupLine = cableLineWas;
                 Startup.RunKey = runKeyWas;
                 Startup.ApprovedKey = approvedKeyWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                 updater.Latest = latestWas;
                 updater.Signer = signerWas;
@@ -35721,6 +35727,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = testKey + "\\Run";
                 Startup.ApprovedKey = testKey + "\\Approved";
+                Startup.Aside(testKey);
                 Sfx.TypeOut = null;
                 CableSetup.Start = delegate { setups++; return null; };
                 StandInDevices devices = new StandInDevices();
@@ -35931,6 +35938,7 @@ namespace CapriDesktop
                 mainframe.ShowSettings(pageWas);
                 Startup.RunKey = runWas;
                 Startup.ApprovedKey = approvedWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testKey, false);
                 preferences = preferencesWas;
                 Brain.Language = languageWas;
@@ -56090,9 +56098,10 @@ namespace CapriDesktop
                             // new, fresh after a crash or from before 0.8.7, says it's been set, so an older copy never turns it on.
                             string runKeyWas = Startup.RunKey, approvedKeyWas = Startup.ApprovedKey, startupRoot = "Software\\Capri smoke " + Guid.NewGuid().ToString("N");
                             string startupExe = Path.GetFullPath(Application.ExecutablePath), elsewhere = Path.Combine(Path.GetTempPath(), "Capri elsewhere", "Capri.exe"), startupShown, startupOld = "\"" + startupExe + "\"";
-                            bool newOff, settingsSet, oldKept, turnedOff, turnedOn, taskManagerOff, backOn, otherCopy, keptOther, cleared, startupParsed;
+                            bool newOff, settingsSet, oldKept, turnedOff, turnedOn, taskManagerOff, backOn, otherCopy, keptOther, cleared, startupParsed, runMoved;
                             Startup.RunKey = startupRoot + "\\Run";
                             Startup.ApprovedKey = startupRoot + "\\StartupApproved";
+                            Startup.Aside(startupRoot);
                             try
                             {
                                 Func<string> startupEntry = delegate
@@ -56113,8 +56122,9 @@ namespace CapriDesktop
                                 ToggleStartup();
                                 turnedOff = !StartsWithWindows && startupEntry() == null && mainframe.HabitsStatus == "-";
                                 ToggleStartup();
-                                turnedOn = StartsWithWindows && startupEntry() == startupOld && mainframe.HabitsStatus == "startup";
-                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.ApprovedKey)) startupApproved.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                                string startupLink = Path.Combine(Startup.Folder(), Startup.LinkName);
+                                turnedOn = StartsWithWindows && startupEntry() == null && File.Exists(startupLink) && mainframe.HabitsStatus == "startup";
+                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.FolderApprovedKey)) startupApproved.SetValue(Startup.LinkName, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
                                 taskManagerOff = !StartsWithWindows;
                                 ToggleStartup();
                                 backOn = StartsWithWindows;
@@ -56124,6 +56134,16 @@ namespace CapriDesktop
                                 keptOther = Startup.On(elsewhere);
                                 Startup.Clear(elsewhere);
                                 cleared = !Startup.On(elsewhere);
+                                // A Run entry from before becomes the shortcut once, off if Task Manager had it off.
+                                using (Microsoft.Win32.RegistryKey startupRun = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.RunKey)) startupRun.SetValue(Startup.Name, startupOld);
+                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.ApprovedKey)) startupApproved.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                                Startup.Moved(startupExe);
+                                bool movedOff = startupEntry() == null && File.Exists(startupLink) && !StartsWithWindows;
+                                Startup.Set(startupExe, false);
+                                using (Microsoft.Win32.RegistryKey startupRun = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.RunKey)) startupRun.SetValue(Startup.Name, startupOld);
+                                Startup.Moved(startupExe);
+                                runMoved = movedOff && startupEntry() == null && File.Exists(startupLink) && StartsWithWindows;
+                                Startup.Set(startupExe, false);
                                 startupParsed = Startup.Starts("\"C:\\Apps\\Capri.exe\" --quiet", "C:\\Apps\\Capri.exe") && !Startup.Starts("C:\\Apps\\Capri2.exe", "C:\\Apps\\Capri.exe") && !Startup.Starts("", "C:\\Apps\\Capri.exe");
                             }
                             finally
@@ -56131,10 +56151,11 @@ namespace CapriDesktop
                                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                                 Startup.RunKey = runKeyWas;
                                 Startup.ApprovedKey = approvedKeyWas;
+                                Startup.Back();
                                 mainframe.Sync();
                             }
-                            if (!newOff || !settingsSet || !oldKept || startupShown != "startup" || !turnedOff || !turnedOn || !taskManagerOff || !backOn || !otherCopy || !keptOther || !cleared || !startupParsed) throw new Exception("Start with Windows went wrong: new install off " + newOff + ", settings say set " + settingsSet + ", older entry kept " + oldKept + ", shown " + startupShown + ", off " + turnedOff + ", on " + turnedOn + ", Task Manager off " + taskManagerOff + ", back on " + backOn + ", other copy " + otherCopy + ", kept other " + keptOther + ", cleared " + cleared + ", startupParsed " + startupParsed);
-                            checks.Add("PASS start with Windows: off until it's turned on, with nothing in the Run key on a new install and every settings file marked so an older copy leaves it alone; an entry from before 0.8.7 keeps her starting with Windows, the switch turns it off and on, Task Manager's off shows as off and turning it on again clears that, and uninstalling only removes the entry that starts that copy");
+                            if (!newOff || !settingsSet || !oldKept || startupShown != "startup" || !turnedOff || !turnedOn || !taskManagerOff || !backOn || !otherCopy || !keptOther || !cleared || !startupParsed || !runMoved) throw new Exception("Start with Windows went wrong: new install off " + newOff + ", settings say set " + settingsSet + ", older entry kept " + oldKept + ", shown " + startupShown + ", off " + turnedOff + ", on " + turnedOn + ", Task Manager off " + taskManagerOff + ", back on " + backOn + ", other copy " + otherCopy + ", kept other " + keptOther + ", cleared " + cleared + ", startupParsed " + startupParsed + ", Run entry moved to the shortcut " + runMoved);
+                            checks.Add("PASS start with Windows: off until it's turned on, with nothing in the Run key on a new install and every settings file marked so an older copy leaves it alone; an entry from before 0.8.7 keeps her starting with Windows, the switch turns it off and on by her Startup-folder shortcut (never the Run key), a Run entry from before is moved to the shortcut once and stays off if Task Manager had it off, Task Manager's off shows as off and turning it on again clears that, and uninstalling only removes the entry that starts that copy");
                             SavePreferences();
                             if (LoadPreferences().Size != 240) throw new Exception("Settings did not round-trip.");
                             checks.Add("PASS settings round-trip in isolated test directory");
