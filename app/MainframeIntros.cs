@@ -310,7 +310,7 @@ namespace CapriDesktop
             {
                 IntroCard card = Find(id);
                 if (card == null) return;
-                owner.capri.SetIntroPick(id);
+                owner.ChooseIntroCard(id);
                 card.Start = clock.Elapsed.TotalSeconds;
                 Fill();
             }
