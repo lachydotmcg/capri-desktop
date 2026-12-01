@@ -5606,7 +5606,13 @@ namespace CapriDesktop
 
         private void DropOrFall()
         {
-            if (!Drop()) Fall();
+            if (Drop()) return;
+            if (preferences.NoSitting || riding || onPanel || dragging || hanging || hidden || seat != null)
+            {
+                SavePreferences();
+                return;
+            }
+            Fall();
         }
 
         internal string ErrorDetails()
@@ -10199,8 +10205,31 @@ namespace CapriDesktop
             double step = Math.Max(0, Math.Min(0.05, now - fallStep));
             fallStep = now;
             Point hip = Hip();
-            if (fallTo == null) fallTo = Ledges.Below(Around(), hip, 0, int.MaxValue, 0, Headroom());
-            if (fallTo == null) { falling = false; SavePreferences(); return; }
+            if (fallTo == null)
+            {
+                System.Collections.Generic.List<Ledge> ledges = Around();
+                if (ledges != null) fallTo = Ledges.Below(ledges, hip, 0, int.MaxValue, 0, Headroom());
+                if (fallTo == null)
+                {
+                    Rectangle area = Screen.FromPoint(hip).WorkingArea;
+                    if (hip.X >= area.Left && hip.X <= area.Right && hip.Y <= area.Bottom)
+                        fallTo = new Ledge { Floor = true, Left = area.Left, Right = area.Right, Y = area.Bottom };
+                    else
+                    {
+                        int x = Math.Max(area.Left, Math.Min(hip.X, area.Right));
+                        anchor = Within(Standing(x, area.Bottom), area, Body);
+                        seat = null;
+                        falling = thrown = false;
+                        fallTo = null;
+                        leanAngle = 0;
+                        coveredSince = seatLost = -1;
+                        Play(idle);
+                        Location = anchor;
+                        SavePreferences();
+                        return;
+                    }
+                }
+            }
             fallSpeed += preferences.Size * 11 * step;
             int drop = (int)Math.Ceiling(fallSpeed * step);
             if (hip.Y + drop >= fallTo.Y) Land(fallTo);
@@ -20078,7 +20107,47 @@ namespace CapriDesktop
 
                 teleport(false);
                 teleport(true);
-                checks.Add("PASS a teleport with no nearby ledge falls to the taskbar, both immediately and after the arrival animation");
+
+                napLedges = delegate { return new System.Collections.Generic.List<Ledge>(); };
+                seat = fallTo = null;
+                falling = thrown = dropAfter = spawnFall = false;
+                walking = riding = onPanel = hanging = dragging = pressed = hidden = lying = ownRest = ownNap = ownLie = false;
+                preferences.NoSitting = true;
+                anchor = Standing(area.Left + area.Width / 2, area.Top + area.Height / 3);
+                Location = anchor;
+                Play(idle);
+                Point noSitAt = anchor;
+                DropSoon();
+                if (falling || seat != null || anchor != noSitAt) throw new Exception("With Sit on windows off, teleporting changed her position or started a fall.");
+                checks.Add("PASS teleporting with Sit on windows off keeps the existing no-sit behavior");
+
+                preferences.NoSitting = false;
+                anchor = Standing(area.Left + area.Width / 2, area.Top + area.Height / 3);
+                Location = anchor;
+                Play(idle);
+                DropSoon();
+                if (!falling || fallTo != null) throw new Exception("An empty ledge scan didn't start a fall to the screen floor.");
+                double tumbleNow = fallStep;
+                for (int frameAt = 0; frameAt < 200 && falling; frameAt++)
+                {
+                    tumbleNow += 0.05;
+                    Tumble(tumbleNow);
+                }
+                if (falling || seat == null || !seat.Floor || seat.Y != area.Bottom || Hip().Y != area.Bottom) throw new Exception("With no ledges reported, she didn't recover to the taskbar floor.");
+                checks.Add("PASS when ledge discovery returns nothing, a teleport falls to the screen floor instead of retrying");
+
+                seat = fallTo = null;
+                falling = thrown = dropAfter = spawnFall = false;
+                anchor = Standing(area.Left + area.Width / 2, area.Bottom + size / 2);
+                Location = anchor;
+                Play(idle);
+                DropSoon();
+                if (!falling) throw new Exception("A teleport below the work area didn't begin recovery.");
+                Tumble(fallStep + 0.05);
+                Rectangle recovered = BodyOnScreen(anchor, Body);
+                if (falling || seat != null || !area.Contains(recovered) || anchor != Within(Standing(area.Left + area.Width / 2, area.Bottom), area, Body))
+                    throw new Exception("With no lower ledge and her already below the work area, she wasn't put back safely on screen.");
+                checks.Add("PASS when no lower ledge is reachable, she is put back on the visible work area without teleporting again");
             }
             finally
             {
