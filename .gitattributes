@@ -1,0 +1,4 @@
+# The native starter and installer rebuild byte for byte only from CRLF sources: the manifest is embedded as it is.
+native/starter/* text eol=crlf
+native/setup/* text eol=crlf
+assets/starter/*.exe binary
