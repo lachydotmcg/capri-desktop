@@ -75,7 +75,8 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 $app = Join-Path $out 'Capri.exe'
 $setup = Join-Path $out 'Capri-Setup.exe'
 # Capri.exe is the native starter in assets\starter, built once (native\starter\build-starter.cmd) and copied as it is,
-# so its hash never changes; she compiles into CapriCore.dll beside it, and the installer is that same file.
+# so its hash never changes. She compiles twice from the same sources: CapriCore.dll, a library beside the starter, and
+# Capri-Setup.exe, a program that installs the two from this version's release (see Setup.cs, Pair).
 $starter = Join-Path $root 'assets\starter\Capri.exe'
 $core = if ($Store) { $app } else { Join-Path $out 'CapriCore.dll' }
 $icon = Join-Path $root 'assets\chip.ico'
@@ -100,7 +101,6 @@ if (-not $Store)
 }
 # The Store copy carries no driver: policy 10.1.5 leaves non-Microsoft drivers out of what an app may bring in.
 if (-not $Store) { $resources += ('/resource:' + (Join-Path $root 'assets\vbcable\VBCABLE_Driver_Pack45.zip') + ',Capri.VBCABLE.zip') }
-if (-not $Store) { $resources += ('/resource:' + $starter + ',Capri.Starter.exe') }
 if (-not $Store)
 {
     $camera = Join-Path $out 'camera'
@@ -114,17 +114,25 @@ $resources += Get-ChildItem -LiteralPath (Join-Path $root 'assets\voice') -Filte
 $resources += Get-ChildItem -LiteralPath (Join-Path $root 'mods\companions') -Directory | ForEach-Object { $id = $_.Name; Get-ChildItem -LiteralPath $_.FullName -File | ForEach-Object { '/resource:' + $_.FullName + ',Capri.Companion.' + $id + '.' + $_.Name } }
 if (Test-Path -LiteralPath (Join-Path $root 'assets\glass-icons') -PathType Container) { $resources += Get-ChildItem -LiteralPath (Join-Path $root 'assets\glass-icons') -Filter *.png -File | ForEach-Object { '/resource:' + $_.FullName + ',Capri.GlassIcon.' + $_.BaseName + '.png' } }
 $sources = @('Capri', 'Asides', 'Bolts', 'Commentary', 'Lookout', 'Brain', 'Leaks', 'PlanBrain', 'Workspace', 'WorkspaceWindow', 'WorkspaceParts', 'WorkspaceLook', 'WorkspaceWords', 'Talk', 'Ribbons', 'Emotes', 'Mainframe', 'MainframeGlassRows', 'MainframeKeys', 'MainframeMods', 'MainframeModsWindow', 'MainframeSlide', 'Mods', 'ModDirectory', 'ModApi', 'CodeMods', 'DoorIntro', 'ArtIntros', 'MainframeIntros', 'ModHooks', 'Retention', 'ModsShared', 'ModMusic', 'SoundsLike', 'SkinMods', 'SkinMoves', 'SkillMods', 'PluginMods', 'Plugins', 'PluginJson', 'Mcp', 'ModFloor', 'McpOnline', 'McpSignIn', 'PluginChecks', 'PluginCatalogChecks', 'MainframePlugins', 'PluginArt', 'ServiceLogos', 'MainframeMail', 'MailMime', 'MailBox', 'MailSmtp', 'MailTools', 'MailPhish', 'MailWatch', 'MailWatchSettings', 'MailChecks', 'StarterPlugins', 'ArtColors', 'MainframeTips', 'TipChecks', 'MainframeSearch', 'SearchChecks', 'MediumChecks', 'FreeKeyChecks', 'FirstRun', 'FirstRunChecks', 'PersonalSettings', 'Probes', 'PersonalChecks', 'Neon', 'GlassCanvas', 'GlassGpu', 'GlassWindow', 'GlassMotion', 'MainframeGlassIcons', 'MainframeGlassCapri', 'MainframeGlassCallRow', 'GlassCallSigil', 'MainframeGlass', 'MainframeGlassUi', 'MainframeGlassHome', 'MainframeGlassCalls', 'MainframeGlassMods', 'MainframeGlassSettings', 'MainframeGlassSheets', 'MainframeGlassQuick', 'Notice', 'Engine', 'Ledges', 'Voice', 'Ears', 'MicMix', 'CableSetup', 'Packaged', 'Dictation', 'HearingStatus', 'Agent', 'Hands', 'GameHud', 'Computer', 'TreeEyes', 'TreeEyesChecks', 'Arrange', 'Mixer', 'Usage', 'Network', 'Play', 'VoicePack', 'Startup', 'Presence', 'Player', 'Ocr', 'GameEars', 'GameNotes', 'NightCity', 'GameKeys', 'GameInput', 'GameClicks', 'GameClickChecks', 'Frames', 'Reminders', 'Weather', 'WeatherSettings', 'Doomscroll', 'DoomscrollSettings', 'HerBrowser', 'HerComputer', 'HerJobs', 'HerSchedule', 'HerErrand', 'HerComputerWindow', 'HerComputerSettings', 'HerVault', 'ErrandNote', 'ErrandDelivery', 'ScrollForMe', 'GameSense', 'GameWatch', 'SelfKnow', 'Care', 'Clips', 'ClipSettings', 'ClipChecks', 'Chimes', 'ChimeSettings', 'Minis', 'Chess', 'ChessBoard', 'Files', 'Commands', 'Playlist', 'Favourites', 'FileFinder', 'Websites', 'Ink', 'Clones', 'Squad', 'SquadShow', 'ChaosScreen', 'Icons', 'FollowUps', 'WatchAlong', 'CallMode', 'Husk', 'CallEars', 'CallPanel', 'HoloInk', 'HoloWindow', 'HoloModes', 'FileEditor', 'FileChecks', 'Reactions', 'ToolChecks', 'LeakChecks', 'ErrorChecks', 'Remote', 'RemoteCrypto', 'RemoteLink', 'RemoteQr', 'RemoteVectors', 'RemoteBrainKeys', 'RemoteBrains', 'RemoteChat', 'RemoteWake', 'RemotePush', 'RoomHost', 'CapriCamera', 'MainframeRemote', 'MainframeDiscordBot', 'DiscordCompanion', 'DiscordBotProcess', 'MainframeSystem', 'SystemUse', 'ResourceChecks', 'RemoteScreen', 'RemoteCall', 'RemoteLive', 'SmokeRun', 'Setup', 'AssemblyInfo', 'Animations', 'UninstallSettings', 'FileKeeper', 'FileKeeperChecks', 'Onboarding', 'MemoryBook', 'MemoryWindow', 'Gifs', 'GifWindow', 'GifChecks', 'GameSpeedChecks', 'GameInputChecks', 'BetterModels', 'ToolMods', 'HerReplay', 'CrashReports', 'Crisis', 'LanguagePair', 'LanguageChecks', 'Lite', 'LiteChecks', 'MainframeSpend', 'Spend', 'SpendChecks', 'Timeline', 'TimelineChecks', 'CompanionPacks', 'CompanionChecks', 'CompanionSwitch', 'CompanionArt', 'CompanionBody', 'CompanionMaker', 'CompanionSamples', 'MainframeCompanionMaker', 'CompanionMakerChecks', 'RudeWords', 'Roam', 'Reader', 'ReaderChecks', 'Scanner', 'ScannerChecks', 'Shard', 'ShardChecks', 'PiperVoices', 'PiperVoiceChecks', 'EntryShim') | ForEach-Object { Join-Path $root ('app\' + $_ + '.cs') }
-$compileArgs = $shared + $references + $resources + @('/unsafe+', ('/out:' + $core)) + $sources
-$responseFile = [IO.Path]::GetTempFileName()
-try
+$library = @($shared | ForEach-Object { if ($_ -eq '/target:winexe') { '/target:library' } else { $_ } })
+# The installer is compiled as Capri.exe, the name its own check knows her by, then copied out as Capri-Setup.exe.
+$setupBuild = Join-Path (Join-Path $out 'setup') 'Capri.exe'
+if (-not $Store) { New-Item -ItemType Directory -Path (Split-Path -Parent $setupBuild) -Force | Out-Null }
+$builds = if ($Store) { @(,@($shared, $app)) } else { @(@($shared, $setupBuild), @($library, $core)) }
+foreach ($build in $builds)
 {
-    [IO.File]::WriteAllLines($responseFile, [string[]]@($compileArgs | ForEach-Object { '"' + $_ + '"' }), [Text.UTF8Encoding]::new($false))
-    & $compiler ('@' + $responseFile)
-    if ($LASTEXITCODE -ne 0) { throw 'Capri compilation failed.' }
+    $compileArgs = $build[0] + $references + $resources + @('/unsafe+', ('/out:' + $build[1])) + $sources
+    $responseFile = [IO.Path]::GetTempFileName()
+    try
+    {
+        [IO.File]::WriteAllLines($responseFile, [string[]]@($compileArgs | ForEach-Object { '"' + $_ + '"' }), [Text.UTF8Encoding]::new($false))
+        & $compiler ('@' + $responseFile)
+        if ($LASTEXITCODE -ne 0) { throw 'Capri compilation failed.' }
+    }
+    finally { Remove-Item -LiteralPath $responseFile -Force }
 }
-finally { Remove-Item -LiteralPath $responseFile -Force }
 if ($Store) { Write-Output "Built $app for the Microsoft Store"; return }
-Copy-Item -LiteralPath $core -Destination $setup -Force
+Copy-Item -LiteralPath $setupBuild -Destination $setup -Force
 Copy-Item -LiteralPath $starter -Destination $app -Force
 Write-Output "Built $app (starter), $core and $setup"
 if (-not $SmokeTest) { return }
@@ -160,7 +168,6 @@ if ($verify.ExitCode -ne 0) {
     if (Test-Path -LiteralPath (Join-Path $package 'failure.txt')) { Get-Content -LiteralPath (Join-Path $package 'failure.txt') }
     throw 'Installer check failed.'
 }
-if ((Get-FileHash -LiteralPath (Join-Path $package 'CapriCore.dll')).Hash -ne (Get-FileHash -LiteralPath $core).Hash) { throw 'Installer payload differs from her core.' }
-if ((Get-FileHash -LiteralPath (Join-Path $package 'Capri.exe')).Hash -ne (Get-FileHash -LiteralPath $starter).Hash) { throw 'Installer starter differs from assets\starter\Capri.exe.' }
+if ((Get-FileHash -LiteralPath (Join-Path $package 'Capri.exe')).Hash -ne (Get-FileHash -LiteralPath $setup).Hash) { throw 'Installer payload differs from the installer.' }
 Get-Content -LiteralPath (Join-Path $package 'packaging-test.txt')
 Write-Output 'PASS installer payload matches the app'
