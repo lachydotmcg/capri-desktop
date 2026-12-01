@@ -1155,7 +1155,6 @@ namespace CapriDesktop
             {
                 pacer.Stop();
                 DropVeil();
-                DropFonts();
                 DropSurface();
                 if (shade != null) shade.Dispose();
                 if (grain != null) grain.Dispose();
@@ -1163,6 +1162,8 @@ namespace CapriDesktop
                 if (!frost.IsDisposed) frost.Dispose();
             }
             base.Dispose(disposing);
+            // Its fonts after its windows, which paint with them until they are gone.
+            if (disposing) DropFonts();
         }
 
         [DllImport("user32.dll")] private static extern IntPtr BeginDeferWindowPos(int count);
@@ -1372,13 +1373,27 @@ namespace CapriDesktop
             private void Style()
             {
                 float s = panel.s;
-                foreach (Font font in new[] { buttonFont, statusFont }) if (font != null) font.Dispose();
+                // The new fonts go on every control first, and only then are the old ones let go: a key still holding one
+                // painted in a font already gone and took her down.
+                Font oldButton = buttonFont, oldStatus = statusFont;
                 buttonFont = Title(14 * s);
                 statusFont = Look.Mono(13 * s, FontStyle.Regular, GraphicsUnit.Pixel);
                 box.Font = Look.Mono(BodySize * s, FontStyle.Regular, GraphicsUnit.Pixel);
                 status.Font = statusFont;
                 foreach (Ink ink in new[] { close, save, reload, make, keep }) ink.Font = buttonFont;
                 foreach (Ink tab in tabs) tab.Font = buttonFont;
+                Restyle(this, oldButton, oldStatus);
+                foreach (Font font in new[] { oldButton, oldStatus }) if (font != null) font.Dispose();
+            }
+
+            private void Restyle(Control under, Font oldButton, Font oldStatus)
+            {
+                foreach (Control one in under.Controls)
+                {
+                    if (oldButton != null && ReferenceEquals(one.Font, oldButton)) one.Font = buttonFont;
+                    else if (oldStatus != null && ReferenceEquals(one.Font, oldStatus)) one.Font = statusFont;
+                    if (one.HasChildren) Restyle(one, oldButton, oldStatus);
+                }
             }
 
             internal void Fit()
@@ -1891,12 +1906,13 @@ namespace CapriDesktop
             {
                 if (disposing)
                 {
-                    foreach (Font font in new[] { titleFont, buttonFont, statusFont }) if (font != null) font.Dispose();
                     blinker.Dispose();
                     if (face != null) face.Dispose();
                     foreach (Native.Surface surface in new[] { look, light, dark }) if (surface != null) surface.Dispose();
                 }
                 base.Dispose(disposing);
+                // Its fonts last: its keys paint with them until they themselves are gone.
+                if (disposing) foreach (Font font in new[] { titleFont, buttonFont, statusFont }) if (font != null) font.Dispose();
             }
         }
 
@@ -2380,12 +2396,21 @@ namespace CapriDesktop
             private int Overflow()
             {
                 if (!Rolling || string.IsNullOrEmpty(Text)) return 0;
-                int wants = TextRenderer.MeasureText(Text, Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+                int wants = TextRenderer.MeasureText(Text, Words(), new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
                 int room = Width - Pad() * 2;
                 return wants > room ? wants : 0;
             }
 
             private int Pad() { return Math.Max(4, Height / 4); }
+
+            // Its font, or the plain one when the font it was given has been let go: a key painted once more as its window
+            // closes, or as its window's fonts are made again at a new size, must not take her down.
+            private Font Words()
+            {
+                Font font = Font;
+                try { font.GetHeight(); return font; }
+                catch (ArgumentException) { return Control.DefaultFont; }
+            }
 
             private void StartRoll()
             {
@@ -2448,7 +2473,7 @@ namespace CapriDesktop
                     Color ink = !Enabled ? Color.FromArgb(130, 50, 46) : lit ? Dark : Red;
                     if (!Rolling)
                     {
-                        TextRenderer.DrawText(pen, Text, Font, ClientRectangle, ink, BackColorFor(lit), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(pen, Text, Words(), ClientRectangle, ink, BackColorFor(lit), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
                     }
                     else
                     {
@@ -2457,15 +2482,15 @@ namespace CapriDesktop
                         TextFormatFlags how = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoClipping;
                         if (wants == 0 || !hot)
                         {
-                            TextRenderer.DrawText(pen, Text, Font, inside, ink, BackColorFor(lit), how | TextFormatFlags.EndEllipsis);
+                            TextRenderer.DrawText(pen, Text, Words(), inside, ink, BackColorFor(lit), how | TextFormatFlags.EndEllipsis);
                         }
                         else
                         {
                             Region was = pen.Clip;
                             pen.SetClip(inside);
                             Rectangle first = new Rectangle(inside.X - shift, inside.Y, wants + Gap, inside.Height);
-                            TextRenderer.DrawText(pen, Text, Font, first, ink, how);
-                            TextRenderer.DrawText(pen, Text, Font, new Rectangle(first.X + wants + Gap, first.Y, first.Width, first.Height), ink, how);
+                            TextRenderer.DrawText(pen, Text, Words(), first, ink, how);
+                            TextRenderer.DrawText(pen, Text, Words(), new Rectangle(first.X + wants + Gap, first.Y, first.Width, first.Height), ink, how);
                             pen.Clip = was;
                             was.Dispose();
                         }

@@ -508,7 +508,7 @@ namespace CapriSetup
                     try
                     {
                         bool held;
-                        if (!string.Equals(SetupFiles.FileOf(process, out held), app, StringComparison.OrdinalIgnoreCase) || Gone(process, 0)) continue;
+                        if (!Same(SetupFiles.FileOf(process, out held), app) || Gone(process, 0)) continue;
                         process.Kill();
                         process.WaitForExit(5000);
                     }
@@ -524,7 +524,7 @@ namespace CapriSetup
             {
                 string destination = Path.GetFullPath(InstallPath);
                 string expected = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Capri"));
-                if (!string.Equals(destination, expected, StringComparison.OrdinalIgnoreCase) || !File.Exists(Path.Combine(destination, ".capri-install"))) throw new SetupProblem("The Capri install marker could not be verified.");
+                if (!Same(destination, expected) || !File.Exists(Path.Combine(destination, ".capri-install"))) throw new SetupProblem("The Capri install marker could not be verified.");
                 if (CloseEverything(destination))
                 {
                     if (silent) throw new SetupProblem(AdminCopy);
@@ -532,7 +532,7 @@ namespace CapriSetup
                     if (CloseEverything(destination)) throw new SetupProblem(AdminCopy);
                 }
                 string uninstaller = Path.Combine(destination, "Uninstall.exe");
-                bool self = string.Equals(Path.GetFullPath(Application.ExecutablePath), uninstaller, StringComparison.OrdinalIgnoreCase);
+                bool self = Same(Application.ExecutablePath, uninstaller);
                 SetupFiles.Retire(uninstaller, self);
                 try
                 {
@@ -630,11 +630,59 @@ namespace CapriSetup
             catch (Exception) { return 1; }
         }
 
+        // Paths are compared as the files they are, so a junction, its real folder, a subst drive and a short name all come
+        // to one path: compared as text, a Capri started by her real path wasn't closed and her shortcuts stayed (Yuno, 26 Nov).
         internal static bool Inside(string file, string folder)
         {
             if (string.IsNullOrEmpty(file) || string.IsNullOrEmpty(folder)) return false;
-            return Path.GetFullPath(file).StartsWith(Path.GetFullPath(folder).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+            return Final(file).StartsWith(Final(folder).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
         }
+
+        internal static bool Same(string a, string b)
+        {
+            return !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b) && string.Equals(Final(a).TrimEnd('\\'), Final(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // The path Windows ends at for a file or folder that is there; for one that isn't, its nearest folder that is, with
+        // the rest added back.
+        internal static string Final(string path)
+        {
+            string full;
+            try { full = Path.GetFullPath(path); } catch (Exception) { return path ?? ""; }
+            string rest = "";
+            for (string at = full; !string.IsNullOrEmpty(at); at = Path.GetDirectoryName(at))
+            {
+                string found = FinalOf(at);
+                if (found != null) return rest.Length == 0 ? found : Path.Combine(found, rest);
+                string name = Path.GetFileName(at);
+                if (string.IsNullOrEmpty(name)) break;
+                rest = rest.Length == 0 ? name : Path.Combine(name, rest);
+            }
+            return full;
+        }
+
+        private static string FinalOf(string path)
+        {
+            try
+            {
+                if (!File.Exists(path) && !Directory.Exists(path)) return null;
+                // No access asked for, every sharing mode, and backup semantics so a folder opens too.
+                using (Microsoft.Win32.SafeHandles.SafeFileHandle handle = CreateFile(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+                {
+                    if (handle.IsInvalid) return null;
+                    System.Text.StringBuilder named = new System.Text.StringBuilder(1024);
+                    int length = GetFinalPathNameByHandle(handle, named, named.Capacity, 0);
+                    if (length <= 0 || length >= named.Capacity) return null;
+                    string said = named.ToString();
+                    if (said.StartsWith(@"\\?\UNC\", StringComparison.Ordinal)) return @"\\" + said.Substring(8);
+                    return said.StartsWith(@"\\?\", StringComparison.Ordinal) ? said.Substring(4) : said;
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, int access, int share, IntPtr security, int disposition, int flags, IntPtr template);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern int GetFinalPathNameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle, System.Text.StringBuilder path, int size, int flags);
 
         // A file can stay locked for a moment after the program holding it closes.
         private static void Patiently(Action remove)
@@ -645,7 +693,7 @@ namespace CapriSetup
         // A shortcut that can't be read or removed stays behind instead of stopping the rest of the uninstall.
         private static void DeleteShortcut(string path, string destination)
         {
-            try { if (File.Exists(path) && string.Equals(LinkTarget(path), Path.Combine(destination, "Capri.exe"), StringComparison.OrdinalIgnoreCase)) File.Delete(path); }
+            try { if (File.Exists(path) && Same(LinkTarget(path), Path.Combine(destination, "Capri.exe"))) File.Delete(path); }
             catch (Exception) { }
         }
     }
