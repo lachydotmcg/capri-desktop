@@ -250,7 +250,25 @@ namespace CapriDesktop
             }
         }
         internal string MainframeBrainKey { get { return Brain.Remote?.Key; } }
-        internal string MainframeBrainName { get { return Saved.NoAi ? "No AI" : Brain.Remote != null ? Brain.Remote.Name + " \u00b7 " + Brain.Model : Brain.Model ?? "Her brain isn't set up yet"; } }
+        internal string MainframeBrainName { get { return Saved.NoAi ? "No AI" : Brain.Remote != null ? Brain.Remote.Name + (string.IsNullOrEmpty(Brain.Model) ? "" : " \u00b7 " + Brain.Model) : Brain.Model ?? "Her brain isn't set up yet"; } }
+        internal string MainframeBrainProviderId
+        {
+            get
+            {
+                if (Saved.NoAi) return "no-ai";
+                if (Brain.Provider != null) return "chatgpt-plan";
+                if (Brain.Remote != null) return Brain.Remote.Kind;
+                if (MainframeTier > 0) return ValidCloudKind(Saved.BrainProvider) ? Saved.BrainProvider : null;
+                string customId = EndpointIdOf(Saved.BrainProvider);
+                if (customId != null && EndpointFor(Saved, customId) != null && MainframeTier == 0) return Saved.BrainProvider;
+                if (MainframeTier == 0 && Brain.Server != null) return "new-custom";
+                return "local";
+            }
+        }
+        internal static string CloudSignupUrl(string kind)
+        {
+            return kind == "nvidia" ? "https://build.nvidia.com/settings/api-keys" : kind == "google" ? "https://aistudio.google.com/apikey" : kind == "openrouter" ? "https://openrouter.ai/keys" : null;
+        }
         internal string MainframeBrainNote { get { return BrainNote(false); } }
 
         private string BrainNote(bool phone)

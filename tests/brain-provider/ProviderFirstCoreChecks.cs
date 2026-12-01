@@ -74,34 +74,34 @@ internal static class ProviderFirstCoreChecks
 
             pet.SelectLocalBrain();
             Check("capability label Local when Ollama/local active",
-                pet.MainframeBrainKindLabel == "Local",
-                "got=" + (pet.MainframeBrainKindLabel ?? "null"));
+                pet.MainframeBrainKindLabel == "Local" && pet.MainframeBrainProviderId == "local",
+                "got=" + (pet.MainframeBrainKindLabel ?? "null") + " id=" + pet.MainframeBrainProviderId);
 
             pet.UseCloud("nvapi-label-free-1234", "meta/llama-3.3-70b-instruct", new List<string> { "meta/llama-3.3-70b-instruct" }, 1);
             Check("capability label Free for medium tier cloud",
-                pet.MainframeBrainKindLabel == "Free",
-                "got=" + (pet.MainframeBrainKindLabel ?? "null"));
+                pet.MainframeBrainKindLabel == "Free" && pet.MainframeBrainProviderId == "nvidia",
+                "got=" + (pet.MainframeBrainKindLabel ?? "null") + " id=" + pet.MainframeBrainProviderId);
 
             pet.UseCloud("sk-openai-label-1234", "gpt-4o-mini", new List<string> { "gpt-4o-mini" }, 2);
             Check("capability label Paid for paid tier cloud",
-                pet.MainframeBrainKindLabel == "Paid",
-                "got=" + (pet.MainframeBrainKindLabel ?? "null"));
+                pet.MainframeBrainKindLabel == "Paid" && pet.MainframeBrainProviderId == "openai",
+                "got=" + (pet.MainframeBrainKindLabel ?? "null") + " id=" + pet.MainframeBrainProviderId);
 
             pet.SelectLocalBrain();
             pet.Brain.SetServer("http://127.0.0.1:1234", null);
             Check("capability label Your server for local server",
-                pet.MainframeBrainKindLabel == "Your server",
-                "got=" + (pet.MainframeBrainKindLabel ?? "null"));
+                pet.MainframeBrainKindLabel == "Your server" && pet.MainframeBrainProviderId == "new-custom",
+                "got=" + (pet.MainframeBrainKindLabel ?? "null") + " id=" + pet.MainframeBrainProviderId);
 
             pet.SelectPlanBrain();
             Check("capability label Plan when retained ChatGPT plan active",
-                pet.MainframeBrainKindLabel == "Plan",
-                "got=" + (pet.MainframeBrainKindLabel ?? "null"));
+                pet.MainframeBrainKindLabel == "Plan" && pet.MainframeBrainProviderId == "chatgpt-plan",
+                "got=" + (pet.MainframeBrainKindLabel ?? "null") + " id=" + pet.MainframeBrainProviderId);
 
             pet.SetNoAi(true);
             Check("capability label No AI overrides active state",
-                pet.MainframeBrainKindLabel == "No AI",
-                "got=" + (pet.MainframeBrainKindLabel ?? "null"));
+                pet.MainframeBrainKindLabel == "No AI" && pet.MainframeBrainProviderId == "no-ai",
+                "got=" + (pet.MainframeBrainKindLabel ?? "null") + " id=" + pet.MainframeBrainProviderId);
         }
         finally
         {
@@ -426,8 +426,13 @@ internal static class ProviderFirstCoreChecks
             pet.Brain.SetServer("http://127.0.0.1:1234", null);
             pet.SelectCloudProvider("google", 1);
             Check("RemoteBrainProvider returns null on pending cloud tier even with server configured",
-                pet.Brain.Remote == null && pet.MainframeTier == 1 && pet.TestRemoteBrainProvider() == null,
+                pet.Brain.Remote == null && pet.MainframeTier == 1 && pet.TestRemoteBrainProvider() == null && pet.MainframeBrainProviderId == "google",
                 "remote=" + (pet.TestRemoteBrainProvider() ?? "null"));
+
+            pet.MainframeForgetBrain();
+            Check("MainframeBrainProviderId is null when cloud tier has no selected provider",
+                pet.Brain.Remote == null && pet.MainframeTier == 1 && pet.MainframeBrainProviderId == null,
+                "id=" + (pet.MainframeBrainProviderId ?? "null"));
         }
         finally
         {
