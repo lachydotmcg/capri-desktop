@@ -7338,11 +7338,20 @@ namespace CapriDesktop
             frame.StrikeUp(Key.Enter, control: entry.Box);
         }
 
+        private static readonly string[] BrainKeyStores =
+        {
+            "brain-key", "brain-free-key", "brain-paid-key",
+            "brain-nvidia-key", "brain-google-key", "brain-openrouter-key",
+            "brain-openai-key", "brain-anthropic-key", "brain-deepseek-key", "brain-xai-key"
+        };
+
         private void MainframeConnections(Mainframe frame)
         {
             string nvidia = Brain.Nvidia, google = Brain.Google, router = Brain.OpenRouter, paid = Brain.OpenAi, ollama = Brain.Ollama, eleven = Voice.Host;
             var files = new Dictionary<string, byte[]>();
-            foreach (string name in new[] { "brain-key", "brain-free-key", "brain-paid-key", "voice-key" }) { string path = Path.Combine(folder, name); files[path] = File.Exists(path) ? File.ReadAllBytes(path) : null; }
+            foreach (string name in BrainKeyStores) { string path = Path.Combine(folder, name); files[path] = File.Exists(path) ? File.ReadAllBytes(path) : null; }
+            string voicePath = Path.Combine(folder, "voice-key");
+            files[voicePath] = File.Exists(voicePath) ? File.ReadAllBytes(voicePath) : null;
             using (var server = new MainframeServer())
             {
                 Brain.Nvidia = server.Address + "/nvidia"; Brain.Google = server.Address + "/google"; Brain.OpenRouter = server.Address + "/router";
@@ -13028,7 +13037,7 @@ namespace CapriDesktop
             try
             {
                 Directory.CreateDirectory(data); Program.Smoke = data;
-                foreach (string name in new[] { "brain-key", "brain-free-key", "brain-paid-key" }) File.Delete(Path.Combine(data, name));
+                foreach (string name in BrainKeyStores) File.Delete(Path.Combine(data, name));
                 pet.Saved = new Settings { Silent = true, VoiceProvider = Speakers.Off, BrainTier = 0, RemoteHost = "ws://127.0.0.1:1", MainframeSize = 100 };
                 pet.Brain.Remote = null; pet.Brain.Provider = null; pet.Brain.Model = "their-local-model";
                 pet.Brain.ChatPath = Path.Combine(data, "chat.json"); Brain.LogPath = Path.Combine(data, "brain.log");
@@ -13162,7 +13171,7 @@ namespace CapriDesktop
                     string stale = "nvapi-their-" + ending + (pending ? "-pending-D2h8" : "-queued-E5j9"); secrets.Add(stale);
                     int tier = pet.MainframeTier;
                     string keptKey = pet.MainframeBrainKey, keptModel = pet.Brain.Model;
-                    string[] stores = { "brain-key", "brain-free-key", "brain-paid-key" };
+                    string[] stores = BrainKeyStores;
                     string[] stored = new string[stores.Length];
                     for (int i = 0; i < stores.Length; i++) { string path = Path.Combine(data, stores[i]); stored[i] = File.Exists(path) ? File.ReadAllText(path) : null; }
                     calls = checker.Calls;
@@ -13194,7 +13203,7 @@ namespace CapriDesktop
                 foreach (string path in Directory.GetFiles(data, "*", SearchOption.AllDirectories))
                 {
                     string text = Encoding.UTF8.GetString(File.ReadAllBytes(path));
-                    bool store = path == Path.Combine(data, "brain-key") || path == Path.Combine(data, "brain-free-key") || path == Path.Combine(data, "brain-paid-key");
+                    bool store = Array.Exists(BrainKeyStores, name => path == Path.Combine(data, name));
                     foreach (string secret in secrets) if (!store && secret != typed && (text.Contains(secret) || text.Contains(Uri.EscapeDataString(secret)) || text.Contains(secret.Substring(secret.Length - 4)))) throw new Exception("A key reached a file outside the Mainframe key store.");
                 }
                 if (turns != 0 || checker.Most != 1) throw new Exception("A brain key reached chat or another key check.");

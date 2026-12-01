@@ -442,6 +442,7 @@ internal static class Program
             AdoptedProvider(folder);
             SameTierProviders(folder);
             RecoveredProviderReturn(folder);
+            failures += ProviderFirstCoreChecks.Run(folder, Fixture);
         }
         finally
         {

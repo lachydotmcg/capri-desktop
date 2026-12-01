@@ -236,6 +236,19 @@ namespace CapriDesktop
         internal Mainframe Frame { get { return mainframe; } }
         internal int MainframeTier { get { return Math.Clamp(Saved.BrainTier ?? (Brain.Remote == null ? 0 : Cloud.MediumKind(Brain.Remote.Kind) ? 1 : 2), 0, 2); } }
         internal bool MainframeNoAi { get { return Saved.NoAi; } }
+        internal string MainframeBrainKindLabel
+        {
+            get
+            {
+                if (Saved.NoAi) return "No AI";
+                if (Brain.Provider != null) return "Plan";
+                if (Brain.Remote != null) return (MainframeTier == 1 || (MainframeTier == 0 && Cloud.MediumKind(Brain.Remote.Kind))) ? "Free" : "Paid";
+                if (MainframeTier == 0 && (Brain.Server != null || (EndpointIdOf(Saved.BrainProvider) != null && EndpointFor(Saved, EndpointIdOf(Saved.BrainProvider)) != null))) return "Your server";
+                if (MainframeTier == 1) return "Free";
+                if (MainframeTier == 2) return "Paid";
+                return "Local";
+            }
+        }
         internal string MainframeBrainKey { get { return Brain.Remote?.Key; } }
         internal string MainframeBrainName { get { return Saved.NoAi ? "No AI" : Brain.Remote != null ? Brain.Remote.Name + " \u00b7 " + Brain.Model : Brain.Model ?? "Her brain isn't set up yet"; } }
         internal string MainframeBrainNote { get { return BrainNote(false); } }
@@ -418,12 +431,54 @@ namespace CapriDesktop
             }
         }
 
+        internal static bool ValidCloudKind(string kind)
+        {
+            return kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai";
+        }
+        private string ProviderKeyFile(string kind) { return ValidCloudKind(kind) ? Path.Combine(Program.Smoke ?? folder, "brain-" + kind + "-key") : null; }
+        internal string ReadProviderKey(string kind)
+        {
+            kind = (kind ?? "").Trim().ToLowerInvariant();
+            if (!ValidCloudKind(kind)) return null;
+            string key = ReadSecret(ProviderKeyFile(kind));
+            if (key != null && Cloud.KindOf(key) == kind) return key;
+            foreach (string legacy in new[] { TierKeyFile(1), TierKeyFile(2), BrainKeyFile })
+            {
+                key = ReadSecret(legacy);
+                if (key != null && Cloud.KindOf(key) == kind) return key;
+            }
+            return null;
+        }
+        private void WriteProviderKey(string kind, string key)
+        {
+            string path = ProviderKeyFile(kind);
+            if (path != null) WriteSecret(path, key, "brain key");
+        }
+        private void ClearLegacyCloudKeyIfKind(string path, string kind)
+        {
+            string existing = ReadSecret(path);
+            if (existing != null && Cloud.KindOf(existing) == kind) WriteSecret(path, null, "brain key");
+        }
+        private int CloudTierFor(string kind, int tier)
+        {
+            if (!Cloud.MediumKind(kind)) return 2;
+            if (kind == "nvidia") return 1;
+            if (tier == 1 || tier == 2) return tier;
+            return Brain.Remote?.Kind == kind && MainframeTier == 2 ? 2 : 1;
+        }
+        private static string CloudProviderModel(Settings saved, string kind, int tier)
+        {
+            string model = ProviderModel(saved, kind, tier);
+            if (kind == "openrouter" && tier == 1 && model != null && !model.EndsWith(":free", StringComparison.Ordinal)) return null;
+            return model;
+        }
         private string TierKeyFile(int tier) { return Path.Combine(Program.Smoke ?? folder, tier == 1 ? "brain-free-key" : "brain-paid-key"); }
         private void KeepBrainTier()
         {
             if (Brain.Remote == null) return;
             int tier = MainframeTier;
             if (tier == 0) tier = Cloud.MediumKind(Brain.Remote.Kind) ? 1 : 2;
+            WriteProviderKey(Brain.Remote.Kind, Brain.Remote.Key);
             WriteSecret(TierKeyFile(tier), Brain.Remote.Key, "brain key");
             if (tier == 1) Saved.FreeModel = Brain.Remote.Model;
             else Saved.PaidModel = Brain.Remote.Model;
@@ -476,6 +531,7 @@ namespace CapriDesktop
             }
             string customProvider = custom == null ? null : EndpointProviderId(custom.Id);
             Brain.Remote = key == null || kind == null ? null : new Cloud(key, model);
+            if (Brain.Remote != null) WriteProviderKey(Brain.Remote.Kind, Brain.Remote.Key);
             if (customProvider != null)
             {
                 string customAddress = Brain.ServerAddress(custom.Address);
@@ -508,7 +564,7 @@ namespace CapriDesktop
             {
                 if (Saved.NativePlan && TerminalJobs.Supported)
                 {
-                    try { Brain.Off = false; SelectPlan(); Saved.NoAi = false; Save(); RefreshBrains(); return; }
+                    try { Brain.Off = false; SelectPlan(); Saved.NoAi = false; Save(); if (Program.Smoke == null) RefreshBrains(); return; }
                     catch (Exception error) { Saved.NativePlan = false; Brain.Log("ChatGPT plan", -1, error.Message); }
                 }
                 SetBrainTier(MainframeTier);
@@ -522,7 +578,7 @@ namespace CapriDesktop
             Brain.Provider = null;
             Brain.Cancel();
             ++asking;
-            Talk.Dismiss(false);
+            Talk?.Dismiss(false);
             brainRequests++;
             cloudRequests++;
             localRequests++;
@@ -535,12 +591,143 @@ namespace CapriDesktop
             cloudListing = false;
             frameModels = Array.Empty<string>();
             Save();
-            RefreshBrains();
+            if (Program.Smoke == null) RefreshBrains();
+            else ShowNoAi();
+        }
+        internal void SelectCloudProvider(string kind, int tier = -1)
+        {
+            kind = (kind ?? "").Trim().ToLowerInvariant();
+            if (!ValidCloudKind(kind)) return;
+            int pickedTier = CloudTierFor(kind, tier);
+            CancelAccountConnection();
+            ++asking;
+            if (!Saved.NoAi && Brain.Provider == null && Saved.BrainProvider == kind && MainframeTier == pickedTier && Brain.Remote?.Kind == kind) return;
+            Saved.NoAi = false;
+            Brain.Off = false;
+            brainRequests++;
+            cloudRequests++;
+            frameProblem = null;
+            KeepBrainTier();
+            StopProviderWork();
+            cloudModels = null;
+            cloudListing = false;
+            string key = ReadProviderKey(kind);
+            string model = key == null ? null : CloudProviderModel(Saved, kind, pickedTier);
+            Saved.BrainTier = pickedTier;
+            Saved.BrainProvider = kind;
+            if (key != null)
+            {
+                WriteProviderKey(kind, key);
+                WriteSecret(TierKeyFile(pickedTier), key, "brain key");
+                WriteSecret(BrainKeyFile, key, "brain key");
+                Brain.Remote = new Cloud(key, model);
+                Brain.Model = model;
+                Saved.CloudModel = model;
+                if (pickedTier == 1) Saved.FreeModel = model;
+                else Saved.PaidModel = model;
+            }
+            else
+            {
+                Brain.Remote = null;
+                Brain.Model = null;
+                Saved.CloudModel = null;
+                WriteSecret(BrainKeyFile, null, "brain key");
+            }
+            Save();
+            NotifySettings();
+            if (Program.Smoke == null && Brain.Remote != null) ListCloud();
+        }
+        internal void SelectLocalBrain()
+        {
+            CancelAccountConnection();
+            ++asking;
+            brainRequests++;
+            cloudRequests++;
+            localRequests++;
+            frameProblem = null;
+            KeepBrainTier();
+            Saved.NoAi = false;
+            Brain.Off = false;
+            StopProviderWork();
+            Brain.Remote = null;
+            Brain.SetServer(null, null);
+            Saved.BrainProvider = null;
+            Saved.BrainServer = null;
+            Saved.CloudModel = null;
+            Saved.BrainTier = 0;
+            cloudModels = null;
+            cloudListing = false;
+            WriteSecret(BrainKeyFile, null, "brain key");
+            WriteServerPair(ServerPairFile, null, null);
+            WriteSecret(ServerKeyFile, null, "provider key");
+            Brain.Model = Saved.Model;
+            Save();
+            NotifySettings();
+            if (Program.Smoke == null)
+            {
+                RefreshBrains();
+                if (Brain.Model == null) FindBrain();
+            }
+        }
+        internal void SelectPlanBrain()
+        {
+            if (string.IsNullOrEmpty(Saved.PlanAccounts) || string.IsNullOrEmpty(Saved.PlanModel) || !File.Exists(Saved.PlanPython))
+                throw new BrainException("Configure the retained ChatGPT account and Python runtime before selecting ChatGPT plan.");
+            CancelAccountConnection();
+            ++asking;
+            brainRequests++;
+            cloudRequests++;
+            frameProblem = null;
+            KeepBrainTier();
+            Saved.NoAi = false;
+            Brain.Off = false;
+            ownedVoice?.Cancel();
+            SelectPlan();
+            Brain.SetServer(null, null);
+            Saved.BrainServer = null;
+            Saved.BrainProvider = null;
+            Saved.CloudModel = null;
+            Saved.BrainTier = 0;
+            cloudModels = null;
+            cloudListing = false;
+            WriteSecret(BrainKeyFile, null, "brain key");
+            Save();
+            NotifySettings();
+        }
+        internal void ForgetCloudProvider(string kind)
+        {
+            kind = (kind ?? "").Trim().ToLowerInvariant();
+            if (!ValidCloudKind(kind)) return;
+            WriteProviderKey(kind, null);
+            ClearLegacyCloudKeyIfKind(TierKeyFile(1), kind);
+            ClearLegacyCloudKeyIfKind(TierKeyFile(2), kind);
+            ClearLegacyCloudKeyIfKind(BrainKeyFile, kind);
+            if (Brain.Remote == null || Brain.Remote.Kind != kind) return;
+            ++asking;
+            brainRequests++;
+            cloudRequests++;
+            cloudListing = false;
+            cloudModels = null;
+            frameProblem = null;
+            StopProviderWork();
+            Brain.Remote = null;
+            Brain.Model = null;
+            Saved.CloudModel = null;
+            if (MainframeTier == 1) Saved.FreeModel = null;
+            else if (MainframeTier == 2) Saved.PaidModel = null;
+            Save();
+            NotifySettings();
         }
         internal void MainframeForgetBrain()
         {
             int tier = MainframeTier;
-            WriteSecret(TierKeyFile(tier), null, "brain key");
+            string activeKind = Brain.Remote?.Kind ?? (ValidCloudKind(Saved.BrainProvider) ? Saved.BrainProvider : null);
+            if (activeKind != null)
+            {
+                WriteProviderKey(activeKind, null);
+                ClearLegacyCloudKeyIfKind(TierKeyFile(tier), activeKind);
+            }
+            else WriteSecret(TierKeyFile(tier), null, "brain key");
             ForgetBrainKey();
             Saved.BrainTier = tier;
             Brain.Model = null;
@@ -675,6 +862,7 @@ namespace CapriDesktop
             if (Saved.NoAi) return null;
             if (Brain.Provider != null) return "chatgpt-plan";
             if (Brain.Remote != null) return Brain.Remote.Kind;
+            if (MainframeTier > 0) return null;
             if (EndpointIdOf(Saved.BrainProvider) != null) return Saved.BrainProvider;
             if (Brain.Server != null) return "server";
             return null;
