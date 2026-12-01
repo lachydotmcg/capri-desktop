@@ -337,10 +337,12 @@ namespace CapriDesktop
             Near(GlassMoves.Type(.5f, 14), .5, "Fourteen type steps");
             Near(GlassMoves.Flick(.26f), .575, "Type flicker");
             Near(GlassMoves.Roll(.5f, 32).Y, 32 * (1 - .872201748), "Number roll");
-            Near(GlassMoves.Wipe(.1f), 0, "Meter inset");
-            Near(GlassMoves.Wipe(.25f), 1, "Meter at its resting clip");
-            Near(GlassMoves.ClipX(.1f), .5, "Navbar inset");
-            Near(GlassMoves.ClipX(.25f), 0, "Navbar at its resting clip");
+            Near(GlassMoves.Wipe(0), 0, "Meter inset");
+            Near(GlassMoves.Wipe(.25f), GlassEase.Out.At(.25f), "Meter wiping");
+            Near(GlassMoves.Wipe(1), 1, "Meter at rest");
+            Near(GlassMoves.ClipX(0), .5, "Navbar inset");
+            Near(GlassMoves.ClipX(.25f), .5 * (1 - GlassEase.Out.At(.25f)), "Navbar opening");
+            Near(GlassMoves.ClipX(1), 0, "Navbar at rest");
             Near(GlassMoves.Drop(0).Y, -6, "Dropdown entry");
             Near(GlassMoves.Drop(0).ScaleY, .6, "Dropdown scale");
             Near(GlassMoves.Tick(0), .55, "Tick scale");
@@ -835,9 +837,10 @@ namespace CapriDesktop
 
         public static float Type(float t, int chars = TypeSteps) { return GlassCurve.Step(t, chars, false); }
         public static float Flick(float t) { return GlassAnim.Keys(t, flickOffsets, flickOpacity, GlassEase.Linear); }
-        public static float Wipe(float t) { return GlassEase.Out.At(t) < .5f ? 0 : 1; }
+        // Chrome flips an inset() clip to none halfway; the bars and the underline open smoothly instead, as the board meant.
+        public static float Wipe(float t) { return GlassEase.Out.At(t); }
         public static GlassPose Roll(float t, float height = 1) { return Enter(GlassEase.Out.At(t), 0, height); }
-        public static float ClipX(float t) { return GlassEase.Out.At(t) < .5f ? ClipSide : 0; }
+        public static float ClipX(float t) { return ClipSide * (1 - GlassEase.Out.At(t)); }
         public static GlassPose Rise(float t, float dir = 1) { return Enter(GlassEase.Out.At(t), dir * RiseX, 0); }
 
         public static GlassPose Deal(float t, float restY = 0, float restScale = 1)
