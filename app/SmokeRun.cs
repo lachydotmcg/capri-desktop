@@ -112,7 +112,7 @@ namespace CapriDesktop
                 "SmokeReportedLogic", "SmokeRepeats", "SmokeOwnDelivery", "SmokeJealous", "SmokeCommentDelivery",
                 "SmokeTypingRepeats", "SmokeComments", "SmokeAppMemory", "SmokeOpening", "SmokeBrowserNamed", "SmokeBrowserJob", "SmokeBrowserDefault", "SmokeLineChanges",
                 "SmokeAdminKeys", "SmokeLanguages", "SmokeLanguagePair", "SmokeAutoReply", "SmokeReplyLine",
-                "SmokeLanguageTool", "SmokeLocalBrains", "SmokeBrainLooks", "SmokeCloudBrains", "SmokeCloudPicker",
+                "SmokeLanguageTool", "SmokeLocalBrains", "SmokeBrainLooks", "SmokeCloudBrains", "SmokeCacheUsage", "SmokeCloudPicker",
                 "SmokeProviders", "SmokeLogTimeouts", "SmokeFreeKeys", "SmokeMedium", "SmokeBrainBodies", "SmokeSaid",
                 "SmokeLingo", "SmokeBetterModels", "SmokePlanBrain", "SmokeLeaks", "SmokeWorkingOut",
                 "SmokeLocalWorkingOut", "SmokePlannerChecks", "SmokeSettingTurns", "SmokeMoreSettings",
