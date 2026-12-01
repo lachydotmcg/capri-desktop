@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -90,6 +91,16 @@ namespace CapriDesktop
         internal static void Guard(Action work)
         {
             try { work(); }
+            catch (Exception error)
+            {
+                if (Smoke != null && !Catching) throw;
+                Crashed(error);
+            }
+        }
+
+        internal static async Task GuardAsync(Func<Task> work)
+        {
+            try { await work(); }
             catch (Exception error)
             {
                 if (Smoke != null && !Catching) throw;

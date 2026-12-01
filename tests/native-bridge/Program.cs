@@ -78,6 +78,32 @@ internal static class Program
         using (StreamReader reader = new StreamReader(bytes)) Check(Bridge.ReadLine(reader, 7) == "bounded" && Bridge.ReadLine(reader, 7) == "next", "bounded framing preserves message boundaries");
         using (MemoryStream bytes = new MemoryStream(Encoding.UTF8.GetBytes(new string('x', 10000))))
         using (StreamReader reader = new StreamReader(bytes)) Reject(() => Bridge.ReadLine(reader, 32), "oversized bridge line is rejected while reading");
+        string prevSmoke = CapriDesktop.Program.Smoke, prevLog = Brain.LogPath;
+        bool prevCatching = CapriDesktop.Program.Catching;
+        string guardDir = Path.Combine(Path.GetTempPath(), "capri-guard-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(guardDir);
+        string guardLog = Path.Combine(guardDir, "errors.txt");
+        try
+        {
+            CapriDesktop.Program.Smoke = guardDir;
+            CapriDesktop.Program.Catching = false;
+            bool rethrownAsync = false;
+            try { System.Threading.Tasks.Task.Run(() => CapriDesktop.Program.GuardAsync(async () => { await System.Threading.Tasks.Task.Yield(); throw new InvalidOperationException("async smoke fault"); })).GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { rethrownAsync = true; }
+            Check(rethrownAsync, "GuardAsync rethrows during smoke runs when Catching is false");
+            Brain.LogPath = guardLog;
+            CapriDesktop.Program.Catching = true;
+            System.Threading.Tasks.Task.Run(() => CapriDesktop.Program.GuardAsync(async () => { await System.Threading.Tasks.Task.Yield(); throw new FormatException("async runtime fault"); })).GetAwaiter().GetResult();
+            string written = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
+            Check(written.Contains("FormatException: async runtime fault"), "GuardAsync catches and logs runtime exceptions without crashing");
+        }
+        finally
+        {
+            CapriDesktop.Program.Smoke = prevSmoke;
+            CapriDesktop.Program.Catching = prevCatching;
+            Brain.LogPath = prevLog;
+            try { Directory.Delete(guardDir, true); } catch { }
+        }
         if (OperatingSystem.IsLinux())
         {
             string identity = LinuxProcess.Identity(Environment.ProcessId);

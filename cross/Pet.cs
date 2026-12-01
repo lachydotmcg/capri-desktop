@@ -2584,7 +2584,7 @@ namespace CapriDesktop
             return true;
         }
 
-        internal async void VoiceTurn() { await RunVoiceTurn(); }
+        internal async void VoiceTurn() { await Program.GuardAsync(RunVoiceTurn); }
 
         internal async Task RunVoiceTurn()
         {
