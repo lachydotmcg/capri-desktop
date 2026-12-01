@@ -1591,36 +1591,6 @@ namespace CapriDesktop
             finally { if (File.Exists(partial)) File.Delete(partial); }
         }
 
-        // One file of a release by name, read into memory and checked against that release's SHA256SUMS.txt.
-        internal byte[] Fetch(Release release, string name)
-        {
-            if (release == null || release.Assets == null || release.Draft || release.Prerelease) throw new BrainException("This release can't be installed.");
-            ReleaseAsset asset = null, sums = null;
-            foreach (ReleaseAsset entry in release.Assets)
-            {
-                if (entry == null) continue;
-                if (string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)) asset = entry;
-                if (string.Equals(entry.Name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) sums = entry;
-            }
-            if (asset == null || sums == null) throw new BrainException("This release has no " + name + " or no checksum file.");
-            if (asset.Size <= 0 || asset.Size > 512L * 1024 * 1024) throw new BrainException("The download size is invalid.");
-            string hash;
-            using (MemoryStream memory = new MemoryStream())
-            {
-                Copy(sums.Url, memory, 1024 * 1024, -1);
-                memory.Position = 0;
-                using (StreamReader reader = new StreamReader(memory)) hash = Checksum(reader.ReadToEnd(), asset.Name);
-            }
-            using (MemoryStream file = new MemoryStream())
-            {
-                Copy(asset.Url, file, asset.Size, asset.Size);
-                byte[] bytes = file.ToArray();
-                using (SHA256 sha = SHA256.Create())
-                    if (!string.Equals(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", ""), hash, StringComparison.OrdinalIgnoreCase)) throw new BrainException("The " + name + " checksum doesn't match.");
-                return bytes;
-            }
-        }
-
         internal static string Checksum(string text, string name)
         {
             string found = null;
@@ -4231,19 +4201,6 @@ namespace CapriDesktop
                 catch (Exception error) { problem = error is BrainException ? error.Message : found == null ? "Couldn't check for updates. I'll try again in 3 hours." : "Couldn't download the update. I'll try again in 3 hours."; }
                 Post(delegate { ShowUpdate(found, ready, problem, asked); });
             });
-        }
-
-        // The release a tag names, for her installer to take its starter and core from.
-        internal static Release FetchRelease(string tag)
-        {
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/lachydotmcg/capri-desktop/releases/tags/" + Uri.EscapeDataString(tag));
-            request.UserAgent = "Capri-Desktop";
-            request.Accept = "application/vnd.github+json";
-            request.Timeout = 10000;
-            request.ReadWriteTimeout = 10000;
-            using (WebResponse response = request.GetResponse())
-            using (Stream body = response.GetResponseStream()) return ParseRelease(body);
         }
 
         internal static Release FetchLatestRelease()

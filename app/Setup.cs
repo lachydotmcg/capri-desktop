@@ -141,13 +141,11 @@ namespace CapriSetup
         internal static byte[] Payload() { return File.ReadAllBytes(Self); }
 
         // Capri.exe is a small native starter that never changes, so antivirus and firewalls see the same program after
-        // every update; she runs from CapriCore.dll beside it. Neither is packed inside the installer: under the starter
-        // they are the two files running now, and the installer run by itself takes both from this version's release,
-        // checked against its SHA256SUMS.txt, and the starter against its one hash as well. Offline, or on a 32-bit
-        // Windows (the starter is 64-bit), she installs whole as Capri.exe, as before.
+        // every update; she runs from CapriCore.dll beside it. Her installer (native, Capri-Setup.exe) takes both from the
+        // release and runs her from them, so an install lays the two files running now. Run any other way (her Store
+        // copy, or a 32-bit Windows, where the starter can't run), she installs whole as Capri.exe, as before.
         internal const string CoreName = "CapriCore.dll";
         internal const string StarterSha = "cf3c27620893da6947daa5740dc8e8eabba6f1bbf043d00eed41905407d3832e";
-        internal static Func<string, byte[]> FromRelease = Fetched;
 
         internal static bool Pair(out byte[] starter, out byte[] core)
         {
@@ -155,16 +153,9 @@ namespace CapriSetup
             if (!Environment.Is64BitOperatingSystem) return false;
             try
             {
-                if (CapriDesktop.Updater.Split)
-                {
-                    starter = File.ReadAllBytes(Application.ExecutablePath);
-                    core = Payload();
-                }
-                else
-                {
-                    core = FromRelease(CoreName);
-                    starter = FromRelease("Capri.exe");
-                }
+                if (!CapriDesktop.Updater.Split) return false;
+                starter = File.ReadAllBytes(Application.ExecutablePath);
+                core = Payload();
                 string sum;
                 using (SHA256 sha = SHA256.Create()) sum = BitConverter.ToString(sha.ComputeHash(starter)).Replace("-", "").ToLowerInvariant();
                 if (sum == StarterSha && core != null && core.Length > 1024 && core[0] == 77 && core[1] == 90) return true;
@@ -172,12 +163,6 @@ namespace CapriSetup
             catch (Exception) { }
             starter = core = null;
             return false;
-        }
-
-        private static byte[] Fetched(string name)
-        {
-            CapriDesktop.Updater updater = new CapriDesktop.Updater(Path.GetTempPath(), Application.ExecutablePath, false);
-            return updater.Fetch(CapriDesktop.Companion.FetchRelease("v" + CapriDesktop.News.Version), name);
         }
 
         // Written through a .new file; a file already holding these bytes is left alone, so Capri.exe keeps its date too.
@@ -310,6 +295,8 @@ namespace CapriSetup
             string target = Path.Combine(destination, "Capri.exe");
             byte[] starter, core;
             bool pair = Pair(out starter, out core);
+            // Under the starter her code is a library and can't stand in for Capri.exe, so a starter that isn't hers stops here.
+            if (!pair && CapriDesktop.Updater.Split) throw new SetupProblem("Capri's files aren't the ones her installer expects. Download Capri's installer again.");
             if (!pair)
             {
                 Lay(target, Payload());
