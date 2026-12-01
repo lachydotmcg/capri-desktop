@@ -114,21 +114,34 @@ namespace CapriDesktop
 
         private sealed class DiscordArtwork : Control
         {
-            private readonly Bitmap capri = Companion.LoadArt("Capri.Her.capri-perch.png");
+            private Bitmap capri;
+            private int worn = -1;
 
             internal DiscordArtwork()
             {
                 DoubleBuffered = true;
                 TabStop = false;
-                AccessibleName = "Capri sitting on the Discord logo";
                 AccessibleRole = AccessibleRole.Graphic;
+                Rewear();
             }
+
+            // Her on the logo, or a worn companion's first perch frame, or the logo alone when it has none.
+            private void Rewear()
+            {
+                worn = CompanionPack.Worn;
+                if (capri != null) capri.Dispose();
+                capri = CompanionArt.Hers ? Companion.LoadArt("Capri.Her.capri-perch.png") : CompanionArt.Sitting(300);
+                AccessibleName = capri == null ? "The Discord logo" : CompanionPack.Name + " sitting on the Discord logo";
+            }
+
+            internal Bitmap Shown { get { if (worn != CompanionPack.Worn) Rewear(); return capri; } }
 
             protected override void OnPaintBackground(PaintEventArgs e) { Backdrop(e.Graphics, this, ScaleOf(this)); }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 base.OnPaint(e);
+                if (worn != CompanionPack.Worn) Rewear();
                 float scale = Width / 182f;
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;

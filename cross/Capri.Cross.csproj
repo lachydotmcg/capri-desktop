@@ -50,6 +50,7 @@
     <Compile Include="../app/Network.cs" Link="Shared/Network.cs" />
     <Compile Include="../app/Websites.cs" Link="Shared/Websites.cs" />
     <Compile Include="../app/GameNotes.cs" Link="Shared/GameNotes.cs" />
+    <Compile Include="../app/NightCity.cs" Link="Shared/NightCity.cs" />
     <Compile Include="../app/Reminders.cs" Link="Shared/Reminders.cs" />
     <Compile Include="../app/Weather.cs" Link="Shared/Weather.cs" />
     <Compile Include="../app/Hands.cs" Link="Shared/Hands.cs" />
@@ -57,6 +58,7 @@
     <Compile Include="../app/Presence.cs" Link="Shared/Presence.cs" />
     <Compile Include="../app/Retention.cs" Link="Shared/Retention.cs" />
     <Compile Include="../app/Mods.cs" Link="Shared/Mods.cs" />
+    <Compile Include="../app/Shard.cs" Link="Shared/Shard.cs" />
     <Compile Include="../app/ModDirectory.cs" Link="Shared/ModDirectory.cs" />
     <Compile Include="../app/ModApi.cs" Link="Shared/ModApi.cs" />
     <Compile Include="../app/ModsShared.cs" Link="Shared/ModsShared.cs" />
@@ -101,6 +103,7 @@
     <Compile Include="../app/MemoryBook.cs" Link="Shared/MemoryBook.cs" />
     <Compile Include="../app/RemotePush.cs" Link="Shared/RemotePush.cs" />
     <Compile Include="../app/MainframeRemote.cs" Link="Shared/MainframeRemote.cs" />
+    <Compile Include="../app/Reader.cs" Link="Shared/Reader.cs" />
     <EmbeddedResource Include="../assets/sprites/*.png" LogicalName="Capri.Sprite.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/voice/*.wav" LogicalName="Capri.Voice.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/chip.png" LogicalName="Capri.Chip.png" />

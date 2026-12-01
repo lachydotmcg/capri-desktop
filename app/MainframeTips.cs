@@ -168,6 +168,7 @@ namespace CapriDesktop
             for (int i = 0; i < bindings.Length; i++) Explain(bindings[i], i == 4 ? "Push to talk: not set" : "KEYS >", "Mainframe.cs", null, names[i]);
             Explain(quietKeys, "Quiet: Ctrl + Alt + P", "Mainframe.cs", null, "Quiet key");
             Explain(frameKeys, "Mainframe: Ctrl + Alt + M", "Mainframe.cs", null, "Mainframe key");
+            Explain(scanKeys, "Scanner: Ctrl + Alt + S", "Mainframe.cs", null, "Scanner key");
             Explain(custom, "Custom model name", "Mainframe.cs", null, "Custom model name");
             Explain(localAddress, "Local server address", "Mainframe.cs", FindHintLabel("Local server address"), "Local server address");
             Explain(security, "SECURITY >", "Mainframe.cs", null, "Security");

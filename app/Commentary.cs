@@ -173,7 +173,7 @@ namespace CapriDesktop
                 if (before != null) frames.Add(Shrunk(before));
                 if (after != null) frames.Add(Shrunk(after));
                 moments = Moments();
-                line = Line(See(Brain.Character + RulesFor(moments), Ask(kind, detail, game, recent, pace, frames.Count, died) + Avoid(game), frames.ToArray()), recent, out flagged);
+                line = Line(See(Brain.Character + RulesFor(moments) + NightCity.For(game), Ask(kind, detail, game, recent, pace, frames.Count, died) + Avoid(game), frames.ToArray()), recent, out flagged);
                 if (!Computer.ScreenNames(line, game)) { line = ""; flagged = false; }
             }
             catch (Exception error)

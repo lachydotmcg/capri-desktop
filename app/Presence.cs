@@ -70,6 +70,9 @@ namespace CapriDesktop
             nudge.Set();
         }
 
+        // A different companion was put on, so the card names them now rather than at the next refresh.
+        internal void Nudge() { nudge.Set(); }
+
         public void Dispose()
         {
             closing = true;
@@ -175,18 +178,19 @@ namespace CapriDesktop
             string said = Receive(pipe, out op);
             if (op != 1) { Note("Discord refused her: " + Reason(said)); return Refused; }
             bool moving = ArtLive();
-            string sent = null;
+            string sent = null, sentAs = null;
             int last = unchecked(Environment.TickCount - Refresh);
             while (!closing)
             {
-                string doing = Wanted();
+                string doing = Wanted(), who = CompanionPack.Name;
                 if (doing == null) return 0;
                 int since = unchecked(Environment.TickCount - last);
-                if (doing == sent && since < Refresh) { nudge.WaitOne(Refresh - since); continue; }
+                if (doing == sent && who == sentAs && since < Refresh) { nudge.WaitOne(Refresh - since); continue; }
                 if (since < Spacing) { nudge.WaitOne(Spacing - since); continue; }
                 Send(pipe, 1, Json(Activity(doing, moving)));
                 last = Environment.TickCount;
                 sent = doing;
+                sentAs = who;
                 if (Answer(pipe)) status = "Showing: " + doing;
                 else if (!plain) { plain = true; sent = null; }
             }
@@ -233,13 +237,17 @@ namespace CapriDesktop
             catch (IOException) { return false; }
         }
 
-        private DiscordCommand Activity(string doing, bool moving)
+        // Discord's own header line is the app's name, and its pictures are ones uploaded to the app or at a public link, so
+        // a worn companion can't change those. The words under them name the companion instead.
+        internal DiscordCommand Activity(string doing, bool moving)
         {
+            string worn = CompanionPack.On ? CompanionPack.Name : null;
             DiscordActivity activity = new DiscordActivity
             {
                 Details = doing,
+                State = worn == null ? null : "Companion: " + worn,
                 Times = new DiscordTimes { Start = started },
-                Assets = new DiscordAssets { Image = Picture, Text = "Capri " + version },
+                Assets = new DiscordAssets { Image = Picture, Text = (worn == null ? "" : worn + " on ") + "Capri " + version },
                 Buttons = new[] { new DiscordButton { Label = "Get Capri", Url = Site }, new DiscordButton { Label = "Join her Discord", Url = Server } }
             };
             // If Discord turns any of the extras down, she goes back to the plain line for the rest of this run.
@@ -328,7 +336,7 @@ namespace CapriDesktop
             return buffer;
         }
 
-        private static string Json(object value)
+        internal static string Json(object value)
         {
             using (MemoryStream stream = new MemoryStream())
             {
@@ -374,6 +382,7 @@ namespace CapriDesktop
     internal sealed class DiscordActivity
     {
         [DataMember(Name = "details")] public string Details;
+        [DataMember(Name = "state", EmitDefaultValue = false)] public string State;
         [DataMember(Name = "type", EmitDefaultValue = false)] public int Type;
         [DataMember(Name = "party", EmitDefaultValue = false)] public DiscordParty Party;
         [DataMember(Name = "timestamps")] public DiscordTimes Times;

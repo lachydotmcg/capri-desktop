@@ -720,6 +720,8 @@ namespace CapriDesktop
         private string PlayEmote(string name)
         {
             if (!preferences.Motion) return name == "heart" ? "My Motion setting is off, so no heart this time." : "My Motion setting is off, so I'm staying put.";
+            // Both clips are her own drawn body, so a worn companion has neither.
+            if (!CompanionArt.Hers) return name == "heart" ? "Sending love your way." : "I don't have a chair to sit on.";
             // Her chair, asked again mid-way or asked and mentioned at once, carries on: she's already in it. A heart has no
             // cooldown: each one starts over from the top the moment it's sent, so ten in ten seconds are ten hearts and none
             // waits to play after they've stopped asking.

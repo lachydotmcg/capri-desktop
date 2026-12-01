@@ -21,6 +21,7 @@ internal static class Program
             Steps(Path.Combine(args[0], "steps"));
             Shards(Path.Combine(args[0], "shards"));
             Groups(Path.Combine(args[0], "groups"));
+            MachineOption(Path.Combine(args[0], "machine"));
             SingleStep(Path.Combine(args[0], "single-step"));
             Unavailable(Path.Combine(args[0], "unavailable"));
             if (!behaviorOnly)
@@ -142,6 +143,24 @@ internal static class Program
         Console.WriteLine("PASS every section runs in exactly one of four shards");
     }
 
+    private static void MachineOption(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        SmokeOptions weak = Settings(folder, new[] { "--only", "SmokeWeakPc", "--machine", "7.84,4,0.125" });
+        Check(weak.MachineRam == (long)(7.84 * (1L << 30)) && weak.MachineThreads == 4 && weak.MachineVram == 128L << 20, "--machine read the wrong PC under a comma-decimal culture.");
+        SmokeOptions noCard = Settings(folder, new[] { "--no-steps", "--machine", "6,2" });
+        Check(noCard.MachineRam == 6L << 30 && noCard.MachineThreads == 2 && noCard.MachineVram == -1, "--machine without VRAM must keep the real graphics card.");
+        Check(Settings(folder, new[] { "--no-steps" }).MachineRam == 0, "A run without --machine must read the real PC.");
+        foreach (string bad in new[] { "8gb", "8", "0.5,4", "8,0", "8,4,1,2", "8,4.5", "8,4,-1" })
+        {
+            bool refused = false;
+            try { Settings(folder, new[] { "--no-steps", "--machine", bad }); }
+            catch (ArgumentException) { refused = true; }
+            Check(refused, "--machine must refuse " + bad + ".");
+        }
+        Console.WriteLine("PASS --machine reads RAM, threads and VRAM and refuses anything else");
+    }
+
     private static string FindCapriSource()
     {
         foreach (string start in new[] { Directory.GetCurrentDirectory(), AppDomain.CurrentDomain.BaseDirectory })
@@ -201,7 +220,11 @@ internal static class Program
         SmokeRun.Complete(checks);
         Check(SmokeRun.GroupSections("Voice").Length > 0, "Expected Voice group sections.");
         SmokeOptions combined = Settings(voiceFolder, new[] { "--group", "Mods,Remote", "--only", "SmokeMods,SmokeTips" });
-        Check(combined.Only.Length == 11, "--group and --only must merge without duplicates: got " + combined.Only.Length + ".");
+        // SmokeMods is in both the Mods group and --only, so it has to be counted once.
+        HashSet<string> merged = new HashSet<string>(SmokeRun.GroupSections("Mods"));
+        merged.UnionWith(SmokeRun.GroupSections("Remote"));
+        merged.UnionWith(new[] { "SmokeMods", "SmokeTips" });
+        Check(new HashSet<string>(combined.Only).SetEquals(merged) && combined.Only.Length == merged.Count, "--group and --only must merge without duplicates: got " + combined.Only.Length + " for " + merged.Count + ".");
         foreach (string[] bad in new[] { new[] { "--group", "Missing" }, new[] { "--group", "Voice," }, new[] { "--group", "Voice", "--steps" }, new[] { "--group", "Voice", "--no-steps", "--shard", "0/4" } })
         {
             bool refused = false;
