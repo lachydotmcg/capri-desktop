@@ -702,7 +702,7 @@ namespace CapriDesktop
         // her question while she asks, and the PC side it follows: her hands' Job, or SECURITY's hold when she asked first.
         private sealed class RemoteJob
         {
-            internal string Id, Task, State, Ask, Re, Last = "", Status;
+            internal string Id, Task, State, Ask, Re, Device, Last = "", Status;
             internal Job Job;
             internal object Hold;
             internal int Thread, Steps;
@@ -782,7 +782,7 @@ namespace CapriDesktop
             if (remoteJob != null && remoteJob.Ended == 0) RemoteJobSet(remoteJob, "stopped");
             if (remoteJob != null) { remoteJob.Job = null; remoteJob.Hold = null; }
             RemoteAsker phone = remoteJobPhone;
-            RemoteJob run = new RemoteJob { Id = RemoteMessages.NewId(), Task = RemoteJobTask(task), State = "running", Started = RemoteJobNow(), Re = phone == null ? null : phone.Id };
+            RemoteJob run = new RemoteJob { Id = RemoteMessages.NewId(), Task = RemoteJobTask(task), State = "running", Started = RemoteJobNow(), Re = phone == null ? null : phone.Id, Device = phone == null ? null : phone.Device };
             remoteJobs.Insert(0, run);
             if (remoteJobs.Count > 10) remoteJobs.RemoveAt(remoteJobs.Count - 1);
             remoteJob = run;
@@ -809,6 +809,18 @@ namespace CapriDesktop
             if (state != "running" && state != "asking") run.Ended = RemoteJobNow();
             RemoteJobSend(null, RemoteJobState(run));
             RemoteJobNotify(run, state);
+            // A job a phone started shows on the PC's phone badge while it runs.
+            if (run.Device != null && remoteJobTap == null) RemoteLiveChanged();
+        }
+
+        // The phone that started the job her hands are on now, for the badge on the PC, or null.
+        private string RemoteJobDevice()
+        {
+            lock (remoteGate)
+            {
+                RemoteJob run = remoteJob;
+                return run != null && run.Ended == 0 && run.State == "running" && run.Job != null ? run.Device : null;
+            }
         }
 
         private static bool RemotePcAway()

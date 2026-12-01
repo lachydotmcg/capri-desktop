@@ -187,6 +187,9 @@
   let since = 0, ended = null, micAsked = 0;
   let ring = 0, tick = 0, closeTimer = 0, callNumber = 0;
   let waiting = '', waitSince = 0, waitUntil = 0; // his last line, while she thinks about it
+  // A PC job one of his lines on this call started (PROTOCOL.md 8.4): its id, the line, its state, title and latest step.
+  let job = null, lastSent = '';
+  const sentLines = new Set();
   let trouble = ''; // 'sound' (the phone paused it), 'mic' (no samples) or 'gone' (the mic stopped)
   let flashText = '', flashUntil = 0;
   let you = { text: '', faint: false };
@@ -628,9 +631,11 @@
       stats.lines++;
       if (videoOn && window.CapriFaceTime) window.CapriFaceTime.lineSent(line.id);
       first = false;
-      waiting = line.id;
+      waiting = lastSent = line.id;
       waitSince = performance.now();
       waitUntil = 0;
+      sentLines.add(line.id);
+      if (sentLines.size > 64) sentLines.delete(sentLines.values().next().value);
       holdFor = line.id;
       holdUntil = performance.now() + 4000;
     }
@@ -740,6 +745,14 @@
     draw();
   };
   const speaking = () => playing.size > 0;
+  const working = () => !!(job && job.state === 'running' && state === 'on');
+  // Stop on the call ends her job the way Esc does on the PC; the PC says when it has.
+  const stopJob = () => {
+    const r = remote();
+    if (!job || !r || !Array.isArray(r.info?.features) || !r.info.features.includes('jobs')) return;
+    if (r.send('job.stop', { id: job.id })) { flashText = 'Stopping'; flashUntil = performance.now() + 3000; }
+    draw();
+  };
 
   // ---------- Her face: her idle strip, cropped to her head, with her mouth moving to her real voice ----------
   const CELL_W = 320, CELL_H = 512, CROP = { x: 94, y: 82, size: 152 };
@@ -843,6 +856,7 @@
     if (!them.ears) return { key: 'muted', word: 'Can\'t hear you', note: 'Her ears are off on your PC' };
     if (gate.mode === 'talking') return { key: 'hearing', word: 'Listening', note: flashOr('') };
     if (speaking()) return { key: 'talking', word: 'Speaking', note: flashOr(speakerOn ? '' : 'Your speaker is off: her words are below'), pill: speakerOn ? 'Interrupt' : '' };
+    if (working()) return { key: 'working', word: 'Working', note: flashOr(job.last || job.task || 'On your PC'), pill: 'Stop' };
     if (waiting) return { key: 'thinking', word: 'Thinking', note: flashOr('') };
     return { key: 'listening', word: 'Listening', note: flashOr(!them.voice ? 'Her voice is off on your PC: she answers in words' : first ? 'Just talk. She answers when you pause' : '') };
   };
@@ -911,7 +925,7 @@
     pill.hidden = !now.pill;
     // Her latest words, or his while she listens and thinks; a caret while her ears are still hearing him.
     const talking = gate.mode === 'talking';
-    const yourTurn = talking || (!speaking() && ((!!waiting && her.key !== waiting) || !her.text));
+    const yourTurn = talking || (!speaking() && ((!!waiting && her.key !== waiting) || (working() && her.key !== lastSent) || !her.text));
     const text = state === 'ended' || state === 'ringing' || talking ? '' : yourTurn ? you.text : her.text;
     captions.classList.toggle('live', talking);
     captions.classList.toggle('you', yourTurn);
@@ -1058,6 +1072,7 @@
     drop();
     hush();
     holdFor = waiting = '';
+    job = null;
     skipping = false;
     trouble = '';
     closeMic(true);
@@ -1133,7 +1148,9 @@
     since = 0;
     ended = null;
     trouble = '';
-    waiting = holdFor = '';
+    waiting = holdFor = lastSent = '';
+    job = null;
+    sentLines.clear();
     held = [];
     skipping = false;
     you = { text: '', faint: false };
@@ -1205,7 +1222,8 @@
   pill.addEventListener('click', () => {
     if (state === 'ended') { start(); return; }
     if (trouble) { fix(); return; }
-    if (speaking()) interrupt();
+    if (speaking()) { interrupt(); return; }
+    if (working()) stopJob();
   });
   screenKey.addEventListener('click', () => {
     const S = window.CapriScreen;
@@ -1229,6 +1247,8 @@
         draw();
       } else if (live()) over(listening ? listenReasons[message.reason] || "Your PC did not answer in time. Tap Voice to try again." : reasons[message.reason] || 'Call ended', false);
     } else if (type === 'chat.tool') toolSaid(message);
+    else if (type === 'job.state') jobSaid(message);
+    else if (type === 'job.step') stepSaid(message);
     else if (type === 'call.heard') {
       if (typeof message.id !== 'string' || state !== 'on') return;
       stats.heard++;
@@ -1276,6 +1296,34 @@
       if (message.re === holdFor) { holdFor = ''; if (gate.mode === 'idle') release(); }
       tell({ 'too-long': 'Too long for her: keep it under 30 seconds', busy: 'Capri is busy', 'not-allowed': 'Calls are off on your PC' }[message.code] || 'She didn\'t hear that: say it again');
     }
+  };
+
+  // A job one of his lines on this call started: she works while it runs, each new step flickers her face, and once it's
+  // over (or she needs to ask him something) she thinks about what to tell him until her voice comes.
+  const jobSaid = message => {
+    if (state !== 'on' || typeof message.id !== 'string' || !message.id || typeof message.state !== 'string') return;
+    const mine = typeof message.re === 'string' && sentLines.has(message.re);
+    if (!mine && !(job && job.id === message.id)) return;
+    if (!job || job.id !== message.id) job = { id: message.id, state: '', task: '', last: '', n: 0 };
+    const was = job.state;
+    job.state = message.state;
+    if (typeof message.task === 'string') job.task = message.task.trim().slice(0, 200);
+    if (was === 'running' && job.state !== 'running') {
+      if (lastSent && !speaking()) { waiting = lastSent; waitSince = performance.now(); waitUntil = waitSince + 20000; }
+      if (window.CapriFaceTime) window.CapriFaceTime.blip();
+    }
+    draw();
+  };
+  const stepSaid = message => {
+    if (!job || message.id !== job.id || typeof message.label !== 'string') return;
+    const label = message.label.trim().slice(0, 120);
+    if (!label) return;
+    job.last = label;
+    if (Number.isInteger(message.n) && message.n !== job.n) {
+      job.n = message.n;
+      if (job.state === 'running' && window.CapriFaceTime) window.CapriFaceTime.blip();
+    }
+    draw();
   };
 
   const mount = () => {
@@ -1329,6 +1377,8 @@
       speaker: speakerOn,
       playing: playing.size,
       waiting: !!waiting,
+      job: job ? job.state : '',
+      working: working(),
       mode: gate.mode,
       floor: Math.round(gate.floor),
       level: Math.round(gate.level),

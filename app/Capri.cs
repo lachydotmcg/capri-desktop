@@ -8672,7 +8672,7 @@ namespace CapriDesktop
             Lingo.Use(testing || Language == "English" ? null : Language);
             Said.Know(Brain.Greetings, Brain.HalloweenLines, PetLines, PatPeaceLines, PatNoLines, ThrowLines, WarnLines, DizzyLines, SulkLines, DodgeLines, SorryLines, AloneLines,
                 PopLines, NudgeLines, NoticedLines, SnubbedLines, HomeGameLines, HomeSongLines, LagLines, WakeLines, Swarm.HaulLines, Swarm.NoteLines, Swarm.FakeLines,
-                Lines.OnIt, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy,
+                Lines.OnIt, Lines.OnItCall, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy,
                 new[] { FirstDodgeLine, ElevenOffLine, ElevenOnLine, FreeOnLine, VoiceOffLine, VoiceOnLine, NoVoiceCredits, HdWaking, Brain.Offline, Brain.Wordless,
                     Brain.ResetKept, Brain.ResetDone, Brain.OffLine, Meeting.AskName, Meeting.AskCalled, Meeting.AskPronouns, Meeting.AskInto, Meeting.Again, Swarm.Owned, Swarm.Sorry, Probe.Passed }, HighFiveLines, Probe.Questions);
             Said.Labels("startup", "pets you", "throws you", "reaches for you", "settings", "voice check", "get to know me", "updated", "brain online", "her clones", "holds Esc", "holiday", "high fives you", "asks about you", "doomscroll", "her computer");
@@ -12126,7 +12126,8 @@ namespace CapriDesktop
             running.Busy = delegate(string what) { RemoteJobStatus(running, what); Post(delegate { taskPanel.Busy(running, what); }); };
             running.Stepped = delegate(JobStep step) { RemoteJobStep(running, step); Post(delegate { taskPanel.Add(running, step); }); if (step.Finished) AgentStep(running); };
             Computer.PlacePointer(PointerHome());
-            Post(delegate { JobOn(running); });
+            bool calledIn = PhoneCalledIn(remoteJobPhone);
+            Post(delegate { JobOn(running, calledIn); });
             string result = null;
             // A job that plays a song or video notes what Windows had on first, so one it leaves paused can be started after.
             bool media = !testing && Computer.PlaysMedia(running.Task, running.Words, running.Playing);
@@ -12173,10 +12174,11 @@ namespace CapriDesktop
             return false;
         }
 
-        private void JobOn(Job running)
+        // calledIn: a phone on a call asked for it, so her first line is one for someone who isn't at the PC.
+        private void JobOn(Job running, bool calledIn = false)
         {
             WakeRest(true);
-            string start = Lines.Pick(Lines.OnIt);
+            string start = Lines.Pick(calledIn ? Lines.OnItCall : Lines.OnIt);
             working = start;
             CloseAfterName();
             if (typer.Visible) typer.Hide();
@@ -25207,6 +25209,7 @@ namespace CapriDesktop
                 { "what is medium intelligence", "Medium intelligence" },
                 { "what happened to higher", "Medium intelligence" },
                 { "what can you do", "What she can do" },
+                { "can you do jobs on my PC while I'm on a call?", "Jobs on phone calls" },
                 { "give me a tutorial", "Tutorial" },
                 { "how do I use you", "Tutorial" },
                 { "Can you give me a tutorial?", "Tutorial" },
@@ -47342,9 +47345,11 @@ namespace CapriDesktop
                 fake.Mark(new JobStep { Tool = "type", Label = "Typed \"" + secret + "\"", Finished = true });
                 fake.Mark(new JobStep { Tool = "press", Label = "Pressed " + secret, Finished = true });
                 if (remoteJob.Steps != 3 || remoteJob.Re != "m-jobs" || remoteJob.Last != "Pressed some keys") throw new Exception("A remote job lost its steps or phone message.");
+                if (remoteJob.Device != "phoneA" || RemoteJobDevice() != "phoneA") throw new Exception("A job a phone started didn't name that phone for the PC's badge.");
                 fake.Waiting = new System.Collections.Generic.KeyValuePair<string, ToolArguments>("type", new ToolArguments { Text = secret, Enter = "yes" });
                 RemoteJobEnd(fake, "waiting", "Send \"" + secret + "\"?");
                 if (remoteJob.State != "asking" || remoteJob.Ended != 0 || remoteJob.Ask != "Allow sending this message?") throw new Exception("A held job didn't ask safely.");
+                if (RemoteJobDevice() != null) throw new Exception("The PC's badge still said a phone's job was running while she asked.");
                 int replay;
                 lock (sent) replay = sent.Count;
                 RemoteJobReplay("phoneB");
@@ -47456,6 +47461,23 @@ namespace CapriDesktop
                     string action = risk == "send" ? "sending this message" : risk == "buy" ? "paying for this purchase" : risk == "delete" ? "deleting this" : risk == "install" ? "installing software" : risk == "keys" ? "pressing these keys" : "confirming this action";
                     if (remoteJob.Ask != "Allow " + action + "?" || remoteJob.Task != "Sending a message") throw new Exception("A held job's " + risk + " was mislabelled: " + remoteJob.Task + " / " + remoteJob.Ask);
                 }
+                // On a phone, her question says which toggle made her ask and where it is on the PC, and still waits for their yes.
+                bool phonedWas = Hands.Phoned;
+                try
+                {
+                    Hands.Phoned = true;
+                    string away = Security.Gate("use_computer", new ToolArguments { Task = "check if anything needs an update" });
+                    if (!Security.IsHold(away) || remoteJob.State != "asking" || !away.Contains("? Say yes and I will. I'm asking because Use your mouse and keyboard for jobs is off on your PC. It's in Mainframe, Settings, Habits, Security.\""))
+                        throw new Exception("A phone's held job didn't say where to turn jobs on: " + away);
+                    Security.Drop();
+                    if (Security.Gate("shortcut", new ToolArguments { Name = "screenshot" }).IndexOf("because Shortcuts is off on your PC", StringComparison.Ordinal) < 0) throw new Exception("A phone's held shortcut didn't name its toggle plainly.");
+                    Security.Drop();
+                    Hands.Phoned = false;
+                    string home = Security.Gate("use_computer", new ToolArguments { Task = "check if anything needs an update" });
+                    if (!Security.IsHold(home) || home.Contains("I'm asking because")) throw new Exception("A held job at the PC said where its toggle is.");
+                }
+                finally { Hands.Phoned = phonedWas; Security.Drop(); }
+                checks.Add("PASS a job she holds for a phone says which SECURITY toggle made her ask and that it's in Mainframe, Settings, Habits, Security, still waits for their yes, and at the PC she just asks");
                 if (RemoteJobTask("a task with no action") != "Using your computer") throw new Exception("An unknown task didn't use the safe title.");
                 lock (sent) if (string.Join("\n", sent.ToArray()).Contains(secret)) throw new Exception("A held action sent typed text to a phone.");
                 checks.Add("PASS held shutdown, close, switch, open, media, shortcut and mouse actions use the held tool and SECURITY toggle; held send, payment, delete, install, keys and confirmation use the job's risk; combined holds name each action and typed text stays out");
@@ -67014,7 +67036,7 @@ namespace CapriDesktop
             must(Asides.Read("haha you wish", out headLine) == AsideKind.Chat && headLine == "haha you wish", "A reply with no labels wasn't taken as chat: " + headLine);
             checks.Add("PASS mid-job sorting: stops, status and screen questions are told apart with no brain, a guess covers a brain that's down, and her fast head's SORT and SAY reply is read in either order");
 
-            foreach (string[] set in new[] { Lines.OnIt, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy })
+            foreach (string[] set in new[] { Lines.OnIt, Lines.OnItCall, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy })
             {
                 string last = null;
                 System.Collections.Generic.HashSet<string> drawn = new System.Collections.Generic.HashSet<string>();
@@ -67028,7 +67050,8 @@ namespace CapriDesktop
                 must(drawn.Count == set.Length, "A fixed line never came up: " + drawn.Count + " of " + set.Length);
             }
             foreach (string start in Lines.OnIt) must(start.IndexOf("Esc", StringComparison.Ordinal) >= 0, "A job start line doesn't say how to stop her: " + start);
-            checks.Add("PASS her fixed lines: every set draws all its lines, never the same one twice in a row, and every job start line still says Esc stops her");
+            foreach (string start in Lines.OnItCall) must(start.IndexOf("say stop", StringComparison.OrdinalIgnoreCase) >= 0 && start.IndexOf("Esc", StringComparison.Ordinal) < 0, "A job start line for a phone call doesn't tell him to say stop: " + start);
+            checks.Add("PASS her fixed lines: every set draws all its lines, never the same one twice in a row, every job start line still says Esc stops her, and every one for a phone call says to say stop");
 
             string[] noneBefore = new string[0];
             must(Brain.Unclosed("That's a bold plan. What's next?") == "That's a bold plan." && Brain.Unclosed("Creeper got you. Wanna stir up some trouble?") == "Creeper got you." && Brain.Unclosed("What kind of chaos are we in for?") == "What kind of chaos are we in for?" && Brain.Unclosed("You found diamonds? Where?") == "You found diamonds? Where?", "Her stock closers weren't cut cleanly: " + Brain.Unclosed("That's a bold plan. What's next?"));

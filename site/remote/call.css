@@ -46,12 +46,17 @@
 .call-sep { opacity: .5; }
 .call-room[data-status="listening"] .call-word, .call-room[data-status="hearing"] .call-word { color: var(--cyan); }
 .call-room[data-status="talking"] .call-word { color: var(--rose); }
+.call-room[data-status="working"] .call-word { color: #3df58a; }
+/* Working on a job: a dot that keeps pulsing beside her latest step, so the call never looks stuck. */
+.call-room[data-status="working"] .call-note::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #3df58a; vertical-align: 1px; animation: call-work 1.1s ease-in-out infinite; }
+@keyframes call-work { 50% { opacity: .25; transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .call-room[data-status="working"] .call-note::before { animation: none; } }
 .call-room[data-status="muted"] .call-word { color: var(--yellow); }
 .call-room[data-status="trouble"] .call-word { color: var(--hot); }
 .call-room[data-status="ended"] .call-word { color: var(--white); }
 .call-note { max-width: 320px; margin: 2px 0 0; color: var(--faint); font: 15px/1.3 var(--ui); text-wrap: balance; }
 .call-pill { min-height: max(38px, var(--target-size)); margin-top: 12px; padding: 0 18px; border: 0; border-radius: 19px; background: rgb(236 236 241 / .12); color: var(--white); font: 600 15px/1 var(--ui); cursor: pointer; }
-.call-room[data-status="talking"] .call-pill { min-height: max(32px, var(--target-size)); margin-top: 8px; padding: 0 14px; background: rgb(236 236 241 / .08); color: var(--faint); font-size: 13px; }
+.call-room[data-status="talking"] .call-pill, .call-room[data-status="working"] .call-pill { min-height: max(32px, var(--target-size)); margin-top: 8px; padding: 0 14px; background: rgb(236 236 241 / .08); color: var(--faint); font-size: 13px; }
 .call-pill:active { background: var(--pressed); }
 
 /* The screen card stays inside the space between her face and the caption. */
@@ -102,6 +107,7 @@
 .callbar[data-status="muted"] .call-back { color: var(--yellow); }
 .callbar[data-status="trouble"] .call-back { color: var(--hot); }
 .callbar[data-status="thinking"] .call-back, .callbar[data-status="connecting"] .call-back { color: var(--white); }
+.callbar[data-status="working"] .call-back { color: #3df58a; }
 .call-back:active { background: var(--pressed); }
 .callbar .nbtn { flex: none; min-height: 44px; }
 .call-bar-mute svg + svg { display: none; }
@@ -156,6 +162,8 @@
 
 .call-room.video { background: #0d0610; }
 .call-room.video > :is(.call-mid, .call-stage, .call-caps, .call-keys) { position: relative; z-index: 1; }
+/* With her face on video, her PC screen (as she works on a job) keeps to the space just above the caption, clear of her face. */
+.call-room.video .call-stage { flex: none; height: clamp(110px, 24vh, 220px); margin-top: auto; }
 .call-room.video .call-who { display: none; }
 .call-room.video:has(.ft-stage[data-ready="fallback"]) .call-who { display: grid; margin-top: 18vh; }
 .call-room.video .call-top { position: absolute; z-index: 2; top: calc(env(safe-area-inset-top, 0px) + 6px); left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); width: auto; max-width: none; }
