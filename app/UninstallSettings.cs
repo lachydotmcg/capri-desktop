@@ -42,7 +42,8 @@ namespace CapriDesktop
             using (Process me = Process.GetCurrentProcess()) plan = Farewell(kind, forget && ForgetNote == null, Application.ExecutablePath, me.Id, me.StartTime.ToUniversalTime().Ticks);
             if (plan != null)
             {
-                try { Starter(Application.ExecutablePath, plan); }
+                // Her own file goes to the temp copy that removes her; Capri.exe is only the starter.
+                try { Starter(CapriSetup.Program.Self, plan); }
                 catch (IOException error) { return "Capri couldn't start her uninstaller. " + error.Message; }
                 catch (UnauthorizedAccessException error) { return "Capri couldn't start her uninstaller. " + error.Message; }
                 catch (System.ComponentModel.Win32Exception error) { return "Capri couldn't start her uninstaller. " + error.Message; }

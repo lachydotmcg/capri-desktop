@@ -990,36 +990,67 @@ namespace CapriDesktop
             return true;
         }
 
+        // The plate under everything, its glow, fill, scan lines, edge and torn slivers, drawn once for a size and its
+        // colours and copied for each frame: a rolling title redraws the player 25 times a second.
+        private static readonly object plateGate = new object();
+        private static Bitmap plateKept;
+        private static string plateKey;
+
+        private static Bitmap KeptPlate(float s, int w, int h, int glow)
+        {
+            string key = s + " " + BubbleLook.Pink.ToArgb() + " " + BubbleLook.Cyan.ToArgb() + " " + Neon.Tone(5, 6, 9).ToArgb();
+            lock (plateGate)
+            {
+                if (plateKept == null || plateKey != key)
+                {
+                    Bitmap made = new Bitmap(w + glow * 2, h + glow * 2, PixelFormat.Format32bppPArgb);
+                    using (Graphics graphics = Graphics.FromImage(made))
+                    {
+                        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                        graphics.TranslateTransform(glow, glow);
+                        RectangleF plate = new RectangleF(0, 0, w, h);
+                        PointF from = new PointF(-1, 0), to = new PointF(w + 1, 0);
+                        using (GraphicsPath path = Look.Rounded(plate, 16 * s))
+                        {
+                            using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb(30, BubbleLook.Pink), Color.FromArgb(30, BubbleLook.Cyan)))
+                            using (Pen wide = new Pen(haze, 14 * s)) graphics.DrawPath(wide, path);
+                            using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb(70, BubbleLook.Pink), Color.FromArgb(70, BubbleLook.Cyan)))
+                            using (Pen near = new Pen(haze, 6 * s)) graphics.DrawPath(near, path);
+                            using (Brush fill = new SolidBrush(Color.FromArgb(250, Neon.Tone(5, 6, 9)))) graphics.FillPath(fill, path);
+                            graphics.SetClip(path);
+                            using (Pen scan = new Pen(Color.FromArgb(9, 255, 255, 255), Math.Max(1, s)))
+                                for (float row = 0; row < h; row += 3 * s) graphics.DrawLine(scan, 0, row, w, row);
+                            graphics.ResetClip();
+                            using (LinearGradientBrush ink = new LinearGradientBrush(from, to, BubbleLook.Pink, BubbleLook.Cyan))
+                            using (Pen edge = new Pen(ink, 1.6f * s)) graphics.DrawPath(edge, path);
+                        }
+                        // Her glitch: a sliver of the edge torn loose at the top right, and another at the bottom left.
+                        using (Brush cyan = new SolidBrush(Color.FromArgb(210, BubbleLook.Cyan))) graphics.FillRectangle(cyan, w * 0.64f, -3 * s, 28 * s, 1.6f * s);
+                        using (Brush pink = new SolidBrush(Color.FromArgb(210, BubbleLook.Pink))) graphics.FillRectangle(pink, w * 0.18f, h + 1.4f * s, 18 * s, 1.6f * s);
+                    }
+                    if (plateKept != null) plateKept.Dispose();
+                    plateKept = made;
+                    plateKey = key;
+                }
+                return plateKept.Clone(new Rectangle(0, 0, plateKept.Width, plateKept.Height), PixelFormat.Format32bppPArgb);
+            }
+        }
+
+        internal static void ForgetPlate() { lock (plateGate) { if (plateKept != null) plateKept.Dispose(); plateKept = null; plateKey = null; } }
+
         internal static Bitmap Render(float s, Tune tune, double now, int hover, bool liked, double scrub, int legsFrom, int legsTo, int glitch, double loud = 1, bool sliding = false)
         {
             int glow = (int)Math.Round(12 * s);
             int w = (int)Math.Round(Wide * s), h = (int)Math.Round(Tall * s);
-            Bitmap image = new Bitmap(w + glow * 2, h + glow * 2, PixelFormat.Format32bppPArgb);
+            Bitmap image = KeptPlate(s, w, h, glow);
             using (Graphics graphics = Graphics.FromImage(image))
             {
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 graphics.TranslateTransform(glow, glow);
-                RectangleF plate = new RectangleF(0, 0, w, h);
-                PointF from = new PointF(-1, 0), to = new PointF(w + 1, 0);
-                using (GraphicsPath path = Look.Rounded(plate, 16 * s))
-                {
-                    using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb(30, BubbleLook.Pink), Color.FromArgb(30, BubbleLook.Cyan)))
-                    using (Pen wide = new Pen(haze, 14 * s)) graphics.DrawPath(wide, path);
-                    using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb(70, BubbleLook.Pink), Color.FromArgb(70, BubbleLook.Cyan)))
-                    using (Pen near = new Pen(haze, 6 * s)) graphics.DrawPath(near, path);
-                    using (Brush fill = new SolidBrush(Color.FromArgb(250, Neon.Tone(5, 6, 9)))) graphics.FillPath(fill, path);
-                    graphics.SetClip(path);
-                    using (Pen scan = new Pen(Color.FromArgb(9, 255, 255, 255), Math.Max(1, s)))
-                        for (float row = 0; row < h; row += 3 * s) graphics.DrawLine(scan, 0, row, w, row);
-                    graphics.ResetClip();
-                    using (LinearGradientBrush ink = new LinearGradientBrush(from, to, BubbleLook.Pink, BubbleLook.Cyan))
-                    using (Pen edge = new Pen(ink, 1.6f * s)) graphics.DrawPath(edge, path);
-                }
-                // Her glitch: a sliver of the edge torn loose at the top right, and another at the bottom left.
-                using (Brush cyan = new SolidBrush(Color.FromArgb(210, BubbleLook.Cyan))) graphics.FillRectangle(cyan, w * 0.64f, -3 * s, 28 * s, 1.6f * s);
-                using (Brush pink = new SolidBrush(Color.FromArgb(210, BubbleLook.Pink))) graphics.FillRectangle(pink, w * 0.18f, h + 1.4f * s, 18 * s, 1.6f * s);
                 string app = Tunes.AppName(tune.App);
                 string title = Plain(tune.Title).Length > 0 ? Plain(tune.Title) : app;
                 string artist = Plain(tune.Title).Length == 0 ? "" : Plain(tune.Artist).Length > 0 ? Plain(tune.Artist) : app;
