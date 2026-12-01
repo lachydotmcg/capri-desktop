@@ -157,8 +157,14 @@ jobs:
         shell: pwsh
         run: |
           $env:CAPRI_DISPOSABLE_USER = '1'
-          ./ci/test-silent-install.ps1 -Setup out/windows/Capri-Setup.exe
-          ./ci/test-silent-uninstall.ps1 -Setup out/windows/Capri-Setup.exe
+          # Capri-Setup.exe fetches her files from the latest release, so this runs the installer it hands over to:
+          # the starter saved as Capri-Setup.exe with her core beside it.
+          $staged = Join-Path $env:RUNNER_TEMP 'capri-setup'
+          New-Item -ItemType Directory -Force $staged | Out-Null
+          Copy-Item out/windows/Capri.exe (Join-Path $staged 'Capri-Setup.exe')
+          Copy-Item out/windows/CapriCore.dll $staged
+          ./ci/test-silent-install.ps1 -Setup (Join-Path $staged 'Capri-Setup.exe')
+          ./ci/test-silent-uninstall.ps1 -Setup (Join-Path $staged 'Capri-Setup.exe')
 
   # A real install with dependencies, so a package missing from the plan lock fails here.
   plan-lock:
