@@ -302,6 +302,8 @@ namespace CapriDesktop
                 case ".png": return "image/png";
                 case ".webp": return "image/webp";
                 case ".svg": return "image/svg+xml";
+                case ".mp4": return "video/mp4";
+                case ".mp3": return "audio/mpeg";
                 case ".wasm": return "application/wasm";
                 case ".woff2": return "font/woff2";
                 case ".ttf": return "font/ttf";

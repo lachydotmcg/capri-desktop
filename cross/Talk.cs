@@ -862,6 +862,10 @@ namespace CapriDesktop
         private Action<string> asked;
         // Where a key typed in the hidden box goes: her voice key unless something else asked for it.
         private Action<string> secretTo;
+        // Her line goes to screen readers once it's all typed out. Her voice turning up for a line that's already up keeps
+        // its turn, so it isn't read twice; a new bubble gets a new one.
+        private readonly ReaderLine read = new ReaderLine();
+        private object readTurn;
 
         internal Talk(Pet pet)
         {
@@ -959,6 +963,7 @@ namespace CapriDesktop
             if (pet.Listening) { notices.Enqueue((heard, answer, seconds)); return; }
             pet.Answered();
             if (pet.Away) return;
+            if (reply == null || reply != answer || leaving >= 0) readTurn = new object();
             reply = answer;
             audioEnd = pet.Now + Math.Max(0, seconds);
             thinking = false;
@@ -1020,6 +1025,7 @@ namespace CapriDesktop
             {
                 sheet.Revealed = Math.Min(reply.Length, (int)((now - replyStart) * pace));
                 if (sheet.Revealed >= reply.Length && replyDone < 0) replyDone = now;
+                if (sheet.Revealed >= reply.Length) read.Show(Bubble, reply, readTurn);
                 if (replyDone >= 0 && leaving < 0 && !Typer.IsVisible && now > replyDone + Hold(reply.Length, pet.BubbleTime)) leaving = now;
             }
             double glitch = 0;

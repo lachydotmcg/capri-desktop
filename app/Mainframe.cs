@@ -46,8 +46,8 @@ namespace CapriDesktop
         private static readonly int[] Gaps = { 10, 15, 30, 60, 90, 120, 180, 300, 600 };
         private static readonly string[] GapNames = { "Off", "10 s", "15 s", "30 s", "1 min", "1.5 min", "2 min", "3 min", "5 min", "10 min" };
         private const int SetupHeight = 118;
-        // The left column is the taller one, and CLIPS' note at its foot sets this, with HER COMPUTER under Doomscroll guard.
-        private const int PageTall = 2264;
+        // The left column is the taller one, and CLIPS' note at its foot sets this, with HER COMPUTER under Doomscroll guard, then SHARD and SCANNER.
+        private const int PageTall = 2292 + ShardTall + ScannerTall;
         // Settings scrolls at this height rather than filling a tall screen (Lachy, 31 Oct).
         private const int MostView = 820;
         // Settings opens a second column to the right, so every setting shows at once.
@@ -134,6 +134,7 @@ namespace CapriDesktop
         private readonly Key pushKeys;
         private readonly Key gameKeys;
         private readonly Key frameKeys;
+        private readonly Key scanKeys;
         private readonly Key confirmKeys;
         private readonly Key cancelKeys;
         private readonly Key clearKeys;
@@ -225,6 +226,8 @@ namespace CapriDesktop
         private readonly Key hearingChoice;
         private readonly ContextMenuStrip hearingMenu;
         private bool speechFix;
+        // The language whose voice clicking VOICE's note gets, while it offers one.
+        private string voiceOffer;
         private readonly Label keysNote;
         private readonly Label blackwallNote;
         private readonly Label updateNote;
@@ -246,6 +249,8 @@ namespace CapriDesktop
         private bool gameReady = true;
         private string frameName = "Ctrl + Alt + M";
         private bool frameReady = true;
+        private string scanName = Scanner.KeyWords;
+        private bool scanReady = true;
         private readonly Label muteShortcut;
         private readonly Key mics;
         private readonly Key micTest;
@@ -292,7 +297,7 @@ namespace CapriDesktop
         // Settings opens simple: the rows most people never need are hidden and the gaps closed, and Advanced Settings brings
         // them back. These are stretches of each column as built, by Top.
         // Simple Settings keeps Her voice in your mic's rows, between Call mode and MOVES.
-        private static readonly int[][] FoldedLeft = { new[] { 260, 372 }, new[] { 672, 1177 } };
+        private static readonly int[][] FoldedLeft = { new[] { 260, 372 }, new[] { 672, 1205 } };
         // Power saver's and Music app's rows stay in Simple Settings, so the right column's last band starts two rows lower, at In full screen.
         // SOUNDS, under HABITS, stays in Simple Settings too, so that band ends above it.
         private static readonly int[][] FoldedRight = { new[] { 138, 418 }, new[] { 446, 474 }, new[] { 848, 1286 }, new[] { 1538, 1594 } };
@@ -301,7 +306,7 @@ namespace CapriDesktop
         private Key advancedKey;
         private int PageNow { get { return simple ? SimpleTall : PageTall; } }
         // The same for Simple Settings, with its hidden rows taken out.
-        private const int SimpleTall = 1554;
+        private const int SimpleTall = 1554 + ShardTall + ScannerTall;
         private int wheel;
         // A wheel turn glides the page to where it's headed over a few frames, instead of jumping a row at a time (Lachy, 3 Nov).
         private const double GlideMs = 140;
@@ -534,7 +539,7 @@ namespace CapriDesktop
             shortcut.AutoSize = false;
             shortcut.TextAlign = ContentAlignment.MiddleRight;
             shortcut.Bounds = new Rectangle(156, 181, 200, 20);
-            shortcut.Cursor = Cursors.Hand;
+            shortcut.Cursor = Look.Hand;
             // Keys are picked in Settings, where Confirm and Cancel sit beside them.
             shortcut.Click += delegate { ShowSettings(true); PickKeys(0); };
             Lower(shortcut);
@@ -626,11 +631,11 @@ namespace CapriDesktop
                 hearingFixes[i].Visible = false;
             }
             muteShortcut = Lower(Caption("Ctrl + Alt + N mutes mic", 28, 509, small, Faint));
-            muteShortcut.Cursor = Cursors.Hand;
+            muteShortcut.Cursor = Look.Hand;
             muteShortcut.Click += delegate { ShowSettings(true); PickKeys(1); };
             Deactivate += delegate { CancelKeys(); };
             voiceNote = Lower(Caption("", 28, InstallAt, Font, Faint));
-            voiceNote.Click += delegate { if (speechFix) capri.OpenSpeechSettings(); };
+            voiceNote.Click += delegate { VoiceNoteClicked(); };
             installNote = Caption("", 28, InstallAt + 2, Font, White);
             installNote.Visible = false;
             int v = VoiceHeight;
@@ -830,9 +835,11 @@ namespace CapriDesktop
             pushKeys = Make("Push to talk: not set", 28, 815, 328, 22, delegate { PickKeys(Companion.PushSlot); });
             pushKeys.AccessibleName = "Her push-to-talk key: hold it to talk to her, with a game in front too. Click, press a key or a mouse button, then Confirm";
             gameKeys = Make("Gaming Mode: Ctrl + Alt + G", 28, 843, 328, 22, delegate { PickKeys(5); });
-            gameKeys.AccessibleName = "Her Gaming Mode key: turns game comments off. Only GAMES > Comments turns them back on. Click, press new keys, then Confirm";
+            gameKeys.AccessibleName = "Her Gaming Mode key: turns game comments off. Only Mainframe > Settings > GAMES > Comments turns them back on. Click, press new keys, then Confirm";
             frameKeys = Make("Mainframe: Ctrl + Alt + M", 28, 871, 328, 22, delegate { PickKeys(Companion.FrameSlot); });
             frameKeys.AccessibleName = "Her Mainframe key: it opens her Mainframe from anywhere, and closes it when it's in front. Click, press new keys, then Confirm";
+            scanKeys = Make("Scanner: Ctrl + Alt + S", 28, 899, 328, 22, delegate { PickKeys(Companion.ScanSlot); });
+            scanKeys.AccessibleName = "Her Scanner key: while SCANNER > Scanner is on, hold it and she tags the window in front. Click, press new keys, then Confirm";
             // The first key pressed while picking is always taken, so Enter, Esc and Tab can be her keys too. After that Enter
             // confirms and Esc cancels, but a key that types or moves needs a click on Confirm. Confirm and Cancel show in KEYS'
             // band while one is being picked.
@@ -845,7 +852,7 @@ namespace CapriDesktop
             clearKeys = Make("Off", 160, 645, 46, 20, delegate { ClearPush(); });
             clearKeys.AccessibleName = "Turn her push-to-talk key off";
             confirmKeys.Visible = cancelKeys.Visible = clearKeys.Visible = false;
-            keysNote = Caption("", 28, 900, small, Faint);
+            keysNote = Caption("", 28, 928, small, Faint);
             keysNote.MaximumSize = new Size(328, 0);
             for (int i = afterVoice; i < Controls.Count; i++)
             {
@@ -1089,7 +1096,9 @@ namespace CapriDesktop
             BuildWeather(1514);
             BuildDoomscroll(1642);
             BuildHerComputer(1770);
-            BuildUninstall(1898);
+            BuildShard(1898);
+            BuildScanner(1898 + ShardTall);
+            BuildUninstall(1898 + ShardTall + ScannerTall);
             int gamesTo = Controls.Count;
             for (int belowHands = afterFastHands; belowHands < gamesTo; belowHands++) Controls[belowHands].Top -= 136;
             for (int talkSettingAt = afterWatchMemory; talkSettingAt < Controls.Count; talkSettingAt++)
@@ -1101,10 +1110,10 @@ namespace CapriDesktop
                 if (Controls[belowPats].Left >= c) Controls[belowPats].Top += Row * 9;
             for (int belowCare = afterCare; belowCare < Controls.Count; belowCare++)
                 if (Controls[belowCare].Left >= c) Controls[belowCare].Top += Row * 10;
-            // The hearing row, her Mainframe key's row and Her voice in your mic's rows push GAMES down under KEYS too.
+            // The hearing row, her Mainframe and Scanner keys' rows and Her voice in your mic's rows push GAMES down under KEYS too.
             for (int gameRow = gamesFrom; gameRow < gamesTo; gameRow++)
             {
-                Controls[gameRow].Top += MixRows - Row;
+                Controls[gameRow].Top += MixRows;
                 underVoice.Add(new KeyValuePair<Control, int>(Controls[gameRow], Controls[gameRow].Top));
             }
             for (int belowStay = 0; belowStay < Controls.Count; belowStay++)
@@ -1824,7 +1833,7 @@ namespace CapriDesktop
             micLoudness.Value = (capri.MicLoudness - 50) / 10;
             syncing = was;
             voiceInMicNote.Text = cable ? MicMix.PickLine(capri.CableEnd) : CableSetup.Credit;
-            voiceInMicNote.Cursor = cable ? Cursors.Default : Cursors.Hand;
+            voiceInMicNote.Cursor = cable ? Cursors.Default : Look.Hand;
             voiceInMicState.Text = setup != null ? setup : problem != null ? problem : !cable ? MicMix.Missing : capri.CableFarOff ? MicMix.OffLine(capri.CableEnd) : "";
             voiceInMicState.ForeColor = cable ? Hot : Faint;
             // Visible reads false while Settings isn't on screen, so the width goes by what it was set to.
@@ -2601,14 +2610,15 @@ namespace CapriDesktop
         // Her main page as Arrange lays it out, so its window, its scroll and her zoom all read the same rows.
         private int MainTall { get { return Tall + DiscordBotRow + (expanded ? SetupHeight : 0) + KeyRow + (voiceFilled >= 0 ? InstallRow : 0) - Fold - (hearingActions.Length == 0 ? HearingFixRow : 0); } }
 
-        private int ScrollTall { get { return paged ? PageNow : MainTall; } }
+        private int ScrollTall { get { return paged ? PageNow : modded ? modsTall : MainTall; } }
 
-        // How much of her main page the screen has room for, before scaling. Mods shares its window but not its rows, so it
-        // never scrolls them.
+        // How much of her main page, or of Mods while it shows, the screen has room for, before scaling. Mods is as tall as its
+        // own rows and scrolls them like the main page when the screen is shorter.
         private int MainView()
         {
-            if (!FitsScreen || modded) return MainTall;
-            return Math.Max(4 * ScrollRow, Math.Min(MainTall, (int)(Area().Height / Unit())));
+            int tall = modded ? modsTall : MainTall;
+            if (!FitsScreen) return tall;
+            return Math.Max(4 * ScrollRow, Math.Min(tall, (int)(Area().Height / Unit())));
         }
 
         private void ShowFrameSize()
@@ -3183,6 +3193,7 @@ namespace CapriDesktop
             }
             int keep = paged ? 0 : ShownScroll;
             if (!paged && pageScroll != 0) { glide.Stop(); EndSlide(); MoveControls(0); }
+            PlaceMods();
             expanded = setupShown;
             int top = setupShown ? SetupHeight : 0, shift = top + KeyRow;
             int off = NoAiRowShown ? 24 : 0;
@@ -3451,6 +3462,7 @@ namespace CapriDesktop
             SyncWeather();
             SyncDoomscroll();
             SyncHerComputer();
+            SyncScanner();
             syncing = false;
         }
 
@@ -4598,6 +4610,13 @@ namespace CapriDesktop
             }
             if (VoiceTongues.Knows(tongue) && capri.NativeVoice(tongue) >= 0)
                 freeMenu.Items.Add(Choice(AccentChoice, capri.OwnAccent, delegate { capri.ToggleOwnAccent(); }));
+            // A voice for their language, fetched only when they ask for it. It runs on her free voice, so it waits for that.
+            PiperVoice piper = PiperVoices.Offered(tongue);
+            if (piper != null && ready && capri.GettingTongue == null)
+            {
+                if (PiperVoices.Ready(tongue)) freeMenu.Items.Add(Choice(PiperVoices.RemoveChoice(piper), false, delegate { capri.RemoveTongueVoice(tongue); }));
+                else freeMenu.Items.Add(Choice(PiperVoices.GetChoice(piper), false, delegate { capri.GetTongueVoice(tongue); }));
+            }
             freeMenu.Items.Add(new ToolStripSeparator());
             // Capri ships no voice clip, so HD copies only a clip they pick: before there is one, HD asks for it.
             if (!yours && !kept)
@@ -4963,7 +4982,8 @@ namespace CapriDesktop
             KeyLabels();
         }
 
-        // Which of her keys to change: 0 talk, 1 mute mic, 2 type to her, 3 hide or show her, 4 quiet, 5 Gaming Mode, 6 push to talk.
+        // Which of her keys to change: 0 talk, 1 mute mic, 2 type to her, 3 hide or show her, 4 quiet, 5 Gaming Mode, 6 push to talk,
+        // 7 the Mainframe, 8 the Scanner.
         // Opening another key while one is being picked drops what was pressed, so the old key stays.
         internal void PickKeys(int slot)
         {
@@ -5018,6 +5038,12 @@ namespace CapriDesktop
             pendingMods = -1;
             KeyLabels();
             if (slot == Companion.PushSlot) { KeysNote("Saved. Hold " + pushName + " to talk to her, with a game in front too.", false); return; }
+            if (slot == Companion.ScanSlot)
+            {
+                string typed = capri.ScanLayoutWarning;
+                KeysNote(typed ?? "Saved. Hold " + scanName + " to tag the window in front while the Scanner is on." + (Companion.Swallows(mods, vk) ? " It won't type in other apps while she runs." : ""), typed != null);
+                return;
+            }
             if (slot == Companion.FrameSlot) { KeysNote("Saved. " + frameName + " opens her Mainframe." + (Companion.Swallows(mods, vk) ? " It won't type in other apps while she runs." : Companion.ByMouse(vk) ? " It still does its own job in other apps too." : ""), false); return; }
             KeysNote("Saved. " + (slot == 0 ? talkName + " starts voice chat." : slot == 1 ? muteName + " mutes your mic." : slot == 2 ? typeName + " opens her typing box." : slot == 3 ? hideName + " hides or shows her." : slot == 5 ? gameName + " turns Gaming Mode on and off." : quietName + " keeps her quiet, and lets her talk again.") + (Companion.Swallows(mods, vk) ? " It won't type in other apps while she runs." : Companion.ByMouse(vk) ? " It still does its own job in other apps too." : ""), false);
         }
@@ -5047,7 +5073,7 @@ namespace CapriDesktop
         // Off shows only while the push-to-talk key is being picked.
         internal bool OffShown { get { return capturing == Companion.PushSlot + 1; } }
 
-        private Control PickedKey { get { return capturing == 1 ? talkKeys : capturing == 2 ? muteKeys : capturing == 3 ? typeKeys : capturing == 4 ? hideKeys : capturing == 5 ? quietKeys : capturing == 6 ? gameKeys : capturing == 7 ? pushKeys : capturing == 8 ? frameKeys : null; } }
+        private Control PickedKey { get { return capturing == 1 ? talkKeys : capturing == 2 ? muteKeys : capturing == 3 ? typeKeys : capturing == 4 ? hideKeys : capturing == 5 ? quietKeys : capturing == 6 ? gameKeys : capturing == 7 ? pushKeys : capturing == 8 ? frameKeys : capturing == 9 ? scanKeys : null; } }
 
         private static bool WinHeld() { return (Native.GetKeyState(0x5B) & 0x8000) != 0 || (Native.GetKeyState(0x5C) & 0x8000) != 0; }
 
@@ -5115,6 +5141,7 @@ namespace CapriDesktop
             gameKeys.Text = capturing == 6 ? PickingText("Gaming Mode: ") : "Gaming Mode: " + gameName + (gameReady ? "" : " (taken)");
             pushKeys.Text = capturing == 7 ? PickingText("Push to talk: ") : "Push to talk: " + pushName;
             frameKeys.Text = capturing == 8 ? PickingText("Mainframe: ") : "Mainframe: " + frameName + (frameReady ? "" : " (taken)");
+            scanKeys.Text = capturing == 9 ? PickingText("Scanner: ") : "Scanner: " + scanName + (scanReady ? "" : " (taken)");
             confirmKeys.Visible = cancelKeys.Visible = capturing != 0;
             clearKeys.Visible = OffShown;
             confirmKeys.Enabled = pendingMods >= 0;
@@ -5353,11 +5380,28 @@ namespace CapriDesktop
             speechFix = text != null && text != hearingNote.Text && text.IndexOf("Online speech recognition", StringComparison.Ordinal) >= 0;
             voiceNote.Text = speechFix ? text + OpenSpeech : text;
             voiceNote.ForeColor = problem ? Hot : Faint;
-            voiceNote.Cursor = speechFix ? Cursors.Hand : Cursors.Default;
+            voiceNote.Cursor = speechFix ? Look.Hand : Cursors.Default;
+            voiceOffer = null;
+        }
+
+        // A note that offers a voice for a language her free voice can't speak; clicking it starts the download.
+        internal void VoiceOffer(string text, string code)
+        {
+            VoiceNote(text, false);
+            voiceOffer = code;
+            voiceNote.Cursor = Look.Hand;
+        }
+
+        internal string VoiceOffered { get { return voiceOffer; } }
+
+        internal void VoiceNoteClicked()
+        {
+            if (speechFix) capri.OpenSpeechSettings();
+            else if (voiceOffer != null) capri.GetTongueVoice(voiceOffer);
         }
 
         internal const string OpenSpeech = " Click to open it.";
-        internal bool SpeechFixShown { get { return speechFix && voiceNote.Cursor == Cursors.Hand && voiceNote.Text.EndsWith(OpenSpeech, StringComparison.Ordinal); } }
+        internal bool SpeechFixShown { get { return speechFix && voiceNote.Cursor == Look.Hand && voiceNote.Text.EndsWith(OpenSpeech, StringComparison.Ordinal); } }
 
         internal string VoiceNoteText { get { return voiceNote.Text; } }
         internal bool VoiceNoteWarning { get { return voiceNote.ForeColor == Hot; } }
@@ -5642,7 +5686,7 @@ namespace CapriDesktop
             {
                 SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
                 BackColor = Ground;
-                Cursor = Cursors.Hand;
+                Cursor = Look.Hand;
             }
 
             internal void Pick(bool on) { Picked = on; AccessibilityNotifyClients(AccessibleEvents.StateChange, -1); Invalidate(); }
@@ -5842,7 +5886,7 @@ namespace CapriDesktop
             protected override void OnMouseMove(MouseEventArgs e)
             {
                 bool over = OnChevron(e.X);
-                Cursor = over ? Cursors.Hand : Cursors.IBeam;
+                Cursor = over ? Look.Hand : Cursors.IBeam;
                 if (over != hot) { hot = over; Invalidate(); }
                 base.OnMouseMove(e);
             }
@@ -7619,7 +7663,7 @@ namespace CapriDesktop
                 Make("Defaults", Wide - 128, 76, 100, 22, delegate { Defaults(); }).AccessibleName = "Defaults: Layer 1 " + VoiceFx.Layering.PitchName(VoiceFx.Layering.HigherPitch) + " and Layer 2 " + VoiceFx.Layering.PitchName(VoiceFx.Layering.LowerPitch) + " semitones, both " + VoiceFx.Layering.DelayName(VoiceFx.Layering.Behind) + " behind her";
                 Heading(this, "MAIN >", new Point(Z(28), Z(136)), head, White, Wide - 28);
                 Caption("Pitch", 28, 166, Font, Rose);
-                mainPitch = Bar(PitchNames, 120, 163, 300, "Her voice's pitch, the same as Settings > VOICE > Pitch");
+                mainPitch = Bar(PitchNames, 120, 163, 300, "Her voice's pitch, the same as Mainframe > Settings > VOICE > Pitch");
                 mainName = new Readout(mainPitch);
                 mainPitch.Changed += delegate
                 {
@@ -7629,7 +7673,7 @@ namespace CapriDesktop
                     owner.Sync();
                 };
                 mainPitch.Released += delegate { if (!syncing) owner.capri.HearVoiceStyle(); };
-                Caption("Her voice itself. Its pitch is Settings > VOICE > Pitch, and they move together.", 28, 192, small, Faint);
+                Caption("Her voice itself. Its pitch is Mainframe > Settings > VOICE > Pitch, and they move together.", 28, 192, small, Faint);
                 for (int layer = 1; layer <= 2; layer++)
                 {
                     int x = layer == 1 ? 28 : 28 + Column, at = layer - 1, which = layer;
@@ -8217,7 +8261,7 @@ namespace CapriDesktop
                 this.labels = labels;
                 SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
                 BackColor = Ground;
-                Cursor = Cursors.Hand;
+                Cursor = Look.Hand;
                 TabStop = true;
                 AccessibleRole = AccessibleRole.Slider;
             }
@@ -8437,7 +8481,7 @@ namespace CapriDesktop
             {
                 SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
                 BackColor = Ground;
-                Cursor = Cursors.Hand;
+                Cursor = Look.Hand;
             }
 
             protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
@@ -8508,7 +8552,7 @@ namespace CapriDesktop
             {
                 SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
                 BackColor = Ground;
-                Cursor = Cursors.Hand;
+                Cursor = Look.Hand;
                 AutoCheck = false;
             }
 

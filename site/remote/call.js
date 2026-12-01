@@ -183,9 +183,9 @@
   let them = { voice: true, ears: true };
   let sound = null; // her voice's way out and the mic's way in: one AudioContext a call
   let mic = null;
-  let muted = false, speakerOn = true, calling = false, videoOn = false;
+  let muted = false, speakerOn = true, calling = false, videoOn = false, faceSent = false;
   let since = 0, ended = null, micAsked = 0;
-  let ring = 0, tick = 0, closeTimer = 0;
+  let ring = 0, tick = 0, closeTimer = 0, callNumber = 0;
   let waiting = '', waitSince = 0, waitUntil = 0; // his last line, while she thinks about it
   let trouble = ''; // 'sound' (the phone paused it), 'mic' (no samples) or 'gone' (the mic stopped)
   let flashText = '', flashUntil = 0;
@@ -938,10 +938,20 @@
     videoKey.el.setAttribute('aria-pressed', String(videoOn));
     videoKey.el.setAttribute('aria-label', videoOn ? 'Video on: tap for a voice call' : 'Turn on video: see her face and show her yours');
     if (F && F.open) room.dataset.camera = F.camera;
+    syncFace();
+  };
+  // Her Holocall face on screen tells the PC, so her answers on this call can make faces.
+  const syncFace = () => {
+    const F = window.CapriFaceTime, r = remote();
+    const want = !!(state === 'on' && videoOn && F && F.open && F.look === 'holo');
+    if (want === faceSent || !r || !Array.isArray(r.info?.features) || !r.info.features.includes('call-holo')) return;
+    if (r.send('call.face', { on: want })) faceSent = want;
   };
   const faceTime = {
     room,
     tap: () => (sound ? { context: sound.context, node: sound.voiceIn } : null),
+    out: () => (sound ? { context: sound.context, node: sound.speaker } : null),
+    call: () => callNumber,
     status: () => status().key,
     speaking: () => !!(sound && speaking() && sound.context.currentTime >= herStart),
     changed: () => draw()
@@ -1115,9 +1125,11 @@
     clearTimeout(closeTimer);
     try { openSound(); } catch (error) { return false; }
     state = 'ringing';
+    callNumber++;
     them = { voice: true, ears: true };
     muted = false;
     speakerOn = true;
+    faceSent = false;
     since = 0;
     ended = null;
     trouble = '';
@@ -1237,9 +1249,12 @@
       }
       draw();
     } else if (type === 'call.voice') voice(message);
-    else if (type === 'call.hush') {
+    else if (type === 'call.pose') {
+      if (state === 'on' && typeof message.name === 'string' && window.CapriFaceTime) window.CapriFaceTime.pose(message.name, typeof message.ms === 'number' ? message.ms : undefined);
+    } else if (type === 'call.hush') {
       hush();
       skipping = false;
+      if (window.CapriFaceTime) window.CapriFaceTime.pose(null);
       draw();
     } else if (type === 'chat.reply') {
       if (state !== 'on') return;

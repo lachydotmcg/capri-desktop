@@ -31,6 +31,8 @@ final class WebFiles {
         TYPES.put("woff", "font/woff");
         TYPES.put("wasm", "application/wasm");
         TYPES.put("glb", "model/gltf-binary");
+        TYPES.put("mp4", "video/mp4");
+        TYPES.put("mp3", "audio/mpeg");
     }
 
     private final AssetManager assets;

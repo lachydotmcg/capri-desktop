@@ -288,7 +288,8 @@ exactly as she was. Only one companion is on at a time: turning one on turns the
   "description": "A sleepy moth spirit who lives in your taskbar.",
   "wake_names": ["Nyxie"],
   "greetings": ["Morning, lamp friend.", "Still up? Same.", "There you are."],
-  "voice": { "free_speaker": 3, "free_speed": 1.05, "british": false, "elevenlabs": "YOUR_VOICE_ID" }
+  "voice": { "free_speaker": 3, "free_speed": 1.05, "british": false, "elevenlabs": "YOUR_VOICE_ID" },
+  "palette": { "skin": "#E8D9FF", "hair": "#4B3A78", "eyes": "#F2B33D", "lines": "#140F24", "shadow": "#8A6CD1" }
 }
 ```
 
@@ -299,6 +300,7 @@ exactly as she was. Only one companion is on at a time: turning one on turns the
 - `voice` is optional. `free_speaker` (0 to 199) and `free_speed` (0.5 to 2) pick their free voice on Windows. `elevenlabs` is a
   voice ID they use with your own ElevenLabs key. If the key can't use that voice, your own ElevenLabs voice says it instead.
   Voice chat calls keep your own voice for now.
+- `palette` is optional: the colours the Gaming Mode HUD draws their eyes in, each as `#RRGGBB`. Any left out stay Capri's.
 - With art, they're drawn with only their own art: your skins, accessories and colours wait until Capri is back. Without
   art they wear Capri's look and your skins.
 - The pack can't hold anything else: no programs, scripts, folders or other files. It has no tools or code, so it can't do
@@ -307,6 +309,17 @@ exactly as she was. Only one companion is on at a time: turning one on turns the
 **Safety stays.** Her safety lines are in her code, not in `personality.md`, and always come after a pack's personality, the
 same as with your own. A line that tries to talk them out of those lines is dropped, and the Mods list says how many were.
 Every companion is also told its name and to say it's an AI if someone sincerely asks.
+
+### Make one in Capri
+
+**Mainframe > CAPRI > Mods > New companion** makes a pack from one drawing. Name them, pick a starting personality and edit
+it, set their greetings and voice, then pick a PNG (or JPG) of them standing and facing right. A plain background is taken
+away. Capri draws every strip of their body from that drawing on your PC, fitted to the same feet, seat and ledge as hers:
+breathing, sitting on windows, lying down, being held, walking, glitching in and out. Drag a box round their eyes so they
+blink, and click their mouth so it moves when they talk. **Make and wear** puts them on straight away, and **Save pack...**
+writes a `.capri-companion` to share. Their `palette` comes from the drawing's main colours. The pack holds only pictures
+and text, like any other. Pip and Bramble, two samples drawn in Capri's own code, are there to start from, and their text is
+in [`companions/`](companions/).
 
 ## Code mods
 

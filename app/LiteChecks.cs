@@ -286,7 +286,7 @@ namespace CapriDesktop
                 bool pickedKept = CommentPace == Commentary.Off && LoadPreferences().CommentPace == Commentary.Off && preferences.Watch && preferences.ClipGames && !preferences.Lite && preferences.LiteKept == null;
                 if (!pickedKept || pickedNote != "Back on as before: Watch my screen and Clip my games.")
                     throw new Exception("Lite mode turned game comments back on after they picked Off while it was on: " + Commentary.PaceNames[CommentPace] + " / " + pickedNote);
-                checks.Add("PASS Lite mode leaves GAMES > Comments where they put it while it was on, so an Off they picked then stays Off when Lite mode goes off, and the rest come back as before");
+                checks.Add("PASS Lite mode leaves Mainframe > Settings > GAMES > Comments where they put it while it was on, so an Off they picked then stays Off when Lite mode goes off, and the rest come back as before");
 
                 preferences.Watch = false;
                 SetCommentPace(Commentary.Off);
@@ -489,6 +489,67 @@ namespace CapriDesktop
             }
         }
 
+        // The PC Lite mode is for: 8 GB less what the firmware keeps back, four threads and a laptop's 128 MB of graphics memory.
+        // CI's 8 GB lane runs her whole test as this PC with --machine 7.84,4,0.125; every other run pretends it for this section.
+        private void SmokeWeakPc(List<string> checks)
+        {
+            const long Gb = 1L << 30, Mb = 1L << 20;
+            Machine pretendWas = Machine.Pretend;
+            long ramWas = Brain.Ram, vramWas = Brain.Vram;
+            int memoryWas = Brain.MemorySize, recallWas = Brain.Recall, grownWas = Brain.Grown, limitWas = Brain.GpuLimit;
+            try
+            {
+                if (pretendWas != null)
+                {
+                    Machine seen = Machine.Read();
+                    long used, total;
+                    SystemUse.Memory(out used, out total);
+                    PcUse status = Usage.Read();
+                    if (seen.Ram != pretendWas.Ram || seen.Vram != pretendWas.Vram || total != pretendWas.Ram || used > total || status.MemoryTotal != pretendWas.Ram || Machine.Cores != pretendWas.Threads || ReadSlowSigns().Threads != pretendWas.Threads)
+                        throw new Exception("--machine didn't reach every reading: Machine " + seen.Ram + " / " + seen.Vram + ", resources " + used + " of " + total + ", PC status " + status.MemoryTotal + ", cores " + Machine.Cores + ", wanted " + pretendWas.Ram + " / " + pretendWas.Vram + " / " + pretendWas.Threads);
+                    checks.Add("PASS weak PC readings: her brain setup, Resources, PC status and Why slow? all read " + seen.Describe() + " with " + Machine.Cores + " threads, the PC --machine stands in for");
+                }
+                Machine.Pretend = new Machine { Ram = 8 * Gb - 160 * Mb, Vram = 128 * Mb, Gpu = "Stand-in graphics", Threads = 4 };
+                Machine here = Machine.Read();
+                Machine shared = new Machine { Ram = 6 * Gb - 160 * Mb, Vram = 128 * Mb };
+                Pick fit = Engine.Fit(here), sharedFit = Engine.Fit(shared);
+                if (here.Describe() != "8 GB RAM" || fit != Engine.Picks[1] || sharedFit != Engine.Picks[2])
+                    throw new Exception("An 8 GB PC got the wrong brain: " + here.Describe() + " picked " + fit.Name + ", and with 2 GB lent to its graphics " + sharedFit.Name);
+                foreach (KeyValuePair<Machine, Pick> one in new[] { new KeyValuePair<Machine, Pick>(here, fit), new KeyValuePair<Machine, Pick>(shared, sharedFit) })
+                    if ((one.Value.Size + one.Value.EyesSize) * 10 > one.Key.Ram * 6)
+                        throw new Exception(one.Value.Name + " and its eyes take " + Engine.Amount(one.Value.Size + one.Value.EyesSize) + " of " + UseView.Bytes(one.Key.Ram) + " of RAM, leaving too little for Windows and her");
+
+                System.Threading.Interlocked.Exchange(ref Brain.Ram, here.Ram);
+                System.Threading.Interlocked.Exchange(ref Brain.Vram, here.Vram);
+                Brain.MemorySize = 0; Brain.Recall = 8; Brain.Grown = 0; Brain.GpuLimit = 0;
+                int window = Brain.Window;
+                string launch = engine.StartInfo(fit, true, false, 12345, window, Brain.GpuLimit).Arguments;
+                if (window != 4096 || launch.IndexOf(" -c 4096 ", StringComparison.Ordinal) < 0 || launch.IndexOf(" -t 2 -tb 2 ", StringComparison.Ordinal) < 0 || launch.IndexOf(" -fitt ", StringComparison.Ordinal) >= 0)
+                    throw new Exception("Her brain on an 8 GB PC starts too big: window " + window + ", " + launch);
+
+                SlowSigns signs = ReadSlowSigns();
+                if (signs.Threads != 4 || signs.RamTotal != here.Ram || signs.RamFree < 0 || signs.RamFree > signs.RamTotal || signs.CardTotal != here.Vram)
+                    throw new Exception("Why slow didn't read the 8 GB PC: " + signs.Threads + " threads, " + signs.RamFree + " of " + signs.RamTotal + ", card " + signs.CardTotal);
+                signs.Kind = "built-in"; signs.Name = fit.Name; signs.Read = signs.Running = true; signs.Model = fit.Size; signs.InVram = -1; signs.CardUsed = -1; signs.RamOnly = signs.Limited = signs.CardFailed = signs.Lite = false;
+                List<string[]> awake = SlowReasons(signs);
+                signs.Lite = true;
+                List<string[]> lite = SlowReasons(signs);
+                if (awake.Count < 2 || awake[0][0] != "Your graphics card has only 128 MB of its own memory, so my brain runs on your processor." || !awake.Exists(reason => reason[0].Contains(" has only 4 threads, which is small for running a brain.") && reason[1].EndsWith("Lite mode helps too.", StringComparison.Ordinal))
+                    || lite.Count < 2 || !lite[0][0].StartsWith("Lite mode is on", StringComparison.Ordinal) || !lite.Exists(reason => reason[0].Contains(" has only 4 threads, which is small for everything I do.")))
+                    throw new Exception("Why slow on an 8 GB PC said: " + string.Join(" | ", awake.ConvertAll(reason => reason[0]).ToArray()) + " / with Lite mode: " + string.Join(" | ", lite.ConvertAll(reason => reason[0]).ToArray()));
+                if (!QwenVoice.Warn(here) || QwenVoice.Advice(here) != "HD · small graphics card, try CPU; 16 GB RAM advised")
+                    throw new Exception("HD voice didn't warn an 8 GB PC: " + QwenVoice.Advice(here));
+                checks.Add("PASS weak PC: 8 GB with four threads and 128 MB of graphics gets " + fit.Name + " (" + Engine.Amount(fit.Size + fit.EyesSize) + " with its eyes) and 6 GB, with 2 GB lent to its graphics, gets " + sharedFit.Name + ", each leaving 40% of RAM; her brain starts with a 4096 window on 2 threads and no graphics card target; Why slow? names the small card and four threads, Lite mode first once it's on; HD voice advises 16 GB");
+            }
+            finally
+            {
+                Machine.Pretend = pretendWas;
+                System.Threading.Interlocked.Exchange(ref Brain.Ram, ramWas);
+                System.Threading.Interlocked.Exchange(ref Brain.Vram, vramWas);
+                Brain.MemorySize = memoryWas; Brain.Recall = recallWas; Brain.Grown = grownWas; Brain.GpuLimit = limitWas;
+            }
+        }
+
         private static SlowSigns HealthySigns()
         {
             return new SlowSigns { Kind = "built-in", Name = "Gemma 4 E4B", Read = true, Running = true, BrainId = 1, Threads = 16, Processor = "AMD Ryzen 7 5800X", Model = 4590807392, InVram = 5400L << 20, CardUsed = 6L << 30, CardTotal = 12L << 30, RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
@@ -500,24 +561,24 @@ namespace CapriDesktop
             List<KeyValuePair<string, Action<SlowSigns>>> cases = new List<KeyValuePair<string, Action<SlowSigns>>>
             {
                 new KeyValuePair<string, Action<SlowSigns>>("I checked your PC and nothing is slowing me down right now.", nothing),
-                new KeyValuePair<string, Action<SlowSigns>>("Brain VRAM is set to RAM only, so my brain runs on your processor. Set Brain VRAM to Auto under Resources in Capri Mainframe.", delegate(SlowSigns s) { s.RamOnly = true; }),
-                new KeyValuePair<string, Action<SlowSigns>>("My brain runs on your processor since your graphics card couldn't load it before. Press Free key under BRAIN in Capri Mainframe for a free cloud brain. I'll try the card again after my next update.", delegate(SlowSigns s) { s.CardFailed = true; }),
-                new KeyValuePair<string, Action<SlowSigns>>("Your graphics card has only 512 MB of its own memory, so my brain runs on your processor. Press Free key under BRAIN in Capri Mainframe for a free cloud brain.", delegate(SlowSigns s) { s.CardTotal = 512L << 20; s.CardUsed = 100L << 20; }),
-                new KeyValuePair<string, Action<SlowSigns>>("Only about 46% of my brain fits in your graphics card's memory, so the rest runs slowly on your processor. Raise Brain VRAM under Resources in Capri Mainframe, or pick a smaller brain.", delegate(SlowSigns s) { s.InVram = 2000L << 20; s.Limited = true; }),
+                new KeyValuePair<string, Action<SlowSigns>>("Brain VRAM is set to RAM only, so my brain runs on your processor. Set Brain VRAM to Auto under Mainframe > CAPRI > Resources.", delegate(SlowSigns s) { s.RamOnly = true; }),
+                new KeyValuePair<string, Action<SlowSigns>>("My brain runs on your processor since your graphics card couldn't load it before. Press Free key under Mainframe > BRAIN for a free cloud brain. I'll try the card again after my next update.", delegate(SlowSigns s) { s.CardFailed = true; }),
+                new KeyValuePair<string, Action<SlowSigns>>("Your graphics card has only 512 MB of its own memory, so my brain runs on your processor. Press Free key under Mainframe > BRAIN for a free cloud brain.", delegate(SlowSigns s) { s.CardTotal = 512L << 20; s.CardUsed = 100L << 20; }),
+                new KeyValuePair<string, Action<SlowSigns>>("Only about 46% of my brain fits in your graphics card's memory, so the rest runs slowly on your processor. Raise Brain VRAM under Mainframe > CAPRI > Resources, or pick a smaller brain.", delegate(SlowSigns s) { s.InVram = 2000L << 20; s.Limited = true; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Almost none of my brain fits in your graphics card's memory, so it runs slowly on your processor. Close games or apps using your graphics card, or pick a smaller brain under BRAIN.", delegate(SlowSigns s) { s.Kind = "ollama"; s.Model = 4000000000; s.InVram = 0; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Your graphics card's memory is nearly full, 11.4 of 12 GB used. Close a game or app you're not using, or press Free key under BRAIN for a free cloud brain.", delegate(SlowSigns s) { s.CardUsed = (long)(11.4 * (1L << 30)); }),
-                new KeyValuePair<string, Action<SlowSigns>>("My brain on your PC rests after 5 minutes unused, so my next reply waits while it loads again. Only that first reply is slow. Press Free key under BRAIN in Capri Mainframe for a free cloud brain.", delegate(SlowSigns s) { s.Running = false; s.InVram = -1; }),
-                new KeyValuePair<string, Action<SlowSigns>>("Ollama let go of my brain after a while unused, so my next reply waits while it loads again. Only that first reply is slow. Press Free key under BRAIN in Capri Mainframe for a free cloud brain.", delegate(SlowSigns s) { s.Kind = "ollama"; s.Running = false; s.Model = -1; s.InVram = -1; }),
+                new KeyValuePair<string, Action<SlowSigns>>("My brain on your PC rests after 5 minutes unused, so my next reply waits while it loads again. Only that first reply is slow. Press Free key under Mainframe > BRAIN for a free cloud brain.", delegate(SlowSigns s) { s.Running = false; s.InVram = -1; }),
+                new KeyValuePair<string, Action<SlowSigns>>("Ollama let go of my brain after a while unused, so my next reply waits while it loads again. Only that first reply is slow. Press Free key under Mainframe > BRAIN for a free cloud brain.", delegate(SlowSigns s) { s.Kind = "ollama"; s.Running = false; s.Model = -1; s.InVram = -1; }),
                 new KeyValuePair<string, Action<SlowSigns>>("I checked your PC and nothing is slowing me down right now.", delegate(SlowSigns s) { s.Kind = "ollama"; s.Read = false; s.Running = false; s.Model = -1; s.InVram = -1; }),
-                new KeyValuePair<string, Action<SlowSigns>>("Your processor, Intel Core i3-2100, has only 4 threads, which is small for running a brain. Press Free key under BRAIN in Capri Mainframe for a free cloud brain. Lite mode helps too.", delegate(SlowSigns s) { s.Threads = 4; s.Processor = "Intel Core i3-2100"; }),
+                new KeyValuePair<string, Action<SlowSigns>>("Your processor, Intel Core i3-2100, has only 4 threads, which is small for running a brain. Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.", delegate(SlowSigns s) { s.Threads = 4; s.Processor = "Intel Core i3-2100"; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Only 900 MB of your 8.0 GB of RAM is free. Close apps or browser tabs you're not using, or turn on Lite mode.", delegate(SlowSigns s) { s.RamFree = 900L << 20; s.RamTotal = 8L << 30; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Your processor is 96% busy, mostly with chrome. Close chrome if you're done with it.", delegate(SlowSigns s) { s.Busy = 96.2; s.Busiest = "chrome"; s.BusiestCpu = 61; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Watch my screen and Clip my games are on, and they keep working in the background. Turn on Lite mode to pause them, or turn off the ones you don't need.", delegate(SlowSigns s) { s.Watchers.Add("Watch my screen"); s.Watchers.Add("Clip my games"); }),
                 new KeyValuePair<string, Action<SlowSigns>>("HD voice is loaded too, and it shares your PC's memory and graphics card with me. Turn on Lite mode so my free voice takes over.", delegate(SlowSigns s) { s.HdAwake = true; }),
-                new KeyValuePair<string, Action<SlowSigns>>("Lite mode is on, so my brain on your PC is switched off. Press Free key under BRAIN in Capri Mainframe for a free cloud brain, or turn Lite mode off.", delegate(SlowSigns s) { s.Lite = true; s.RamOnly = true; s.Running = false; s.HdAwake = true; }),
+                new KeyValuePair<string, Action<SlowSigns>>("Lite mode is on, so my brain on your PC is switched off. Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off.", delegate(SlowSigns s) { s.Lite = true; s.RamOnly = true; s.Running = false; s.HdAwake = true; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help.", delegate(SlowSigns s) { s.Kind = "cloud"; s.RamOnly = true; s.Running = false; s.InVram = 0; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Your processor has only 2 threads, which is small for everything I do. Turn on Lite mode so I draw lighter.", delegate(SlowSigns s) { s.Kind = "cloud"; s.Threads = 2; s.Processor = null; }),
-                new KeyValuePair<string, Action<SlowSigns>>("Brain VRAM is set to RAM only, so my brain runs on your processor. Set Brain VRAM to Auto under Resources in Capri Mainframe. Only 900 MB of your 16 GB of RAM is free. Close apps or browser tabs you're not using, or turn on Lite mode.", delegate(SlowSigns s) { s.RamOnly = true; s.RamFree = 900L << 20; s.RamTotal = 16L << 30; s.Busy = 97; s.HdAwake = true; })
+                new KeyValuePair<string, Action<SlowSigns>>("Brain VRAM is set to RAM only, so my brain runs on your processor. Set Brain VRAM to Auto under Mainframe > CAPRI > Resources. Only 900 MB of your 16 GB of RAM is free. Close apps or browser tabs you're not using, or turn on Lite mode.", delegate(SlowSigns s) { s.RamOnly = true; s.RamFree = 900L << 20; s.RamTotal = 16L << 30; s.Busy = 97; s.HdAwake = true; })
             };
             List<string> wrong = new List<string>();
             foreach (KeyValuePair<string, Action<SlowSigns>> one in cases)
@@ -582,7 +643,7 @@ namespace CapriDesktop
 
             SlowSigns here = ReadSlowSigns();
             List<string[]> found = SlowReasons(here);
-            if (here.RamTotal <= 0 || here.RamFree < 0 || here.RamFree > here.RamTotal || here.Threads != Environment.ProcessorCount || here.Busy > 100)
+            if (here.RamTotal <= 0 || here.RamFree < 0 || here.RamFree > here.RamTotal || here.Threads != Machine.Cores || here.Busy > 100)
                 throw new Exception("Why slow couldn't read this PC: " + here.RamFree + " of " + here.RamTotal + ", " + here.Threads + " threads, CPU " + here.Busy);
             checks.Add(string.Format(CultureInfo.InvariantCulture, "PASS why slow on this PC: {0} threads{1}, {2} of {3} RAM free, CPU {4}, graphics card {5}{6}, her brain {7}; found {8}",
                 here.Threads, here.Processor == null ? "" : " (" + here.Processor + ")", UseView.Bytes(here.RamFree), UseView.Bytes(here.RamTotal), UseView.Percent(here.Busy), here.CardTotal > 0 ? UseView.Bytes(here.CardTotal) : "unknown",
