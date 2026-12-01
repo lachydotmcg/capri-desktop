@@ -4357,10 +4357,12 @@ namespace CapriDesktop
                 foreach (string name in found)
                 {
                     string model = name;
+                    string listedOn = server;
                     MenuItem pick = new MenuItem { Header = model, ToggleType = MenuItemToggleType.Radio, GroupName = "server", IsChecked = model == Brain.Model };
                     pick.Click += Guarded(delegate
                     {
-                        if (ReferenceEquals(found, frameModels)) MainframePickListedModel(model);
+                        if (!ReferenceEquals(found, frameModels) && (frameModelServer != listedOn || Array.IndexOf(frameModels, model) < 0)) return;
+                        MainframePickListedModel(model);
                     });
                     brainMenu.Items.Add(pick);
                 }
@@ -4446,26 +4448,36 @@ namespace CapriDesktop
 
         internal void UseServer(string typed) { UseServer(typed, null); }
 
-        private void CheckServer(string server, string key, Action<string> report, Action<string[]> connected)
+        private void CheckServer(string server, string key, Action<string> report, Action<string[]> connected, Action<string[], Exception> stopped = null)
         {
             int ticket = ++asking;
             if (report == null) Talk.Thinking("(brain server)");
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string[] found = null;
+                Exception error = null;
                 try { Brain.Probing = true; found = Brain.ServerModels(server, key); }
-                catch (Exception) { }
+                catch (Exception failure) { error = failure; }
                 finally { Brain.Probing = false; }
                 Dispatcher.UIThread.Post(delegate
                 {
                     if (ticket != asking || quitting) { report?.Invoke("Provider check cancelled."); return; }
                     if (found != null && found.Length > 0) { connected(found); return; }
-                    string problem = found == null
-                        ? key == null ? "Can't reach a server at " + server + ". Is it running?" : "Can't reach " + server + " with that key. Check the address and the key."
-                        : "Your server at " + server + " lists no models. Load one in it first.";
+                    if (stopped != null) { stopped(found, error); return; }
+                    string problem = CatalogProblem(server, key, found, error);
                     if (report != null) report(problem); else Talk.Answer("(brain server)", problem);
                 });
             });
+        }
+
+        private static string CatalogProblem(string server, string key, string[] found, Exception error)
+        {
+            BrainException problem = error as BrainException;
+            if (problem != null && (problem.Status == 401 || problem.Status == 403)) return problem.Message;
+            if (found != null) return "Your server at " + server + " lists no models. Load one in it first.";
+            return key == null
+                ? "Can't reach a server at " + server + ". Is it running?"
+                : "Can't reach " + server + " with that key. Check the address and the key.";
         }
 
         internal void UseServer(string typed, string key, Action<string> report = null)
@@ -7992,6 +8004,8 @@ namespace CapriDesktop
             bool active = connect || !Saved.NoAi && IsActiveEndpoint(previous);
             if (active)
             {
+                bool wasActive = IsActiveEndpoint(previous);
+                bool sameAddress = previous != null && Brain.ServerAddress(previous.Address) == server;
                 CheckServer(server, secret, report, found =>
                 {
                     if (!ReferenceEquals(previous, EndpointFor(Saved, id)) || HasOtherEndpoint(id, name, server))
@@ -8004,6 +8018,25 @@ namespace CapriDesktop
                     if (!CommitNamedProvider(previous, name, server, secret, oldKey, sameOrigin, model, found))
                         report("Couldn't save that provider.");
                     else report(null);
+                }, (found, error) =>
+                {
+                    if (!ReferenceEquals(previous, EndpointFor(Saved, id)) || HasOtherEndpoint(id, name, server))
+                    {
+                        report("Provider check cancelled.");
+                        return;
+                    }
+                    string problem = CatalogProblem(server, secret, found, error);
+                    if (!connect && wasActive && sameAddress && found != null)
+                    {
+                        if (!CommitNamedProvider(previous, name, server, secret, oldKey, sameOrigin, null, null))
+                        {
+                            report("Couldn't save that provider.");
+                            return;
+                        }
+                        Brain.SetServer(server, secret);
+                        ShowServer(Array.Empty<string>());
+                    }
+                    report(problem);
                 });
                 return;
             }
@@ -8139,17 +8172,39 @@ namespace CapriDesktop
             return false;
         }
 
-        internal bool RemoveEndpoint(string id)
+        internal const string BusyProviderNote = "Another save is in progress. Try again.";
+
+        internal bool ProviderBusy
         {
-            if (Saved == null || Saved.ProviderEndpoints == null || !ValidEndpointId(id)) return false;
+            get
+            {
+                if (Program.Smoke != null || settingsWriteBlocked) return false;
+                object gate = SettingsIoGate();
+                if (!Monitor.TryEnter(gate)) return true;
+                Monitor.Exit(gate);
+                return false;
+            }
+        }
+
+        internal bool RemoveEndpoint(string id) { return RemoveEndpoint(id, out _); }
+
+        internal bool RemoveEndpoint(string id, out string problem)
+        {
+            problem = null;
+            if (Saved == null || Saved.ProviderEndpoints == null || !ValidEndpointId(id)) { problem = "Pick a provider first."; return false; }
             byte[] oldMain, oldNew;
-            if (!SnapshotSettings(out oldMain, out oldNew)) return false;
-            if (!SettingsWritable()) return false;
+            if (!SnapshotSettings(out oldMain, out oldNew) || !SettingsWritable())
+            {
+                problem = settingsWriteBlocked
+                    ? "Settings are read-only until the settings backup problem is fixed and Capri is restarted."
+                    : "Settings files are locked or read-only. Try again.";
+                return false;
+            }
             string provider = EndpointProviderId(id);
             string path = EndpointKeyFile(id);
             ProviderEndpoint removed = null;
             foreach (ProviderEndpoint endpoint in Saved.ProviderEndpoints) if (endpoint != null && endpoint.Id == id) { removed = endpoint; break; }
-            if (removed == null) return false;
+            if (removed == null) { problem = "Pick a provider first."; return false; }
             string oldKey = path == null ? null : ReadSecret(path);
             string oldServer, oldLiveKey;
             Brain.GetServer(out oldServer, out oldLiveKey);
@@ -8196,6 +8251,7 @@ namespace CapriDesktop
                 }
                 return true;
             }
+            problem = !saved ? "Couldn't save the updated provider list." : !pairGone ? "Couldn't remove the active server connection." : "Couldn't remove the saved provider key.";
             if (!keyGone && oldKey != null) WriteSecret(path, oldKey, "custom provider key");
             if (hadPair && pairGone) WriteServerPair(ServerPairFile, pairAddress, pairKey);
             RestoreSettings(oldMain, oldNew, writtenMain, writtenNew);
@@ -8360,30 +8416,62 @@ namespace CapriDesktop
             return WriteSettings(out main, out newer);
         }
 
+        private object settingsIoGate;
+
+        private object SettingsIoGate()
+        {
+            return settingsIoGate ?? Interlocked.CompareExchange(ref settingsIoGate, new object(), null) ?? settingsIoGate;
+        }
+
         private bool WriteSettings(out byte[] main, out byte[] newer)
         {
             main = null;
             newer = null;
             if (Program.Smoke != null) return true;
             if (settingsWriteBlocked) return false;
+            string tempMain = null;
+            string tempNew = null;
             try
             {
+                byte[] mainBytes;
+                byte[] newBytes;
                 using (MemoryStream stream = new MemoryStream())
                 {
                     new DataContractJsonSerializer(typeof(Settings)).WriteObject(stream, Saved);
-                    main = stream.ToArray();
+                    mainBytes = stream.ToArray();
                 }
                 using (MemoryStream stream = new MemoryStream())
                 {
                     new DataContractJsonSerializer(typeof(NewSettings)).WriteObject(stream, Newest(Saved));
-                    newer = stream.ToArray();
+                    newBytes = stream.ToArray();
                 }
-                Directory.CreateDirectory(folder);
-                File.WriteAllBytes(Path.Combine(folder, "cross.json"), main);
-                File.WriteAllBytes(Path.Combine(folder, "cross-new.json"), newer);
+                lock (SettingsIoGate())
+                {
+                    Directory.CreateDirectory(folder);
+                    string mainPath = Path.Combine(folder, "cross.json");
+                    string newPath = Path.Combine(folder, "cross-new.json");
+                    if (Directory.Exists(mainPath) || Directory.Exists(newPath)) return false;
+                    if (File.Exists(mainPath)) using (new FileStream(mainPath, FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                    if (File.Exists(newPath)) using (new FileStream(newPath, FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                    tempMain = Path.Combine(folder, "cross.json." + Guid.NewGuid().ToString("N") + ".tmp");
+                    tempNew = Path.Combine(folder, "cross-new.json." + Guid.NewGuid().ToString("N") + ".tmp");
+                    File.WriteAllBytes(tempMain, mainBytes);
+                    File.WriteAllBytes(tempNew, newBytes);
+                    File.Move(tempMain, mainPath, overwrite: true);
+                    tempMain = null;
+                    main = mainBytes;
+                    File.Move(tempNew, newPath, overwrite: true);
+                    tempNew = null;
+                    newer = newBytes;
+                }
                 return true;
             }
             catch (Exception) { return false; }
+            finally
+            {
+                if (tempMain != null) try { File.Delete(tempMain); } catch (Exception) { }
+                if (tempNew != null) try { File.Delete(tempNew); } catch (Exception) { }
+            }
         }
 
         internal void Quit()
