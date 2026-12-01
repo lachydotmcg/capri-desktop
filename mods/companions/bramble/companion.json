@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "bramble",
+  "name": "Bramble",
+  "version": "1.0.0",
+  "author": "Capri",
+  "description": "A sleepy forest sprite in a bark cloak. A sample made in Capri's companion maker.",
+  "wake_names": ["Bram"],
+  "greetings": ["Morning... I'm still waking up too.", "The quiet hours. My favourite.", "Oh, hello. Grab a blanket."],
+  "voice": { "free_speaker": 6, "free_speed": 1.0 },
+  "palette": { "skin": "#6B4931", "hair": "#95BB69", "lines": "#26221C" }
+}

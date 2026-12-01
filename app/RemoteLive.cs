@@ -117,6 +117,24 @@ namespace CapriDesktop
             if (call != null) call.VoiceState(!preferences.Silent);
         }
 
+        // ---------- Her Holocall face on a phone's call ----------
+
+        // The pose stamp for an answer to a phone showing her Holocall face. It's never one of Holocall's own at the PC, so
+        // her pose only goes to the phone.
+        private const int PhoneHolocallStamp = -1;
+
+        private int PhoneHolocall(RemoteAsker asker)
+        {
+            RemoteCall call = remoteCall;
+            return call != null && asker != null && call.ShowsFace(asker.Device) ? PhoneHolocallStamp : 0;
+        }
+
+        private void PoseOnPhone(RemoteAsker asker, string name)
+        {
+            RemoteCall call = remoteCall;
+            if (call != null && asker != null) call.Pose(asker.Device, name);
+        }
+
         // How soon her first words reached a phone after its line ended, in her log for each answer on a call.
         private static void RemoteTimed(long ms, string words) { Brain.Log("call", ms, words); }
 

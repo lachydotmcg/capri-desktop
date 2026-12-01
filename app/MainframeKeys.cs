@@ -589,8 +589,8 @@ namespace CapriDesktop
             string modPage = TabWalk(1, 12);
             string modWalk = plugShown.Count > 0 ? "MODS PLUG-INS INSTALLED COLORS" : "MODS INSTALLED COLORS";
             Strike(Keys.H);
-            if (main != "BRAIN VOICE CAPRI" || mainBack != "CAPRI VOICE BRAIN" || fromTitle != "CAPRI" || page != "YOU VOICE MOVES KEYS GAMES CLIPS WEATHER DOOMSCROLL HER COMPUTER UNINSTALL CAPRI WATCH BRAIN HABITS SOUNDS"
-                || pageBack != "SOUNDS HABITS BRAIN WATCH CAPRI UNINSTALL HER COMPUTER DOOMSCROLL WEATHER CLIPS GAMES KEYS MOVES VOICE YOU" || fromMiddle != "KEYS" || !first || modPage != modWalk)
+            if (main != "BRAIN VOICE CAPRI" || mainBack != "CAPRI VOICE BRAIN" || fromTitle != "CAPRI" || page != "YOU VOICE MOVES KEYS GAMES CLIPS WEATHER DOOMSCROLL HER COMPUTER SHARD SCANNER UNINSTALL CAPRI WATCH BRAIN HABITS SOUNDS"
+                || pageBack != "SOUNDS HABITS BRAIN WATCH CAPRI UNINSTALL SCANNER SHARD HER COMPUTER DOOMSCROLL WEATHER CLIPS GAMES KEYS MOVES VOICE YOU" || fromMiddle != "KEYS" || !first || modPage != modWalk)
                 throw new Exception("Tab between her Mainframe's sections went wrong: main " + main + " / back " + mainBack + " / from the title " + fromTitle + " / Settings " + page + " / back " + pageBack + " / from Dance to music " + fromMiddle + ", first " + first + " / Mods " + modPage);
             checks.Add("PASS Mainframe Tab and Shift+Tab: Tab jumps to the first option of the next section and Shift+Tab to the one before, BRAIN, VOICE, CAPRI on her main page, YOU, VOICE, MOVES, KEYS and on through both columns of Settings, and MODS, PLUG-INS once there are some, INSTALLED, COLORS on Mods, wrapping at either end");
         }

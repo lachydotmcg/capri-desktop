@@ -16,6 +16,9 @@ namespace CapriDesktop
         internal string[] Groups = new string[0];
         internal bool Steps, NoSteps;
         internal int Shard, Shards, Step = -1;
+        // --machine RAM GB,threads[,VRAM GB]: the PC she reads, with the worker held to that RAM and that many cores.
+        internal long MachineRam, MachineVram = -1;
+        internal int MachineThreads;
         internal bool RunSteps { get { return Steps || Step >= 0 || (!NoSteps && Only.Length == 0 && Groups.Length == 0); } }
 
         internal static SmokeOptions Parse(string[] args)
@@ -49,6 +52,17 @@ namespace CapriDesktop
                             throw new ArgumentException("Unknown smoke group: " + trimmed + ". Known groups: " + string.Join(", ", SmokeRun.GroupNames) + ".");
                     }
                 }
+                else if (args[i] == "--machine" && i + 1 < args.Length)
+                {
+                    string[] parts = args[++i].Split(',');
+                    double ram, vram = -1;
+                    if (parts.Length < 2 || parts.Length > 3 || !double.TryParse(parts[0], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out ram) || ram < 1 || ram > 1024
+                        || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out options.MachineThreads) || options.MachineThreads < 1 || options.MachineThreads > 256
+                        || parts.Length == 3 && (!double.TryParse(parts[2], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out vram) || vram > 1024))
+                        throw new ArgumentException("--machine needs RAM in GB, threads and optionally VRAM in GB, like 7.8,4,0.125.");
+                    options.MachineRam = (long)(ram * (1L << 30));
+                    if (vram >= 0) options.MachineVram = (long)(vram * (1L << 30));
+                }
                 else if (args[i] == "--step" && i + 1 < args.Length)
                 {
                     if (!int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out options.Step) || options.Step < 0 || options.Step > SmokeRun.MaxStep)
@@ -77,9 +91,9 @@ namespace CapriDesktop
             {
                 "SmokeBrainLayout", "HologramChecks", "SmokeVault", "SmokeResources", "SmokeSpend", "SmokeSheetScale",
                 "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeMainframeWheel", "SmokeMainframeFit",
-                "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeLongMenus", "SmokeMenuScreens", "SmokeSettingsSearch",
-                "SmokeMainframeColours", "SmokeTips", "SmokeOverlayDraw", "SmokePanelTeleport", "SmokeNoteEditor",
-                "SmokeFileEditor", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
+                "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
+                "SmokeMainframeColours", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeNoteEditor",
+                "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
                 "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",
                 "SmokeWorkspaceFolders", "SmokeWorkspaceWindow", "SmokeWorkspaceLook", "SmokeWorkspacePickers",
                 "SmokeWorkspaceWords", "SmokeSetupFiles", "SmokeSetupWindow", "SmokePackageMarker", "SmokePackaged",
@@ -106,15 +120,15 @@ namespace CapriDesktop
                 "SmokeClaims", "SmokeSighted", "SmokeActions", "SmokeActionEnds", "SmokeChoiceGates", "SmokeMixedAsks",
                 "SmokeFiles", "SmokeRequests", "SmokeCare", "SmokeReminders", "SmokeSavedLists",
                 "SmokeCalendarReminders", "SmokeNews", "SmokeSelfKnow", "SmokeToolKit", "SmokeUnreadableSettings",
-                "SmokeFetch", "SmokeSaveLog", "SmokeFolderNotices", "SmokeBrainNotes", "SmokeToolCallErrors",
+                "SmokeFetch", "SmokeSaveLog", "SmokeHeldSettings", "SmokeFolderNotices", "SmokeBrainNotes", "SmokeToolCallErrors",
                 "SmokeBrainOnlyText", "SmokeShownToYou", "SmokeJobPanelFixes", "SmokeRateLimits", "SmokeThinking",
                 "SmokeSpecialLetters", "SmokeWordingFixes", "SmokeHelpQuotes", "SmokeSmallWording", "SmokePrivacy",
-                "SmokeRedaction", "SmokeLiteUse", "SmokeLite", "SmokeWhySlow", "SmokeHeartbeat"
+                "SmokeRedaction", "SmokeLiteUse", "SmokeLite", "SmokeWhySlow", "SmokeWeakPc", "SmokeHeartbeat", "SmokeShard"
             }),
             new KeyValuePair<string, string[]>("Voice", new[]
             {
                 "SmokeSounds", "SmokeVoiceWaits", "SmokeAnswerVoice", "SmokeVoiceCuts", "SmokeVoiceLanguages",
-                "SmokeVoiceBack", "SmokeQuietMic", "SmokeTongueVoices", "SmokeSound", "SmokeDeviceChoices",
+                "SmokeVoiceBack", "SmokeQuietMic", "SmokeTongueVoices", "SmokePiperVoices", "SmokePiperVoiceRun", "SmokeSound", "SmokeDeviceChoices",
                 "SmokeSlowDevices", "SmokeDucking", "SmokeVoiceInMic", "SmokeCallMic", "SmokeMicDelivery",
                 "SmokeMicSources", "SmokeMicTest", "SmokeHearingStatus", "SmokeSoundWarnings", "SmokeFreeze",
                 "SmokeListenCapri", "ListenCapriChecks", "SmokeAppVolume", "SmokeCallMode", "SmokeCallApps",
@@ -125,7 +139,7 @@ namespace CapriDesktop
             }),
             new KeyValuePair<string, string[]>("Mods", new[]
             {
-                "SmokeMods", "SmokeModAsk", "SmokeModDrop", "SmokeCapriCodes"
+                "SmokeMods", "SmokeShardLive", "SmokeCompanionMaker", "SmokeCompanionLeftovers", "SmokeModsFit", "SmokeModAsk", "SmokeModDrop", "SmokeCapriCodes"
             }),
             new KeyValuePair<string, string[]>("Games", new[]
             {
@@ -135,7 +149,7 @@ namespace CapriDesktop
                 "SmokeInternetStatus", "SmokeOpensOnce", "SmokeStoreLaunch", "SmokeClickStops",
                 "SmokeKeepsAppsOpen", "SmokeGameNotes", "SmokeLongJob", "SmokeFrames", "SmokeGameKeys",
                 "SmokeGameSpeed", "SmokeScanKeys", "SmokeGameCombo", "SmokeAntiCheat", "SmokeSameFrames",
-                "SmokeGameControls", "SmokePausedExplore", "SmokeMiniChoices", "SmokeLookout", "SmokeGameGlances",
+                "SmokeGameControls", "SmokePausedExplore", "SmokeMiniChoices", "SmokeLookout", "SmokeGameGlances", "SmokeNightCity",
                 "SmokeGameSense", "SmokeAsideTools", "SmokeAsideGame", "SmokeStores", "SmokeLauncherGames",
                 "SmokeBlockedEngine", "SmokeClips", "SmokeClipOptions", "SmokeClipPanel", "SmokeClipPopup",
                 "SmokeClipToggle", "SmokeGameEars", "SmokePlayJobs", "SmokeInk", "SmokeJobTeleport",
@@ -600,6 +614,7 @@ namespace CapriDesktop
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             List<string> checks = new List<string>();
+            long peak = 0;
             try
             {
                 options = SmokeOptions.Parse(args);
@@ -608,7 +623,7 @@ namespace CapriDesktop
                 string runtime = "data-" + Guid.NewGuid().ToString("N").Substring(0, 8);
                 for (int attempt = 0; attempt < 100; attempt++)
                 {
-                    using (SmokeJob job = new SmokeJob())
+                    using (SmokeJob job = new SmokeJob(options.MachineRam, options.MachineThreads))
                     using (Process child = new Process())
                     {
                         ProcessStartInfo start = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName);
@@ -645,6 +660,7 @@ namespace CapriDesktop
                         }
                         string[] last = ReadProgress(child.Id);
                         if (last != null) active = last;
+                        peak = Math.Max(peak, job.Peak);
                         checks = Checks();
                         if (active != null && active[0] == "done")
                         {
@@ -687,6 +703,7 @@ namespace CapriDesktop
                 checks.Add("FAIL smoke: " + error.Message);
                 File.AppendAllText(Path.Combine(folder, "failure.txt"), error + Environment.NewLine);
             }
+            if (options != null && options.MachineRam > 0) checks.Add(MachineLine(peak));
             bool failed = checks.Exists(IsFailure);
             checks.Add("TOTAL PASS " + checks.FindAll(delegate(string line) { return line.StartsWith("PASS ", StringComparison.Ordinal); }).Count
                 + " / LIMIT " + checks.FindAll(delegate(string line) { return line.StartsWith("LIMIT ", StringComparison.Ordinal); }).Count
@@ -698,6 +715,17 @@ namespace CapriDesktop
         }
 
         private static bool IsFailure(string line) { return line.StartsWith("FAIL ", StringComparison.Ordinal); }
+
+        // Her own share of a weak PC: the worker and everything it started, at their peak, against an eighth of its RAM. She
+        // peaked near 260 MB in November 2026, so going past 1 GB means something real grew.
+        internal static string MachineLine(long peak)
+        {
+            long budget = options.MachineRam / 8;
+            string cores = options.MachineThreads < Environment.ProcessorCount ? options.MachineThreads + " of this runner's " + Environment.ProcessorCount + " threads" : Environment.ProcessorCount + " threads";
+            string said = string.Format(CultureInfo.InvariantCulture, "{0:0} MB of committed memory at her peak, under a {1:0.0} GB job cap on {2} (budget {3:0} MB)", peak / 1048576.0, options.MachineRam / 1073741824.0, cores, budget / 1048576.0);
+            if (peak <= 0) return "FAIL weak PC lane: the job didn't report her peak memory";
+            return peak > budget ? "FAIL weak PC lane: " + said : "PASS weak PC lane: " + said;
+        }
 
         private static string[] ReadProgress(int process)
         {
@@ -751,11 +779,16 @@ namespace CapriDesktop
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateJobObject(IntPtr job, uint code);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool QueryInformationJobObject(IntPtr job, int info, out Limits limits, int size, IntPtr returned);
         private IntPtr handle;
-        internal SmokeJob()
+        // A memory cap holds the worker and its children to that much committed memory together, and fewer cores pins them to
+        // the first ones, as on a smaller PC.
+        internal SmokeJob(long memory = 0, int cores = 0)
         {
             handle = CreateJobObject(IntPtr.Zero, null);
             Limits limits = new Limits(); limits.Basic.Flags = 0x2000;
+            if (memory > 0) { limits.Basic.Flags |= 0x200; limits.JobMemory = new UIntPtr((ulong)memory); }
+            if (cores > 0 && cores < Math.Min(64, Environment.ProcessorCount)) { limits.Basic.Flags |= 0x10; limits.Basic.Affinity = new UIntPtr((1UL << cores) - 1); }
             if (handle == IntPtr.Zero || !SetInformationJobObject(handle, 9, ref limits, Marshal.SizeOf(typeof(Limits))))
             {
                 Dispose();
@@ -772,6 +805,14 @@ namespace CapriDesktop
             }
         }
         internal void Stop() { if (!TerminateJobObject(handle, 99)) throw new System.ComponentModel.Win32Exception(); }
+        internal long Peak
+        {
+            get
+            {
+                Limits limits;
+                return QueryInformationJobObject(handle, 9, out limits, Marshal.SizeOf(typeof(Limits)), IntPtr.Zero) ? (long)limits.PeakJobMemory.ToUInt64() : 0;
+            }
+        }
         public void Dispose() { if (handle != IntPtr.Zero) { CloseHandle(handle); handle = IntPtr.Zero; } }
     }
 }

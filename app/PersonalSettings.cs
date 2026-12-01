@@ -134,6 +134,78 @@ namespace CapriDesktop
             }
         }
 
+        // The lists in sys.md that are about this PC rather than about her: apps she never watches, and the sites Doomscroll guard
+        // keeps time on.
+        internal static readonly string[] OwnLists = { NeverWatchKey, Doomscroll.ListKey };
+
+        // sys.md from a shard, with this PC's own lists kept: whatever this PC has on them stays and the shard's are added, so
+        // a shard can never take an app off the never-watch list. Everything else is the shard's. When nothing needs adding the
+        // shard's text comes back exactly as it was.
+        internal static string KeepLists(string incoming, string here)
+        {
+            if (incoming == null || here == null) return incoming;
+            Dictionary<string, string> mine = Parse(here);
+            string text = incoming;
+            foreach (string key in OwnLists)
+            {
+                string had;
+                // No Doomscroll line means she uses the usual sites.
+                if (!mine.TryGetValue(key, out had)) had = key == Doomscroll.ListKey ? Doomscroll.Stock : "";
+                text = Widen(text, key, had);
+            }
+            return text;
+        }
+
+        private static readonly Regex Line = new Regex(@"^([ \t]*-?[ \t]*([A-Za-z][A-Za-z ]*?)[ \t]*[:=][ \t]*)(.*?)[ \t]*$");
+
+        private static string Widen(string text, string key, string had)
+        {
+            List<string> adding = new List<string>(), seen = new List<string>();
+            string[] lines = text.Split('\n');
+            int at = -1;
+            Match found = null;
+            for (int i = 0; i < lines.Length && at < 0; i++)
+            {
+                string row = lines[i].TrimEnd('\r');
+                if (row.Trim().StartsWith("#", StringComparison.Ordinal) || row.Trim().StartsWith(">", StringComparison.Ordinal)) continue;
+                Match pair = Line.Match(row);
+                if (pair.Success && string.Equals(Regex.Replace(pair.Groups[2].Value, @"\s+", " ").Trim(), key, StringComparison.OrdinalIgnoreCase)) { at = i; found = pair; }
+            }
+            if (found != null) foreach (string one in Entries(found.Groups[3].Value)) seen.Add(Plain(one));
+            foreach (string one in Entries(had))
+                if (!seen.Contains(Plain(one))) { seen.Add(Plain(one)); adding.Add(one); }
+            if (adding.Count == 0) return text;
+            string extra = string.Join(", ", adding.ToArray());
+            if (found != null)
+            {
+                string value = found.Groups[3].Value.Trim().TrimEnd(',', ';').TrimEnd();
+                bool cr = lines[at].EndsWith("\r", StringComparison.Ordinal);
+                lines[at] = found.Groups[1].Value + (value.Length == 0 ? extra : value + ", " + extra) + (cr ? "\r" : "");
+                return string.Join("\n", lines);
+            }
+            string ending = text.Contains("\r\n") ? "\r\n" : "\n";
+            if (text.Length > 0 && !text.EndsWith("\n", StringComparison.Ordinal)) text += ending;
+            return text + key + ": " + extra + ending;
+        }
+
+        private static List<string> Entries(string list)
+        {
+            List<string> found = new List<string>();
+            foreach (string one in (list ?? "").Split(',', ';'))
+            {
+                string name = one.Trim();
+                if (name.Length > 0) found.Add(name);
+            }
+            return found;
+        }
+
+        // How two entries are told apart: "Discord.exe" and "discord" are the same app.
+        private static string Plain(string entry)
+        {
+            string name = Regex.Replace(entry.Trim().Trim('"', '\''), @"\s+", " ").ToLowerInvariant();
+            return name.EndsWith(".exe", StringComparison.Ordinal) ? name.Substring(0, name.Length - 4) : name;
+        }
+
         internal static string[] NeverWatch()
         {
             string list = Of(NeverWatchKey);

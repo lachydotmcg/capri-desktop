@@ -739,7 +739,7 @@ namespace CapriDesktop
             return SkinPicture(Path.Combine(skin, name.Substring(SpriteLead.Length)), name);
         }
 
-        private static Bitmap SkinPicture(string file, string name)
+        internal static Bitmap SkinPicture(string file, string name)
         {
             try
             {
@@ -889,6 +889,7 @@ namespace CapriDesktop
         {
             Clip.ReloadAll();
             RebuildMoves();
+            WearFace();
             drawnClip = null;
             blinkWith = null;
             if (IsHandleCreated && !IsDisposed) RenderFrame();

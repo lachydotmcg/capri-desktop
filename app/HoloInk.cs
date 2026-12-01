@@ -13,26 +13,31 @@ namespace CapriDesktop
 {
     internal sealed class HoloView
     {
-        internal bool InCall, Speaking, Thinking, Muted, CanMute, CanEnd;
+        internal bool InCall, Speaking, Thinking, Listening, TalkOn, CanTalk, Muted, CanMute, CanEnd;
         internal bool Motion = true, Captions = true;
         internal bool CanCamera, CameraOn;
         internal string Caption, CallName;
         internal TimeSpan Elapsed;
+        internal HoloPose? Expression;
     }
 
-    internal enum HoloPose { Idle, Speaking, Thinking }
+    internal enum HoloPose { Idle, Speaking, Thinking, Bored, Hand, Angry, Sad, SpeakingHand }
 
     internal sealed class HoloArt : IDisposable
     {
         internal const int Fps = 30;
         private Bitmap idle, speaking, thinking, opening;
+        private readonly Func<string, Stream> open;
+        private readonly Dictionary<HoloPose, Bitmap> expressions = new Dictionary<HoloPose, Bitmap>();
         private ZipArchive intro;
         private int shown = -1;
+        private readonly bool still;
 
         internal HoloArt(Assembly source, bool withOpening = true) : this(delegate(string name) { return Open(source, name); }, withOpening) { }
 
         internal HoloArt(Func<string, Stream> open, bool withOpening = true)
         {
+            this.open = open;
             try
             {
                 idle = LoadPose(open, "idle");
@@ -49,6 +54,28 @@ namespace CapriDesktop
             {
                 Dispose();
                 throw;
+            }
+        }
+
+        // Her Holocall, or while a companion is worn its face.png held still in every pose, with no opening, on a clear frame
+        // her pictures' size. A companion with no face.png is just the frame.
+        internal static HoloArt Worn()
+        {
+            return CompanionArt.Hers ? new HoloArt(typeof(HoloArt).Assembly) : new HoloArt(CompanionArt.Face());
+        }
+
+        private HoloArt(Bitmap face)
+        {
+            still = true;
+            idle = new Bitmap(1920, 1080, PixelFormat.Format32bppPArgb);
+            if (face == null) return;
+            using (face)
+            using (Graphics canvas = Graphics.FromImage(idle))
+            {
+                canvas.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                canvas.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float side = idle.Height;
+                canvas.DrawImage(face, new RectangleF((idle.Width - side) / 2, 0, side, side));
             }
         }
 
@@ -84,7 +111,27 @@ namespace CapriDesktop
 
         internal Bitmap Pose(HoloPose pose)
         {
-            return pose == HoloPose.Speaking ? speaking : pose == HoloPose.Thinking ? thinking : idle;
+            if (pose == HoloPose.Idle || still) return idle;
+            if (pose == HoloPose.Speaking) return speaking;
+            if (pose == HoloPose.Thinking) return thinking;
+            Bitmap frame;
+            if (expressions.TryGetValue(pose, out frame)) return frame;
+            if (pose == HoloPose.Hand || pose == HoloPose.SpeakingHand)
+            {
+                Bitmap face = pose == HoloPose.SpeakingHand ? speaking : idle;
+                using (Bitmap hand = LoadPose(open, "hand"))
+                {
+                    frame = new Bitmap(face.Width, face.Height, PixelFormat.Format32bppPArgb);
+                    using (Graphics canvas = Graphics.FromImage(frame))
+                    {
+                        canvas.DrawImageUnscaled(face, 0, 0);
+                        canvas.DrawImageUnscaled(hand, 0, 0);
+                    }
+                }
+            }
+            else frame = LoadPose(open, pose.ToString().ToLowerInvariant());
+            expressions.Add(pose, frame);
+            return frame;
         }
 
         internal Bitmap Pose(HoloView view) { return Pose(HoloInk.PoseOf(view, 0)); }
@@ -133,10 +180,12 @@ namespace CapriDesktop
             if (idle != null) { idle.Dispose(); idle = null; }
             if (speaking != null) { speaking.Dispose(); speaking = null; }
             if (thinking != null) { thinking.Dispose(); thinking = null; }
+            foreach (Bitmap expression in expressions.Values) expression.Dispose();
+            expressions.Clear();
         }
     }
 
-    internal enum HoloAction { None, Exit, Mic, FullSize, Camera, End }
+    internal enum HoloAction { None, Exit, Talk, Type, Mic, FullSize, Camera, End }
 
     internal sealed class HoloScene
     {
@@ -166,10 +215,12 @@ namespace CapriDesktop
 
         internal static Func<string, FontFamily> Family = delegate(string role) { return null; };
 
-        private static readonly HoloAction[] Keys = { HoloAction.FullSize };
+        private static readonly HoloAction[] Keys = { HoloAction.Talk, HoloAction.Type, HoloAction.Mic, HoloAction.FullSize };
 
         internal static HoloPose PoseOf(HoloView view, double time)
         {
+            if (view.Expression.HasValue)
+                return view.Expression == HoloPose.Hand && view.Speaking && Flap(time) ? HoloPose.SpeakingHand : view.Expression.Value;
             if (view.Speaking) return Flap(time) ? HoloPose.Speaking : HoloPose.Idle;
             return view.Thinking ? HoloPose.Thinking : HoloPose.Idle;
         }
@@ -269,18 +320,17 @@ namespace CapriDesktop
             using (Font title = MakeFont("title", 15 * scale, FontStyle.Regular))
             {
                 float rowY = 9 * scale, rowH = 18 * scale;
-                bool live = view.Speaking || view.InCall;
-                Color dot = view.Speaking ? Rose : Green;
+                Color dot = view.Speaking ? Rose : view.Listening ? Green : view.InCall ? Spoken : Quiet;
                 using (SolidBrush glow = new SolidBrush(Color.FromArgb(70, dot)))
                     graphics.FillEllipse(glow, 11 * scale, rowY + rowH / 2 - 6 * scale, 12 * scale, 12 * scale);
                 using (SolidBrush core = new SolidBrush(dot))
                     graphics.FillEllipse(core, 14 * scale, rowY + rowH / 2 - 3 * scale, 6 * scale, 6 * scale);
-                string name = Reveal("CAPRI", reveal * 1.6f);
+                float right = (Portrait.Right + 1) * scale;
+                string name = Reveal(Label(graphics, title, mono, scale), reveal * 1.6f);
                 SizeF named = Write(graphics, name, title, Chalk, new PointF(26 * scale, rowY), rowH);
-                string tag = Reveal(live && view.InCall ? "// HOLOCALL" : "// HOLO", reveal * 1.3f - 0.3f);
+                string tag = Reveal(view.InCall ? "// HOLOCALL" : "// HOLO", reveal * 1.3f - 0.3f);
                 Write(graphics, tag, mono, Quiet, new PointF(26 * scale + named.Width + 6 * scale, rowY), rowH);
 
-                float right = (Portrait.Right + 1) * scale;
                 if (view.InCall)
                 {
                     string clock = Clock(view.Elapsed);
@@ -289,30 +339,22 @@ namespace CapriDesktop
                 }
 
                 float baseY = (Portrait.Bottom + 12) * scale;
-                string status = view.Speaking ? "SPEAKING" : view.Thinking ? "THINKING" : view.InCall ? "IN CALL" : "LISTENING";
-                if (view.InCall && !string.IsNullOrEmpty(view.CallName)) status = view.CallName.ToUpperInvariant() + "  " + status;
-                float statusRight = Portrait.Right * scale;
-                foreach (HoloAction key in Keys)
-                    if (ActionAvailable(key, view)) { statusRight = ActionBox(key, scale, false, Size.Empty, view).Left - 10 * scale; break; }
+                string status = StatusOf(view);
+                if (view.InCall && !string.IsNullOrEmpty(view.CallName)) status += "  " + view.CallName.ToUpperInvariant();
+                float statusRight = ActionBox(Keys[0], scale, false, Size.Empty).Left - 10 * scale;
                 WriteClipped(graphics, status, mono, Quiet, new RectangleF(14 * scale, baseY, statusRight - 14 * scale, 30 * scale));
             }
 
             foreach (HoloAction key in Keys)
             {
-                if (!ActionAvailable(key, view)) continue;
-                RectangleF box = ActionBox(key, scale, false, Size.Empty, view);
-                bool hot = scene.Hover == key;
-                if (hot)
-                {
-                    using (SolidBrush fill = new SolidBrush(Color.FromArgb(150, 14, 16, 28))) graphics.FillRectangle(fill, box);
-                    using (Pen edge = new Pen(Color.FromArgb(90, 238, 241, 246), 1)) graphics.DrawRectangle(edge, box.X + 0.5f, box.Y + 0.5f, box.Width - 1, box.Height - 1);
-                }
-                else
-                {
-                    using (SolidBrush fill = new SolidBrush(Color.FromArgb(70, 8, 10, 18))) graphics.FillRectangle(fill, box);
-                }
-                Color ink = key == HoloAction.End ? Rose : key == HoloAction.Mic && view.Muted ? Rose : key == HoloAction.Camera && view.CameraOn ? Green : Chalk;
-                DrawGlyph(graphics, key, box, ink, scale, view, hot);
+                RectangleF box = ActionBox(key, scale, false, Size.Empty);
+                bool available = ActionAvailable(key, view);
+                // Keep the padded hit target solid to Windows while drawing only the glyph.
+                if (available)
+                    using (SolidBrush hit = new SolidBrush(Color.FromArgb(1, Color.Black))) graphics.FillRectangle(hit, box);
+                Color ink = !available ? Color.FromArgb(120, Quiet) : key == HoloAction.Mic && view.Muted ? Speaker
+                    : key == HoloAction.Talk && view.TalkOn ? Green : scene.Hover == key ? Spoken : Chalk;
+                DrawGlyph(graphics, key, box, ink, view);
             }
         }
 
@@ -465,10 +507,27 @@ namespace CapriDesktop
             }
         }
 
+        // Her name over the compact Holocall, or the worn companion's, stopping short of the tag and the call clock.
+        internal static string Label(Graphics graphics, Font title, Font mono, float scale)
+        {
+            float room = (Portrait.Right + 1) * scale - 44 * scale - graphics.MeasureString("// HOLOCALL", mono, PointF.Empty, StringFormat.GenericTypographic).Width
+                - graphics.MeasureString("00:00:00", mono, PointF.Empty, StringFormat.GenericTypographic).Width;
+            return CallInk.Name(graphics, title, room);
+        }
+
+        internal static string Label(Graphics graphics, float scale)
+        {
+            using (Font mono = MakeFont("mono", 12.5f * scale, FontStyle.Regular))
+            using (Font title = MakeFont("title", 15 * scale, FontStyle.Regular))
+                return Label(graphics, title, mono, scale);
+        }
+
+        internal static string SubtitleLead { get { return CompanionPack.Name + ":"; } }
+
         private static List<List<string>> SubtitleLines(Graphics graphics, Font font, StringFormat tight, float space, float limit, List<string> body, bool cut)
         {
             List<string> all = new List<string>();
-            all.Add("Capri:");
+            all.Add(SubtitleLead);
             for (int i = 0; i < body.Count; i++) all.Add(i == 0 && cut ? "\u2026" + body[i] : body[i]);
             List<List<string>> lines = new List<List<string>>();
             List<string> current = new List<string>();
@@ -544,7 +603,16 @@ namespace CapriDesktop
                 + ":" + Math.Max(0, elapsed.Seconds).ToString("D2", CultureInfo.InvariantCulture);
         }
 
-        internal static RectangleF ActionBox(HoloAction action, float scale, bool fullSize, Size bounds, HoloView view = null)
+        internal static string StatusOf(HoloView view)
+        {
+            if (view.Speaking) return "SPEAKING";
+            if (view.Thinking) return "THINKING";
+            if (view.Muted) return "MIC MUTED";
+            if (view.Listening) return "LISTENING";
+            return view.InCall ? "IN CALL" : "IDLE";
+        }
+
+        internal static RectangleF ActionBox(HoloAction action, float scale, bool fullSize, Size bounds)
         {
             if (fullSize)
             {
@@ -553,9 +621,8 @@ namespace CapriDesktop
             }
             if (action == HoloAction.Exit) return new RectangleF((Width - 12 - 20) * scale, 8 * scale, 20 * scale, 20 * scale);
             int index = Array.IndexOf(Keys, action);
-            if (index < 0 || view != null && !ActionAvailable(action, view)) return RectangleF.Empty;
-            int after = 0;
-            for (int i = index + 1; i < Keys.Length; i++) if (view == null || ActionAvailable(Keys[i], view)) after++;
+            if (index < 0) return RectangleF.Empty;
+            int after = Keys.Length - 1 - index;
             float size = 30, gap = 6;
             float right = Portrait.Right + 1;
             float x = right - (after + 1) * size - after * gap;
@@ -566,7 +633,7 @@ namespace CapriDesktop
         {
             if (fullSize) return chip > 0.05f && ActionBox(HoloAction.Exit, scale, true, bounds).Contains(point) ? HoloAction.Exit : HoloAction.None;
             foreach (HoloAction key in Keys)
-                if (ActionAvailable(key, view) && ActionBox(key, scale, false, bounds, view).Contains(point)) return key;
+                if (ActionAvailable(key, view) && ActionBox(key, scale, false, bounds).Contains(point)) return key;
             return HoloAction.None;
         }
 
@@ -575,6 +642,8 @@ namespace CapriDesktop
             switch (action)
             {
                 case HoloAction.Exit: return fullSize ? "Exit full size" : "Close Holocall";
+                case HoloAction.Talk: return view.TalkOn ? "Stop voice chat" : "Start voice chat";
+                case HoloAction.Type: return "Type to " + CompanionPack.Name;
                 case HoloAction.Mic: return view.Muted ? "Unmute mic" : "Mute mic";
                 case HoloAction.FullSize: return "Full size";
                 case HoloAction.Camera: return view.CameraOn ? "Turn off Capri Camera" : "Turn on Capri Camera";
@@ -585,13 +654,14 @@ namespace CapriDesktop
 
         internal static bool ActionAvailable(HoloAction action, HoloView view)
         {
+            if (action == HoloAction.Talk) return view.CanTalk;
             if (action == HoloAction.Mic) return view.CanMute;
             if (action == HoloAction.Camera) return view.CanCamera;
             if (action == HoloAction.End) return view.CanEnd;
             return action != HoloAction.None;
         }
 
-        private static void DrawGlyph(Graphics graphics, HoloAction action, RectangleF box, Color ink, float scale, HoloView view, bool hot)
+        private static void DrawGlyph(Graphics graphics, HoloAction action, RectangleF box, Color ink, HoloView view)
         {
             float s = Math.Min(box.Width, box.Height) / 24f;
             float cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
@@ -605,6 +675,20 @@ namespace CapriDesktop
                     case HoloAction.Exit:
                         graphics.DrawLine(pen, p(6, 6), p(18, 18));
                         graphics.DrawLine(pen, p(18, 6), p(6, 18));
+                        break;
+                    case HoloAction.Talk:
+                        graphics.DrawLine(pen, p(4, 10), p(4, 14));
+                        graphics.DrawLine(pen, p(8, 7), p(8, 17));
+                        graphics.DrawLine(pen, p(12, 4), p(12, 20));
+                        graphics.DrawLine(pen, p(16, 7), p(16, 17));
+                        graphics.DrawLine(pen, p(20, 10), p(20, 14));
+                        break;
+                    case HoloAction.Type:
+                        graphics.DrawPolygon(pen, new[] { p(2, 6), p(22, 6), p(22, 18), p(2, 18) });
+                        graphics.DrawLine(pen, p(6, 10), p(7, 10));
+                        graphics.DrawLine(pen, p(11, 10), p(13, 10));
+                        graphics.DrawLine(pen, p(17, 10), p(18, 10));
+                        graphics.DrawLine(pen, p(7, 14), p(17, 14));
                         break;
                     case HoloAction.Mic:
                         path.AddArc(p(9, 3).X, p(9, 3).Y, 6 * s * 0.72f, 6 * s * 0.72f, 180, 180);
@@ -685,12 +769,13 @@ namespace CapriDesktop
             using (Font title = MakeFont("title", 11.5f * scale, FontStyle.Regular))
             {
                 float x = frame.Left + 10 * scale, y = frame.Bottom - 24 * scale, row = 14 * scale;
-                SizeF tag = canvas.MeasureString("CAPRI", title, PointF.Empty, StringFormat.GenericTypographic);
+                string name = CallInk.Name(canvas, title, frame.Width / 2);
+                SizeF tag = canvas.MeasureString(name, title, PointF.Empty, StringFormat.GenericTypographic);
                 SizeF sub = canvas.MeasureString("// HOLOCALL", mono, PointF.Empty, StringFormat.GenericTypographic);
                 using (SolidBrush plate = new SolidBrush(Color.FromArgb(200, 8, 9, 16)))
                     canvas.FillRectangle(plate, x - 6 * scale, y - 4 * scale, tag.Width + sub.Width + 34 * scale, row + 8 * scale);
                 using (SolidBrush dot = new SolidBrush(Green)) canvas.FillEllipse(dot, x, y + row / 2 - 2.5f * scale, 5 * scale, 5 * scale);
-                Write(canvas, "CAPRI", title, Chalk, new PointF(x + 10 * scale, y), row);
+                Write(canvas, name, title, Chalk, new PointF(x + 10 * scale, y), row);
                 Write(canvas, "// HOLOCALL", mono, Quiet, new PointF(x + 16 * scale + tag.Width, y), row);
             }
         }

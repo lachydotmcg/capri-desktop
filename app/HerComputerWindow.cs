@@ -215,8 +215,7 @@ namespace CapriDesktop
             KeyPreview = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             try { using (Stream chip = Assembly.GetExecutingAssembly().GetManifestResourceStream("Capri.Chip.ico")) if (chip != null) Icon = new Icon(chip); } catch (Exception) { }
-            perch = Load("Capri.Her.capri-perch.png", 0);
-            face = Load("Capri.Her.capri-avatar.png", 0);
+            Rewear();
             pointer = Load("Capri.Cursor.png", 80);
             foreach (string app in HerComputer.Apps) Art("app-" + app);
             foreach (string site in HerComputer.Sites) Art("site-" + site);
@@ -234,6 +233,25 @@ namespace CapriDesktop
             ticker.Tick += delegate { Tick(); };
             Layout += delegate { Place(); };
             Place();
+        }
+
+        private int worn;
+
+        // Her sitting picture and her avatar, or a worn companion's first perch frame and its face.png.
+        internal static Image Perch() { return CompanionArt.Hers ? Load("Capri.Her.capri-perch.png", 0) : CompanionArt.Sitting(300); }
+
+        internal static Image Avatar() { return CompanionArt.Hers ? Load("Capri.Her.capri-avatar.png", 0) : CompanionArt.Pack("face.png"); }
+
+        private void Rewear()
+        {
+            worn = CompanionPack.Worn;
+            Image sitting = Perch(), avatar = Avatar();
+            lock (gate)
+            {
+                foreach (Image old in new[] { perch, face }) if (old != null) old.Dispose();
+                perch = sitting;
+                face = avatar;
+            }
         }
 
         private static Image Load(string resource, int size)
@@ -474,7 +492,7 @@ namespace CapriDesktop
             bool wasBusy = Busy;
             HerJob added = Computer.Jobs.Add(task, repeat, after);
             if (added == null) return repeat.Length > 0 ? "I already have " + HerJobs.MostRepeats + " repeating jobs. Take one off in my Jobs app first." : "My job list is full. Let me get through some of it first.";
-            if (Ask == null || !CanThink()) { Bubble("I need a brain for jobs. Pick one in Mainframe."); return "It's in my Jobs app, but I need a brain to do jobs on my computer. Pick one in Mainframe under BRAIN."; }
+            if (Ask == null || !CanThink()) { Bubble("I need a brain for jobs. Pick one in Mainframe."); return "It's in my Jobs app, but I need a brain to do jobs on my computer. Pick one under Mainframe > BRAIN."; }
             Pump();
             if (inControl && repeat.Length == 0) return "It's in my Jobs app. I'll start it when you give my computer back.";
             if (repeat.Length > 0) return "Ok, I'll " + HerComputer.Short(task, 80) + " " + (repeat == "daily" ? "every day" : "every week") + " on my computer, starting " + (wasBusy ? "after this job." : "now.");
@@ -919,6 +937,7 @@ namespace CapriDesktop
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
+            if (worn != CompanionPack.Worn) Rewear();
             if (backdrop == null || backdrop.Size != ClientSize)
             {
                 if (backdrop != null) backdrop.Dispose();

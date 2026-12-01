@@ -525,7 +525,7 @@ namespace CapriDesktop
         internal string Clip(int seconds, out bool saved)
         {
             saved = false;
-            if (!Enabled) return "Turn on Clip my games in Settings > CLIPS, then I can clip that.";
+            if (!Enabled) return "Turn on Clip my games in Mainframe > Settings > CLIPS, then I can clip that.";
             ClipSettings recording = Settings;
             if (seconds <= 0) seconds = recording.Seconds;
             string open = Computer.GameOpen();
@@ -1521,7 +1521,7 @@ namespace CapriDesktop
 
         internal ClipToast() : base("Clip saved")
         {
-            Cursor = Look.Pointer;
+            Look.UsePointer(this);
             ticks.Interval = Step;
             ticks.Tick += delegate { Age(Step); };
         }
@@ -1551,6 +1551,15 @@ namespace CapriDesktop
             Redraw();
             ticks.Stop();
             ticks.Start();
+            Reader.Say(this, "Clip saved: " + Spoken(length) + " of " + game + ".", true);
+        }
+
+        internal static string Spoken(double seconds)
+        {
+            int whole = (int)Math.Round(seconds);
+            if (whole < 60) return whole + (whole == 1 ? " second" : " seconds");
+            if (whole % 60 == 0) return whole / 60 + (whole == 60 ? " minute" : " minutes");
+            return Length(seconds);
         }
 
         // Its life in milliseconds: it slides in from the right, holds for Shown or while hovered, then fades out and hides.
