@@ -34,7 +34,7 @@ namespace CapriDesktop
         internal static event Action FirstFrame;
 
         [STAThread]
-        private static int Main(string[] args)
+        internal static int Main(string[] args)
         {
             if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
             if (args.Length == 2 && args[0] == "--call-shot") return GlassCallRow.Shot(args);
