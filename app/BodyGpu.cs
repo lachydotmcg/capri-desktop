@@ -8,7 +8,7 @@ using System.Text;
 namespace CapriDesktop
 {
     // Her body drawn by the graphics card: her strips go up once as textures, and a frame is a quad a layer, scaled,
-    // turned, lifted and mirrored there, so her CPU only says where. COM through its vtables, as ClearFrame does.
+    // turned, lifted and mirrored there, so her CPU only says where. COM through its vtables.
     internal sealed class BodyGpu : IDisposable
     {
         private IntPtr device, context, vertex, pixel, constants, sampler, blend, raster;

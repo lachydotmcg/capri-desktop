@@ -2542,13 +2542,31 @@ namespace CapriDesktop
             base.WndProc(ref message);
             if (message.Msg == 0x0084 && message.Result == new IntPtr(1)) message.Result = new IntPtr(2);
             if (message.Msg == 0x001A && loaded) { Rezoom(Wanted()); ShowFrameSize(); }
+            // A drag let go: the monitor she ended on is checked once, whatever the two-second wait said.
+            if (message.Msg == 0x0232 && loaded) CheckScreen(true);
         }
+
+        // The monitor her size was last fitted to, looked at no more than every two seconds while she moves. A drag only
+        // refits her when it brings her onto another one.
+        private string zoomScreen;
+        private readonly System.Diagnostics.Stopwatch screenLooked = System.Diagnostics.Stopwatch.StartNew();
 
         protected override void OnLocationChanged(EventArgs e)
         {
             DismissHint();
             base.OnLocationChanged(e);
-            if (loaded && !sizing) { Rezoom(Wanted()); ShowFrameSize(); }
+            CheckScreen(false);
+        }
+
+        private void CheckScreen(bool now)
+        {
+            if (!loaded || sizing || (!now && screenLooked.ElapsedMilliseconds < 2000)) return;
+            screenLooked.Restart();
+            string screen = Screen.FromControl(this).DeviceName;
+            if (screen == zoomScreen) return;
+            zoomScreen = screen;
+            Rezoom(Wanted());
+            ShowFrameSize();
         }
 
         protected override void OnLoad(EventArgs e)
@@ -2556,6 +2574,7 @@ namespace CapriDesktop
             base.OnLoad(e);
             monitorDpi = (int)Math.Round(DeviceScale() * 96);
             loaded = true;
+            zoomScreen = Screen.FromControl(this).DeviceName;
             Rezoom(Wanted());
             ShowFrameSize();
             Arrange(expanded);

@@ -11249,19 +11249,59 @@ namespace CapriDesktop
             string game = string.IsNullOrEmpty(preferences.WatchScreen) || front != null ? GameAhead() : null;
             if (game != null && (GamePace == Commentary.Off || !CommentFree() || Voicing)) return;
             string title = front == null ? null : front.Title;
-            byte[] shot;
-            try
+            // Grabbed, her painted out and compared on the pool, so a glance never holds her window; her frame and where her
+            // bubble sits are copied here first, since her window draws into them.
+            bool force = lastGlance < 0 || now - lastGlance >= 300;
+            Rectangle area;
+            if (exploring) area = CaptureArea(Native.GetForegroundWindow());
+            else
             {
-                using (Bitmap screen = exploring ? CaptureScreen() : CaptureWatchScreen())
-                {
-                    if (screen == null) { lastPrint = null; mainframe.ShowProblem(BlackScreen); return; }
-                    if (!Changed(screen, lastGlance < 0 || now - lastGlance >= 300)) return;
-                    ModsLooked(screen);
-                    shot = Jpeg(screen, 1280);
-                }
+                WatchScreen picked = WatchedScreen();
+                area = picked == null ? CaptureArea(Native.GetForegroundWindow()) : picked.Bounds;
             }
-            catch (Exception) { lastPrint = null; mainframe.ShowProblem("Couldn't capture the screen. I'll try again."); return; }
+            if (area != lastArea) { lastArea = area; lastPrint = null; lastGlance = -1; force = true; }
+            OwnLook look = OwnLookNow(area);
             glancing = true;
+            // Her checks run the same work inline, so each can count what a glance did as soon as it returns.
+            Action grab = delegate
+            {
+                Bitmap captured = null;
+                string grabProblem = null;
+                try
+                {
+                    captured = OwnGrab(area);
+                    if (Black(captured)) grabProblem = BlackScreen;
+                    else
+                    {
+                        look.PaintOut(captured);
+                        if (Black(captured)) grabProblem = BlackScreen;
+                        else if (!Changed(captured, force)) grabProblem = "";
+                    }
+                }
+                catch (Exception) { grabProblem = "Couldn't capture the screen. I'll try again."; }
+                finally { look.Dispose(); }
+                if (grabProblem != null && captured != null) { captured.Dispose(); captured = null; }
+                Action back = delegate
+                {
+                    // Still free to look: nobody started talking or hushed her while the screen was taken.
+                    if (captured != null && (IsDisposed || Hushed || talkState != TalkState.Off)) { captured.Dispose(); captured = null; grabProblem = ""; }
+                    if (captured == null)
+                    {
+                        glancing = false;
+                        if (!string.IsNullOrEmpty(grabProblem)) { lastPrint = null; mainframe.ShowProblem(grabProblem); }
+                        return;
+                    }
+                    ModsLooked(captured);
+                    GlanceWith(captured, now, title, game, front);
+                };
+                if (testing) back(); else Post(back);
+            };
+            if (testing) grab(); else ThreadPool.QueueUserWorkItem(delegate { grab(); });
+        }
+
+        // The rest of a glance once its screen is taken: what to ask, then the look on the pool, where it's made a JPEG.
+        private void GlanceWith(Bitmap captured, double now, string title, string game, Sight front)
+        {
             lastGlance = now;
             glanceStart = clock.Elapsed.TotalSeconds;
             int ticket = asking;
@@ -11276,6 +11316,8 @@ namespace CapriDesktop
                 string problem = null;
                 try
                 {
+                    byte[] shot;
+                    using (captured) shot = Jpeg(captured, 1280);
                     said = Glances.Watched(brain.See(shot, Brain.Persona + Brain.Speech(), ask, 140), out saw);
                     if (!Computer.ScreenNames((saw ?? "") + " " + said, title)) { said = ""; saw = null; }
                 }
@@ -11408,6 +11450,40 @@ namespace CapriDesktop
             if (pill.Visible) Smear(shot, null, pill.Left - area.X, pill.Top - area.Y, pill.Width, pill.Height);
             Bitmap pointed = herPointer.Image;
             if (herPointer.Visible && pointed != null) Smear(shot, pointed, herPointer.Left - area.X, herPointer.Top - area.Y, pointed.Width, pointed.Height);
+        }
+
+        // What PaintOut reads, copied on her window so a grab on the pool can paint her out with nothing of hers shared.
+        private sealed class OwnLook : IDisposable
+        {
+            internal Rectangle Area, Box, Pill;
+            internal Bitmap Her, Pointer;
+            internal Point HerAt, PointerAt;
+
+            internal void PaintOut(Bitmap shot)
+            {
+                if (Her != null) Smear(shot, Her, HerAt.X - Area.X, HerAt.Y - Area.Y, Her.Width, Her.Height);
+                if (!Box.IsEmpty) Smear(shot, null, Box.Left - Area.X, Box.Top - Area.Y, Box.Width, Box.Height);
+                if (!Pill.IsEmpty) Smear(shot, null, Pill.Left - Area.X, Pill.Top - Area.Y, Pill.Width, Pill.Height);
+                if (Pointer != null) Smear(shot, Pointer, PointerAt.X - Area.X, PointerAt.Y - Area.Y, Pointer.Width, Pointer.Height);
+            }
+
+            public void Dispose()
+            {
+                if (Her != null) Her.Dispose();
+                if (Pointer != null) Pointer.Dispose();
+            }
+        }
+
+        private OwnLook OwnLookNow(Rectangle area)
+        {
+            OwnLook look = new OwnLook { Area = area };
+            Bitmap drawn = frame;
+            if (drawn != null && !hidden) { look.Her = (Bitmap)drawn.Clone(); look.HerAt = anchor; }
+            if (box.Visible) look.Box = box.Bounds;
+            if (pill.Visible) look.Pill = pill.Bounds;
+            Bitmap pointed = herPointer.Image;
+            if (herPointer.Visible && pointed != null) { look.Pointer = (Bitmap)pointed.Clone(); look.PointerAt = herPointer.Location; }
+            return look;
         }
 
         // Where she, her bubble, her pill and her pointer are on screen.
@@ -48498,6 +48574,25 @@ namespace CapriDesktop
             Section(checks, "SmokeGameControls", delegate { SmokeGameControls(checks); });
             Section(checks, "SmokePausedExplore", delegate { SmokePausedExplore(checks); });
             Section(checks, "SmokeMiniChoices", delegate { SmokeMiniChoices(checks); });
+            Section(checks, "SmokePlayerPlate", delegate
+            {
+                // Her mini player's plate is drawn once and copied: a frame from the copy is the frame drawn whole, and quicker.
+                Tune song = new Tune { Title = "A title long enough to roll along the plate of her mini player", Artist = "Stand-in", App = "Spotify.exe", Playing = true, Position = 61, Length = 211, ReadAt = Tunes.Now, CanSeek = true };
+                MiniPlayer.ForgetPlate();
+                System.Diagnostics.Stopwatch first = System.Diagnostics.Stopwatch.StartNew();
+                Bitmap whole = MiniPlayer.Render(1.5f, song, 100, 0, false, -1, -1, -1, 0);
+                double firstMs = first.Elapsed.TotalMilliseconds;
+                System.Diagnostics.Stopwatch kept = System.Diagnostics.Stopwatch.StartNew();
+                Bitmap copied = null;
+                for (int i = 0; i < 40; i++) { if (copied != null) copied.Dispose(); copied = MiniPlayer.Render(1.5f, song, 100, 0, false, -1, -1, -1, 0); }
+                double keptMs = kept.Elapsed.TotalMilliseconds / 40;
+                bool same = whole.Width == copied.Width && whole.Height == copied.Height;
+                for (int y = 0; same && y < whole.Height; y += 1)
+                    for (int x = 0; same && x < whole.Width; x += 1) same = whole.GetPixel(x, y) == copied.GetPixel(x, y);
+                whole.Dispose(); copied.Dispose();
+                if (!same) throw new Exception("Her mini player drawn from its kept plate isn't the frame drawn whole.");
+                checks.Add("PASS her mini player's plate is drawn once and copied, pixel for pixel the frame drawn whole: " + keptMs.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " ms a frame, " + firstMs.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " ms with the plate drawn");
+            });
             Section(checks, "SmokeHeadPats", delegate { SmokeHeadPats(checks); });
             Section(checks, "SmokeLookout", delegate { SmokeLookout(checks); });
             Section(checks, "SmokeGameGlances", delegate { SmokeGameGlances(checks); });
