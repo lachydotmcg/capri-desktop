@@ -42,10 +42,16 @@ namespace CapriDesktop
                 string core = typeof(Updater).Assembly.Location, home = Path.GetDirectoryName(core);
                 string next = Path.Combine(home, Updater.NextCore), old = Path.Combine(home, "CapriCore.old.dll");
                 if (!File.Exists(next)) return false;
-                if (File.Exists(old)) File.Delete(old);
-                File.Move(core, old);
+                // The last update's old core can still be held by a helper of hers on its way out; then this one goes to temp.
+                bool cleared = true;
+                if (File.Exists(old))
+                    try { File.Delete(old); }
+                    catch (IOException) { cleared = false; }
+                    catch (UnauthorizedAccessException) { cleared = false; }
+                string aside = old;
+                if (cleared) File.Move(core, old); else aside = SetupFiles.SetAside(core);
                 try { File.Move(next, core); }
-                catch (Exception) { File.Move(old, core); throw; }
+                catch (Exception) { SetupFiles.PutBack(aside, core); throw; }
                 string[] given = Environment.GetCommandLineArgs();
                 System.Collections.Generic.List<string> passed = new System.Collections.Generic.List<string>();
                 for (int i = 1; i < given.Length; i++) if (given[i] != "--after-update" && !(i > 1 && given[i - 1] == "--after-update")) passed.Add(given[i].IndexOf(' ') >= 0 ? "\"" + given[i] + "\"" : given[i]);
