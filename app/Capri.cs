@@ -34,7 +34,7 @@ namespace CapriDesktop
         internal static event Action FirstFrame;
 
         [STAThread]
-        private static int Main(string[] args)
+        internal static int Main(string[] args)
         {
             if (ServicePointManager.DefaultConnectionLimit < 16) ServicePointManager.DefaultConnectionLimit = 16;
             ServicePointManager.UseNagleAlgorithm = false;

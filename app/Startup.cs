@@ -77,6 +77,9 @@ namespace CapriDesktop
         {
             Startup.Clear(file);
             Patiently(delegate { File.Delete(file); });
+            // Her core beside the starter goes with it.
+            string core = Path.Combine(Path.GetDirectoryName(file), CapriSetup.Program.CoreName);
+            if (string.Equals(Path.GetFileName(file), "Capri.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(core)) Patiently(delegate { File.Delete(core); });
         }
 
         internal static void Retire(string file, bool running)
