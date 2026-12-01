@@ -12,7 +12,16 @@ namespace CapriRoom
         private const int Rate = 24000;
         public AudioSource Source { get; private set; }
         public bool Busy { get; private set; }
-        public bool Ready { get { return CapriConfig.VoiceService == 1 && !string.IsNullOrEmpty(CapriConfig.FishKey); } }
+        public bool Ready { get { return Picked && !Stopped; } }
+        // Why her voice stopped, while the key, voice and model are still the ones that failed. Null otherwise.
+        public string Problem { get { return Picked && Stopped ? problem : null; } }
+
+        // A key, voice or model that can't work (a refused key, a missing voice, or a model that wants credit or is gone)
+        // stops her voice until one of them changes, so she types instead of retrying and repeating the problem every line.
+        private string stoppedFor, problem;
+        private static bool Picked { get { return CapriConfig.VoiceService == 1 && !string.IsNullOrEmpty(CapriConfig.FishKey); } }
+        private static string Setup { get { return CapriConfig.FishKey + "\n" + CapriConfig.FishVoiceId + "\n" + CapriConfig.FishModel; } }
+        private bool Stopped { get { return stoppedFor != null && stoppedFor == Setup; } }
 
         // Robot and Glitch, read by the audio thread.
         private volatile float robot, glitch, boost = 1;
@@ -68,11 +77,18 @@ namespace CapriRoom
                 if (clip == null)
                 {
                     long code = web.responseCode;
-                    Debug.Log("[Capri] Fish Audio failed: HTTP " + code + " " + web.error + " " + (web.downloadHandler != null ? web.downloadHandler.text : ""));
-                    failed(code == 401 || code == 403 ? "Fish Audio won't take that key. Press Y and check it under VOICE."
+                    string said = web.downloadHandler != null ? web.downloadHandler.text ?? "" : "";
+                    Debug.Log("[Capri] Fish Audio failed: HTTP " + code + " " + web.error + " " + said);
+                    // Nothing says what Fish Audio answers once its free window ends, so a refusal that names the model counts too.
+                    bool freeGone = CapriConfig.FishModel == CapriConfig.FishFree && (code == 402 || code == 410
+                        || ((code == 400 || code == 404 || code == 422) && System.Text.RegularExpressions.Regex.IsMatch(said, @"\bmodels?\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)));
+                    string why = code == 401 || code == 403 ? "Fish Audio won't take that key. Press Y and check it under VOICE."
+                        : freeGone ? "Fish Audio turned down its free model (" + CapriConfig.FishFree + "), so I'll type for now. Press Y and change Fish model under VOICE, or turn Voice off."
                         : code == 404 ? "Fish Audio can't find that voice. Press Y and check the voice ID under VOICE."
-                        : code == 402 ? "Fish Audio says your account's out of credit."
-                        : "My voice glitched out. Fish Audio didn't answer.");
+                        : code == 402 ? "Fish Audio says your account's out of credit for " + CapriConfig.FishModel + "."
+                        : "My voice glitched out. Fish Audio didn't answer.";
+                    if (code == 401 || code == 402 || code == 403 || code == 404 || freeGone) { stoppedFor = Setup; problem = why; }
+                    failed(why);
                     yield break;
                 }
                 done(clip);
