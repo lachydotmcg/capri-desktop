@@ -2213,6 +2213,13 @@ namespace CapriDesktop
                 if (failed.Length != 3 || !failed[2].Contains("SerializationException") || !failed[2].Contains("or copied (") || failed[2].Contains("private-settings")) throw new Exception("A failed settings copy lost its error types or logged file text.");
             }
             finally { Directory.Delete(kept); }
+            string sidecar = Path.Combine(home, "cross-new.json");
+            File.WriteAllText(path, "{\"VoiceProvider\":\"off\"}");
+            using (FileStream stream = File.Create(sidecar))
+                new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Pet.NewSettings)).WriteObject(stream, Pet.Newest(new Settings { VoiceProvider = "off", HistoryRetention = Retention.Limited }));
+            Settings recoveredRetention = Pet.ReadSettings(path, out notice);
+            if (recoveredRetention.HistoryRetention != Retention.Limited || Retention.Enabled(path))
+                throw new Exception("History retention copy-forward failed or enabled primary pruning from sidecar alone.");
             checks.Add("PASS unreadable settings: missing cross.json stays quiet, damaged settings are copied as they are, only the error type is logged, and one notice names the real folder after startup");
         }
 
