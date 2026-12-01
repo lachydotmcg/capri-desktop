@@ -6,8 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Only pull requests share a group, so a newer push replaces the older run. Every other run gets a group of its own:
+# GitHub cancels a waiting run when another joins its group, even with cancel-in-progress off, and main lost results that way.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -34,6 +36,8 @@ jobs:
 
   # --steps runs every step and each --shard runs a quarter of the sections, so the five parts together are the whole
   # smoke test; ci/smoke-timings checks that every section lands in exactly one shard, and windows-total adds them up.
+  # weak-pc runs her brain, Lite mode and Resources sections again as the PC Lite mode is for: every reading says 8 GB,
+  # four threads and 128 MB of graphics memory, and a job object holds her to 7.84 GB of committed memory on four cores.
   windows:
     needs: windows-build
     runs-on: windows-2025
@@ -52,6 +56,8 @@ jobs:
             args: --no-steps --shard 2/4
           - part: sections-3
             args: --no-steps --shard 3/4
+          - part: weak-pc
+            args: --only SmokeWeakPc,SmokeWhySlow,SmokeLite,SmokeLiteUse,SmokeResources --machine 7.84,4,0.125
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -124,16 +130,17 @@ jobs:
         with:
           pattern: smoke-windows-*
           path: smoke
-      - name: All five parts ran and passed
+      - name: All five parts and the weak PC lane ran and passed
         run: |
-          for part in steps sections-0 sections-1 sections-2 sections-3; do
+          for part in steps sections-0 sections-1 sections-2 sections-3 weak-pc; do
             test -s "smoke/smoke-windows-$part/runtime/smoke-test.txt" || { echo "smoke-windows-$part has no report"; exit 1; }
           done
-          cat smoke/smoke-windows-*/runtime/smoke-test.txt > all.txt
+          cat smoke/smoke-windows-{steps,sections-0,sections-1,sections-2,sections-3}/runtime/smoke-test.txt > all.txt
           grep '^TOTAL' smoke/smoke-windows-*/runtime/smoke-test.txt
           passed=$(grep -c '^PASS' all.txt)
           echo "PASS lines across all parts: $passed" | tee -a "$GITHUB_STEP_SUMMARY"
-          if grep -q '^FAIL' all.txt; then grep '^FAIL' all.txt; exit 1; fi
+          grep '^PASS weak PC lane' smoke/smoke-windows-weak-pc/runtime/smoke-test.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -q '^FAIL' all.txt smoke/smoke-windows-weak-pc/runtime/smoke-test.txt; then grep -h '^FAIL' all.txt smoke/smoke-windows-weak-pc/runtime/smoke-test.txt; exit 1; fi
           test "$passed" -ge 1850
           test "${{ needs.windows.result }}" = success
 
@@ -152,6 +159,23 @@ jobs:
           $env:CAPRI_DISPOSABLE_USER = '1'
           ./ci/test-silent-install.ps1 -Setup out/windows/Capri-Setup.exe
           ./ci/test-silent-uninstall.ps1 -Setup out/windows/Capri-Setup.exe
+
+  # A real install with dependencies, so a package missing from the plan lock fails here.
+  plan-lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Her plan bridge installs from its lock
+        run: |
+          set -e
+          python -m venv "$RUNNER_TEMP/plan"
+          "$RUNNER_TEMP/plan/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r tools/plan-requirements.lock
+          "$RUNNER_TEMP/plan/bin/python" -m pip check --disable-pip-version-check
+          "$RUNNER_TEMP/plan/bin/python" -c "import authlib.jose, authlib.oidc.core, httpx"
 
   linux:
     runs-on: ubuntu-24.04

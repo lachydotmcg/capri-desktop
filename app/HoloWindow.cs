@@ -10,13 +10,14 @@ namespace CapriDesktop
     internal sealed class HoloWindow : Form
     {
         internal bool FullSize { get; private set; }
-        internal event Action ClosePressed, MicPressed, EndPressed, FullSizePressed, CameraPressed, MenuPressed;
+        internal event Action ClosePressed, TalkPressed, TypePressed, MicPressed, EndPressed, FullSizePressed, CameraPressed, MenuPressed;
 
         [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr window, uint affinity);
 
         private const double Fade = 0.3, ChipHold = 3.0;
         private readonly Func<HoloView> read;
-        private readonly HoloArt art;
+        private HoloArt art;
+        private int worn;
         private readonly Timer tick;
         private readonly ToolTip tip = new ToolTip { ShowAlways = true, InitialDelay = 0 };
         private readonly Stopwatch time = new Stopwatch();
@@ -36,7 +37,8 @@ namespace CapriDesktop
             if (read == null) throw new ArgumentNullException("read");
             FullSize = fullSize;
             this.read = read;
-            art = new HoloArt(typeof(HoloWindow).Assembly);
+            worn = CompanionPack.Worn;
+            art = HoloArt.Worn();
             Text = fullSize ? "Capri full size" : "Capri Holocall";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -61,6 +63,7 @@ namespace CapriDesktop
         protected override bool ShowWithoutActivation { get { return !FullSize; } }
 
         internal double OpeningElapsed { get { return openingOffset + time.Elapsed.TotalSeconds; } }
+        internal double OpeningRemaining { get { return Math.Max(0, art.IntroSeconds - OpeningElapsed); } }
 
         internal void ContinueOpening(double elapsed) { openingOffset = elapsed; }
 
@@ -113,14 +116,31 @@ namespace CapriDesktop
             return face;
         }
 
+        // A companion put on or taken off while the Holocall is open swaps its pictures, with no opening for theirs.
+        internal bool KeepWorn()
+        {
+            if (worn == CompanionPack.Worn) return false;
+            worn = CompanionPack.Worn;
+            HoloArt was = art;
+            art = HoloArt.Worn();
+            was.Dispose();
+            foreach (Bitmap face in faces.Values) face.Dispose();
+            faces.Clear();
+            drawn = null;
+            return true;
+        }
+
+        internal Bitmap Shown(HoloPose pose) { return art.Pose(pose); }
+
         private void Render()
         {
             if (IsDisposed || !IsHandleCreated || surface == null) return;
+            KeepWorn();
             HoloView view = read() ?? new HoloView();
             double now = time.Elapsed.TotalSeconds, opening = OpeningElapsed;
             bool introOn = view.Motion && opening < art.IntroSeconds;
 
-            HoloPose next = view.Speaking ? HoloPose.Speaking : view.Thinking ? HoloPose.Thinking : HoloPose.Idle;
+            HoloPose next = view.Expression ?? (view.Speaking ? HoloPose.Speaking : view.Thinking ? HoloPose.Thinking : HoloPose.Idle);
             if (next != state && !introOn && view.Motion) { glitchLeft = 4; glitchSeed = Environment.TickCount; }
             state = next;
 
@@ -150,6 +170,7 @@ namespace CapriDesktop
             byte alpha = FullSize && view.Motion && opening < 0.25 ? (byte)(255 * Math.Max(0, opening) / 0.25) : (byte)255;
             string key = pose + "|" + (introOn ? ((int)(opening * HoloArt.Fps)).ToString() : "-") + "|" + scene.Glitch + "|" + hover + "|" + (int)(chipShare * 20)
                 + "|" + view.Caption + "|" + view.Captions + "|" + view.Muted + "|" + view.CameraOn + "|" + view.CanMute + "|" + view.CanEnd + "|" + view.CanCamera
+                + "|" + view.Listening + "|" + view.CanTalk + "|" + view.TalkOn
                 + "|" + view.InCall + "|" + view.CallName + "|" + (int)view.Elapsed.TotalSeconds + "|" + view.Thinking + "|" + view.Speaking
                 + "|" + (int)(scene.Reveal * 30) + "|" + alpha + "|" + (sweep ? ((int)(now * 15)).ToString() : "");
             if (key != drawn)
@@ -175,7 +196,7 @@ namespace CapriDesktop
             drawn = null;
             if (action == HoloAction.None) { tip.Hide(this); return; }
             HoloView view = scene.View ?? new HoloView();
-            RectangleF box = HoloInk.ActionBox(action, scale, FullSize, ClientSize, FullSize ? null : view);
+            RectangleF box = HoloInk.ActionBox(action, scale, FullSize, ClientSize);
             tip.Show(HoloInk.ActionText(action, view, FullSize), this, (int)box.Left, (int)(box.Bottom + 6 * scale), 2000);
         }
 
@@ -186,10 +207,20 @@ namespace CapriDesktop
 
         private void Press(HoloAction action)
         {
-            HoloView view = scene.View ?? new HoloView();
+            HoloView view = read() ?? new HoloView();
             if (action == HoloAction.None || !HoloInk.ActionAvailable(action, view)) return;
-            Action handler = action == HoloAction.Exit ? ClosePressed : action == HoloAction.Mic ? MicPressed
-                : action == HoloAction.End ? EndPressed : action == HoloAction.Camera ? CameraPressed : FullSizePressed;
+            Action handler;
+            switch (action)
+            {
+                case HoloAction.Exit: handler = ClosePressed; break;
+                case HoloAction.Talk: handler = TalkPressed; break;
+                case HoloAction.Type: handler = TypePressed; break;
+                case HoloAction.Mic: handler = MicPressed; break;
+                case HoloAction.End: handler = EndPressed; break;
+                case HoloAction.Camera: handler = CameraPressed; break;
+                case HoloAction.FullSize: handler = FullSizePressed; break;
+                default: return;
+            }
             if (handler != null) handler();
         }
 

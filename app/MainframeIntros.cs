@@ -57,7 +57,7 @@ namespace CapriDesktop
             {
                 SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
                 BackColor = Ground;
-                Cursor = Cursors.Hand;
+                Cursor = Look.Hand;
                 TabStop = true;
                 AccessibleRole = AccessibleRole.RadioButton;
                 AccessibleDefaultActionDescription = "Pick";
@@ -175,7 +175,7 @@ namespace CapriDesktop
                 herNear = new Rectangle((int)Math.Round((her.X - near.X) * n), (int)Math.Round((her.Y - near.Y) * n), Math.Max(1, (int)Math.Round(her.Width * n)), Math.Max(1, (int)Math.Round(her.Height * n)));
                 nearBackdrop = Snap(new Rectangle(screen.X + near.X, screen.Y + near.Y, near.Width, near.Height), stage);
                 List<string> ids = new List<string>();
-                foreach (string id in Intros.Built) if (!Intros.IsArt(id) || ArtIntro.Frames(id) > 0) ids.Add(id);
+                foreach (string id in Intros.Built) if (Intros.Offered(id)) ids.Add(id);
                 string modName = owner.capri.IntroModName;
                 if (modName != null) ids.Add(Intros.FromMods);
                 int thumbHigh = (int)Math.Round(CardWide * stage.Height / (double)stage.Width);
@@ -268,7 +268,7 @@ namespace CapriDesktop
                     foreach (IntroCard card in cards)
                     {
                         ArtIntro art = card.Preview as ArtIntro;
-                        if (art != null && !art.Filled) return false;
+                        if (art != null && !art.PreviewReady) return false;
                     }
                     return true;
                 }
@@ -354,6 +354,10 @@ namespace CapriDesktop
                                 }
                                 catch (ArgumentException error) { Brain.Log("intro preview", -1, error.ToString()); card.Free(); }
                                 catch (ExternalException error) { Brain.Log("intro preview", -1, error.ToString()); card.Free(); }
+                            }
+                            else if (card.Id == Intros.Holocall)
+                            {
+                                ((ArtIntro)card.Preview).Changes(0);
                             }
                         }
                     }

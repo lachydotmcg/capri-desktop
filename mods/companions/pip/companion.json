@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "pip",
+  "name": "Pip",
+  "version": "1.0.0",
+  "author": "Capri",
+  "description": "A small mint-and-white robot sidekick. A sample made in Capri's companion maker.",
+  "wake_names": ["Pipster"],
+  "greetings": ["Morning! Big day or cosy day?", "Still up? I'll keep you company.", "There you are! I saved you a spot."],
+  "voice": { "free_speaker": 2, "free_speed": 1.1 },
+  "palette": { "skin": "#6DD5B9", "hair": "#F6B03A", "lines": "#1E2932" }
+}

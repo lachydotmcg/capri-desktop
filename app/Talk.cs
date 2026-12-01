@@ -27,7 +27,7 @@ namespace CapriDesktop
         private static readonly PrivateFontCollection fonts = new PrivateFontCollection();
         private static IntPtr fontMemory;
         private static readonly FontFamily embedded = Embedded("Capri.Font.Mono.ttf");
-        private static Cursor pointer;
+        [DllImport("user32.dll")] private static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
 
         [StructLayout(LayoutKind.Sequential)] private struct IconInfo { internal bool Icon; internal int X; internal int Y; internal IntPtr Mask; internal IntPtr Colour; }
         [DllImport("user32.dll")] private static extern bool GetIconInfo(IntPtr icon, ref IconInfo info);
@@ -35,29 +35,163 @@ namespace CapriDesktop
         [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
         [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr value);
 
-        internal static Cursor Pointer
+        // Her pointer at the main screen's scale, for SetSystemCursor, which takes one size for every screen.
+        internal static Cursor Pointer { get { return PointerFor(SystemDpi); } }
+
+        // Windows' own hand. WinForms' Cursors.Hand is a fixed 32 px cursor of its own, so it shows at half size on a 200%
+        // screen; this one Windows sizes for each screen and for their cursor size setting.
+        internal static Cursor Hand
         {
             get
             {
-                if (pointer != null) return pointer;
-                float scale;
-                using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, screen.DpiX / 96f);
-                int size = (int)Math.Round(32 * scale);
-                using (Bitmap art = PointerArt(size))
+                if (hand != null) return hand;
+                IntPtr shared = LoadCursor(IntPtr.Zero, new IntPtr(32649));
+                hand = shared == IntPtr.Zero ? Cursors.Hand : new Cursor(shared);
+                return hand;
+            }
+        }
+        private static Cursor hand;
+
+        // Her pointer drawn as big as Windows draws its own at this DPI: their cursor size (32 px unless they changed it in
+        // Accessibility) times the screen's scale. Each size is made once.
+        internal static Cursor PointerFor(int dpi)
+        {
+            if (dpi <= 0) dpi = 96;
+            int size = (int)Math.Round(BaseSize * dpi / 96.0);
+            lock (pointers)
+            {
+                Cursor made;
+                if (pointers.TryGetValue(size, out made)) return made;
+                made = MakePointer(size);
+                if (made == null) return Hand;
+                pointers[size] = made;
+                return made;
+            }
+        }
+        private static readonly Dictionary<int, Cursor> pointers = new Dictionary<int, Cursor>();
+        private static int baseSize;
+        private static bool noWindowDpi;
+
+        private static int BaseSize
+        {
+            get
+            {
+                if (baseSize == 0) baseSize = CursorBaseSize();
+                return baseSize;
+            }
+        }
+
+        internal static bool IsPointer(Cursor cursor)
+        {
+            lock (pointers) return cursor != null && pointers.ContainsValue(cursor);
+        }
+
+        // Gives a window her pointer at its own screen's scale, and again whenever it moves to a screen with another one.
+        // WinForms only raises Form.DpiChanged when app.config opts in, so WM_DPICHANGED is watched on the window itself, and
+        // a hidden window placed on another screen may get none, so moving or showing it checks too.
+        internal static void UsePointer(Form form)
+        {
+            form.Cursor = PointerFor(DpiOf(form));
+            DpiWatch watch = new DpiWatch(form);
+            EventHandler created = delegate
+            {
+                Rescale(form, DpiOf(form));
+                if (watch.Handle != form.Handle) watch.AssignHandle(form.Handle);
+            };
+            if (form.IsHandleCreated) created(form, EventArgs.Empty);
+            form.HandleCreated += created;
+            form.HandleDestroyed += delegate { watch.ReleaseHandle(); };
+            form.LocationChanged += delegate { Rescale(form, DpiOf(form)); };
+            form.VisibleChanged += delegate { Rescale(form, DpiOf(form)); };
+        }
+
+        private sealed class DpiWatch : NativeWindow
+        {
+            private readonly Form form;
+
+            internal DpiWatch(Form watched) { form = watched; }
+
+            protected override void WndProc(ref Message message)
+            {
+                base.WndProc(ref message);
+                if (message.Msg == 0x02E0) Rescale(form, (int)(message.WParam.ToInt64() & 0xFFFF));
+                // Their cursor size changing in Accessibility arrives as a setting change.
+                if (message.Msg == 0x001A) { baseSize = 0; Rescale(form, DpiOf(form)); }
+            }
+        }
+
+        internal static Cursor PointerFor(Control control) { return PointerFor(DpiOf(control)); }
+
+        private static void Rescale(Control control, int dpi)
+        {
+            if (!IsPointer(control.Cursor)) return;
+            Cursor wanted = PointerFor(dpi);
+            if (control.Cursor != wanted) control.Cursor = wanted;
+        }
+
+        private static int DpiOf(Control control)
+        {
+            if (control.IsHandleCreated && !noWindowDpi)
+            {
+                try { int dpi = Native.GetDpiForWindow(control.Handle); if (dpi > 0) return dpi; }
+                catch (EntryPointNotFoundException) { noWindowDpi = true; }
+            }
+            return SystemDpi;
+        }
+
+        private static int SystemDpi
+        {
+            get { using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero)) return (int)Math.Round(Math.Max(96f, screen.DpiX)); }
+        }
+
+        internal static int CursorBaseSize()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors"))
                 {
-                    IntPtr icon = art.GetHicon();
-                    IconInfo info = new IconInfo();
-                    GetIconInfo(icon, ref info);
-                    info.Icon = false;
-                    info.X = (int)Math.Round(2 * scale);
-                    info.Y = (int)Math.Round(2 * scale);
-                    IntPtr handle = CreateIconIndirect(ref info);
-                    DeleteObject(info.Mask);
-                    DeleteObject(info.Colour);
-                    DestroyIcon(icon);
-                    pointer = handle == IntPtr.Zero ? Cursors.Hand : new Cursor(handle);
+                    object value = key == null ? null : key.GetValue("CursorBaseSize");
+                    if (value is int && (int)value >= 32 && (int)value <= 256) return (int)value;
                 }
-                return pointer;
+            }
+            catch (System.Security.SecurityException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (System.IO.IOException) { }
+            return 32;
+        }
+
+        internal static int Pixels(Cursor cursor)
+        {
+            IconInfo info = new IconInfo();
+            if (cursor == null || !GetIconInfo(cursor.Handle, ref info)) return 0;
+            try { using (Bitmap mask = Image.FromHbitmap(info.Mask)) return mask.Width; }
+            finally
+            {
+                if (info.Mask != IntPtr.Zero) DeleteObject(info.Mask);
+                if (info.Colour != IntPtr.Zero) DeleteObject(info.Colour);
+            }
+        }
+
+        internal static bool IsWindowsHand(Cursor cursor)
+        {
+            return cursor != null && cursor != Cursors.Hand && cursor.Handle == LoadCursor(IntPtr.Zero, new IntPtr(32649));
+        }
+
+        private static Cursor MakePointer(int size)
+        {
+            using (Bitmap art = PointerArt(size))
+            {
+                IntPtr icon = art.GetHicon();
+                IconInfo info = new IconInfo();
+                GetIconInfo(icon, ref info);
+                info.Icon = false;
+                info.X = (int)Math.Round(2.0 * size / 32);
+                info.Y = (int)Math.Round(2.0 * size / 32);
+                IntPtr handle = CreateIconIndirect(ref info);
+                DeleteObject(info.Mask);
+                DeleteObject(info.Colour);
+                DestroyIcon(icon);
+                return handle == IntPtr.Zero ? null : new Cursor(handle);
             }
         }
 
@@ -876,7 +1010,7 @@ namespace CapriDesktop
 
         internal TalkPill() : base("Talk to Capri")
         {
-            Cursor = Look.Pointer;
+            Look.UsePointer(this);
             ticks.Interval = 45;
             ticks.Tick += delegate
             {
@@ -2081,7 +2215,7 @@ namespace CapriDesktop
         // Her face tearing through the window first is off for now (too intrusive, Lachy 27 Oct 2026); the badge and brackets still show.
         internal static bool HackIn;
         internal static Bitmap Face;
-        private static Bitmap painted, minted, bruised;
+        private static Bitmap painted, minted, bruised, paintedFace;
         private static RectangleF paintedFrom;
         private readonly Beat ticks = new Beat();
         private readonly System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
@@ -2149,6 +2283,7 @@ namespace CapriDesktop
             nextFlicker = Now + 4 + random.NextDouble() * 3;
             ticks.Start();
             Step();
+            Reader.Say(this, "Capri is controlling " + (string.IsNullOrWhiteSpace(name) ? "a window" : name) + ".", true);
         }
 
         internal void Release()
@@ -2306,12 +2441,13 @@ namespace CapriDesktop
             using (Brush red = new SolidBrush(Color.FromArgb(a, 236, 6, 68))) graphics.FillPolygon(red, rim);
             using (Brush dark = new SolidBrush(Color.FromArgb(a, 10, 8, 14))) graphics.FillPolygon(dark, edge);
             int span = Math.Max(2, (int)Math.Ceiling(side * 1.08f));
-            if (painted == null || painted.Width != span || paintedFrom != source)
+            if (painted == null || painted.Width != span || paintedFrom != source || paintedFace != face)
             {
                 foreach (Bitmap old in new[] { painted, minted, bruised }) if (old != null) old.Dispose();
                 painted = Baked(face, span, source, Color.Empty);
                 minted = bruised = null;
                 paintedFrom = source;
+                paintedFace = face;
             }
             Bitmap art = painted;
             if (slices > 0.01 || alpha < 0.999)
@@ -3002,6 +3138,7 @@ namespace CapriDesktop
         private string drawn;
         // Where they dragged it to, as the panel's bottom-left on screen, kept for later jobs. Null is the corner.
         private Point? corner;
+        private JobStep read;
         private bool grabbing;
         private Point grabbed;
         private Point grabbedAt;
@@ -3125,7 +3262,8 @@ namespace CapriDesktop
 
         internal void Begin(object job, string task, Rectangle screen)
         {
-            if (job != owner) { steps.Clear(); words = task ?? ""; }
+            bool fresh = job != owner;
+            if (fresh) { steps.Clear(); words = task ?? ""; }
             owner = job;
             outcome = null;
             ending = "";
@@ -3135,6 +3273,7 @@ namespace CapriDesktop
             using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, graphics.DpiX / 96f);
             ticks.Start();
             Step();
+            if (fresh) Reader.Say(this, "Working on your task.", true);
         }
 
         internal void Busy(object job, string what)
@@ -3159,6 +3298,7 @@ namespace CapriDesktop
             else steps.Add(step);
             busy = null;
             Step();
+            if (step.Finished && step != read) { read = step; Reader.Say(this, step.Label, true); }
         }
 
         internal void End(object job, string how, string said)
@@ -3170,6 +3310,7 @@ namespace CapriDesktop
             endedAt = Now;
             if (steps.Count > 0 && !steps[steps.Count - 1].Finished) steps.RemoveAt(steps.Count - 1);
             Step();
+            Reader.Say(this, ending.Length > 0 ? ending : outcome == "done" ? "Done." : "Stopped.");
         }
 
         internal void Stop()
@@ -3377,6 +3518,53 @@ namespace CapriDesktop
         private bool copied;
         private Action<bool> picked;
         private RectangleF yesButton, noButton;
+        // A GIF she sends rides in this bubble under her words. Room is kept for it from her first letter so the bubble
+        // doesn't jump, and it starts playing once the line has typed out.
+        internal const double GifLeast = 4, GifLongest = 12;
+        internal const int GifTallest = 180;
+        private GifFrames gif;
+        private string gifName, gifLine;
+        private double gifStarted = -1;
+        private int gifFrame, lastGifFrame = -1;
+        private GifFrames lastGif;
+        private bool lastGifUp;
+        private Rectangle gifBox, gifOnScreen;
+        internal bool HasGif { get { return gif != null; } }
+        internal GifFrames Gif { get { return gif; } }
+        internal string GifName { get { return gifName; } }
+        internal double GifStarted { get { return gifStarted; } }
+        internal int GifFrameShown { get { return gifBox.IsEmpty ? -1 : gifFrame; } }
+        // Where the GIF sits in the last picture drawn, and on screen; empty when it wasn't drawn.
+        internal Rectangle GifBox { get { return gifBox; } }
+        internal Rectangle GifOnScreen { get { return gifOnScreen; } }
+        // About two loops, never under GifLeast or over GifLongest seconds.
+        internal double GifStay { get { return gif == null ? 0 : Math.Max(GifLeast, Math.Min(GifLongest, 2 * gif.Loop / 1000.0)); } }
+        internal bool GifHolding(double now) { return gif != null && (gifStarted < 0 || now < gifStarted + GifStay); }
+
+        internal void ShowGif(GifFrames frames, string name)
+        {
+            DropGif();
+            gif = frames;
+            gifName = name ?? "";
+        }
+
+        internal void DropGif()
+        {
+            if (gif != null) gif.Dispose();
+            gif = null;
+            gifName = gifLine = null;
+            gifStarted = -1;
+            gifFrame = 0;
+            gifBox = gifOnScreen = Rectangle.Empty;
+            clean = false;
+        }
+
+        // The widest a GIF draws at scale s: her usual line of text.
+        internal static Size GifRoom(float s)
+        {
+            using (Font font = Look.Mono(14 * s, FontStyle.Regular)) return new Size((int)(Columns * Look.CharWidth(font)), (int)(GifTallest * s));
+        }
+
         internal bool Choosing { get { return picked != null; } }
         internal RectangleF YesButton { get { return yesButton; } }
         internal RectangleF NoButton { get { return noButton; } }
@@ -3414,7 +3602,7 @@ namespace CapriDesktop
         private const int Columns = 34;
         private static string Speaker { get { return CompanionPack.Name.ToUpperInvariant() + ": "; } }
 
-        internal SpeechBox() : base("Capri says") { Cursor = Look.Pointer; }
+        internal SpeechBox() : base("Capri says") { Look.UsePointer(this); }
 
         internal Rectangle PanelOnScreen { get { return panelOnScreen; } }
         internal bool Scrollable { get { return totalLines > visibleLines; } }
@@ -3474,7 +3662,13 @@ namespace CapriDesktop
             if (Leaving >= 0) glitch = (float)Math.Min(1, (now - Leaving) / 0.25 + 0.3);
             bool cursor = State == TalkState.Thinking || State == TalkState.Talking ? (State == TalkState.Talking || (int)(now * 2.5) % 2 == 0) : (int)(now * 2) % 2 == 0;
             int revealed = State == TalkState.Thinking || Reply == null ? 0 : Math.Min(Reply.Length, Math.Max(0, Revealed));
-            if (glitch == 0 && clean && Visible && Image != null && cursor == lastCursor && State == lastState && Heard == lastHeard && Prompt == lastPrompt && Reply == lastReply && revealed == lastRevealed && s == lastScale && Neon.PaletteStamp == lastPalette && head == lastHead && feet == lastFeet && area == lastArea) return;
+            // Once it's playing it stays with that line; a different line after it (not just more of the same) lets it go.
+            if (gif != null && gifStarted >= 0 && (Reply == null || !Reply.StartsWith(gifLine, StringComparison.Ordinal))) DropGif();
+            if (gif != null && gifStarted < 0 && State != TalkState.Thinking && Reply != null && revealed >= Reply.Length) { gifStarted = now; gifLine = Reply; }
+            gifFrame = gif != null && gifStarted >= 0 ? gif.At(now - gifStarted) : 0;
+            bool gifUp = gif != null && gifStarted >= 0;
+            if (glitch == 0 && clean && Visible && Image != null && cursor == lastCursor && State == lastState && Heard == lastHeard && Prompt == lastPrompt && Reply == lastReply && revealed == lastRevealed && s == lastScale && Neon.PaletteStamp == lastPalette && head == lastHead && feet == lastFeet && area == lastArea
+                && gif == lastGif && gifUp == lastGifUp && gifFrame == lastGifFrame) return;
             Point at;
             Bitmap image = Render(s, head, feet, area, cursor, out at);
             if (glitch > 0)
@@ -3504,6 +3698,9 @@ namespace CapriDesktop
             lastHead = head;
             lastFeet = feet;
             lastArea = area;
+            lastGif = gif;
+            lastGifUp = gifUp;
+            lastGifFrame = gifFrame;
         }
 
         internal Bitmap Render(float s, Point head, Point feet, Rectangle area, bool cursorOn, out Point at)
@@ -3527,10 +3724,28 @@ namespace CapriDesktop
                 float panelWidth = 24 * s + columns * cw + 14 * s;
                 totalLines = lines.Count;
                 int choices = ChoiceRows;
-                int room = Math.Max(1, (int)Math.Floor((area.Height - 53 * s) / line) - above - choices);
+                // The GIF keeps its shape, no wider than her usual line and short enough to leave two lines of words on screen.
+                // It also shrinks to fit over her head or under her feet, whichever has more room, when her words would fit
+                // there alone, so it never pushes the bubble down over her. One with no room for it at all isn't drawn, and
+                // leaves no gap.
+                Size gifSize = Size.Empty;
+                if (gif != null && State != TalkState.Thinking)
+                {
+                    int wordsRoom = Math.Max(1, (int)Math.Floor((area.Height - 53 * s) / line) - above - choices);
+                    int wordsShown = Math.Min(lines.Count, lines.Count > wordsRoom ? Math.Max(1, wordsRoom - 1) : wordsRoom);
+                    float wordsHeight = top + 13 * s + line * (above + wordsShown + (lines.Count > wordsShown ? 1 : 0) + choices) + 10 * s + tail + 4 * s;
+                    float side = Math.Max(head.Y - area.Top, area.Bottom - feet.Y) - wordsHeight - 8 * s;
+                    float wide = Math.Min(columns, Columns) * cw, tall = Math.Min(GifTallest * s, area.Height - 61 * s - line * (above + choices + 2));
+                    if (side >= 16 * s) tall = Math.Min(tall, side);
+                    float fit = Math.Min(1, Math.Min(wide / gif.Shown.Width, tall / gif.Shown.Height));
+                    Size fitted = new Size((int)Math.Floor(gif.Shown.Width * fit), (int)Math.Floor(gif.Shown.Height * fit));
+                    if (fitted.Width >= 16 * s && fitted.Height >= 16 * s) gifSize = fitted;
+                }
+                float gifRows = gifSize.IsEmpty ? 0 : gifSize.Height + 8 * s;
+                int room = Math.Max(1, (int)Math.Floor((area.Height - 53 * s - gifRows) / line) - above - choices);
                 visibleLines = Math.Min(totalLines, totalLines > room ? Math.Max(1, room - 1) : room);
                 firstLine = Math.Max(0, Math.Min(firstLine, totalLines - visibleLines));
-                float panelHeight = 13 * s + line * (above + visibleLines + (Scrollable ? 1 : 0) + choices) + 10 * s;
+                float panelHeight = 13 * s + line * (above + visibleLines + (Scrollable ? 1 : 0) + choices) + 10 * s + gifRows;
                 int width = (int)Math.Ceiling(panelWidth + margin * 2);
                 int height = (int)Math.Ceiling(top + panelHeight + tail + 4 * s);
                 bool below = head.Y - height < area.Top;
@@ -3540,6 +3755,8 @@ namespace CapriDesktop
                 at = new Point(left, y);
                 RectangleF panel = new RectangleF(margin, below ? tail + 4 * s : top, panelWidth, panelHeight);
                 panelOnScreen = new Rectangle(left + (int)panel.X, y + (int)panel.Y, (int)panel.Width, (int)panel.Height);
+                gifBox = gifSize.IsEmpty || gifStarted < 0 ? Rectangle.Empty : new Rectangle(new Point((int)Math.Round(panel.Left + 24 * s), (int)Math.Round(panel.Top + 12 * s + line * (above + visibleLines) + 4 * s)), gifSize);
+                gifOnScreen = gifBox.IsEmpty ? Rectangle.Empty : new Rectangle(left + gifBox.X, y + gifBox.Y, gifBox.Width, gifBox.Height);
                 pages = Scrollable ? new RectangleF(panel.Left + 24 * s, panel.Bottom - 10 * s - line - line * choices, panel.Width - 38 * s, line) : RectangleF.Empty;
                 RectangleF card = Choosing && AskTitle != null ? new RectangleF(panel.Left + 22 * s, panel.Bottom - 8 * s - line * choices + 2 * s, panel.Width - 34 * s, line * choices - 2 * s) : RectangleF.Empty;
                 if (card.IsEmpty)
@@ -3606,6 +3823,20 @@ namespace CapriDesktop
                         }
                         if (cursorOn && (firstLine + visibleLines == totalLines || takes[firstLine + visibleLines] == 0)) graphics.FillRectangle(ink, caret.X + s, caret.Y + s, cw * 0.85f, line - 5 * s);
                     }
+                    if (!gifBox.IsEmpty)
+                    {
+                        Bitmap frame = gif.Frame(Math.Min(gifFrame, gif.Count - 1));
+                        bool same = frame.Width == gifBox.Width && frame.Height == gifBox.Height;
+                        SmoothingMode smoothing = graphics.SmoothingMode;
+                        graphics.SmoothingMode = SmoothingMode.None;
+                        graphics.InterpolationMode = same ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
+                        graphics.PixelOffsetMode = same ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
+                        graphics.DrawImage(frame, gifBox);
+                        // A thin rim so a dark GIF doesn't melt into her panel.
+                        using (Pen rim = new Pen(Color.FromArgb(90, BubbleLook.Cyan), 1)) graphics.DrawRectangle(rim, gifBox.X - 1, gifBox.Y - 1, gifBox.Width + 1, gifBox.Height + 1);
+                        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        graphics.SmoothingMode = smoothing;
+                    }
                     if (Scrollable)
                     {
                         string paging = "< PREV   " + (firstLine + 1) + "-" + (firstLine + visibleLines) + "/" + totalLines + "   NEXT >";
@@ -3670,6 +3901,12 @@ namespace CapriDesktop
                 Look.Draw(graphics, "ALLOW", bold, dark, yesButton.Left + 10 * s, top);
                 Look.Draw(graphics, "NO", bold, red, noButton.Left + 10 * s, top);
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && gif != null) { gif.Dispose(); gif = null; }
+            base.Dispose(disposing);
         }
 
         private Bitmap Glitch(Bitmap clean, float amount, float s)

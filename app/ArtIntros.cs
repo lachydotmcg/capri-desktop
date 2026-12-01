@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -14,12 +16,15 @@ namespace CapriDesktop
 {
     internal static class Intros
     {
-        internal const string Classic = "classic", Peek = "peek", Door = "door", FromMods = "mods";
-        private static readonly string[,] Art = { { Peek, "Peek" }, { "up-close", "Up close" } };
-        internal static readonly string[] Built = { Classic, Peek, "up-close", Door };
-        internal static string Default { get { return ArtIntro.Frames(Peek) > 0 ? Peek : Classic; } }
+        internal const string Classic = "classic", Peek = "peek", Door = "door", Holocall = "holocall", FromMods = "mods";
+        private static readonly string[,] Art = { { Peek, "Peek" }, { "up-close", "Up close" }, { Holocall, "Holocall" } };
+        internal static readonly string[] Built = { Classic, Peek, "up-close", Door, Holocall };
+        internal static string Default { get { return Offered(Peek) ? Peek : Classic; } }
 
-        internal static string AtStartup(string pick, bool doorDue) { return doorDue && pick != Peek ? Door : pick; }
+        // The drawn intros are her, so while a companion is worn only Classic and Door, which play its own strips, are offered.
+        internal static bool Offered(string id) { return !IsArt(id) || CompanionArt.Hers && ArtIntro.Frames(id) > 0; }
+
+        internal static string AtStartup(string pick, bool doorDue) { return doorDue && pick != Peek && pick != Holocall ? Door : pick; }
 
         internal static bool IsArt(string id)
         {
@@ -42,6 +47,7 @@ namespace CapriDesktop
         {
             if (id == Classic) return "Her own glitch in";
             if (id == Door) return "YunoTheAlien \u00b7 " + DoorIntro.Length.ToString("0.0") + " s";
+            if (id == Holocall) return "Call opening \u00b7 " + (ArtIntro.Frames(id) / ArtIntro.Fps(id)).ToString("0.0") + " s";
             if (IsArt(id)) return (id == Peek ? "Qewiw" : "Hand-drawn") + " \u00b7 " + (ArtIntro.Frames(id) / ArtIntro.Fps(id)).ToString("0.0") + " s";
             return "";
         }
@@ -50,7 +56,9 @@ namespace CapriDesktop
     internal sealed class ArtIntro : ICapriIntro, IDisposable
     {
         internal const int ArtWide = 1920, ArtHigh = 1080;
-        private const int MinLead = 3, Workers = 2;
+        private const int MinLead = 3;
+        // Startup is when her PC is busiest, so a few more frames decode at once on machines with the threads for it.
+        private static readonly int Workers = Math.Max(2, Math.Min(4, Environment.ProcessorCount / 3));
         private const long BufferedPixels = 12L * 1024 * 1024;
         private static readonly Dictionary<string, int> counted = new Dictionary<string, int>();
         private readonly string id;
@@ -71,11 +79,11 @@ namespace CapriDesktop
             fps = Fps(id);
         }
 
-        internal static double Fps(string id) { return id == Intros.Peek ? 30 : 12; }
+        internal static double Fps(string id) { return id == Intros.Holocall ? HoloArt.Fps : id == Intros.Peek ? 30 : 12; }
 
         internal static ArtIntro Make(string id)
         {
-            if (!Intros.IsArt(id)) return null;
+            if (!Intros.IsArt(id) || !Intros.Offered(id)) return null;
             int frames = Frames(id);
             return frames == 0 ? null : new ArtIntro(id, frames);
         }
@@ -86,8 +94,9 @@ namespace CapriDesktop
             {
                 int frames;
                 if (counted.TryGetValue(id, out frames)) return frames;
-                frames = 0;
-                while (Companion.HasArt(Resource(id, frames))) frames++;
+                frames = id == Intros.Holocall ? HoloOpening.Count : 0;
+                if (id != Intros.Holocall)
+                    while (Companion.HasArt(Resource(id, frames))) frames++;
                 counted[id] = frames;
                 return frames;
             }
@@ -98,7 +107,7 @@ namespace CapriDesktop
         internal string Id { get { return id; } }
         internal int Count { get { return count; } }
         internal int Shown { get { return shownAt; } }
-        internal bool Filled { get { lock (gate) return ready.Count == count; } }
+        internal bool PreviewReady { get { lock (gate) return keepAll ? ready.Count == count : shown != null || ready.Count > 0; } }
         public double Seconds { get { return count / fps; } }
 
         internal static Rectangle Fit(Rectangle screen)
@@ -124,8 +133,8 @@ namespace CapriDesktop
         {
             Place(screen);
             int frame = FrameAt(at);
-            Show(frame);
             Ahead(frame);
+            Show(frame);
             if (shown == null) return;
             Bitmap picture = shown.Picture;
             GraphicsState state = graphics.Save();
@@ -141,14 +150,26 @@ namespace CapriDesktop
             int frame = FrameAt(at);
             lock (gate)
             {
-                wanted = frame;
-                Queue();
+                Request(frame);
                 int best = Best(frame);
                 return best >= 0 && best != shownAt;
             }
         }
 
         private int FrameAt(double at) { return Math.Max(0, Math.Min(count - 1, (int)(at * fps))); }
+
+        // How far the clip may have got by now without passing a frame that hasn't been on screen yet. When decoding falls
+        // behind, the clip waits on the next frame rather than skipping it, so every drawing is seen and the end isn't lost.
+        internal double Paced(double at)
+        {
+            int next;
+            lock (gate) next = shownAt + 1;
+            if (next >= count) return at;
+            return Math.Min(at, (next + 1) / fps - 0.0001);
+        }
+
+        // Done once its last frame has had its full time on screen.
+        internal bool Finished(double at) { return Shown == count - 1 && at >= Seconds; }
 
         private void Place(Rectangle screen)
         {
@@ -196,11 +217,14 @@ namespace CapriDesktop
 
         private void Ahead(int frame)
         {
-            lock (gate)
-            {
-                wanted = frame;
-                Queue();
-            }
+            lock (gate) Request(frame);
+        }
+
+        private void Request(int frame)
+        {
+            if (!keepAll && frame < wanted) Drop();
+            wanted = frame;
+            Queue();
         }
 
         private void Queue()
@@ -279,6 +303,53 @@ namespace CapriDesktop
         }
     }
 
+    internal static class HoloOpening
+    {
+        private const string Resource = "Capri.Holo.intro-30.zip";
+        private static readonly Lazy<ZipArchive> Archive = new Lazy<ZipArchive>(Load);
+
+        private static ZipArchive Load()
+        {
+            Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(Resource);
+            if (resource == null) return null;
+            try { return new ZipArchive(resource, ZipArchiveMode.Read); }
+            catch (InvalidDataException error)
+            {
+                resource.Dispose();
+                Brain.Log("holocall startup art", -1, error.ToString());
+                return null;
+            }
+        }
+
+        internal static int Count
+        {
+            get
+            {
+                ZipArchive archive = Archive.Value;
+                if (archive == null) return 0;
+                lock (archive) return archive.Entries.Count;
+            }
+        }
+
+        internal static Stream OpenFrame(int frame)
+        {
+            ZipArchive archive = Archive.Value;
+            if (archive == null) return null;
+            lock (archive)
+            {
+                ZipArchiveEntry entry = archive.GetEntry(frame.ToString("D3", CultureInfo.InvariantCulture) + ".jpg");
+                if (entry == null) return null;
+                using (Stream jpeg = entry.Open())
+                {
+                    MemoryStream copy = new MemoryStream((int)entry.Length);
+                    jpeg.CopyTo(copy);
+                    copy.Position = 0;
+                    return copy;
+                }
+            }
+        }
+    }
+
     internal sealed class ArtFrame : IDisposable
     {
         private SoftwareBitmap pixels;
@@ -290,7 +361,7 @@ namespace CapriDesktop
         internal static unsafe ArtFrame Load(string id, int frame, Size size)
         {
             if (size.Width <= 0 || size.Height <= 0) return null;
-            using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(ArtIntro.Resource(id, frame)))
+            using (Stream resource = id == Intros.Holocall ? HoloOpening.OpenFrame(frame) : Assembly.GetExecutingAssembly().GetManifestResourceStream(ArtIntro.Resource(id, frame)))
             {
                 if (resource == null) return null;
                 ArtFrame made = new ArtFrame();
@@ -302,14 +373,16 @@ namespace CapriDesktop
                         BitmapTransform shape = new BitmapTransform { ScaledWidth = (uint)size.Width, ScaledHeight = (uint)size.Height, InterpolationMode = size.Width < decoder.PixelWidth ? BitmapInterpolationMode.Fant : BitmapInterpolationMode.Linear };
                         made.pixels = decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, shape, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask().GetAwaiter().GetResult();
                     }
-                    made.buffer = made.pixels.LockBuffer(BitmapBufferAccessMode.Read);
+                    bool keyed = id == Intros.Holocall;
+                    made.buffer = made.pixels.LockBuffer(keyed ? BitmapBufferAccessMode.ReadWrite : BitmapBufferAccessMode.Read);
                     made.reference = made.buffer.CreateReference();
                     BitmapPlaneDescription plane = made.buffer.GetPlaneDescription(0);
                     byte* data;
                     uint capacity;
                     ((IMemoryBufferByteAccess)made.reference).GetBuffer(out data, out capacity);
                     if (data == null || plane.Width != size.Width || plane.Height != size.Height || plane.Stride < size.Width * 4 || plane.StartIndex + (long)plane.Stride * size.Height > capacity)
-                        throw new InvalidDataException(ArtIntro.Resource(id, frame) + " didn't decode to " + size.Width + " x " + size.Height + ".");
+                        throw new InvalidDataException(id + " frame " + frame + " didn't decode to " + size.Width + " x " + size.Height + ".");
+                    if (keyed) ClearBlack(data + plane.StartIndex, size.Width, size.Height, plane.Stride);
                     made.Picture = new Bitmap(size.Width, size.Height, plane.Stride, PixelFormat.Format32bppPArgb, new IntPtr(data + plane.StartIndex));
                     return made;
                 }
@@ -317,6 +390,30 @@ namespace CapriDesktop
                 {
                     made.Dispose();
                     throw;
+                }
+            }
+        }
+
+        internal const int BlackFloor = 10, BlackKnee = 48;
+
+        // Her call opening is drawn on solid black (its frames are JPEGs), which is right inside her Holocall window but
+        // would put a black sheet over the desktop at startup. Black becomes see-through: anything at or under BlackFloor is
+        // gone, colour from BlackKnee up is solid, and the dark edges in between fade so her outlines don't keep a black rim.
+        internal static unsafe void ClearBlack(byte* rows, int wide, int high, int stride)
+        {
+            for (int y = 0; y < high; y++)
+            {
+                byte* pixel = rows + (long)y * stride;
+                for (int x = 0; x < wide; x++, pixel += 4)
+                {
+                    int most = Math.Max(pixel[0], Math.Max(pixel[1], pixel[2]));
+                    if (most >= BlackKnee) { pixel[3] = 255; continue; }
+                    int alpha = most <= BlackFloor ? 0 : (most - BlackFloor) * 255 / (BlackKnee - BlackFloor);
+                    // The colour kept is the pixel's own hue at full strength, scaled back down by its new alpha.
+                    pixel[0] = (byte)(most == 0 ? 0 : pixel[0] * alpha / most);
+                    pixel[1] = (byte)(most == 0 ? 0 : pixel[1] * alpha / most);
+                    pixel[2] = (byte)(most == 0 ? 0 : pixel[2] * alpha / most);
+                    pixel[3] = (byte)alpha;
                 }
             }
         }
