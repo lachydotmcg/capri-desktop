@@ -31768,6 +31768,28 @@ namespace CapriDesktop
                 File.Delete(file);
                 File.Delete(setup);
                 checks.Add("PASS a failed removal puts her uninstaller back under its own name, from its old file or the running setup, so her uninstall entry can run it again");
+                // Under the starter the uninstaller runs from her core, which Windows won't delete while it's mapped.
+                string library = Path.Combine(folder, CapriSetup.Program.CoreName), aside = null;
+                File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), library);
+                IntPtr mapped = SetupFiles.LoadLibraryEx(library, IntPtr.Zero, 0x20);
+                bool denied = false;
+                try
+                {
+                    try { if (mapped != IntPtr.Zero) File.Delete(library); }
+                    catch (UnauthorizedAccessException) { denied = true; }
+                    catch (IOException) { denied = true; }
+                    if (denied)
+                    {
+                        aside = SetupFiles.SetAside(library);
+                        if (File.Exists(library) || !File.Exists(aside)) throw new Exception("Her core in use wasn't moved aside for the uninstall.");
+                        SetupFiles.PutBack(aside, library);
+                        if (!File.Exists(library) || File.Exists(aside)) throw new Exception("A failed removal didn't put her core back.");
+                        aside = SetupFiles.SetAside(library);
+                    }
+                }
+                finally { if (mapped != IntPtr.Zero) SetupFiles.FreeLibrary(mapped); }
+                foreach (string left in new[] { library, aside, library + ".old" }) if (left != null && File.Exists(left)) File.Delete(left);
+                checks.Add(denied ? "PASS her core in use can't be deleted, so the uninstall moves it aside, and back when the removal fails" : "LIMIT a library in use couldn't be held here, so moving her core aside wasn't tried");
                 string app = Path.Combine(folder, "Capri.exe");
                 File.WriteAllText(app, "installed app");
                 if (!Startup.Set(app, true) || !Startup.On(app)) throw new Exception("The uninstall check could not make a test startup entry.");

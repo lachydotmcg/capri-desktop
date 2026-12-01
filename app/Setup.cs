@@ -287,7 +287,7 @@ namespace CapriSetup
             }
             Directory.CreateDirectory(destination);
             // Best-effort: an uninstaller still exiting, or antivirus holding its old copy, mustn't fail the install.
-            try { SetupFiles.ClearOld(Path.Combine(destination, "Uninstall.exe")); }
+            try { SetupFiles.ClearOld(Path.Combine(destination, "Uninstall.exe")); SetupFiles.ClearOld(Path.Combine(destination, CoreName)); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             string version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
@@ -607,6 +607,9 @@ namespace CapriSetup
                 string uninstaller = Path.Combine(destination, "Uninstall.exe");
                 bool self = string.Equals(Path.GetFullPath(Application.ExecutablePath), uninstaller, StringComparison.OrdinalIgnoreCase);
                 SetupFiles.Retire(uninstaller, self);
+                // Under the starter the uninstaller runs from her core in this folder, so it's moved aside the same way.
+                string core = Path.Combine(destination, CoreName), coreAside = null;
+                if (CapriDesktop.Updater.Split && string.Equals(Path.GetFullPath(Self), core, StringComparison.OrdinalIgnoreCase)) coreAside = SetupFiles.SetAside(core);
                 try
                 {
                     SetupFiles.RemoveApp(Path.Combine(destination, "Capri.exe"));
@@ -623,6 +626,7 @@ namespace CapriSetup
                 {
                     // Her uninstall entry still points at the uninstaller, so it goes back for the next try.
                     SetupFiles.Unretire(uninstaller, Application.ExecutablePath);
+                    if (coreAside != null) SetupFiles.PutBack(coreAside, core);
                     throw;
                 }
                 Registry.CurrentUser.DeleteSubKeyTree(RegistryPath, false);

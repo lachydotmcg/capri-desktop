@@ -97,6 +97,28 @@ namespace CapriDesktop
             Gone(file);
         }
 
+        // Windows moves a library in use but won't delete it: to the temp folder when it's on the same drive, else beside itself.
+        internal static string SetAside(string file)
+        {
+            string aside = Path.Combine(Path.GetTempPath(), "Capri-Uninstall-" + Guid.NewGuid().ToString("N") + ".dll");
+            try { File.Move(file, aside); return aside; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            ClearOld(file);
+            File.Move(file, file + ".old");
+            return file + ".old";
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)] internal static extern IntPtr LoadLibraryEx(string file, IntPtr reserved, int flags);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] internal static extern bool FreeLibrary(IntPtr library);
+
+        internal static void PutBack(string aside, string file)
+        {
+            try { if (!File.Exists(file) && File.Exists(aside)) File.Move(aside, file); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
         // A removal that fails after the uninstaller retired itself puts it back under its own name, so her uninstall entry
         // can run it again: its old file when there is one, or a copy of the setup that's running, which is the same program.
         internal static void Unretire(string file, string running)
