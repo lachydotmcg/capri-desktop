@@ -3914,7 +3914,7 @@ namespace CapriDesktop
         private void DropSoon()
         {
             if (clip == arrive) dropAfter = true;
-            else if (!Drop()) SavePreferences();
+            else DropOrFall();
         }
 
         internal static bool HasArt(string name) { return Assembly.GetExecutingAssembly().GetManifestResourceInfo(name) != null; }
@@ -4037,14 +4037,14 @@ namespace CapriDesktop
             {
                 Play(idle);
                 index = Math.Max(0, (int)((now - clipStart) * clip.Fps));
-                if (dropAfter) { dropAfter = false; if (spawnFall) Fall(); else if (!Drop()) SavePreferences(); }
+                if (dropAfter) { dropAfter = false; if (spawnFall) Fall(); else DropOrFall(); }
             }
             if ((clip == perchGlitch && index >= perchGlitch.Count) || (clip == perchArrive && index >= perchArrive.Count)) { Play(perch); index = 0; }
             if (clip == laydownGlitch && index >= laydownGlitch.Count) { Play(laydown); index = 0; }
             if (dropAfter && clip != arrive && clip != glitch)
             {
                 dropAfter = false;
-                if (!riding && !dragging && !hanging && !hidden && seat == null && !Drop()) SavePreferences();
+                if (!riding && !dragging && !hanging && !hidden && seat == null) DropOrFall();
             }
             if (clip == dance || clip == perchDance) { Jam(now, FollowBeat(now)); return index % clip.Count; }
             if (clip != idle && clip != perch && clip != laydown) return index % clip.Count;
@@ -5602,6 +5602,11 @@ namespace CapriDesktop
             fallStep = clock.Elapsed.TotalSeconds;
             frames.Start();
             return true;
+        }
+
+        private void DropOrFall()
+        {
+            if (!Drop()) Fall();
         }
 
         internal string ErrorDetails()
@@ -20014,6 +20019,80 @@ namespace CapriDesktop
                 petTicket++;
                 Location = anchor;
                 SavePreferences();
+            }
+        }
+
+        private void SmokeTeleportLanding(System.Collections.Generic.List<string> checks)
+        {
+            Point homeWas = anchor;
+            Ledge seatWas = seat, fallWas = fallTo;
+            Clip clipWas = clip;
+            double clipStartWas = clipStart, speedWas = fallSpeed, stepWas = fallStep, leanWas = leanAngle, coveredWas = coveredSince, lostWas = seatLost;
+            int? stoodWas = stoodOn;
+            bool leftWas = facingLeft, fallingWas = falling, thrownWas = thrown, dropWas = dropAfter, spawnWas = spawnFall;
+            bool walkingWas = walking, ridingWas = riding, panelWas = onPanel, hangingWas = hanging, draggingWas = dragging, pressedWas = pressed, hiddenWas = hidden;
+            bool lyingWas = lying, restWas = ownRest, napWas = ownNap, ownLieWas = ownLie, sittingWas = preferences.NoSitting, motionWas = preferences.Motion;
+            Func<System.Collections.Generic.List<Ledge>> ledgesWas = napLedges;
+            Rectangle area = Screen.FromPoint(Hip()).WorkingArea;
+            int size = preferences.Size;
+            Ledge floor = new Ledge { Floor = true, Left = area.Left, Right = area.Right, Y = area.Bottom };
+            double now = clock.Elapsed.TotalSeconds;
+            try
+            {
+                if (area.Width < size * 3 || area.Height < size * 3)
+                {
+                    checks.Add("LIMIT teleport landing needs a working area at least three times her size");
+                    return;
+                }
+                preferences.Motion = false;
+                preferences.NoSitting = false;
+                napLedges = delegate { return new System.Collections.Generic.List<Ledge> { floor }; };
+
+                Action<bool> teleport = delegate(bool waitsForArrival)
+                {
+                    seat = fallTo = null;
+                    falling = thrown = dropAfter = spawnFall = false;
+                    walking = riding = onPanel = hanging = dragging = pressed = hidden = lying = ownRest = ownNap = ownLie = false;
+                    anchor = Standing(area.Left + area.Width / 2, area.Top + area.Height / 3);
+                    Location = anchor;
+                    Play(idle);
+                    if (Perch(Around(), Hip()) != null) throw new Exception("The taskbar was close enough to be selected as a perch instead of a distant fall target.");
+                    if (waitsForArrival)
+                    {
+                        Play(arrive);
+                        DropSoon();
+                        if (!dropAfter) throw new Exception("The arrival animation didn't defer the teleport landing.");
+                        clipStart = now - (arrive.Count + 1) / arrive.Fps;
+                        Advance(now);
+                    }
+                    else DropSoon();
+                    if (!falling || fallTo != null) throw new Exception(waitsForArrival ? "Finishing the arrival animation didn't start an unrestricted fall." : "Teleporting without a nearby ledge didn't start an unrestricted fall.");
+                    double tumbleNow = fallStep;
+                    for (int frameAt = 0; frameAt < 200 && falling; frameAt++)
+                    {
+                        tumbleNow += 0.05;
+                        Tumble(tumbleNow);
+                    }
+                    if (falling || seat != floor || Hip().Y != floor.Y) throw new Exception(waitsForArrival ? "After the arrival animation, she didn't land on the taskbar." : "After teleporting, she didn't land on the taskbar.");
+                };
+
+                teleport(false);
+                teleport(true);
+                checks.Add("PASS a teleport with no nearby ledge falls to the taskbar, both immediately and after the arrival animation");
+            }
+            finally
+            {
+                napLedges = ledgesWas;
+                preferences.NoSitting = sittingWas;
+                preferences.Motion = motionWas;
+                anchor = homeWas; seat = seatWas; fallTo = fallWas; clip = clipWas; clipStart = clipStartWas;
+                fallSpeed = speedWas; fallStep = stepWas; leanAngle = leanWas; coveredSince = coveredWas; seatLost = lostWas; stoodOn = stoodWas;
+                facingLeft = leftWas; falling = fallingWas; thrown = thrownWas; dropAfter = dropWas; spawnFall = spawnWas;
+                walking = walkingWas; riding = ridingWas; onPanel = panelWas; hanging = hangingWas; dragging = draggingWas; pressed = pressedWas; hidden = hiddenWas;
+                lying = lyingWas; ownRest = restWas; ownNap = napWas; ownLie = ownLieWas;
+                Location = anchor;
+                SavePreferences();
+                RenderFrame();
             }
         }
 
@@ -48287,6 +48366,7 @@ namespace CapriDesktop
             Section(checks, "SmokeOldStand", delegate { SmokeOldStand(checks, Path.Combine(output, "old-stand")); });
             Section(checks, "SmokeStandFilm", delegate { SmokeStandFilm(checks, Path.Combine(output, "stand-film")); });
             Section(checks, "SmokeSleepWake", delegate { string wakeOut = Path.Combine(output, "sleep-wake"); Directory.CreateDirectory(wakeOut); SmokeSleepWake(checks, wakeOut); });
+            Section(checks, "SmokeTeleportLanding", delegate { SmokeTeleportLanding(checks); });
             Section(checks, "SmokeClickEffect", delegate { SmokeClickEffect(checks, output); });
             Section(checks, "SmokeMedium", delegate { SmokeMedium(checks, Path.Combine(output, "medium")); });
             Section(checks, "SmokeThrows", delegate { SmokeThrows(checks); });
