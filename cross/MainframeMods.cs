@@ -289,7 +289,8 @@ namespace CapriDesktop
             return !mod.AskTwice || RunBox("Run code you can't read?", Mods.Unclear(mod));
         }
 
-        private bool RunBox(string title, string text)
+        // Her yes-or-no box, Run it and Don't run unless it's asking something else. With no yes it's just a notice.
+        private bool RunBox(string title, string text, string yesText = "Run it", string noText = "Don't run")
         {
             bool yes = false;
             Window box = new Window
@@ -297,13 +298,13 @@ namespace CapriDesktop
                 Title = title, Width = 520, SizeToContent = SizeToContent.Height, CanResize = false, ShowInTaskbar = false,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = MainframeTheme.Ground
             };
-            NeonButton run = new NeonButton { Text = "Run it", Width = 120, Height = 28, Accent = MainframeTheme.Rose };
-            NeonButton no = new NeonButton { Text = "Don't run", Width = 120, Height = 28, Accent = MainframeTheme.Cyan, IsDefault = true, IsCancel = true };
+            NeonButton run = new NeonButton { Text = yesText, Width = 120, Height = 28, Accent = MainframeTheme.Rose };
+            NeonButton no = new NeonButton { Text = noText, Width = 120, Height = 28, Accent = MainframeTheme.Cyan, IsDefault = true, IsCancel = true };
             run.Click += delegate { yes = true; box.Close(); };
             no.Click += delegate { box.Close(); };
             StackPanel buttons = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 12, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Margin = new Thickness(16, 0, 16, 16) };
             buttons.Children.Add(no);
-            buttons.Children.Add(run);
+            if (yesText != null) buttons.Children.Add(run);
             StackPanel all = new StackPanel();
             all.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16), Foreground = MainframeTheme.White, FontFamily = MainframeTheme.Text, FontSize = MainframeTheme.Size });
             all.Children.Add(buttons);

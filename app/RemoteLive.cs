@@ -117,6 +117,32 @@ namespace CapriDesktop
             if (call != null) call.VoiceState(!preferences.Silent);
         }
 
+        // A phone on a call (not one only listening to the room) asked for what she's about to do, so the job's first line is
+        // for someone who isn't at the PC.
+        private bool PhoneCalledIn(RemoteAsker asker)
+        {
+            RemoteCall call = remoteCall;
+            return asker != null && call != null && call.OnCall(asker.Device) && !call.Listening(asker.Device);
+        }
+
+        // ---------- Her Holocall face on a phone's call ----------
+
+        // The pose stamp for an answer to a phone showing her Holocall face. It's never one of Holocall's own at the PC, so
+        // her pose only goes to the phone.
+        private const int PhoneHolocallStamp = -1;
+
+        private int PhoneHolocall(RemoteAsker asker)
+        {
+            RemoteCall call = remoteCall;
+            return call != null && asker != null && call.ShowsFace(asker.Device) ? PhoneHolocallStamp : 0;
+        }
+
+        private void PoseOnPhone(RemoteAsker asker, string name)
+        {
+            RemoteCall call = remoteCall;
+            if (call != null && asker != null) call.Pose(asker.Device, name);
+        }
+
         // How soon her first words reached a phone after its line ended, in her log for each answer on a call.
         private static void RemoteTimed(long ms, string words) { Brain.Log("call", ms, words); }
 
@@ -376,8 +402,13 @@ namespace CapriDesktop
                 call.Heard(Phone, "{\"type\":\"call.start\",\"hush\":true}");
                 call.Heard("phoneOld", "{\"type\":\"call.start\"}");
                 if (!call.OnCall(Phone) || !call.Hushes(Phone) || !call.OnCall("phoneOld") || call.Hushes("phoneOld")) throw new Exception("A phone's call.start didn't put it on a call, or said wrongly whether it stops her with call.hush.");
+                // A job asked for on the call starts with her line for someone who isn't at the PC.
+                if (!PhoneCalledIn(new RemoteAsker { Device = Phone, Id = "j1" }) || PhoneCalledIn(new RemoteAsker { Device = "phoneZ", Id = "j2" }) || PhoneCalledIn(null))
+                    throw new Exception("A job's first line couldn't tell a phone on a call from one that isn't.");
                 // An older phone (no hush) gets her answers whole, so its own Interrupt still drops all of what's left.
                 call.End("phoneOld", null);
+                if (PhoneCalledIn(new RemoteAsker { Device = "phoneOld", Id = "j3" })) throw new Exception("A phone that hung up still got her line for a call.");
+                checks.Add("PASS a job asked for on a phone's call starts with her say-stop line, and one from a phone that isn't on a call, or has hung up, doesn't");
 
                 // Before: her answer voiced whole, as it is off a call.
                 remotePieces = false;
@@ -699,6 +730,8 @@ namespace CapriDesktop
             List<RemoteWatcher> watching = screen == null ? new List<RemoteWatcher>() : screen.Watchers();
             List<RemoteWatcher> calling = call == null ? new List<RemoteWatcher>() : call.Callers();
             bool hearing = call != null && call.Hearing;
+            RemoteLink link = remoteLink;
+            string jobPhone = link == null ? null : RemoteJobDevice();
             if (!IsDisposed) RemoteEarsFor(hearing);
             if (watching.Count > 0)
             {
@@ -714,7 +747,7 @@ namespace CapriDesktop
                 }
             }
             else if (remoteLookTimer != null) remoteLookTimer.Stop();
-            if (watching.Count == 0 && calling.Count == 0 || IsDisposed)
+            if (watching.Count == 0 && calling.Count == 0 && jobPhone == null || IsDisposed)
             {
                 if (remoteBadge != null && !remoteBadge.IsDisposed) remoteBadge.Hide();
                 return;
@@ -726,17 +759,21 @@ namespace CapriDesktop
             RemoteMonitor monitor = null;
             foreach (RemoteWatcher one in watching) if (monitor == null && one.Monitor != null) monitor = one.Monitor;
             Rectangle area = monitor != null ? Screen.FromRectangle(monitor.Bounds).WorkingArea : Screen.PrimaryScreen.WorkingArea;
-            string lead = BadgeLead(watching.Count > 0, calling.Count > 0, hearing, phones.Count);
-            string who = phones.Count > 1 ? phones.Count + " PHONES" : (name ?? "PHONE").ToUpperInvariant();
+            string lead = BadgeLead(watching.Count > 0, calling.Count > 0, hearing, phones.Count, jobPhone != null);
+            string who = jobPhone != null ? (link.PhoneName(jobPhone) ?? "A PHONE").ToUpperInvariant() : phones.Count > 1 ? phones.Count + " PHONES" : (name ?? "PHONE").ToUpperInvariant();
             if (remoteBadge == null || remoteBadge.IsDisposed) remoteBadge = new RemoteBadge();
             remoteBadge.Put(lead, who, area);
         }
 
-        private static string BadgeLead(bool watching, bool calling, bool hearing, int phones = 1)
+        // job: her hands are on a job a phone started, and the badge names that phone after what phones are doing.
+        private static string BadgeLead(bool watching, bool calling, bool hearing, int phones = 1, bool job = false)
         {
             string phone = phones > 1 ? "PHONES " : "PHONE ";
-            if (watching && calling) return phone + (hearing ? "WATCHING AND ON A CALL " : "WATCHING AND LISTENING ");
-            return phone + (phones > 1 ? "ARE " : "IS ") + (watching ? "WATCHING " : hearing ? "ON A CALL " : "LISTENING ");
+            string lead;
+            if (watching && calling) lead = phone + (hearing ? "WATCHING AND ON A CALL " : "WATCHING AND LISTENING ");
+            else lead = phone + (phones > 1 ? "ARE " : "IS ") + (watching ? "WATCHING " : hearing ? "ON A CALL " : "LISTENING ");
+            if (!job) return lead;
+            return (watching || calling ? lead.Replace(" ARE ", " ").Replace(" IS ", " ").TrimEnd() + ", " : "") + "JOB FROM ";
         }
 
         // ---------- Smoke ----------
@@ -768,6 +805,20 @@ namespace CapriDesktop
                         }
                     }
                     badges.Save(Path.Combine(output, "remote-badges-" + (int)(zoom * 100) + ".png"), ImageFormat.Png);
+                    // Her hands on a job a phone started: the badge names that phone after anything phones are doing.
+                    string[] jobs = { "job", "call-job", "both-job", "call-job-phones" };
+                    string[] jobLeads = { "JOB FROM ", "PHONE ON A CALL, JOB FROM ", "PHONE WATCHING AND ON A CALL, JOB FROM ", "PHONES ON A CALL, JOB FROM " };
+                    for (int n = 0; n < jobs.Length; n++)
+                    {
+                        string lead = BadgeLead(n == 2, n > 0, true, n == 3 ? 3 : 1, true);
+                        if (lead != jobLeads[n]) throw new Exception("The " + jobs[n] + " badge read " + lead + ".");
+                        using (Bitmap badge = RemoteBadge.Draw(lead, "LACHY'S PIXEL 9 PRO XL", zoom))
+                        {
+                            if (badge.Width > 700 * zoom) throw new Exception("The " + jobs[n] + " badge came out " + badge.Width + " wide at " + (int)(zoom * 100) + "%.");
+                            badge.Save(Path.Combine(output, "remote-" + jobs[n] + "-" + (int)(zoom * 100) + ".png"), ImageFormat.Png);
+                        }
+                    }
+                    if (BadgeLead(true, true, true, 1) != "PHONE WATCHING AND ON A CALL ") throw new Exception("The badge named a job with none running.");
                 }
             List<RemoteMonitor> monitors = RemoteDesktop.List();
             if (monitors.Count == 0) throw new Exception("Capri Remote found no monitors to show.");
@@ -805,7 +856,7 @@ namespace CapriDesktop
                 }
             }
             checks.Add(frame);
-            checks.Add("PASS Capri Remote's watching, call and listening badges fit at 100%, 150% and 200%, " + monitors.Count + (monitors.Count == 1 ? " monitor is" : " monitors are") + " numbered as Windows counts them, and Auto looks at one of them");
+            checks.Add("PASS Capri Remote's watching, call, listening and phone job badges fit at 100%, 150% and 200%, " + monitors.Count + (monitors.Count == 1 ? " monitor is" : " monitors are") + " numbered as Windows counts them, and Auto looks at one of them");
         }
     }
 

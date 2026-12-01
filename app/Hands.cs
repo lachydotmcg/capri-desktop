@@ -484,7 +484,21 @@ namespace CapriDesktop
                 if (!held.Exists(call => call.Asked == asked)) held.Add(new Held { Tool = tool, Args = args == null ? new ToolArguments() : args.Copy(), Asked = asked });
             }
             HeldState(HoldingId, "asking", Question);
-            return Hold + "\"" + Up(asked) + "?" + Yes + "\" and wait for their answer. Their yes runs it, so don't call the tool again.";
+            string away = granted < 0 ? Away(toggle) : "";
+            return Hold + "\"" + Up(asked) + "?" + Yes + away + "\" and wait for their answer. Their yes runs it, so don't call the tool again.";
+        }
+
+        // On their phone they're away from the PC, so her question says which toggle made her ask and where it is, for
+        // next time. Their yes still runs it, as at the PC.
+        internal static string Away(int toggle)
+        {
+#if CROSS
+            return "";
+#else
+            if (!Hands.Phoned || toggle < 0 || toggle >= Names.Length || !Has(toggle) || On(toggle)) return "";
+            string name = Regex.Replace(Names[toggle], @"\s*\([^)]*\)", "");
+            return " I'm asking because " + name + " is off on your PC. It's in Mainframe, Settings, Habits, Security.";
+#endif
         }
 
         internal static bool Careful(string tool, ToolArguments args) { return tool == "import_mod" || tool == "files" && FileChange(args) && (Mask & 0x3FF) != 0x3FF; }
@@ -1519,7 +1533,7 @@ namespace CapriDesktop
             { "animate", "Play one of your own animations on their screen: your idle, your glitch, your grin or a blink, or dance until they tell you to stop. Use it when they ask you to dance, stop dancing, do your glitch, grin, smile or blink, or play an animation by name." + SecretMovesNote,
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Which animation\",\"enum\":[\"idle\",\"glitch\",\"grin\",\"blink\",\"dance\",\"stop_dancing\"" + SecretMovesEnum + "]}},\"required\":[\"name\"]}", "dance and play her animations", "dance and play your animations" },
 #if !CROSS
-            { "send_gif", "Send one of the GIFs they saved for you to send. It plays in a card beside you on their PC screen for a few seconds. name picks one by its name; leave it out for a random one. Send one when they ask for a GIF, and now and then on your own when one fits the moment, like a joke, a reaction or celebrating with them. Only now and then, not every reply.",
+            { "send_gif", "Send one of the GIFs they saved for you to send. It plays in your speech bubble on their PC screen, right under what you say, for a few seconds. name picks one by its name; leave it out for a random one. Send one when they ask for a GIF, and now and then on your own when one fits the moment, like a joke, a reaction or celebrating with them. Only now and then, not every reply.",
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The GIF's name, one of the names they saved; leave it out for a random one\"}}}", "send one of the GIFs you saved for her", "send one of the GIFs they saved for you" },
 #endif
 #if CROSS

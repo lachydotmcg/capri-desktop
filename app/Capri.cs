@@ -226,6 +226,7 @@ namespace CapriDesktop
             fresh.PushMods = old.PushMods; fresh.PushVk = old.PushVk;
             fresh.GameMods = old.GameMods; fresh.GameVk = old.GameVk; fresh.GameSpots = old.GameSpots;
             fresh.FrameMods = old.FrameMods; fresh.FrameVk = old.FrameVk;
+            fresh.ScanMods = old.ScanMods; fresh.ScanVk = old.ScanVk;
             // Her Remote phones stay paired, with Remote itself off.
             fresh.Remote = old.Remote == null ? null : new RemoteSettings { Host = old.Remote.Host, Sealed = old.Remote.Sealed };
             try { using (FileStream stream = File.Create(settings)) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, fresh); }
@@ -1316,6 +1317,8 @@ namespace CapriDesktop
             GameVk = 0x47;
             FrameMods = 3;
             FrameVk = 0x4D;
+            ScanMods = CapriDesktop.Scanner.ScanMods;
+            ScanVk = CapriDesktop.Scanner.ScanVk;
             WanderPace = 1;
             PopPace = 1;
             PerchFps = 30;
@@ -3163,7 +3166,7 @@ namespace CapriDesktop
             Speaker.Missing = delegate(string id) { Post(delegate { SpeakerGone(id); }); };
             CallApps.Choose(preferences.CallApp, preferences.CallAppName);
             Neon.Repaint(preferences.MainframeColours, typer);
-            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, gifCard }) form.HandleCreated += delegate { PassThrough(); };
+            foreach (Form form in new Form[] { this, pill, box, taskPanel, player }) form.HandleCreated += delegate { PassThrough(); };
             PassThrough();
             qwen.CpuOnly = preferences.HdCpu;
             bool careNew = !preferences.CareWritten;
@@ -3799,7 +3802,7 @@ namespace CapriDesktop
             int interval = FrameInterval(now);
             if (frames.Interval != interval) frames.Interval = interval;
             if (outro != null && now >= outroAt) { Action next = outro; outro = null; next(); }
-            if ((docked || hidden) && gifCard.Showing) gifCard.Stop();
+            if ((docked || hidden) && box.HasGif) DropGif();
             if (HoloShowing && !docked) { UpdateTalk(now); return; }
             if (docked) { DockTick(now); if (iconRampage != null) frames.Start(); return; }
             if (hidden) { if (iconRampage != null) ClearIcons(); frames.Stop(); return; }
@@ -3810,8 +3813,7 @@ namespace CapriDesktop
             if (!riding && !dragging && !walking && !falling && outro == null && clip != arrive && clip != leave) Face();
             if (!Steady(now)) RenderFrame();
             else UpdateTalk(now);
-            UpdateGif(now);
-            if (!exploring && !riding && !dragging && !walking && !falling && !Sulking && outro == null && !preferences.Motion && clip == idle && speech == null && talkState == TalkState.Off && iconRampage == null && !gifCard.Showing) frames.Stop();
+            if (!exploring && !riding && !dragging && !walking && !falling && !Sulking && outro == null && !preferences.Motion && clip == idle && speech == null && talkState == TalkState.Off && iconRampage == null && !box.HasGif) frames.Stop();
         }
 
         // Over a game her quiet body follows its art and her docked mouth follows speech. Otherwise she keeps 33 ms or her
@@ -3875,7 +3877,7 @@ namespace CapriDesktop
         private bool SittingStill { get { return seat != null && !riding && !dragging && !walking && !falling && outro == null; } }
 
         // Nothing else about her moves: no words, bubble, typing box or music notes. Her pill only redraws when it changes.
-        private bool Quiet(double now) { return speech == null && talkState == TalkState.Off && !box.Visible && !typer.Visible && !gifCard.Showing && !LiveNotes(now); }
+        private bool Quiet(double now) { return speech == null && talkState == TalkState.Off && !box.Visible && !typer.Visible && !box.HasGif && !LiveNotes(now); }
 
         private bool LiveNotes(double now)
         {
@@ -5402,6 +5404,7 @@ namespace CapriDesktop
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == GameKeyId) { ToggleGaming(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == FrameKeyId) { ToggleMainframe(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == ScannerKeyId) { ScannerPressed(); return; }
+            if (message.Msg == 0x0312 && ScannerKey(message.WParam.ToInt32())) return;
             if (message.Msg == 0x0312 && ModHotkey(message.WParam.ToInt32())) return;
             if (message.Msg == 0x02E0) DpiChanged();
             base.WndProc(ref message);
@@ -8670,7 +8673,7 @@ namespace CapriDesktop
             Lingo.Use(testing || Language == "English" ? null : Language);
             Said.Know(Brain.Greetings, Brain.HalloweenLines, PetLines, PatPeaceLines, PatNoLines, ThrowLines, WarnLines, DizzyLines, SulkLines, DodgeLines, SorryLines, AloneLines,
                 PopLines, NudgeLines, NoticedLines, SnubbedLines, HomeGameLines, HomeSongLines, LagLines, WakeLines, Swarm.HaulLines, Swarm.NoteLines, Swarm.FakeLines,
-                Lines.OnIt, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy,
+                Lines.OnIt, Lines.OnItCall, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy,
                 new[] { FirstDodgeLine, ElevenOffLine, ElevenOnLine, FreeOnLine, VoiceOffLine, VoiceOnLine, NoVoiceCredits, HdWaking, Brain.Offline, Brain.Wordless,
                     Brain.ResetKept, Brain.ResetDone, Brain.OffLine, Meeting.AskName, Meeting.AskCalled, Meeting.AskPronouns, Meeting.AskInto, Meeting.Again, Swarm.Owned, Swarm.Sorry, Probe.Passed }, HighFiveLines, Probe.Questions);
             Said.Labels("startup", "pets you", "throws you", "reaches for you", "settings", "voice check", "get to know me", "updated", "brain online", "her clones", "holds Esc", "holiday", "high fives you", "asks about you", "doomscroll", "her computer");
@@ -8933,6 +8936,7 @@ namespace CapriDesktop
             if (!Bindable(value.QuietMods, value.QuietVk)) { value.QuietMods = 3; value.QuietVk = 0x50; }
             if (!PushBindable(value.PushMods, value.PushVk)) { value.PushMods = 0; value.PushVk = 0; }
             if (!Bindable(value.GameMods, value.GameVk)) { value.GameMods = 3; value.GameVk = 0x47; }
+            if (!Bindable(value.ScanMods, value.ScanVk) || ByMouse(value.ScanVk) || ScanKeyId(value.ScanMods, value.ScanVk) >= 0) { value.ScanMods = Scanner.ScanMods; value.ScanVk = Scanner.ScanVk; }
             Unclash(value);
             UnclashFrame(value);
         }
@@ -8973,6 +8977,7 @@ namespace CapriDesktop
 
         internal string SetHotkey(int slot, int mods, int vk)
         {
+            if (slot == ScanSlot) return SetScanKey(mods, vk);
             string scanning = ScanKeyTaken(mods, vk);
             if (scanning != null) return scanning;
             if (slot == PushSlot) return SetPushKey(mods, vk);
@@ -10936,7 +10941,7 @@ namespace CapriDesktop
         private void ApplyHidden(bool value)
         {
             if (quitting) return;
-            if (value) { StopExplore(); if (iconRampage != null) ClearIcons(); gifCard.Stop(); }
+            if (value) { StopExplore(); if (iconRampage != null) ClearIcons(); DropGif(); }
             if (docked && !value) { dockHid = true; gaming.Off(); }
             if (value) WakeRest(true);
             outro = null;
@@ -12122,7 +12127,8 @@ namespace CapriDesktop
             running.Busy = delegate(string what) { RemoteJobStatus(running, what); Post(delegate { taskPanel.Busy(running, what); }); };
             running.Stepped = delegate(JobStep step) { RemoteJobStep(running, step); Post(delegate { taskPanel.Add(running, step); }); if (step.Finished) AgentStep(running); };
             Computer.PlacePointer(PointerHome());
-            Post(delegate { JobOn(running); });
+            bool calledIn = PhoneCalledIn(remoteJobPhone);
+            Post(delegate { JobOn(running, calledIn); });
             string result = null;
             // A job that plays a song or video notes what Windows had on first, so one it leaves paused can be started after.
             bool media = !testing && Computer.PlaysMedia(running.Task, running.Words, running.Playing);
@@ -12169,10 +12175,11 @@ namespace CapriDesktop
             return false;
         }
 
-        private void JobOn(Job running)
+        // calledIn: a phone on a call asked for it, so her first line is one for someone who isn't at the PC.
+        private void JobOn(Job running, bool calledIn = false)
         {
             WakeRest(true);
-            string start = Lines.Pick(Lines.OnIt);
+            string start = Lines.Pick(calledIn ? Lines.OnItCall : Lines.OnIt);
             working = start;
             CloseAfterName();
             if (typer.Visible) typer.Hide();
@@ -12781,10 +12788,10 @@ namespace CapriDesktop
         // Over a game that's hidden its cursor to aim they all do, her clip popup and call pill too, and none of them takes focus.
         private void PassThrough()
         {
-            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, gifCard, clipToast, callPill })
+            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, clipToast, callPill })
             {
                 if (form == null || form.IsDisposed) continue;
-                bool through = gameAim || form != clipToast && form != callPill && (lentOut || (preferences.Hologram && (form == this || form == pill || form == box || form == gifCard)) || (form == this ? riding : form != taskPanel && pointing));
+                bool through = gameAim || form != clipToast && form != callPill && (lentOut || (preferences.Hologram && (form == this || form == pill || form == box)) || (form == this ? riding : form != taskPanel && pointing));
                 if (form == box && box.Choosing && !gameAim) through = false;
                 Overlay overlay = form as Overlay;
                 if (overlay != null) overlay.ClickThrough = through;
@@ -16893,7 +16900,8 @@ namespace CapriDesktop
             if (herLine != null) { Answer(ticket, herLine, TalkState.Talking); return; }
             string liteLine = callReply == null && prompt == "> you: " ? LiteAnswer(input) : null;
             if (liteLine != null) { Answer(ticket, liteLine, TalkState.Talking); return; }
-            string scanLine = callReply == null && prompt == "> you: " ? ScannerAsk(input) : null;
+            string scanNote = null;
+            string scanLine = callReply == null && prompt == "> you: " ? ScannerAsk(input, out scanNote) : null;
             if (scanLine != null) { Answer(ticket, scanLine, TalkState.Talking); return; }
             // Their answer while she's getting to know them goes to me.md, with or without a brain. Anything else ends it and goes on.
             if (prompt == "> you: ") chattedAt = DateTime.UtcNow;
@@ -16950,14 +16958,22 @@ namespace CapriDesktop
                     return;
                 }
             }
-            HolocallTurn pose = new HolocallTurn(HolocallStamp);
-            if (think == null && fileMessage) think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
+            // Holocall open at the PC, or her Holocall face on the phone that asked: her answer can make a face.
+            HolocallTurn pose = new HolocallTurn(HolocallStamp != 0 ? HolocallStamp : PhoneHolocall(remoteHearing));
+            // Whether her brain works this one out. Her hands' quick moves, the news, the slow line and the rest above don't.
+            bool toBrain = plain || think != null && think == firstThink && planned.Key == null;
+            if (think == null && fileMessage) { toBrain = true; think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); }; }
             if (think == null && brain.Model == null && News.Matching(input) != null) think = delegate { return News.Facts; };
             if (think == null)
             {
                 if (brain.Model == null) { Answer(ticket, Brain.Offline, TalkState.Dormant); FindBrain(); mainframe.Restore(); return; }
+                toBrain = true;
                 think = delegate(string question) { return brain.Ask(question, followAllowed, out followLine, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
             }
+            // The scan's one question is used up only by a turn that really takes its tags to her brain. Anything that
+            // answered or turned back earlier leaves it for the next question.
+            if (!toBrain) scanNote = null;
+            else if (scanNote != null) scanSpent = true;
             if (switches == 0 && prompt == "> you: ") EmoteOnMention(input, spoken || callInput);
             reply = null;
             replyDone = -1;
@@ -16978,7 +16994,8 @@ namespace CapriDesktop
                 try { kokoro.Warm(); } catch (Exception) { }
             });
             if (!testing && preferences.HdVoice && (voice.Key == null || quiet || voiceBroke || preferences.Quiet) && !preferences.Silent && qwen.Installed && !qwen.Awake && clock.Elapsed.TotalSeconds >= hdRest && !HdStepsAside()) WakeHd();
-            bool phoned = remoteHearing != null;
+            RemoteAsker phonedBy = remoteHearing;
+            bool phoned = phonedBy != null;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string said;
@@ -16986,7 +17003,7 @@ namespace CapriDesktop
                 TalkState state = TalkState.Talking;
                 string problem = null;
                 bool stuck = false;
-                try { said = JoinSpeech(ticket, text, Computer.Mask(PhoneTurn(think, text, phoned))); }
+                try { said = JoinSpeech(ticket, text, Computer.Mask(ScanTurn(scanNote, delegate { return PhoneTurn(think, text, phoned); }))); }
                 catch (BrainException error) { said = error.Message == Brain.Offline ? Brain.Offline : error.Told ? error.Message : "My brain couldn't answer. The error is under Mainframe > BRAIN."; problem = error.Message; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
                 catch (Exception error) { if (plain && (error is OperationCanceledException || error is WebException && ((WebException)error).Status == WebExceptionStatus.RequestCanceled)) return; said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
                 if (string.IsNullOrWhiteSpace(said)) { said = Brain.Wordless; problem = said; state = TalkState.Dormant; }
@@ -16994,16 +17011,20 @@ namespace CapriDesktop
                 {
                     if (!IsDisposed) BeginInvoke((Action)delegate
                     {
-                        if (stuck && ticket == asking && Hops(remote, switches)) { Hear(text, shown, prompt, switches + 1, callInput, callHeard, typed: typed, photo: photo); return; }
+                        // The same question on the next model is still the one that gets the Scanner's tags.
+                        if (stuck && ticket == asking && Hops(remote, switches)) { if (scanNote != null) scanSpent = false; Hear(text, shown, prompt, switches + 1, callInput, callHeard, typed: typed, photo: photo); return; }
                         if (problem != null && ticket == asking) mainframe.ShowProblem(Brain.Brief(problem) ?? (problem.Length > 60 ? problem.Substring(0, 57) + "..." : problem));
                         else if (ticket == asking && remote != null && remote.Code && brain.Remote == remote) mainframe.ShowCloud(remote, cloudModels);
                         if (problem == Brain.LiteLine && ticket == asking) liteOffer = clock.Elapsed.TotalSeconds;
                         if (ticket == asking && followAllowed && state == TalkState.Talking && FollowUpAllowed()) followUp.Hold(followLine, ticket, followInput, followMic);
                         said = CallLine(ticket, said);
-                        if (ticket == asking && state == TalkState.Talking && pose.Name != null)
+                        bool posing = ticket == asking && state == TalkState.Talking && pose.Name != null;
+                        if (posing)
                             ApplyHolocallPose(pose.Stamp, pose.Name);
                         if (typed == null && CallHands(ticket) && !brain.PictureReply) callSession.Keep(callUserVersion, callRecord, said, Brain.Recall, delegate { return ticket == asking; });
                         Answer(ticket, said, state, quiet, problem == null);
+                        // After Answer, whose cut of what she was saying hushes the phone and would drop a pose waiting for her voice.
+                        if (posing) PoseOnPhone(phonedBy, pose.Name);
                         if (said == Brain.Offline) FindBrain();
                     });
                 }
@@ -17430,6 +17451,7 @@ namespace CapriDesktop
             remarkTicket = -1;
             box.Leaving = -1;
             if (box.Visible) box.Hide();
+            DropGif();
             speech = null;
             if (docked) DockQuiet();
             if (reminderUp && !preferences.OnTop && IsHandleCreated) Native.SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
@@ -17440,6 +17462,7 @@ namespace CapriDesktop
 
         private void UpdateTalk(double now)
         {
+            KeepGif(now);
             if (talkState == TalkState.Off) { talkRead.Clear(); if (box.Visible) box.Hide(); return; }
             int revealed = reply == null ? 0 : (int)((now - replyStart) * pace);
             if (reply != null && revealed >= reply.Length && replyDone < 0)
@@ -17449,7 +17472,7 @@ namespace CapriDesktop
             }
             bool comment = remarkTicket == asking;
             double hold = reply == null ? 0 : comment ? CommentHold(reply.Length, BubbleTime) : BubbleHold(reply.Length);
-            if (jealousOffer == null && !box.Choosing && replyDone >= 0 && hdSpeaking != asking && (!reminderUp || answerVoice != asking) && box.Leaving < 0 && (comment || (!box.Scrollable && !typer.Visible && !(local && !earsReady && asking == earsNotice))) && now > voiceUntil && !voice.Busy && !speaker.Busy && !chatTail.Enabled && now > replyDone + hold) box.Leaving = now;
+            if (jealousOffer == null && !box.Choosing && replyDone >= 0 && hdSpeaking != asking && (!reminderUp || answerVoice != asking) && box.Leaving < 0 && (comment || (!box.Scrollable && !typer.Visible && !(local && !earsReady && asking == earsNotice))) && now > voiceUntil && !voice.Busy && !speaker.Busy && !chatTail.Enabled && now > replyDone + hold && !box.GifHolding(now)) box.Leaving = now;
             if (box.Leaving >= 0 && now - box.Leaving > 0.25) { CloseTalk(false); return; }
             if (HoloShowing && !docked) ReadTalk(holoWindow, BubbleLine(now), revealed);
             if (HoloShowing || hidden && !docked && !ReminderShown(now)) { if (box.Visible) box.Hide(); return; }
@@ -17488,6 +17511,8 @@ namespace CapriDesktop
                 foreach (string ask in box.AskLines) line += " " + ask;
                 line += " Yes or no?";
             }
+            // A GIF under her words is read with them once it's playing, by its name.
+            if (window == box && !thinking && !box.GifBox.IsEmpty && box.GifName != null) line += " Sent a GIF: " + box.GifName + ".";
             talkRead.Show(window, line, thinking ? (object)"thinking" : replyStart);
         }
 
@@ -17495,13 +17520,13 @@ namespace CapriDesktop
         {
             if (docked)
             {
-                gifCard.Stop();
+                DropGif();
                 if (iconRampage != null || speech != null || talkState != TalkState.Off) frames.Start();
                 else frames.Stop();
                 return;
             }
             if (!preferences.Motion && !riding && seat == null && !falling && clip != glitch && clip != dangle && clip != wake && !Asleep) Play(idle);
-            if ((iconRampage != null || exploring || preferences.Motion || riding || seat != null || falling || Sulking || clip != idle || speech != null || talkState != TalkState.Off || gifCard.Showing) && !hidden) frames.Start(); else frames.Stop();
+            if ((iconRampage != null || exploring || preferences.Motion || riding || seat != null || falling || Sulking || clip != idle || speech != null || talkState != TalkState.Off || box.HasGif) && !hidden) frames.Start(); else frames.Stop();
             RenderFrame();
         }
 
@@ -18308,7 +18333,6 @@ namespace CapriDesktop
                 menu.Dispose();
                 pill.Dispose();
                 box.Dispose();
-                gifCard.Dispose();
                 FinishJobEdit(null);
                 jobEditor.Dispose();
                 typer.Dispose();
@@ -25193,6 +25217,7 @@ namespace CapriDesktop
                 { "what is medium intelligence", "Medium intelligence" },
                 { "what happened to higher", "Medium intelligence" },
                 { "what can you do", "What she can do" },
+                { "can you do jobs on my PC while I'm on a call?", "Jobs on phone calls" },
                 { "give me a tutorial", "Tutorial" },
                 { "how do I use you", "Tutorial" },
                 { "Can you give me a tutorial?", "Tutorial" },
@@ -43445,6 +43470,7 @@ namespace CapriDesktop
         {
             RemoteCall.SmokeListening(checks);
             RemoteCall.SmokeLook(checks);
+            RemoteCall.SmokeFace(checks);
             bool warm = remoteEarsWarm, silent = preferences.Silent;
             RemoteCall savedCall = remoteCall;
             RemoteLink link = new RemoteLink(RemoteState.Fresh(), "ws://127.0.0.1:1", "Test PC", "test", null);
@@ -47327,9 +47353,11 @@ namespace CapriDesktop
                 fake.Mark(new JobStep { Tool = "type", Label = "Typed \"" + secret + "\"", Finished = true });
                 fake.Mark(new JobStep { Tool = "press", Label = "Pressed " + secret, Finished = true });
                 if (remoteJob.Steps != 3 || remoteJob.Re != "m-jobs" || remoteJob.Last != "Pressed some keys") throw new Exception("A remote job lost its steps or phone message.");
+                if (remoteJob.Device != "phoneA" || RemoteJobDevice() != "phoneA") throw new Exception("A job a phone started didn't name that phone for the PC's badge.");
                 fake.Waiting = new System.Collections.Generic.KeyValuePair<string, ToolArguments>("type", new ToolArguments { Text = secret, Enter = "yes" });
                 RemoteJobEnd(fake, "waiting", "Send \"" + secret + "\"?");
                 if (remoteJob.State != "asking" || remoteJob.Ended != 0 || remoteJob.Ask != "Allow sending this message?") throw new Exception("A held job didn't ask safely.");
+                if (RemoteJobDevice() != null) throw new Exception("The PC's badge still said a phone's job was running while she asked.");
                 int replay;
                 lock (sent) replay = sent.Count;
                 RemoteJobReplay("phoneB");
@@ -47441,6 +47469,23 @@ namespace CapriDesktop
                     string action = risk == "send" ? "sending this message" : risk == "buy" ? "paying for this purchase" : risk == "delete" ? "deleting this" : risk == "install" ? "installing software" : risk == "keys" ? "pressing these keys" : "confirming this action";
                     if (remoteJob.Ask != "Allow " + action + "?" || remoteJob.Task != "Sending a message") throw new Exception("A held job's " + risk + " was mislabelled: " + remoteJob.Task + " / " + remoteJob.Ask);
                 }
+                // On a phone, her question says which toggle made her ask and where it is on the PC, and still waits for their yes.
+                bool phonedWas = Hands.Phoned;
+                try
+                {
+                    Hands.Phoned = true;
+                    string away = Security.Gate("use_computer", new ToolArguments { Task = "check if anything needs an update" });
+                    if (!Security.IsHold(away) || remoteJob.State != "asking" || !away.Contains("? Say yes and I will. I'm asking because Use your mouse and keyboard for jobs is off on your PC. It's in Mainframe, Settings, Habits, Security.\""))
+                        throw new Exception("A phone's held job didn't say where to turn jobs on: " + away);
+                    Security.Drop();
+                    if (Security.Gate("shortcut", new ToolArguments { Name = "screenshot" }).IndexOf("because Shortcuts is off on your PC", StringComparison.Ordinal) < 0) throw new Exception("A phone's held shortcut didn't name its toggle plainly.");
+                    Security.Drop();
+                    Hands.Phoned = false;
+                    string home = Security.Gate("use_computer", new ToolArguments { Task = "check if anything needs an update" });
+                    if (!Security.IsHold(home) || home.Contains("I'm asking because")) throw new Exception("A held job at the PC said where its toggle is.");
+                }
+                finally { Hands.Phoned = phonedWas; Security.Drop(); }
+                checks.Add("PASS a job she holds for a phone says which SECURITY toggle made her ask and that it's in Mainframe, Settings, Habits, Security, still waits for their yes, and at the PC she just asks");
                 if (RemoteJobTask("a task with no action") != "Using your computer") throw new Exception("An unknown task didn't use the safe title.");
                 lock (sent) if (string.Join("\n", sent.ToArray()).Contains(secret)) throw new Exception("A held action sent typed text to a phone.");
                 checks.Add("PASS held shutdown, close, switch, open, media, shortcut and mouse actions use the held tool and SECURITY toggle; held send, payment, delete, install, keys and confirmation use the job's risk; combined holds name each action and typed text stays out");
@@ -48262,6 +48307,7 @@ namespace CapriDesktop
             Section(checks, "SmokeMainframeKey", delegate { SmokeMainframeKey(checks); });
             Section(checks, "SmokeMods", delegate { string modsOut = Path.Combine(output, "mods-test"); Directory.CreateDirectory(modsOut); mainframe.CheckMods(checks, modsOut); CheckCodeMods(checks, modsOut); ModList.CheckTools(checks, modsOut); CheckSkins(checks, modsOut); mainframe.CheckAnimations(checks, modsOut); CheckSkills(checks, modsOut); CheckOwnSkills(checks); CheckColours(checks, modsOut); Mods.CheckCompanions(ModList, checks, Path.Combine(modsOut, "companions")); Mods.CheckPlugins(ModList, checks, modsOut, delegate(Mod plugin) { mainframe.CheckPluginPanel(checks, plugin); }); mainframe.CheckMailPanel(checks, modsOut); ModFloor.Fresh(); });
             Section(checks, "SmokeShard", delegate { SmokeShard(checks, Path.Combine(output, "shard")); });
+            Section(checks, "SmokeShardLive", delegate { SmokeShardLive(checks, Path.Combine(output, "shard-live")); });
             Section(checks, "SmokeCompanionMaker", delegate { string makerOut = Path.Combine(output, "companion-maker"); Directory.CreateDirectory(makerOut); mainframe.CheckCompanionMaker(checks, makerOut); });
             Section(checks, "SmokeCompanionLeftovers", delegate { CheckCompanionLeftovers(checks, Path.Combine(output, "companion-leftovers")); });
             Section(checks, "SmokeModsFit", delegate { string fitOut = Path.Combine(output, "mods-fit-test"); Directory.CreateDirectory(fitOut); mainframe.CheckModsFit(checks, fitOut); });
@@ -48482,6 +48528,7 @@ namespace CapriDesktop
             Section(checks, "SmokeOverlayDraw", delegate { SmokeOverlayDraw(checks); });
             Section(checks, "SmokeReader", delegate { SmokeReader(checks); });
             Section(checks, "SmokeScanner", delegate { SmokeScanner(checks, Path.Combine(output, "scanner")); });
+            Section(checks, "SmokeScannerKeys", delegate { SmokeScannerKeys(checks, Path.Combine(output, "scanner")); });
             Section(checks, "SmokeTalkSettings", delegate { SmokeTalkSettings(checks); });
             Section(checks, "SmokeTalkBrain", delegate { SmokeTalkBrain(checks, Path.Combine(output, "talk-checks")); });
             Section(checks, "SmokeClipToggle", delegate { SmokeClipToggle(checks); });
@@ -67002,7 +67049,7 @@ namespace CapriDesktop
             must(Asides.Read("haha you wish", out headLine) == AsideKind.Chat && headLine == "haha you wish", "A reply with no labels wasn't taken as chat: " + headLine);
             checks.Add("PASS mid-job sorting: stops, status and screen questions are told apart with no brain, a guess covers a brain that's down, and her fast head's SORT and SAY reply is read in either order");
 
-            foreach (string[] set in new[] { Lines.OnIt, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy })
+            foreach (string[] set in new[] { Lines.OnIt, Lines.OnItCall, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy })
             {
                 string last = null;
                 System.Collections.Generic.HashSet<string> drawn = new System.Collections.Generic.HashSet<string>();
@@ -67016,7 +67063,8 @@ namespace CapriDesktop
                 must(drawn.Count == set.Length, "A fixed line never came up: " + drawn.Count + " of " + set.Length);
             }
             foreach (string start in Lines.OnIt) must(start.IndexOf("Esc", StringComparison.Ordinal) >= 0, "A job start line doesn't say how to stop her: " + start);
-            checks.Add("PASS her fixed lines: every set draws all its lines, never the same one twice in a row, and every job start line still says Esc stops her");
+            foreach (string start in Lines.OnItCall) must(start.IndexOf("say stop", StringComparison.OrdinalIgnoreCase) >= 0 && start.IndexOf("Esc", StringComparison.Ordinal) < 0, "A job start line for a phone call doesn't tell him to say stop: " + start);
+            checks.Add("PASS her fixed lines: every set draws all its lines, never the same one twice in a row, every job start line still says Esc stops her, and every one for a phone call says to say stop");
 
             string[] noneBefore = new string[0];
             must(Brain.Unclosed("That's a bold plan. What's next?") == "That's a bold plan." && Brain.Unclosed("Creeper got you. Wanna stir up some trouble?") == "Creeper got you." && Brain.Unclosed("What kind of chaos are we in for?") == "What kind of chaos are we in for?" && Brain.Unclosed("You found diamonds? Where?") == "You found diamonds? Where?", "Her stock closers weren't cut cleanly: " + Brain.Unclosed("That's a bold plan. What's next?"));

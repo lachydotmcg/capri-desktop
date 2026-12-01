@@ -142,7 +142,7 @@ const rig = async ({ features, mic }) => {
   const relay = await startRelay();
   const site = await startSite(SITE_PORT);
   const pc = new FakePc(relay);
-  const r = { pc, page: null, device: null, lines: [], looks: [], problems: [], asked: [] };
+  const r = { pc, page: null, device: null, lines: [], looks: [], faces: [], problems: [], asked: [] };
   let reading = true, reader = null;
   r.close = async () => {
     reading = false;
@@ -185,9 +185,11 @@ const rig = async ({ features, mic }) => {
           if (message.end) { open.delete(message.id); line.endAt = Date.now(); r.lines.push(line); }
         } else if (message.type === 'call.look') {
           r.looks.push({ at: Date.now(), id: message.id, picture: message.picture, bytes: JSON.stringify(message).length });
+        } else if (message.type === 'call.face') {
+          r.faces.push(message.on);
         } else if (message.type === 'call.start') {
           await pc.send(r.device.id, { type: 'call.state', on: true, voice: true, ears: true });
-        }
+        } else if (r.onMessage) await r.onMessage(message);
       }
     };
     r.nextLine = async (count, ms = 20000) => {
@@ -223,6 +225,36 @@ const buzzLines = folder => {
   }
   return wav(join(folder, 'lines.wav'), rate, out);
 };
+// One line of his near the start, then a minute of quiet before the fake mic loops round.
+const oneLine = folder => {
+  const rate = 16000, out = new Int16Array(rate * 60);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    if (t < 1.5 || t > 3.1) continue;
+    const syllable = Math.max(0, Math.sin(2 * Math.PI * 4 * t)) ** 0.6;
+    const wave = Math.sin(2 * Math.PI * 150 * t) + 0.5 * Math.sin(2 * Math.PI * 300 * t) + 0.3 * Math.sin(2 * Math.PI * 1100 * t);
+    out[i] = Math.round(wave / 1.8 * syllable * 14000);
+  }
+  return wav(join(folder, 'line.wav'), rate, out);
+};
+// A stand-in PC screen for the call's screen card: a settings window checking for updates.
+const UPDATES = `(() => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640; canvas.height = 360;
+  const g = canvas.getContext('2d');
+  const sky = g.createLinearGradient(0, 0, 640, 360);
+  sky.addColorStop(0, '#16233f'); sky.addColorStop(1, '#3b1631');
+  g.fillStyle = sky; g.fillRect(0, 0, 640, 360);
+  g.fillStyle = '#0d0d14'; g.fillRect(0, 336, 640, 24);
+  g.fillStyle = '#202027'; g.fillRect(60, 36, 520, 280);
+  g.fillStyle = '#2b2b34'; g.fillRect(60, 36, 520, 26);
+  g.fillStyle = '#e6e6ea'; g.font = '600 20px sans-serif'; g.fillText('Updates', 92, 102);
+  g.fillStyle = '#9a9aa6'; g.font = '14px sans-serif'; g.fillText('Checking for updates...', 92, 132);
+  g.fillStyle = '#3a3a46'; g.fillRect(92, 150, 440, 6);
+  g.fillStyle = '#5ef0f6'; g.fillRect(92, 150, 260, 6);
+  for (let i = 0; i < 3; i++) { g.fillStyle = '#2e2e38'; g.fillRect(92, 180 + i * 42, 440, 32); g.fillStyle = '#c8c8d0'; g.fillRect(104, 192 + i * 42, 140 - i * 24, 8); }
+  return canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+})()`;
 const herVoice = () => {
   const parts = ['hello-morning.wav', 'hello-late.wav', 'hello-miss.wav'].map(name => readWav(join(ROOT, 'assets', 'voice', name)));
   const gap = new Int16Array(parts[0].rate * 0.35);
@@ -250,6 +282,8 @@ test('FACETIME video call: her talking face fills the call, your camera sits in 
       await page.until(`document.querySelector('.call-room').classList.contains('video')`, 'the video layout');
       await page.until(`window.CapriFaceTime.stats().ready === 'true'`, 'her face to load', 20000);
       await page.until(`window.CapriFaceTime.camera === 'live'`, 'your camera', 10000);
+      assert.equal(await page.run(`window.CapriFaceTime.look`), '3d', 'her 3D face from a PC without call-holo');
+      assert.deepEqual(r.faces, [], 'no call.face to a PC without call-holo');
       assert.equal(await page.run(`document.querySelector('.call-key.video').getAttribute('aria-pressed')`), 'true');
       assert.equal(await page.run(`document.querySelector('.ft-badge').dataset.on`), 'true', 'she can see you');
       const before = (await r.face()).frames;
@@ -258,11 +292,13 @@ test('FACETIME video call: her talking face fills the call, your camera sits in 
     });
 
     await t.test('a line he says carries one small snapshot of him, after its last part', async () => {
-      const line = await r.nextLine(1);
-      const end = Date.now() + 4000;
-      while (!r.looks.find(look => look.id === line.id) && Date.now() < end) await wait(50);
-      const look = r.looks.find(one => one.id === line.id);
-      assert.ok(look, 'the line has a look');
+      // A line can end before the camera is up, so the first look can come with a later line.
+      const end = Date.now() + 20000;
+      while (!r.looks.length && Date.now() < end) await wait(50);
+      const look = r.looks[0];
+      assert.ok(look, 'a line has a look');
+      const line = r.lines.find(one => one.id === look.id);
+      assert.ok(line, 'the look is for a line he said');
       assert.equal(look.picture.mime, 'image/jpeg');
       const jpeg = R.fromB64u(look.picture.data);
       assert.equal(jpeg[0], 0xff);
@@ -352,6 +388,306 @@ test('FACETIME with a PC that cannot see: video still works, she says she cannot
     await wait(1000);
     assert.equal(r.looks.length, 0, 'no look to a PC without call-look');
     assert.equal(r.asked.includes('call.look'), false);
+  } finally {
+    if (r) await r.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// Holds her face on the first frame a check picks, so a screenshot shows exactly that frame.
+const HOLD = `(() => {
+  if (window.__hold) return true;
+  const raf = window.requestAnimationFrame.bind(window);
+  const hold = window.__hold = { on: false, when: null };
+  window.requestAnimationFrame = callback => raf(time => {
+    if (hold.on) { window.requestAnimationFrame(callback); return; }
+    callback(time);
+    const holo = hold.when && window.CapriFaceTime && window.CapriFaceTime.stats().holo;
+    if (holo && hold.when(holo)) { hold.on = true; hold.when = null; }
+  });
+  return true;
+})()`;
+const still = async (r, check, name, ms = 10000) => {
+  await r.page.run(`(window.__hold.when = s => (${check}), true)`);
+  try { await r.page.until(`window.__hold.on`, name, ms); } catch (error) {
+    await r.page.run(`(window.__hold.when = null, true)`);
+    throw new Error(error.message + ': her face ' + JSON.stringify((await r.face()).holo) + ', the call ' + JSON.stringify(await r.call()));
+  }
+  const held = (await r.face()).holo;
+  await r.shot(name);
+  await r.page.run(`(window.__hold.on = false, true)`);
+  return held;
+};
+
+test('FACETIME Holocall: a PC that sends poses gets her Holocall face, its opening and sound, her mouth on her voice, her thinking face and each pose', { skip: !chromePath(), timeout: 300000 }, async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'capri-holocall-'));
+  let r = null;
+  const holo = async () => (await r.face()).holo || {};
+  const until = async (check, what, ms = 6000) => {
+    const end = Date.now() + ms;
+    while (!(await check())) {
+      if (Date.now() > end) throw new Error('timed out waiting for ' + what);
+      await wait(50);
+    }
+  };
+  try {
+    r = await rig({ features: ['chat', 'call', 'hush', 'pictures', 'call-look', 'call-holo'], mic: buzzLines(folder) });
+    const { page, pc } = r;
+    await page.run(HOLD);
+    await r.size(390, 844);
+    await r.tap('#f-call');
+    await page.until(`window.CapriCall.state === 'on'`, 'the call', 10000);
+    assert.deepEqual(r.faces, [], 'no call.face before Video');
+
+    await t.test('Video shows her Holocall face, tells the PC, and plays the opening once with its sound', async () => {
+      await r.tap('.call-key.video');
+      await page.until(`window.CapriFaceTime.look === 'holo'`, 'her Holocall face');
+      await page.until(`window.CapriFaceTime.stats().ready === 'true'`, 'her Holocall art', 20000);
+      await page.until(`(window.CapriFaceTime.stats().holo || {}).intros === 1`, 'the opening', 10000);
+      await until(() => r.faces.includes(true), 'call.face on');
+      // The intro flashes white, then stays dark until about 3 seconds in.
+      await wait(3800);
+      const intro = await still(r, 's.intro', 'holocall-0-intro');
+      assert.equal(intro.intro, true);
+      await page.until(`(window.CapriFaceTime.stats().holo || {}).intro === false`, 'the opening to end', 12000);
+      assert.equal((await r.face()).openings, 1, 'the opening sound played once');
+      assert.equal((await holo()).intros, 1, 'the opening played once');
+    });
+
+    await t.test('she rests on her idle face and shows her thinking face while she works out an answer', async () => {
+      const idle = await still(r, "s.face === 'idle' && !s.intro && !s.pose", 'holocall-1-idle');
+      assert.equal(idle.face, 'idle');
+      await r.nextLine(1);
+      const thinking = await still(r, "s.face === 'thinking'", 'holocall-2-thinking', 12000);
+      assert.equal(thinking.face, 'thinking');
+    });
+
+    await t.test('a pose waits for her voice, then shows with her mouth moving, her hand beside her face on a tall screen', async () => {
+      const line = r.lines[r.lines.length - 1];
+      await pc.send(r.device.id, { type: 'call.heard', id: line.id, text: 'Hey Capri, how do I look?' });
+      await pc.send(r.device.id, { type: 'chat.reply', id: 'reply-1', re: line.id, text: 'Honestly? Fresh. Love the hoodie.', done: true });
+      const glitches = (await holo()).glitches;
+      await pc.send(r.device.id, { type: 'call.pose', name: 'hand', ms: 2600 });
+      await wait(500);
+      assert.equal((await holo()).pose, '', 'the pose waits for her voice');
+      const voice = herVoice();
+      // Her voice's parts go one by one through the relay, so the pose is watched for while they're still going.
+      const voicing = pc.voice(r.device.id, voice.samples, voice.rate);
+      const hand = await still(r, "s.pose === 'hand' && s.face === 'speaking'", 'holocall-3-hand', 8000);
+      assert.ok(hand.hand > 0, 'her hand is drawn');
+      assert.equal(hand.near, true, 'her hand comes in beside her face on a tall screen');
+      assert.ok(hand.glitches > glitches, 'a pose glitches in');
+      const speaking = await still(r, "s.face === 'speaking' && !s.pose", 'holocall-4-speaking', 12000);
+      assert.ok(speaking.speaking > 0, 'her mouth opened with her voice');
+      await voicing;
+      await page.until(`window.CapriCall.stats().playing === 0`, 'her voice to end', 15000);
+    });
+
+    await t.test('each pose shows for its hold, even with no voice', async () => {
+      for (const name of ['bored', 'angry', 'sad']) {
+        await page.until(`!(window.CapriFaceTime.stats().holo || {}).pose`, 'the last pose to end', 8000);
+        await pc.send(r.device.id, { type: 'call.pose', name, ms: 2600 });
+        const shown = await still(r, `s.pose === '${name}' && s.face === '${name}'`, 'holocall-5-' + name, 6000);
+        assert.equal(shown.face, name);
+      }
+      await page.until(`!(window.CapriFaceTime.stats().holo || {}).pose`, 'the last pose to end', 8000);
+      await pc.send(r.device.id, { type: 'call.pose', name: 'bored', ms: 2000 });
+      await page.until(`(window.CapriFaceTime.stats().holo || {}).pose === 'bored'`, 'bored', 4000);
+      const from = Date.now();
+      await page.until(`!(window.CapriFaceTime.stats().holo || {}).pose`, 'bored to end', 6000);
+      const held = Date.now() - from;
+      assert.ok(held > 1500 && held < 3000, 'a pose holds for its ms: ' + held);
+    });
+
+    await t.test('a hush drops a pose still waiting for her voice', async () => {
+      await pc.send(r.device.id, { type: 'call.pose', name: 'sad', ms: 2600 });
+      await pc.send(r.device.id, { type: 'call.hush' });
+      await wait(2500);
+      assert.equal((await holo()).pose, '', 'no pose after a hush');
+    });
+
+    await t.test('a wide screen shows all of her, with her hand where Holocall has it', async () => {
+      await r.size(844, 390);
+      await pc.send(r.device.id, { type: 'call.pose', name: 'hand', ms: 2600 });
+      const wide = await still(r, "s.pose === 'hand'", 'holocall-6-hand-wide', 6000);
+      assert.equal(wide.near, false, 'her hand in its own place');
+      await r.size(390, 844);
+      await page.until(`!(window.CapriFaceTime.stats().holo || {}).pose`, 'the pose to end', 8000);
+    });
+
+    await t.test('the call screen fits at phone sizes with her Holocall face', async () => {
+      for (const [w, h] of [[390, 844], [360, 640], [430, 932]]) {
+        await r.size(w, h);
+        assert.deepEqual(await page.run(SPILLS), [], w + 'x' + h);
+      }
+      await r.size(390, 844);
+    });
+
+    await t.test('Video off tells the PC, and the opening plays once a call', async () => {
+      await r.tap('.call-key.video');
+      await page.until(`!window.CapriFaceTime.open`, 'her face to close');
+      await until(() => r.faces[r.faces.length - 1] === false, 'call.face off');
+      await r.tap('.call-key.video');
+      await page.until(`window.CapriFaceTime.stats().ready === 'true'`, 'her Holocall art again', 10000);
+      await until(() => r.faces[r.faces.length - 1] === true, 'call.face on again');
+      await wait(1500);
+      assert.equal((await holo()).intros, 0, 'no second opening on the same call');
+      assert.equal((await r.face()).openings, 1, 'no second opening sound');
+    });
+
+    await r.tap('.call-key.end');
+    await page.until(`window.CapriCall.state !== 'on'`, 'the call to end');
+    await until(() => r.faces[r.faces.length - 1] === false, 'call.face off as the call ends');
+    assert.deepEqual(r.problems, []);
+  } finally {
+    if (r) await r.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('FACETIME Holocall with reduced motion: no opening, no opening sound and no glitches', { skip: !chromePath(), timeout: 120000 }, async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'capri-holocall-calm-'));
+  let r = null;
+  try {
+    r = await rig({ features: ['chat', 'call', 'hush', 'call-holo'], mic: buzzLines(folder) });
+    const { page, pc } = r;
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await r.tap('#f-call');
+    await page.until(`window.CapriCall.state === 'on'`, 'the call', 10000);
+    await r.tap('.call-key.video');
+    await page.until(`window.CapriFaceTime.look === 'holo'`, 'her Holocall face');
+    await page.until(`window.CapriFaceTime.stats().ready === 'true'`, 'her Holocall art', 20000);
+    await wait(2000);
+    await pc.send(r.device.id, { type: 'call.pose', name: 'angry', ms: 1200 });
+    await page.until(`(window.CapriFaceTime.stats().holo || {}).pose === 'angry'`, 'the pose', 4000);
+    const calm = (await r.face()).holo;
+    assert.equal(calm.intros, 0, 'no opening');
+    assert.equal(calm.glitches, 0, 'no glitches');
+    assert.equal((await r.face()).openings, 0, 'no opening sound');
+    await r.tap('.call-key.end');
+    await page.until(`window.CapriCall.state !== 'on'`, 'the call to end');
+  } finally {
+    if (r) await r.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('FACETIME Holocall job: a line that starts a PC job keeps her working on the call with its steps and screen, then she tells him; Stop ends it and other jobs leave the call alone', { skip: !chromePath(), timeout: 240000 }, async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'capri-holocall-job-'));
+  let r = null;
+  const holo = async () => (await r.face()).holo || {};
+  const until = async (check, what, ms = 6000) => {
+    const end = Date.now() + ms;
+    while (!(await check())) {
+      if (Date.now() > end) throw new Error('timed out waiting for ' + what + ': the call ' + JSON.stringify(await r.call()));
+      await wait(50);
+    }
+  };
+  try {
+    r = await rig({ features: ['chat', 'call', 'hush', 'call-holo', 'jobs', 'watch'], mic: oneLine(folder) });
+    const { page, pc } = r;
+    const stops = [];
+    r.onMessage = async message => {
+      if (message.type === 'watch.start') {
+        const jpeg = new Uint8Array(Buffer.from(await page.run(UPDATES), 'base64'));
+        await pc.send(r.device.id, { type: 'watch.state', on: true });
+        await pc.send(r.device.id, { type: 'watch.monitors', list: [{ id: '1', name: 'Monitor 1', w: 1920, h: 1080, primary: true }], monitor: '1', auto: true, missing: false });
+        await pc.send(r.device.id, { type: 'watch.frame', n: 1, part: 0, parts: 1, w: 640, h: 360, monitor: '1', bytes: jpeg.length, cx: 5200, cy: 4800, data: R.b64u(jpeg) });
+      } else if (message.type === 'job.stop') {
+        stops.push(message.id);
+        await pc.jobsMessage(r.device.id, message);
+      }
+    };
+    const status = async () => (await r.call()).status;
+    const text = selector => page.run(`document.querySelector(${JSON.stringify(selector)}).textContent`);
+    await page.run(HOLD);
+    await r.size(390, 844);
+    await r.tap('#f-call');
+    await page.until(`window.CapriCall.state === 'on'`, 'the call', 10000);
+    await r.tap('.call-key.video');
+    await page.until(`window.CapriFaceTime.stats().ready === 'true'`, 'her Holocall art', 20000);
+    const line = await r.nextLine(1);
+    await page.until(`(window.CapriFaceTime.stats().holo || {}).intros === 1 && !(window.CapriFaceTime.stats().holo || {}).intro`, 'the opening to end', 15000);
+    await pc.send(r.device.id, { type: 'call.heard', id: line.id, text: 'Can you check if anything on my PC needs an update?' });
+    await pc.send(r.device.id, { type: 'chat.tool', id: 'tool-1', name: 'use_computer', summary: 'Using the computer', state: 'running', re: line.id });
+    const job = await pc.jobState({ id: 'job-1', task: 'Using your computer', re: line.id, state: 'running', steps: 0 });
+
+    await t.test('she works on the job, with her latest step, a Stop key and her PC screen on the call', async () => {
+      await until(async () => (await status()) === 'working', 'Working');
+      assert.equal(await text('.call-word'), 'Working');
+      assert.equal(await text('.call-pill'), 'Stop');
+      await pc.jobStep(job.id, { n: 1, tool: 'open_app', label: 'Opened Settings', done: true });
+      await until(async () => (await text('.call-note')) === 'Opened Settings', 'her first step');
+      await page.until(`window.CapriScreen && window.CapriScreen.mode === 'mini'`, 'her PC screen on the call', 8000);
+      const blips = (await holo()).blips, glitches = (await holo()).glitches;
+      await pc.jobStep(job.id, { n: 2, tool: 'click', label: 'Clicked Check for updates', done: false });
+      await until(async () => (await holo()).blips > blips && (await holo()).glitches > glitches, 'a new step to flicker her face');
+      const working = await still(r, "s.face === 'thinking' && s.working > 0", 'holocall-job-1-working', 8000);
+      assert.equal(working.face, 'thinking');
+      assert.equal(await text('.call-note'), 'Clicked Check for updates');
+      const shown = await text('.cap-words');
+      assert.ok(shown.length > 10 && 'Can you check if anything on my PC needs an update?'.endsWith(shown), 'his line shows while she works: ' + shown);
+      const face = await page.run(`(() => { const card = document.querySelector('.mini').getBoundingClientRect(), mid = document.querySelector('.call-mid').getBoundingClientRect(), caps = document.querySelector('.call-caps').getBoundingClientRect(); return { top: card.top, bottom: card.bottom, mid: mid.bottom, caps: caps.top, h: innerHeight }; })()`);
+      assert.ok(face.top > face.h * 0.5 && face.bottom <= face.caps + 1, 'her PC screen sits below her face, above the caption: ' + JSON.stringify(face));
+    });
+
+    await t.test('her voice mid-job, like her on-it line, goes back to Working after, not to an idle face', async () => {
+      const voice = readWav(join(ROOT, 'assets', 'voice', 'hello-morning.wav'));
+      const voicing = pc.voice(r.device.id, voice.samples, voice.rate);
+      await until(async () => (await status()) === 'talking', 'her voice', 8000);
+      await voicing;
+      await page.until(`window.CapriCall.stats().playing === 0`, 'her voice to end', 15000);
+      await until(async () => (await status()) === 'working', 'Working again');
+      const call = await r.call();
+      assert.equal(call.waiting, false, 'her voice still ends the wait for her answer');
+      assert.equal(call.working, true);
+    });
+
+    await t.test('the call screen fits at phone sizes while she works', async () => {
+      for (const [w, h] of [[390, 844], [360, 640], [430, 932]]) {
+        await r.size(w, h);
+        assert.deepEqual(await page.run(SPILLS), [], w + 'x' + h);
+      }
+      await r.size(390, 844);
+    });
+
+    await t.test('when the job is done she thinks, then tells him what she found', async () => {
+      await pc.jobStep(job.id, { n: 2, tool: 'click', label: 'Clicked Check for updates', done: true });
+      await pc.jobState({ id: job.id, state: 'done', ended: Date.now() });
+      await until(async () => (await status()) === 'thinking', 'her thinking after the job');
+      await pc.send(r.device.id, { type: 'chat.tool', id: 'tool-1', name: 'use_computer', summary: 'Using the computer', state: 'done', re: line.id });
+      await pc.send(r.device.id, { type: 'chat.reply', id: 'reply-1', re: line.id, text: 'Two things want updating: Discord and your graphics driver. Want me to start them?', done: true });
+      const voice = herVoice();
+      const voicing = pc.voice(r.device.id, voice.samples, voice.rate);
+      const telling = await still(r, "s.face === 'speaking'", 'holocall-job-2-telling', 12000);
+      assert.equal(telling.face, 'speaking');
+      assert.match(await text('.cap-words'), /start them\?$/);
+      await voicing;
+      await page.until(`window.CapriCall.stats().playing === 0`, 'her voice to end', 15000);
+      await until(async () => (await status()) === 'listening', 'his turn');
+    });
+
+    await t.test('Stop on the call stops her job like Esc, and the PC says so', async () => {
+      const second = await pc.jobState({ id: 'job-2', task: 'Using your computer', re: line.id, state: 'running', steps: 0, started: Date.now() });
+      await until(async () => (await status()) === 'working', 'Working on the second job');
+      await r.tap('.call-pill');
+      await until(async () => stops.length === 1, 'job.stop');
+      assert.deepEqual(stops, [second.id]);
+      await until(async () => (await r.call()).job === 'stopped', 'the stopped job');
+      assert.notEqual(await status(), 'working');
+    });
+
+    await t.test('a job his call did not ask for leaves the call alone', async () => {
+      await page.until(`window.CapriCall.stats().status !== 'thinking'`, 'her thinking to end', 25000);
+      await pc.jobState({ id: 'job-3', task: 'Open Steam', re: 'some-other-message', state: 'running', steps: 0, started: Date.now() });
+      await wait(800);
+      assert.notEqual(await status(), 'working');
+      assert.equal((await r.call()).job, 'stopped', 'the call still follows its own job');
+    });
+
+    await r.tap('.call-key.end');
+    await page.until(`window.CapriCall.state !== 'on'`, 'the call to end');
+    assert.deepEqual(r.problems, []);
   } finally {
     if (r) await r.close();
     rmSync(folder, { recursive: true, force: true });

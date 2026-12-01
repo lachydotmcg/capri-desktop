@@ -131,7 +131,7 @@ namespace CapriDesktop
                 Hands.Kit bare = Hands.KitFor();
                 string emptySaid = Hands.Do("send_gif", new ToolArguments());
                 if (Hands.Gifted || bare.Tools.Contains("\"name\":\"send_gif\"") || bare.ClaudeTools.Contains("\"name\":\"send_gif\"") || bare.Listing.Contains("send_gif{") || bare.Brief.Contains("- send_gif:")
-                    || Hands.Note.Contains("send_gif") || Hands.Prompt.Contains("send_gif") || emptySaid != GifShelf.Empty || gifCard.Showing)
+                    || Hands.Note.Contains("send_gif") || Hands.Prompt.Contains("send_gif") || emptySaid != GifShelf.Empty || box.HasGif)
                     throw new Exception("With no GIFs saved, send_gif still reached her brains: " + emptySaid);
                 File.WriteAllBytes(Path.Combine(shelf, "party.gif"), party);
                 File.WriteAllBytes(Path.Combine(shelf, "wave.gif"), wave);
@@ -152,11 +152,11 @@ namespace CapriDesktop
                 remoteJobPhone = new RemoteAsker();
                 try { jobSaid = Hands.Do("send_gif", new ToolArguments()); }
                 finally { remoteJobPhone = null; }
-                if (phoneKit.Tools.Contains("\"name\":\"send_gif\"") || phoneNote.Contains("\"party\"") || phoneSaid != GifShelf.OnPhone || inTurn != "" || offTurn.IndexOf("\"party\"", StringComparison.Ordinal) < 0 || Hands.Phoned || jobSaid != GifShelf.OnPhone || gifCard.Showing)
+                if (phoneKit.Tools.Contains("\"name\":\"send_gif\"") || phoneNote.Contains("\"party\"") || phoneSaid != GifShelf.OnPhone || inTurn != "" || offTurn.IndexOf("\"party\"", StringComparison.Ordinal) < 0 || Hands.Phoned || jobSaid != GifShelf.OnPhone || box.HasGif)
                     throw new Exception("A turn from Capri Remote could see or send her GIFs: " + phoneSaid + " / " + jobSaid);
                 checks.Add("PASS send_gif is a tool in every brain's list, her hands' pick and voice chat's agent (version " + Agent.Version + ") with her GIFs' names in front of them, says she can send one on her own now and then, and stays out of their tools with no GIFs saved and out of Capri Remote's turns");
 
-                if (docked) { checks.Add("LIMIT GIF card: she's in Gaming Mode's HUD here, so the card checks were skipped"); return; }
+                if (docked) { checks.Add("LIMIT GIF bubble: she's in Gaming Mode's HUD here, so the bubble checks were skipped"); return; }
                 if (hidden)
                 {
                     manualHidden = false;
@@ -164,94 +164,216 @@ namespace CapriDesktop
                     ApplyHidden(false);
                     shownHere = true;
                 }
+                CloseTalk();
                 GifShelf.Rested();
                 fake += 100;
                 string byName = Hands.Do("send_gif", new ToolArguments { Name = "Party.gif" });
-                double start = gifCard.Started;
-                if (byName != "Sent \"party\". It's playing in a card beside me." || !gifCard.Showing || !gifCard.Visible || gifCard.Called != "party" || gifCard.Image == null)
-                    throw new Exception("send_gif by name didn't show that GIF: " + byName);
+                bool oldCard = typeof(Companion).Assembly.GetType("CapriDesktop.GifCard") != null;
+                foreach (Form open in Application.OpenForms) if (open.Text == "Capri's GIF") oldCard = true;
+                if (byName != "Sent \"party\". It plays in my speech bubble, right under what I say." || !box.HasGif || box.GifName != "party" || box.GifStarted >= 0 || oldCard)
+                    throw new Exception("send_gif by name didn't put that GIF in her bubble: " + byName + (oldCard ? ", and the old GIF card is still there" : ""));
                 fake += 10;
                 string tooSoon = Hands.Do("send_gif", new ToolArguments { Name = "wave" });
                 string unknown = Hands.Do("send_gif", new ToolArguments { Name = "dancing banana" });
-                if (tooSoon != GifShelf.Again || gifCard.Called != "party") throw new Exception("A second GIF inside " + GifShelf.Rest + " seconds wasn't held back: " + tooSoon);
+                if (tooSoon != GifShelf.Again || box.GifName != "party") throw new Exception("A second GIF inside " + GifShelf.Rest + " seconds wasn't held back: " + tooSoon);
                 if (unknown != GifShelf.Again) throw new Exception("An unknown GIF skipped the wait: " + unknown);
                 fake += GifShelf.Rest + 1;
                 unknown = Hands.Do("send_gif", new ToolArguments { Name = "dancing banana" });
-                if (unknown != "There's no GIF called \"dancing banana\". Your GIFs: \"party\", \"wave\"." || gifCard.Called != "party") throw new Exception("An unknown GIF's name didn't get her real names back: " + unknown);
-                checks.Add("PASS send_gif by name shows that GIF, an unknown name gets her real names back and another GIF inside " + GifShelf.Rest + " seconds is held with a line saying she just sent one");
+                if (unknown != "There's no GIF called \"dancing banana\". Your GIFs: \"party\", \"wave\"." || box.GifName != "party") throw new Exception("An unknown GIF's name didn't get her real names back: " + unknown);
+                checks.Add("PASS send_gif by name puts that GIF in her speech bubble with no card of its own, an unknown name gets her real names back and another GIF inside " + GifShelf.Rest + " seconds is held with a line saying she just sent one");
 
-                float s = TalkScale();
-                Bitmap card = gifCard.Image;
-                card.Save(Path.Combine(output, "gif-card.png"), ImageFormat.Png);
-                RectangleF panel = gifCard.Panel;
-                Rectangle gifBox = gifCard.GifBox;
-                Point middle = new Point(gifBox.Left + gifBox.Width / 2, gifBox.Top + gifBox.Height / 2);
-                Color corner = card.GetPixel(0, 0), cut = card.GetPixel((int)panel.Left + 1, (int)panel.Top + 1), edge = card.GetPixel((int)(panel.Left + panel.Width / 2), (int)Math.Round(panel.Top)), fill = card.GetPixel((int)(panel.Left + 6 * s), (int)(panel.Top + panel.Height / 2)), first = card.GetPixel(middle.X, middle.Y);
-                int red = 0, neon = 0, stray = 0;
-                float titleTop = panel.Top + 10 * s - 2, titleBottom = panel.Top + 29 * s + 2;
-                for (int y = 0; y < card.Height; y++)
-                    for (int x = 0; x < card.Width; x++)
-                    {
-                        Color c = card.GetPixel(x, y);
-                        if (c.A < 200) continue;
-                        bool title = y >= titleTop && y <= titleBottom;
-                        if (c.R > 150 && c.G < 90 && c.B < 110) { if (title) red++; else stray++; }
-                        if (title && c.B > 150 && c.R < 120 && c.G + 40 < c.B) neon++;
-                    }
-                Size decoded = new Size((int)Math.Round(40 * s), (int)Math.Round(30 * s));
-                if (corner.A > 12 || cut.A > 12 || edge.A < 150 || edge.G < 150 || edge.B < 150 || edge.R > 140 || fill.A < 200 || fill.R > 40 || fill.G > 40 || fill.B > 50 || red < 8 || neon < 8 || stray > 0
-                    || !Green(first) || gifCard.Frames.Count != 2 || gifCard.Frames.Shown != decoded || gifBox.Size != decoded)
-                    throw new Exception("The GIF card didn't draw in her style: corner " + corner + ", cut " + cut + ", edge " + edge + ", fill " + fill + ", red " + red + ", neon " + neon + ", red elsewhere " + stray + ", frame " + first + ", " + gifCard.Frames.Shown);
-                GifFrames playing = gifCard.Frames;
-                UpdateGif(start + 0.15);
-                int secondFrame = gifCard.FrameShown;
-                Color second = gifCard.Image.GetPixel(middle.X, middle.Y);
-                UpdateGif(start + 0.25);
-                int thirdFrame = gifCard.FrameShown;
-                Color third = gifCard.Image.GetPixel(middle.X, middle.Y);
-                if (secondFrame != 1 || !Magenta(second) || thirdFrame != 0 || !Green(third) || !ReferenceEquals(playing, gifCard.Frames))
-                    throw new Exception("The GIF card didn't move through its frames over time: " + secondFrame + " " + second + " / " + thirdFrame + " " + third);
-                IntPtr style = new IntPtr(Native.GetWindowLong(gifCard.Handle, -20));
-                if ((style.ToInt64() & 0x08000000) == 0 || (style.ToInt64() & 0x80000) == 0 || Form.ActiveForm == gifCard) throw new Exception("The GIF card could take focus.");
-                checks.Add("PASS the GIF card: a cut-corner plate with her cyan glow and edge on her panel fill, a red bold CAPRI: with the GIF's name in her neon, no side bars, the GIF decoded once at her scale and moving through its frames by their delays, and it never takes focus (a picture is gif-card.png)");
+                // The real thing: her reply types out, then the GIF plays under it in the same bubble, and screen readers hear both.
+                List<string> heardLines = new List<string>();
+                Action<string, string> heardWas = Reader.Heard;
+                Func<long> readerClockWas = Reader.Clock;
+                long readerNow = 5000000;
+                double paceWas = pace;
+                int bubbleTimeWas = preferences.BubbleTime;
+                string heardWasLine = heard, promptWas = box.Prompt;
+                Reader.Clock = delegate { return readerNow; };
+                Reader.Heard = delegate(string where, string line) { lock (heardLines) heardLines.Add(where + ": " + line); };
+                Reader.Forget();
+                try
+                {
+                    float s = TalkScale();
+                    double now = clock.Elapsed.TotalSeconds;
+                    box.Prompt = "> you: ";
+                    heard = "Kay, what do you think of Thomas?";
+                    reply = "Thomas is an absolute legend, choom.";
+                    replyStart = now;
+                    pace = 20;
+                    replyDone = -1;
+                    talkState = TalkState.Talking;
+                    box.Leaving = -1;
+                    UpdateTalk(now + 0.5);
+                    int typingHeight = box.Image == null ? 0 : box.Image.Height;
+                    bool waited = box.GifBox.IsEmpty && box.GifStarted < 0 && box.HasGif;
+                    double typed = now + 3;
+                    UpdateTalk(typed);
+                    Bitmap shot = box.Image;
+                    if (shot == null || !box.Visible) throw new Exception("Her bubble didn't show with the GIF.");
+                    shot.Save(Path.Combine(output, "gif-bubble.png"), ImageFormat.Png);
+                    int shotHeight = shot.Height;
+                    Rectangle gifAt = box.GifBox, panelAt = new Rectangle(box.PanelOnScreen.X - box.Left, box.PanelOnScreen.Y - box.Top, box.PanelOnScreen.Width, box.PanelOnScreen.Height);
+                    Point middle = new Point(gifAt.Left + gifAt.Width / 2, gifAt.Top + gifAt.Height / 2);
+                    float textBottom = panelAt.Top + 12 * s + 19 * s * (1 + box.VisibleLines);
+                    Color first = gifAt.IsEmpty ? Color.Empty : shot.GetPixel(middle.X, middle.Y), beside = gifAt.IsEmpty ? Color.Empty : shot.GetPixel(gifAt.Left - (int)(6 * s), middle.Y), under = gifAt.IsEmpty ? Color.Empty : shot.GetPixel(middle.X, gifAt.Bottom + (int)(3 * s));
+                    bool inside = panelAt.Contains(gifAt) && gifAt.Top >= textBottom - 2 && gifAt.Top <= textBottom + 8 * s && Math.Abs(gifAt.Left - (panelAt.Left + 24 * s)) <= 2;
+                    if (!waited || gifAt.IsEmpty || box.GifStarted != typed || shotHeight != typingHeight || !inside || !Green(first) || beside.A < 200 || beside.R > 60 || under.A < 200 || under.R > 60 || box.GifOnScreen.Size != gifAt.Size)
+                        throw new Exception("The GIF didn't draw inside her bubble under her words once they typed out: waited " + waited + ", at " + gifAt + " in " + panelAt + ", text ends " + textBottom + ", height " + shotHeight + " then " + typingHeight + ", frame " + first + ", beside " + beside + ", under " + under);
+                    GifFrames playing = box.Gif;
+                    UpdateTalk(typed + 0.15);
+                    int secondFrame = box.GifFrameShown;
+                    Color second = box.Image.GetPixel(middle.X, middle.Y);
+                    UpdateTalk(typed + 0.25);
+                    int thirdFrame = box.GifFrameShown;
+                    Color third = box.Image.GetPixel(middle.X, middle.Y);
+                    if (secondFrame != 1 || !Magenta(second) || thirdFrame != 0 || !Green(third) || !ReferenceEquals(playing, box.Gif))
+                        throw new Exception("The GIF in her bubble didn't move through its frames over time: " + secondFrame + " " + second + " / " + thirdFrame + " " + third);
+                    string read;
+                    lock (heardLines) read = string.Join(" | ", heardLines.ToArray());
+                    if (read != "Capri says: Thomas is an absolute legend, choom. Sent a GIF: party.") throw new Exception("Her line with a GIF went to screen readers wrong: " + read);
+                    Point click = new Point(box.GifOnScreen.Left + box.GifOnScreen.Width / 2 - box.Left, box.GifOnScreen.Top + box.GifOnScreen.Height / 2 - box.Top);
+                    IntPtr point = new IntPtr((click.Y << 16) | (click.X & 0xFFFF));
+                    Native.SendMessage(box.Handle, 0x0201, new IntPtr(1), point);
+                    Native.SendMessage(box.Handle, 0x0202, IntPtr.Zero, point);
+                    bool leaving = box.Leaving >= 0;
+                    UpdateTalk(Math.Max(box.Leaving, typed) + 0.3);
+                    bool framesGone = false;
+                    try { if (playing.Frame(0).Width < 0) framesGone = false; }
+                    catch (ArgumentException) { framesGone = true; }
+                    if (!leaving || box.HasGif || box.Visible || !framesGone) throw new Exception("A click on the GIF didn't close her bubble and let go of its frames: leaving " + leaving + ", GIF " + box.HasGif + ", up " + box.Visible);
+                    checks.Add("PASS a GIF she sends goes inside her speech bubble: the bubble keeps room for it from her first letter, the GIF plays right under her words once they've typed out, moving through its frames by their delays, screen readers hear her line with the GIF's name, and a click closes the bubble and lets go of its frames (a picture is gif-bubble.png)");
 
-                double stay = gifCard.Until - start;
-                UpdateGif(start + 3.9);
-                bool stillUp = gifCard.Showing && gifCard.Visible;
-                UpdateGif(start + 4.01);
-                bool framesGone = false;
-                try { if (playing.Frame(0).Width < 0) framesGone = false; }
-                catch (ArgumentException) { framesGone = true; }
-                if (Math.Abs(stay - GifCard.Least) > 0.001 || !stillUp || gifCard.Showing || gifCard.Visible || gifCard.Image != null || gifCard.Frames != null || !framesGone)
-                    throw new Exception("The GIF card didn't close on time and let go of its frames: stayed " + stay + " s, up at 3.9 s " + stillUp + ", up after " + gifCard.Visible);
-                GifFrames slow = GifFrames.Read(SmokeGif(4, 4, new[] { 1, 2, 3 }, new[] { 500, 500, 500 }), GifCard.Room, 1), steady = GifFrames.Read(SmokeGif(4, 4, new[] { 1, 2 }, new[] { 150, 150 }), GifCard.Room, 1), still = GifFrames.Read(wave, GifCard.Room, 1);
-                if (slow == null || steady == null || still == null) throw new Exception("A test GIF didn't decode.");
-                int stillLoop = still.Loop;
-                gifCard.Play(slow, "slow", 50);
-                double slowStay = gifCard.Until - 50;
-                gifCard.Play(steady, "steady", 50);
-                double steadyStay = gifCard.Until - 50;
-                gifCard.Play(still, "still", 50);
-                double stillStay = gifCard.Until - 50;
-                gifCard.Stop();
-                if (slowStay != GifCard.Longest || steadyStay != 6 || stillStay != GifCard.Least || stillLoop != 100)
-                    throw new Exception("The GIF card's time up wasn't about two loops between " + GifCard.Least + " and " + GifCard.Longest + " s: " + slowStay + " / " + steadyStay + " / " + stillStay + ", a 0 delay counted " + stillLoop + " ms");
-                GifShelf.Rested();
-                fake += 100;
-                string clicked = Hands.Do("send_gif", new ToolArguments { Name = "wave" });
-                bool clickUp = gifCard.Showing && gifCard.Visible;
-                Rectangle waveBox = gifCard.GifBox;
-                IntPtr point = new IntPtr(((waveBox.Top + waveBox.Height / 2) << 16) | ((waveBox.Left + waveBox.Width / 2) & 0xFFFF));
-                Native.SendMessage(gifCard.Handle, 0x0201, new IntPtr(1), point);
-                Native.SendMessage(gifCard.Handle, 0x0202, IntPtr.Zero, point);
-                if (clicked != "Sent \"wave\". It's playing in a card beside me." || !clickUp || gifCard.Showing || gifCard.Visible || gifCard.Image != null)
-                    throw new Exception("A click didn't close the GIF card: " + clicked + ", up " + clickUp + " then " + gifCard.Visible);
-                Rectangle screen = new Rectangle(0, 0, 1920, 1040), body = new Rectangle(800, 400, 120, 240), bubble = new Rectangle(600, 300, 600, 200);
-                Size cardSize = new Size(200, 180);
-                Point clear = GifCard.Place(cardSize, body, screen, new[] { Rectangle.Empty }, 1), around = GifCard.Place(cardSize, body, screen, new[] { bubble }, 1);
-                Point edgeSide = GifCard.Place(cardSize, new Rectangle(1790, 400, 120, 240), screen, new[] { Rectangle.Empty }, 1);
-                if (clear.X != body.Right + 8 || new Rectangle(around, cardSize).IntersectsWith(bubble) || new Rectangle(around, cardSize).IntersectsWith(body) || !screen.Contains(new Rectangle(around, cardSize)) || edgeSide.X + cardSize.Width > 1790)
-                    throw new Exception("The GIF card covered her bubble or left the screen: " + clear + " / " + around + " / " + edgeSide);
+                    // A bubble with a GIF stays until the GIF has played about twice, even when her words alone would have gone.
+                    preferences.BubbleTime = 0;
+                    GifFrames steady = GifFrames.Read(SmokeGif(64, 48, new[] { 1, 2 }, new[] { 150, 150 }), SpeechBox.GifRoom(s), s);
+                    now = clock.Elapsed.TotalSeconds;
+                    box.ShowGif(steady, "steady");
+                    gifTicket = asking;
+                    gifSentAt = now;
+                    heard = "nice";
+                    reply = "Ha, nice.";
+                    replyStart = now;
+                    pace = 30;
+                    replyDone = -1;
+                    talkState = TalkState.Talking;
+                    box.Leaving = -1;
+                    UpdateTalk(now + 1);
+                    double words = BubbleHold(reply.Length), stay = box.GifStay;
+                    UpdateTalk(now + 1 + stay - 0.1);
+                    bool held = box.Leaving < 0 && box.HasGif;
+                    UpdateTalk(now + 1 + stay + 0.05);
+                    UpdateTalk(now + 1 + stay + 0.4);
+                    if (stay != 6 || words >= stay - 0.5 || !held || box.HasGif || box.Visible) throw new Exception("Her bubble didn't stay up for its GIF: words " + words + " s, GIF " + stay + " s, held " + held + ", still up " + box.Visible);
+                    GifFrames slow = GifFrames.Read(SmokeGif(4, 4, new[] { 1, 2, 3 }, new[] { 500, 500, 500 }), SpeechBox.GifRoom(1), 1), still = GifFrames.Read(wave, SpeechBox.GifRoom(1), 1);
+                    if (slow == null || still == null) throw new Exception("A test GIF didn't decode.");
+                    int stillLoop = still.Loop;
+                    box.ShowGif(slow, "slow");
+                    double slowStay = box.GifStay;
+                    box.ShowGif(still, "still");
+                    double stillStay = box.GifStay;
+                    DropGif();
+                    if (slowStay != SpeechBox.GifLongest || stillStay != SpeechBox.GifLeast || stillLoop != 100)
+                        throw new Exception("A GIF's time in her bubble wasn't about two loops between " + SpeechBox.GifLeast + " and " + SpeechBox.GifLongest + " s: " + slowStay + " / " + stillStay + ", a 0 delay counted " + stillLoop + " ms");
+                    checks.Add("PASS her bubble stays up for its GIF's two loops, at least " + SpeechBox.GifLeast + " s and at most " + SpeechBox.GifLongest + " s, even when her words alone would have gone sooner");
+
+                    // A GIF that won't open leaves her words alone in a bubble with no gap.
+                    preferences.BubbleTime = bubbleTimeWas;
+                    CloseTalk();
+                    File.WriteAllBytes(Path.Combine(shelf, "broken.gif"), Encoding.ASCII.GetBytes("GIF89a these bytes aren't a picture"));
+                    GifShelf.Rested();
+                    string brokenSaid = Hands.Do("send_gif", new ToolArguments { Name = "broken" });
+                    File.Delete(Path.Combine(shelf, "broken.gif"));
+                    now = clock.Elapsed.TotalSeconds;
+                    heard = "Kay, what do you think of Thomas?";
+                    reply = "Thomas is an absolute legend, choom.";
+                    replyStart = now;
+                    pace = 20;
+                    replyDone = -1;
+                    talkState = TalkState.Talking;
+                    box.Leaving = -1;
+                    UpdateTalk(now + 2.8);
+                    UpdateTalk(now + 3.2);
+                    Bitmap failed = box.Image;
+                    if (failed == null) throw new Exception("Her bubble didn't show after a GIF failed.");
+                    failed.Save(Path.Combine(output, "gif-bubble-failed.png"), ImageFormat.Png);
+                    int failedHeight = failed.Height, gap = shotHeight - failedHeight;
+                    if (brokenSaid != "Couldn't play \"broken\": it didn't open as a GIF." || box.HasGif || !box.GifBox.IsEmpty || Math.Abs(gap - gifAt.Height - 8 * s) > 1.5f)
+                        throw new Exception("A GIF that wouldn't open left more than her words: " + brokenSaid + ", heights " + shotHeight + " with a GIF, " + failedHeight + " without");
+                    checks.Add("PASS a GIF that won't open leaves a text-only bubble with no gap where it would have been (a picture is gif-bubble-failed.png)");
+                }
+                finally
+                {
+                    CloseTalk();
+                    Reader.Heard = heardWas;
+                    Reader.Clock = readerClockWas;
+                    Reader.Forget();
+                    pace = paceWas;
+                    preferences.BubbleTime = bubbleTimeWas;
+                    heard = heardWasLine;
+                    box.Prompt = promptWas;
+                }
+
+                // Her bubble with a GIF still fits on the screen and over or under her like it always does: near each edge,
+                // on a portrait monitor, with a long reply and on a small screen, at 100%, 150% and 200%.
+                byte[] tommas = SmokeGif(240, 180, new[] { 1, 2 }, new[] { 10, 10 });
+                Action<IntPtr, Bitmap, Point> none = delegate { };
+                string longReply = "Thomas is an absolute legend, choom. He showed up to the raid with no armour, a frying pan and a playlist of sea shanties, carried the whole squad through the last boss, then logged off without saying a word. Preem behaviour. I'd trust him with my save file, and that's saying something because I don't trust anyone with my save file.";
+                Rectangle wide = new Rectangle(0, 0, 1920, 1040), portrait = new Rectangle(0, 0, 1080, 1880), small = new Rectangle(0, 0, 1366, 728);
+                object[][] places =
+                {
+                    new object[] { "middle", wide, new Point(900, 700), false, "gif-bubble-middle", 1 },
+                    new object[] { "top edge", wide, new Point(900, 40), false, "gif-bubble-top", -1 },
+                    new object[] { "left edge", wide, new Point(20, 700), false, null, 1 },
+                    new object[] { "right edge", wide, new Point(1900, 700), false, null, 1 },
+                    new object[] { "portrait", portrait, new Point(540, 900), false, "gif-bubble-portrait", 1 },
+                    new object[] { "portrait top", portrait, new Point(1060, 30), false, null, -1 },
+                    new object[] { "long reply", wide, new Point(900, 900), true, "gif-bubble-long", 1 },
+                    new object[] { "long reply, small screen", small, new Point(683, 600), true, null, 0 }
+                };
+                List<string> misses = new List<string>();
+                foreach (float scale in new[] { 1f, 1.5f, 2f })
+                    foreach (object[] place in places)
+                        using (SpeechBox look = new SpeechBox())
+                        using (SpeechBox plain = new SpeechBox())
+                        {
+                            Rectangle area = (Rectangle)place[1];
+                            Point head = (Point)place[2], feet = new Point(head.X, head.Y + (int)(240 * scale));
+                            string name = (string)place[0], words = (bool)place[3] ? longReply : "Thomas is an absolute legend, choom.";
+                            foreach (SpeechBox one in new[] { look, plain })
+                            {
+                                one.Layer = none;
+                                one.State = TalkState.Online;
+                                one.Heard = "Kay, what do you think of Thomas?";
+                                one.Reply = words;
+                                one.Revealed = words.Length;
+                            }
+                            look.ShowGif(GifFrames.Read(tommas, SpeechBox.GifRoom(scale), scale), "tommas");
+                            look.Update(100, scale, head, feet, area);
+                            plain.Update(100, scale, head, feet, area);
+                            Rectangle bubble = look.Bounds, gifOn = look.GifOnScreen, panelOn = look.PanelOnScreen;
+                            string where = name + " at " + (int)(scale * 100) + "%";
+                            if (look.Image == null || gifOn.IsEmpty) { misses.Add(where + ": no GIF drawn"); continue; }
+                            Color centre = look.Image.GetPixel(gifOn.Left - bubble.Left + gifOn.Width / 2, gifOn.Top - bubble.Top + gifOn.Height / 2);
+                            float ratio = gifOn.Width / (float)gifOn.Height;
+                            int grew = look.Image.Height - plain.Image.Height;
+                            bool flipped = bubble.Top >= head.Y;
+                            if (!area.Contains(bubble)) misses.Add(where + ": bubble " + bubble + " leaves " + area);
+                            if (!panelOn.Contains(gifOn)) misses.Add(where + ": GIF " + gifOn + " outside its bubble " + panelOn);
+                            if (!Green(centre)) misses.Add(where + ": GIF frame not drawn, " + centre);
+                            if (Math.Abs(ratio - 4 / 3f) > 0.03f) misses.Add(where + ": GIF lost its shape, " + gifOn.Size);
+                            if (gifOn.Width > SpeechBox.GifRoom(scale).Width + 1) misses.Add(where + ": GIF wider than her line, " + gifOn.Width);
+                            if (!look.Scrollable && !plain.Scrollable && Math.Abs(grew - gifOn.Height - 8 * scale) > 1.5f) misses.Add(where + ": the bubble grew " + grew + " for a " + gifOn.Height + " GIF");
+                            int side = (int)place[5];
+                            if (side != 0 && (side < 0) != flipped) misses.Add(where + ": bubble " + bubble + (flipped ? " flipped under her" : " stayed over her") + " with her head at " + head);
+                            if (!flipped && bubble.Bottom > head.Y + 1) misses.Add(where + ": bubble " + bubble + " covers her head at " + head);
+                            if (flipped && bubble.Top < feet.Y - 1 && bubble.Bottom < area.Bottom) misses.Add(where + ": flipped bubble " + bubble + " sits over her body above " + feet);
+                            if (scale == 1.5f && place[4] != null) look.Image.Save(Path.Combine(output, (string)place[4] + ".png"), ImageFormat.Png);
+                        }
+                if (misses.Count > 0) throw new Exception("Her bubble with a GIF went wrong: " + string.Join(" / ", misses.ToArray()));
+                checks.Add("PASS her bubble with a GIF grows to fit it, keeps the GIF's shape no wider than her line, and stays on screen over her head or flipped under her near the top, near the left and right edges, on a portrait 1080 x 1920 monitor and with a long reply on a small screen, at 100%, 150% and 200% (pictures are gif-bubble-middle.png, gif-bubble-top.png, gif-bubble-portrait.png and gif-bubble-long.png)");
+
                 fake += 100;
                 GifShelf.Rested();
                 System.Collections.Generic.HashSet<string> picked = new System.Collections.Generic.HashSet<string>();
@@ -259,12 +381,12 @@ namespace CapriDesktop
                 {
                     GifShelf.Rested();
                     string any = Hands.Do("send_gif", new ToolArguments());
-                    if (!any.StartsWith("Sent \"", StringComparison.Ordinal) || !gifCard.Showing) throw new Exception("send_gif with no name didn't send one: " + any);
-                    picked.Add(gifCard.Called);
-                    gifCard.Stop();
+                    if (!any.StartsWith("Sent \"", StringComparison.Ordinal) || !box.HasGif) throw new Exception("send_gif with no name didn't send one: " + any);
+                    picked.Add(box.GifName);
+                    DropGif();
                 }
                 if (!picked.SetEquals(new[] { "party", "wave" })) throw new Exception("send_gif with no name didn't pick at random: " + string.Join(", ", new List<string>(picked).ToArray()));
-                checks.Add("PASS the GIF card stays about two loops, at least " + GifCard.Least + " s and at most " + GifCard.Longest + " s, closes on time or on a click and disposes its frames, sits beside her clear of her bubble, and send_gif with no name picks one at random");
+                checks.Add("PASS send_gif with no name picks one of her GIFs at random");
 
                 string help = SelfKnow.Matching("how do I add gifs for you?") ?? "";
                 if (!help.StartsWith("Her GIFs:", StringComparison.Ordinal) || help.IndexOf("Mainframe > Settings > HABITS > Her GIFs", StringComparison.Ordinal) < 0) throw new Exception("Her help didn't say where her GIFs are: " + help);
@@ -300,7 +422,7 @@ namespace CapriDesktop
             }
             finally
             {
-                gifCard.Stop();
+                DropGif();
                 mainframe.CloseGifs();
                 GifShelf.Folder = folderWas;
                 GifShelf.Now = nowWas;

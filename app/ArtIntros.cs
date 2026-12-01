@@ -56,7 +56,9 @@ namespace CapriDesktop
     internal sealed class ArtIntro : ICapriIntro, IDisposable
     {
         internal const int ArtWide = 1920, ArtHigh = 1080;
-        private const int MinLead = 3, Workers = 2;
+        private const int MinLead = 3;
+        // Startup is when her PC is busiest, so a few more frames decode at once on machines with the threads for it.
+        private static readonly int Workers = Math.Max(2, Math.Min(4, Environment.ProcessorCount / 3));
         private const long BufferedPixels = 12L * 1024 * 1024;
         private static readonly Dictionary<string, int> counted = new Dictionary<string, int>();
         private readonly string id;
@@ -155,6 +157,19 @@ namespace CapriDesktop
         }
 
         private int FrameAt(double at) { return Math.Max(0, Math.Min(count - 1, (int)(at * fps))); }
+
+        // How far the clip may have got by now without passing a frame that hasn't been on screen yet. When decoding falls
+        // behind, the clip waits on the next frame rather than skipping it, so every drawing is seen and the end isn't lost.
+        internal double Paced(double at)
+        {
+            int next;
+            lock (gate) next = shownAt + 1;
+            if (next >= count) return at;
+            return Math.Min(at, (next + 1) / fps - 0.0001);
+        }
+
+        // Done once its last frame has had its full time on screen.
+        internal bool Finished(double at) { return Shown == count - 1 && at >= Seconds; }
 
         private void Place(Rectangle screen)
         {
@@ -358,7 +373,8 @@ namespace CapriDesktop
                         BitmapTransform shape = new BitmapTransform { ScaledWidth = (uint)size.Width, ScaledHeight = (uint)size.Height, InterpolationMode = size.Width < decoder.PixelWidth ? BitmapInterpolationMode.Fant : BitmapInterpolationMode.Linear };
                         made.pixels = decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, shape, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask().GetAwaiter().GetResult();
                     }
-                    made.buffer = made.pixels.LockBuffer(BitmapBufferAccessMode.Read);
+                    bool keyed = id == Intros.Holocall;
+                    made.buffer = made.pixels.LockBuffer(keyed ? BitmapBufferAccessMode.ReadWrite : BitmapBufferAccessMode.Read);
                     made.reference = made.buffer.CreateReference();
                     BitmapPlaneDescription plane = made.buffer.GetPlaneDescription(0);
                     byte* data;
@@ -366,6 +382,7 @@ namespace CapriDesktop
                     ((IMemoryBufferByteAccess)made.reference).GetBuffer(out data, out capacity);
                     if (data == null || plane.Width != size.Width || plane.Height != size.Height || plane.Stride < size.Width * 4 || plane.StartIndex + (long)plane.Stride * size.Height > capacity)
                         throw new InvalidDataException(id + " frame " + frame + " didn't decode to " + size.Width + " x " + size.Height + ".");
+                    if (keyed) ClearBlack(data + plane.StartIndex, size.Width, size.Height, plane.Stride);
                     made.Picture = new Bitmap(size.Width, size.Height, plane.Stride, PixelFormat.Format32bppPArgb, new IntPtr(data + plane.StartIndex));
                     return made;
                 }
@@ -373,6 +390,30 @@ namespace CapriDesktop
                 {
                     made.Dispose();
                     throw;
+                }
+            }
+        }
+
+        internal const int BlackFloor = 10, BlackKnee = 48;
+
+        // Her call opening is drawn on solid black (its frames are JPEGs), which is right inside her Holocall window but
+        // would put a black sheet over the desktop at startup. Black becomes see-through: anything at or under BlackFloor is
+        // gone, colour from BlackKnee up is solid, and the dark edges in between fade so her outlines don't keep a black rim.
+        internal static unsafe void ClearBlack(byte* rows, int wide, int high, int stride)
+        {
+            for (int y = 0; y < high; y++)
+            {
+                byte* pixel = rows + (long)y * stride;
+                for (int x = 0; x < wide; x++, pixel += 4)
+                {
+                    int most = Math.Max(pixel[0], Math.Max(pixel[1], pixel[2]));
+                    if (most >= BlackKnee) { pixel[3] = 255; continue; }
+                    int alpha = most <= BlackFloor ? 0 : (most - BlackFloor) * 255 / (BlackKnee - BlackFloor);
+                    // The colour kept is the pixel's own hue at full strength, scaled back down by its new alpha.
+                    pixel[0] = (byte)(most == 0 ? 0 : pixel[0] * alpha / most);
+                    pixel[1] = (byte)(most == 0 ? 0 : pixel[1] * alpha / most);
+                    pixel[2] = (byte)(most == 0 ? 0 : pixel[2] * alpha / most);
+                    pixel[3] = (byte)alpha;
                 }
             }
         }
