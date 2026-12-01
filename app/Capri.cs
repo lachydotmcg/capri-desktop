@@ -17716,15 +17716,18 @@ namespace CapriDesktop
 
         private bool CopyBody(Native.Surface surface, Clip shown, int cell, int talk, Bitmap tween, double now)
         {
-            if (veiled || now < veilUntil || talk >= 0 || tween != null || Sway(now) != 0
+            if (veiled || now < veilUntil || tween != null || Sway(now) != 0
                 || (preferences.Motion && (notes.Count > 0 || shown == perchSleep || (shown == walk && walking)))
                 || ((shown == dance || shown == perchDance) && NodDepth() > 0.002f)) return false;
             float angle = (Calm ? Tilt(now) : 0) + (float)leanAngle + Turn() + HuskTurn(now), lift = (Calm ? Breath(now) : 0) + HuskDip(now);
-            if (Math.Abs(angle) > 1) return false;
             Bitmap art = Art(shown);
             int width = art.Width / shown.Count;
             float tall = preferences.Size * shown.Height, wide = tall * width / art.Height;
             RectangleF target = new RectangleF(-wide / 2f + shown.ShiftX * preferences.Size, -tall / 2f + shown.ShiftY * preferences.Size, wide, tall);
+            // Talking: her body and her mouth over it, both on the card at any angle; without it, drawn whole on the CPU.
+            if (talk >= 0) return CardTalking(surface, art, cell, width, target, talk, angle, lift);
+            // Turned past a degree (a lean, a drag): the card turns her any amount; without it, drawn whole on the CPU.
+            if (Math.Abs(angle) > 1) return CardSampled(surface, art, cell, width, target, angle, lift);
             if ((angle != 0 || lift != 0) && !new Rectangle(Point.Empty, Size).Contains(CellCache.Bounds(target, Size, facingLeft))) return false;
             if (angle == 0 && lift == (int)lift)
             {
@@ -17732,8 +17735,77 @@ namespace CapriDesktop
                 if (kept == null) return false;
                 surface.Copy(kept.Image, new Point(kept.Bounds.X, kept.Bounds.Y + (int)lift));
             }
-            else bodySampler.Copy(surface, art, cell, width, target, new PointF(Width / 2f, Height / 2f), angle, lift, facingLeft);
+            else if (!CardSampled(surface, art, cell, width, target, angle, lift))
+                bodySampler.Copy(surface, art, cell, width, target, new PointF(Width / 2f, Height / 2f), angle, lift, facingLeft);
             return true;
+        }
+
+        // Her turned and lifted frames (breathing, sway: nearly all of them) drawn by the graphics card and copied into her
+        // frame; where Direct3D won't start or fails, her CPU sampler for the rest of the run, said once in her log.
+        private BodyGpu card;
+        private bool cardRefused;
+
+        private bool CardSampled(Native.Surface surface, Bitmap art, int cell, int width, RectangleF target, float angle, float lift)
+        {
+            return OnCard(surface, delegate { card.Cell(art, cell, width, target, facingLeft, angle, lift, 1); });
+        }
+
+        // Talking: her body's cell, then her mouth's over it in the same box (her mouth's strip is mirrored, never flipped).
+        private bool CardTalking(Native.Surface surface, Bitmap body, int cell, int width, RectangleF box, int talk, float angle, float lift)
+        {
+            Bitmap lips = (idle.Old ? mouth : idleMouth).Strip;
+            return OnCard(surface, delegate
+            {
+                card.Cell(body, cell, width, box, facingLeft, angle, lift, 1);
+                card.Cell(lips, talk, width, box, facingLeft, angle, lift, 1, false);
+            });
+        }
+
+        // The card made on the pool (its device and shader took 172 ms on her window once); her frames draw on her CPU
+        // until it's ready. Her art goes up on her window, as it reads the same pictures.
+        private volatile BodyGpu cardMade;
+        private int cardMaking;
+
+        private bool OnCard(Native.Surface surface, Action draw)
+        {
+            if (cardRefused || BodyGpu.Refused) return false;
+            if (card == null)
+            {
+                if (cardMade == null)
+                {
+                    if (Interlocked.CompareExchange(ref cardMaking, 1, 0) == 0)
+                    {
+                        WaitCallback make = delegate
+                        {
+                            try { cardMade = new BodyGpu(); }
+                            catch (Exception error)
+                            {
+                                cardRefused = true;
+                                Brain.Log("frames", -1, "The graphics card couldn't draw her, so her CPU does: " + error.GetType().Name + ": " + error.Message);
+                            }
+                        };
+                        if (testing) make(null); else ThreadPool.QueueUserWorkItem(make);
+                    }
+                    if (cardMade == null) return false;
+                }
+                card = cardMade;
+                Clip.ArtChanged += delegate { if (card != null) card.Forget(); };
+            }
+            try
+            {
+                card.Canvas(Width, Height);
+                card.Clear();
+                draw();
+                card.ReadInto(surface.Pixels, Width * 4);
+                return true;
+            }
+            catch (Exception error)
+            {
+                cardRefused = true;
+                if (card != null) { try { card.Dispose(); } catch (Exception) { } card = null; }
+                Brain.Log("frames", -1, "The graphics card couldn't draw her, so her CPU does: " + error.GetType().Name + ": " + error.Message);
+                return false;
+            }
         }
 
         // Above 30 fps, the in-between of a perch frame and the one after it (or the blink frame there), mixed into one spare cell.
@@ -18339,6 +18411,7 @@ namespace CapriDesktop
                 Clip.ArtChanged -= bodyCells.Clear;
                 Program.FirstFrame -= FirstFrame;
                 bodyCells.Dispose();
+                if (card != null) card.Dispose();
                 if (bodySurface != null) bodySurface.Dispose();
                 if (inBetween != null) inBetween.Dispose();
             }
@@ -28033,7 +28106,17 @@ namespace CapriDesktop
             checks.Add("PASS over a game she gives way below normal, but her window's thread stays level with the game's, so a game on every core can't freeze her");
         }
 
+        // Her CPU paths against her plain drawing; the graphics card is set aside here and held to her CPU drawing in
+        // SmokeBodyGpu, so the order the sections run in can't decide which path this compares.
         private void SmokePerformance(System.Collections.Generic.List<string> checks)
+        {
+            bool cardWas = cardRefused;
+            cardRefused = true;
+            try { SmokePerformanceOnCpu(checks); }
+            finally { cardRefused = cardWas; }
+        }
+
+        private void SmokePerformanceOnCpu(System.Collections.Generic.List<string> checks)
         {
             bool framesWas = frames.Enabled, signalsWas = signals.Enabled, motionWas = preferences.Motion, facingWas = facingLeft;
             bool veilWas = veiled, hologramWas = preferences.Hologram, chatWas = chatting, transcribeWas = transcribing, callWas = CallModeOn;
@@ -48485,6 +48568,7 @@ namespace CapriDesktop
             Section(checks, "SmokeHonestMusic", delegate { SmokeHonestMusic(checks); });
             Section(checks, "SmokePerf", delegate { SmokePerf(checks); });
             Section(checks, "SmokePerformance", delegate { SmokePerformance(checks); });
+            Section(checks, "SmokeBodyGpu", delegate { SmokeBodyGpu(checks, output); });
             Section(checks, "SmokeHaul", delegate { SmokeHaul(checks); });
             Section(checks, "SmokeIcons", delegate { SmokeIcons(checks); });
             Section(checks, "SmokeChaosScreen", delegate { SmokeChaosScreen(checks); });
