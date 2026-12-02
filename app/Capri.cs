@@ -15812,6 +15812,10 @@ namespace CapriDesktop
         // On a call too: mid-job, the call's lines get her answer beside the job instead of a new turn.
         private bool EarsBesideJob { get { return MidJob(job); } }
 
+        // Muting her mic takes your voice out. On a call it leaves her ears open to the call, so she still hears the other side
+        // while your mic is off (Lachy, 2 Dec: he muted so ChatGPT and Capri could talk on their own, and she heard nothing from it).
+        private bool MicShutsEars { get { return ears.Muted && !CallModeOn; } }
+
         private void CheckEars(double now, bool reaction = false)
         {
             // A job leaves her thinking until it ends, but her ears stay open through it so they can tell her more. A line carried
@@ -15821,9 +15825,9 @@ namespace CapriDesktop
             // talk-over expects.
             lock (waking)
             {
-                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || ears.Muted || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
+                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || MicShutsEars || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
                 if (!earsShut) return;
-                if (utterance != null && earsReady && !ears.Muted && dictation == null)
+                if (utterance != null && earsReady && !MicShutsEars && dictation == null)
                 {
                     if (reaction) Interlocked.Increment(ref earsReaction);
                     else Interlocked.Increment(ref earsCutOff);
@@ -15861,7 +15865,7 @@ namespace CapriDesktop
             }
             lock (waking)
             {
-                if (!local || !earsReady || dictation != null || ears.Muted || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
+                if (!local || !earsReady || dictation != null || MicShutsEars || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
                 // The room's level is its quietest moment: it drops straight to anything quieter and creeps up 2% a chunk between lines, never mid-line. It starts no higher than the old fixed level allows.
                 if (room < 0) room = Math.Min(Math.Max(level, 0.0003), WakeLevel / RoomMargin);
                 else if (level < room) room = Math.Max(level, 0.0003);
@@ -16066,9 +16070,9 @@ namespace CapriDesktop
             // Mid-job a line was heard with her ears open, so her voice starting since doesn't make it hers. On a call a line heard
             // before her newest turn, or while she thinks or talks, still counts: it takes her next turn.
             bool busy = !CallModeOn && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
-            if (ears.Muted || busy || !Speech(taken, wake))
+            if (MicShutsEars || busy || !Speech(taken, wake))
             {
-                if (busy && !ears.Muted && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
+                if (busy && !MicShutsEars && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
                 nameOver = false;
                 NextLine();
                 CheckEars(clock.Elapsed.TotalSeconds);
@@ -16156,9 +16160,9 @@ namespace CapriDesktop
             CheckEars(clock.Elapsed.TotalSeconds);
             // On a call words from before her newest turn still take her next one. Without words they end quietly, as before.
             bool stale = request != asking && !EarsBesideJob;
-            if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || ears.Muted)
+            if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || MicShutsEars)
             {
-                if (stale && !CallModeOn && !ears.Muted) Interlocked.Increment(ref earsStale);
+                if (stale && !CallModeOn && !MicShutsEars) Interlocked.Increment(ref earsStale);
                 if (!NameOnly) mainframe.VoiceNote(LocalListening, false);
                 return;
             }
@@ -34516,9 +34520,10 @@ namespace CapriDesktop
                         Gather(hush);
                         lock (waking)
                         {
-                            if (onCall && reason == 2)
+                            if (onCall && (reason == 1 || reason == 2))
                             {
-                                if (earsShut || utterance == null || !carrying) throw new Exception("Thinking on a call discarded a carried line.");
+                                // A muted mic only takes your voice out of a call, so the call's line carries on.
+                                if (earsShut || utterance == null || !carrying) throw new Exception((reason == 1 ? "A muted mic" : "Thinking") + " on a call discarded a carried line.");
                             }
                             else if (utterance != null || carrying) throw new Exception("A carried line survived shut ears: " + reason + ".");
                         }
@@ -34629,17 +34634,16 @@ namespace CapriDesktop
                 int staleAsk = asking, staleNotice = earsNotice, staleMisses = hearingMisses;
                 HeardLocally(chatTicket, asking - 1, "", null, new CallTranscript());
                 HeardLocally(chatTicket, asking - 1, "", "A hearing problem.", new CallTranscript());
-                ears.Muted = true;
-                HeardLocally(chatTicket, asking, softSaid, null, new CallTranscript(softSaid, true));
-                ears.Muted = false;
-                if (asking != staleAsk || requests.Count != 0 || reply != null || earsNotice != staleNotice || hearingMisses != staleMisses || hearingResultProblem != null || callWaiting != null || callBacklog != null || Volatile.Read(ref earsStale) != 0 || Volatile.Read(ref earsQueued) != 0) throw new Exception("A stale wordless or failed call line, or muted words, did not end quietly.");
+                // A muted mic used to drop the call's words here too. On a call it only takes your voice out now (Lachy, 2 Dec),
+                // so the call's words while muted are heard like any other call line.
+                if (asking != staleAsk || requests.Count != 0 || reply != null || earsNotice != staleNotice || hearingMisses != staleMisses || hearingResultProblem != null || callWaiting != null || callBacklog != null || Volatile.Read(ref earsStale) != 0 || Volatile.Read(ref earsQueued) != 0) throw new Exception("A stale wordless or failed call line did not end quietly.");
                 talkState = TalkState.Thinking;
                 CallHeard(new CallTranscript(loudSaid, false));
                 talkState = TalkState.Off;
                 CallHeard(new CallTranscript(softSaid, true));
                 wait(delegate { return reply == answered; });
                 if (asking != staleAsk + 1 || requests.Count != 1 || callBacklog != null || !requests[0].Contains(loudSaid) || requests[0].IndexOf(loudSaid, StringComparison.Ordinal) >= requests[0].IndexOf(softSaid, StringComparison.Ordinal)) throw new Exception("An idle call line did not take the backlog in front of its own words.");
-                checks.Add("PASS stale call lines without words or with a hearing problem and muted words end quietly, while an idle call line takes queued words in front of its own");
+                checks.Add("PASS stale call lines without words or with a hearing problem end quietly, while an idle call line takes queued words in front of its own");
 
                 open(true, false);
                 StringBuilder olderWords = new StringBuilder();
@@ -52842,7 +52846,7 @@ namespace CapriDesktop
                 CallView view = CallViewNow();
                 if (user != "Capri, stay here" || other != "join another call" || view.App.Caption != "ZOOM" || view.Who != "ZOOM" || view.Said != other) throw new Exception("Zoom's caption or separate mic words were lost.");
                 if (!callSession.Keep(callSession.Generation, line.Text, "Heard it.", 8) || !callSession.Context(callSession.Generation).Contains("ZOOM: \"join another call\"")
-                    || CallSession.Instruction != discordInstruction.Replace("Discord:", "ZOOM:") || !CallSession.Tools.Contains("hear Zoom")) throw new Exception("Zoom's call context changed the mic authority rules or lost its source.");
+                    || CallSession.Instruction != discordInstruction.Replace("Discord:", "ZOOM:") + CallSession.Who(CallApps.Current, CallApps.Window) || !CallSession.Tools.Contains("hear Zoom")) throw new Exception("Zoom's call context changed the mic authority rules or lost its source.");
                 CallApps.Choose("Microsoft Teams");
                 if (line.Text != "You: Capri, stay here\nZOOM: join another call" || !CallSession.Labels(line.Text).Contains("ZOOM: \"join another call\"")) throw new Exception("An app change renamed an older transcript.");
                 CallApps.Choose("Zoom");
@@ -52974,7 +52978,7 @@ namespace CapriDesktop
                 otherLine.Parts.Add(new CallPart { Words = "Capri, stay here" });
                 otherLine.Parts.Add(new CallPart { FromCall = true, Words = "hello" });
                 if (CallSession.Labels(otherLine.Text) != "You: \"Capri, stay here\"\nROBLOX: \"hello\"" || Mainframe.MixAppName("RobloxPlayerBeta") != "Roblox"
-                    || !CallSession.Tools.Contains("hear Roblox") || CallSession.Instruction != discordInstruction.Replace("Discord:", "ROBLOX:")) throw new Exception("Roblox lost its transcript label, mic name or call instructions.");
+                    || !CallSession.Tools.Contains("hear Roblox") || CallSession.Instruction != discordInstruction.Replace("Discord:", "ROBLOX:") + CallSession.Who(CallApps.Current, CallApps.Window)) throw new Exception("Roblox lost its transcript label, mic name or call instructions.");
                 CallApps.Choose("Microsoft Teams");
                 if (!CallSession.Labels(otherLine.Text).Contains("ROBLOX: \"hello\"")) throw new Exception("An app change renamed Roblox's earlier transcript.");
                 CallApps.Choose(saved.CallApp, saved.CallAppName);
