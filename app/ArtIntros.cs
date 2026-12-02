@@ -67,7 +67,7 @@ namespace CapriDesktop
         private readonly object gate = new object();
         private readonly Dictionary<int, ArtFrame> ready = new Dictionary<int, ArtFrame>();
         private readonly List<int> making = new List<int>(), failed = new List<int>();
-        private const double ChipAt = 0.85, ArmAt = 2.32;
+        private const double ChipAt = 1.0, ArmAt = 2.32;
         private const int PlugLeft = 356, PlugTop = 329, PlugRight = 1480, PlugBottom = 906;
         private Rectangle spot, cut;
         private bool keepAll, ended, released;
