@@ -9,7 +9,7 @@ namespace CapriDesktop
     {
         internal const int Count = 5;
         internal const float Top = 158;
-        private const float Middle = 79, Radius = 88, Step = 19.5f, PlateHigh = 23, PlateWide = 196, Tip = 10, Lean = 5;
+        private const float Middle = 79, Radius = 88, Step = 19.5f, PlateHigh = 23, PlateWide = 178, Tip = 10, Lean = 5;
         private const float Left = -14, Lens = 430, Yaw = 17, Pop = 26, Thorns = 1;
         internal static readonly Color Wine = Color.FromArgb(34, 14, 20), Rose = Color.FromArgb(240, 96, 90), Ink = Color.FromArgb(245, 128, 120);
         internal static readonly Color Bright = Color.FromArgb(255, 236, 232), Cyan = Color.FromArgb(68, 225, 240);
@@ -108,9 +108,9 @@ namespace CapriDesktop
             shapes.Add(Taper(hairTop, new PointF(Left - 8, Middle - 30), new PointF(Left - 8, Middle + 30), Mirror(hairTop), 1.7f, .5f - spine / 2, .5f + spine / 2, .9f));
             float[,] thorns =
             {
-                { .04f, -40, -6, -4, -22, .10f, 3.8f },
+                { .04f, -36, -6, -4, -20, .10f, 3.8f },
                 { .13f, -16, -18, -11, -5, .18f, 2.4f },
-                { .21f, -46, 12, -20, -13, .22f, 3.6f },
+                { .21f, -42, 12, -18, -12, .22f, 3.6f },
                 { .32f, -13, 9, -9, 0, .30f, 2.2f },
                 { .41f, -32, 18, -14, 1, .34f, 3f },
                 { .10f, 15, -15, 3, -10, .36f, 2f },
@@ -134,7 +134,7 @@ namespace CapriDesktop
             if (r > 0)
             {
                 shapes.Add(new[] { new PointF(heart.X - r * 1.4f, heart.Y), new PointF(heart.X, heart.Y - r * 1.3f), new PointF(heart.X + r * .7f, heart.Y), new PointF(heart.X, heart.Y + r * 1.3f) });
-                shapes.Add(Taper(new PointF(heart.X - r * 7.5f, heart.Y), new PointF(heart.X - r * 5, heart.Y - 1.5f), new PointF(heart.X - r * 2, heart.Y - 1), new PointF(heart.X - r, heart.Y), 2.6f, 0, 1, .25f));
+                shapes.Add(Taper(new PointF(heart.X - r * 6, heart.Y), new PointF(heart.X - r * 4, heart.Y - 1.5f), new PointF(heart.X - r * 2, heart.Y - 1), new PointF(heart.X - r, heart.Y), 2.6f, 0, 1, .25f));
             }
             return shapes;
         }
