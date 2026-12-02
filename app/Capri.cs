@@ -34501,9 +34501,10 @@ namespace CapriDesktop
                         Gather(hush);
                         lock (waking)
                         {
-                            if (onCall && reason == 2)
+                            if (onCall && (reason == 1 || reason == 2))
                             {
-                                if (earsShut || utterance == null || !carrying) throw new Exception("Thinking on a call discarded a carried line.");
+                                // A muted mic only takes your voice out of a call, so the call's line carries on.
+                                if (earsShut || utterance == null || !carrying) throw new Exception((reason == 1 ? "A muted mic" : "Thinking") + " on a call discarded a carried line.");
                             }
                             else if (utterance != null || carrying) throw new Exception("A carried line survived shut ears: " + reason + ".");
                         }
