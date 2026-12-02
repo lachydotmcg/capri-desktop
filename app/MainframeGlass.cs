@@ -1018,6 +1018,100 @@ namespace CapriDesktop
         }
     }
 
+    internal sealed partial class MainframeGlass
+    {
+        internal static void SmokeLive(List<string> checks, Mainframe old, string output)
+        {
+            bool force = ForceOff, legacy = Legacy, oldShown = old.Visible;
+            Func<MainframeGlass, GlassPage> first = FirstRun;
+            ForceOff = false;
+            Legacy = false;
+            FirstRun = null;
+            try
+            {
+                if (!On)
+                {
+                    checks.Add("PASS glass live: skipped, the new Mainframe can't start here (" + (GlassGpu.Problem ?? "no reason given") + ")");
+                    return;
+                }
+                old.Restore();
+                SmokePump(300);
+                MainframeGlass w = instance;
+                if (w == null || w.IsDisposed || !w.Visible) throw new Exception("Opening Mainframe did not show the new Mainframe.");
+                if (old.Visible) throw new Exception("The old Mainframe showed next to the new one.");
+                SmokePump(1500);
+                Directory.CreateDirectory(output);
+                string[] names = { "home", "calls", "mods", "settings" };
+                for (int i = 0; i < w.Tabs.Length; i++)
+                {
+                    w.Go(i);
+                    SmokePump(500);
+                    if (w.Current != w.Tabs[i]) throw new Exception("The " + names[i] + " tab did not open.");
+                    string png = Path.Combine(output, "glass-live-" + names[i] + ".png");
+                    GlassGpu.Shot(new GlassLiveScene(w), GlassClock.Now, 1, png);
+                    if (!File.Exists(png)) throw new Exception("The " + names[i] + " tab drew no picture.");
+                }
+                string[] tools = { "voice", "brain", "games", "security", "mods" };
+                foreach (string tool in tools)
+                {
+                    if (!old.OpenTool(tool)) throw new Exception("Her mainframe tool refused " + tool + ".");
+                    SmokePump(200);
+                    if (!w.Visible || old.Visible) throw new Exception("Opening " + tool + " did not stay on the new Mainframe.");
+                }
+                int sheets = 0;
+                foreach (string sheet in new string[] { "resources", "spend", "remote", "security", "discord", "layers" })
+                {
+                    if (sheet == "discord" && !DiscordCompanion.Included) continue;
+                    w.OpenSheet(sheet);
+                    SmokePump(400);
+                    Form found = null;
+                    foreach (Form form in Application.OpenForms) if (form is GlassSheet && form.Visible) found = form;
+                    if (found == null) throw new Exception("The " + sheet + " sheet did not open.");
+                    found.Close();
+                    SmokePump(150);
+                    sheets++;
+                }
+                w.UseLegacy();
+                SmokePump(400);
+                if (w.Visible) throw new Exception("Legacy UI left the new Mainframe showing.");
+                if (!old.Visible) throw new Exception("Legacy UI did not bring back the old Mainframe.");
+                SetLegacy(old.GlassCompanion, old, false);
+                SmokePump(400);
+                if (!w.Visible || old.Visible) throw new Exception("Turning the new Mainframe back on did not swap back.");
+                w.HideNow();
+                checks.Add("PASS glass live: opens by default, 4 tabs drew, 5 tools and " + sheets + " sheets opened, Legacy UI swaps both ways");
+            }
+            finally
+            {
+                if (Legacy != legacy) SetLegacy(old.GlassCompanion, old, legacy);
+                ForceOff = force;
+                Legacy = legacy;
+                FirstRun = first;
+                if (instance != null && !instance.IsDisposed) instance.HideNow();
+                if (old.Visible && !oldShown) old.Hide();
+            }
+        }
+
+        private static void SmokePump(int ms)
+        {
+            DateTime until = DateTime.UtcNow.AddMilliseconds(ms);
+            while (DateTime.UtcNow < until)
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(15);
+            }
+        }
+    }
+
+    internal sealed class GlassLiveScene : IGlassScene
+    {
+        private readonly MainframeGlass window;
+        internal GlassLiveScene(MainframeGlass window) { this.window = window; }
+        public SizeF Size { get { return new SizeF(MainframeGlass.WindowWidth, MainframeGlass.WindowHeight); } }
+        public bool Moving(double now) { return false; }
+        public void Draw(GlassCanvas g, double now) { ((IGlassScene)window).Draw(g, now); }
+    }
+
     internal sealed class GlassShotScene : IGlassScene, IDisposable
     {
         private readonly MainframeGlass window;

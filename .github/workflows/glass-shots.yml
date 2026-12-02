@@ -40,6 +40,22 @@ jobs:
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
             "GLASS-SHOT-END $($png.Name)"
           }
+      - name: Live window
+        shell: pwsh
+        run: |
+          $out = [IO.Path]::GetFullPath('out/windows')
+          $runtime = Join-Path $out 'smoke\runtime'
+          $check = Start-Process -FilePath (Join-Path $out 'Capri.exe') -ArgumentList @('--smoke-test', ('"' + $runtime + '"'), '--only', 'SmokeGlassLive') -PassThru -WindowStyle Hidden
+          if (-not $check.WaitForExit(600 * 1000)) { $check.Kill(); throw 'Live window check timed out.' }
+          if (Test-Path -LiteralPath (Join-Path $runtime 'smoke-test.txt')) { Get-Content -LiteralPath (Join-Path $runtime 'smoke-test.txt') | Select-String -Pattern 'glass live|^FAIL|^TOTAL' }
+          if (Test-Path -LiteralPath (Join-Path $runtime 'failure.txt')) { Get-Content -LiteralPath (Join-Path $runtime 'failure.txt') }
+          $live = Get-ChildItem -Recurse -Path $runtime -Filter 'glass-live-*.png' -ErrorAction SilentlyContinue
+          foreach ($png in $live) {
+            Copy-Item $png.FullName shots
+            "GLASS-SHOT-BEGIN $($png.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
+            "GLASS-SHOT-END $($png.Name)"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: glass-shots

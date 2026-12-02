@@ -359,7 +359,7 @@ namespace CapriDesktop
         {
             get
             {
-                if (host == null && Window != null) host = new GlassHomeLive(Window);
+                if (host == null && Window != null) host = Window.Capri == null ? (GlassHomeHost)new GlassHomeFake() : new GlassHomeLive(Window);
                 return host;
             }
         }
