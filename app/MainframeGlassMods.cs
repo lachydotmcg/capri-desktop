@@ -339,7 +339,8 @@ namespace CapriDesktop
                 if (y - scroll > box.Height || y + 44 - scroll < 0) continue;
                 ui.BeginRise(key, 6 + Math.Min(i, 10), dir, GlassMoves.UpY);
                 RectangleF row = new RectangleF(0, y, 438, 44);
-                if (ui.MenuRow("mods.row." + mod.File.Id, row, IconOf(mod), (mod.File.Name ?? "") + (string.IsNullOrEmpty(mod.File.Version) ? "" : " v" + mod.File.Version), By(mod), mod.File.Id == selected)) selected = mod.File.Id;
+                if (ui.MenuRow("mods.row." + mod.File.Id, row, IconOf(mod), (mod.File.Name ?? "") + (string.IsNullOrEmpty(mod.File.Version) ? "" : " v" + mod.File.Version), "", mod.File.Id == selected)) selected = mod.File.Id;
+                g.Text(By(mod), mono, faint, new RectangleF(190, y + 14, 178, 16), GlassAlign.Right, 1, true);
                 RectangleF check = new RectangleF(mod.On ? 382.1f : 376.5f, y + 14, mod.On ? 43.9f : 49.6f, 16);
                 if (ui.Check("mods.on." + mod.File.Id, check, mod.On ? "ON" : "OFF", mod.On)) { selected = mod.File.Id; Flip(mod, now); }
                 ui.EndRise();

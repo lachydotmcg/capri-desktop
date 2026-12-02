@@ -175,6 +175,14 @@ namespace CapriDesktop
             return list;
         }
 
+        internal static void Band(GlassCanvas g, float x, float y, float width, string title, string count)
+        {
+            g.Save();
+            g.Translate(x, 0);
+            Band(g, y, width, title, count);
+            g.Restore();
+        }
+
         internal static void Band(GlassCanvas g, float y, float width, string title, string count)
         {
             Left(g, title, BandT, Red, 0, y + 6);
@@ -1515,7 +1523,7 @@ namespace CapriDesktop
             ui.BeginRise("sheet.in", 2, 1, 18);
             float x = 444;
             y = 91.9f;
-            GlassSheetKit.Band(g, y, 416, "HER JOBS", null);
+            GlassSheetKit.Band(g, x, y, 416, "HER JOBS", null);
             y += 29;
             for (int i = 0; i < Jobs.Length; i++)
             {
@@ -1523,11 +1531,11 @@ namespace CapriDesktop
                 y += Toggle(ui, "sheet.security." + toggle, x, y, toggle, Security.Names[toggle], GlassSheetKit.Cut(Security.Lines[toggle]), On(toggle), delegate { Flip(toggle); });
             }
             y += 6;
-            GlassSheetKit.Band(g, y, 416, "LISTENING", null);
+            GlassSheetKit.Band(g, x, y, 416, "LISTENING", null);
             y += 29;
             y += Toggle(ui, "sheet.security." + Security.Friends, x, y, Security.Friends, Security.Names[Security.Friends], GlassSheetKit.Cut(Security.Lines[Security.Friends]), On(Security.Friends), delegate { Flip(Security.Friends); });
             y += 6;
-            GlassSheetKit.Band(g, y, 416, "HER MODS", null);
+            GlassSheetKit.Band(g, x, y, 416, "HER MODS", null);
             y += 29;
             Toggle(ui, "sheet.security." + Security.ModTools, x, y, Security.ModTools, Security.Names[Security.ModTools], GlassSheetKit.Cut(Security.Lines[Security.ModTools]), On(Security.ModTools), delegate { Flip(Security.ModTools); });
             ui.EndRise();

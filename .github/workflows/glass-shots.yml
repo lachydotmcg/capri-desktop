@@ -31,8 +31,9 @@ jobs:
             $name, $at = $entry.Split(':')
             if (-not $at) { $at = '5000' }
             $file = Join-Path (Resolve-Path shots) ($name + '-' + $at + '.png')
-            $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--glass-shot', $name, $file, $at, '2') -Wait -PassThru -NoNewWindow
-            if (Test-Path $file) { "drew $name at $at ms" } else { "no picture for $name (exit $($run.ExitCode))" }
+            $err = Join-Path (Resolve-Path shots) ($name + '-' + $at + '.err')
+            $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--glass-shot', $name, $file, $at, '2') -Wait -PassThru -NoNewWindow -RedirectStandardError $err
+            if (Test-Path $file) { "drew $name at $at ms" } else { "no picture for $name (exit $($run.ExitCode)): $(Get-Content -Raw -ErrorAction SilentlyContinue $err)" }
           }
           foreach ($png in Get-ChildItem shots -Filter *.png) {
             "GLASS-SHOT-BEGIN $($png.Name)"

@@ -1006,7 +1006,7 @@ namespace CapriDesktop
                 finally { IDisposable done = scene as IDisposable; if (done != null) done.Dispose(); }
                 return 0;
             }
-            catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
+            catch (Exception error) { Console.Error.WriteLine(error.ToString()); return 1; }
             finally { GlassGpu.Stop(); }
         }
     }
