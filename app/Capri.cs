@@ -34615,17 +34615,16 @@ namespace CapriDesktop
                 int staleAsk = asking, staleNotice = earsNotice, staleMisses = hearingMisses;
                 HeardLocally(chatTicket, asking - 1, "", null, new CallTranscript());
                 HeardLocally(chatTicket, asking - 1, "", "A hearing problem.", new CallTranscript());
-                ears.Muted = true;
-                HeardLocally(chatTicket, asking, softSaid, null, new CallTranscript(softSaid, true));
-                ears.Muted = false;
-                if (asking != staleAsk || requests.Count != 0 || reply != null || earsNotice != staleNotice || hearingMisses != staleMisses || hearingResultProblem != null || callWaiting != null || callBacklog != null || Volatile.Read(ref earsStale) != 0 || Volatile.Read(ref earsQueued) != 0) throw new Exception("A stale wordless or failed call line, or muted words, did not end quietly.");
+                // A muted mic used to drop the call's words here too. On a call it only takes your voice out now (Lachy, 2 Dec),
+                // so the call's words while muted are heard like any other call line.
+                if (asking != staleAsk || requests.Count != 0 || reply != null || earsNotice != staleNotice || hearingMisses != staleMisses || hearingResultProblem != null || callWaiting != null || callBacklog != null || Volatile.Read(ref earsStale) != 0 || Volatile.Read(ref earsQueued) != 0) throw new Exception("A stale wordless or failed call line did not end quietly.");
                 talkState = TalkState.Thinking;
                 CallHeard(new CallTranscript(loudSaid, false));
                 talkState = TalkState.Off;
                 CallHeard(new CallTranscript(softSaid, true));
                 wait(delegate { return reply == answered; });
                 if (asking != staleAsk + 1 || requests.Count != 1 || callBacklog != null || !requests[0].Contains(loudSaid) || requests[0].IndexOf(loudSaid, StringComparison.Ordinal) >= requests[0].IndexOf(softSaid, StringComparison.Ordinal)) throw new Exception("An idle call line did not take the backlog in front of its own words.");
-                checks.Add("PASS stale call lines without words or with a hearing problem and muted words end quietly, while an idle call line takes queued words in front of its own");
+                checks.Add("PASS stale call lines without words or with a hearing problem end quietly, while an idle call line takes queued words in front of its own");
 
                 open(true, false);
                 StringBuilder olderWords = new StringBuilder();
