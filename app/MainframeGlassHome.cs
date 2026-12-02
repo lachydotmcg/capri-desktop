@@ -970,7 +970,9 @@ namespace CapriDesktop
             g.Fill(new RectangleF(0, 0, 438, 704), Color.FromArgb(199, 52, 30, 36));
             ui.G = g;
             ui.Now = now;
+            ui.Begin(g, ui.Anim, now);
             page.Draw(ui, now);
+            ui.End();
         }
 
         public void Draw(GlassCanvas g, double now)

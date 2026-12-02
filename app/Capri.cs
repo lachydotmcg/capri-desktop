@@ -970,7 +970,7 @@ namespace CapriDesktop
         [DataMember] public bool HasPosition;
         [DataMember] public int Size = 240;
         public bool Motion = true;
-        [DataMember(EmitDefaultValue = false)] public bool GlassMainframe;
+        [DataMember(EmitDefaultValue = false)] public bool LegacyMainframe;
         [DataMember] public bool OnTop = true;
         [DataMember] public long UpdateCheckedAt;
         [DataMember] public string LastVersion;
@@ -3163,6 +3163,16 @@ namespace CapriDesktop
             heyCapri = new WakeWord(data);
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
+            MainframeGlass.Legacy = preferences.LegacyMainframe;
+            if (smoke) MainframeGlass.ForceOff = true;
+            MainframeGlass.SheetOpener = GlassSheet.Open;
+            GlassSettings.QuickRows = delegate { return GlassQuick.Rows(this); };
+            GlassHome.SettingsAt = delegate(MainframeGlass window, string section)
+            {
+                window.Go(MainframeGlass.Settings);
+                GlassSettings settings = window.Tabs[MainframeGlass.Settings] as GlassSettings;
+                if (settings != null) settings.OpenSection(section);
+            };
             Brain.Secrets = SavedKeys;
             Speaker.Chosen = preferences.Speaker;
             Speaker.Missing = delegate(string id) { Post(delegate { SpeakerGone(id); }); };
@@ -3240,7 +3250,7 @@ namespace CapriDesktop
             AutoScaleMode = AutoScaleMode.None;
             menu = new ContextMenuStrip();
             ToolStripRenderer menuLook = new Mainframe.MenuLook();
-            GlassCallMenu callLook = preferences.GlassMainframe ? new GlassCallMenu() : null;
+            GlassCallMenu callLook = MainframeGlass.On ? new GlassCallMenu() : null;
             // Before her look's own Opening, which measures the words with the fonts they'll open with.
             menu.Opening += delegate { ScaleMenus(); TakeMenuFocus(); };
             menu.Renderer = callLook == null ? menuLook : callLook;
@@ -3672,6 +3682,7 @@ namespace CapriDesktop
             Ledges.Enabled = !testing;
             if (!testing) Native.WatchScreen(Handle);
             if (!testing) WatchGameCursor(true);
+            if (!testing) GlassQuick.Start(this);
             bool spawn = !instant && preferences.Motion && !preferences.NoIntro && !preferences.NoSitting;
             Action arrival = delegate
             {
@@ -3685,8 +3696,11 @@ namespace CapriDesktop
             bool card = !testing && WantsFirstRun();
             if (testing || preferences.Welcomed || card)
             {
-                mainframe.WindowState = FormWindowState.Minimized;
-                mainframe.Show();
+                if (!MainframeGlass.On)
+                {
+                    mainframe.WindowState = FormWindowState.Minimized;
+                    mainframe.Show();
+                }
             }
             else
             {
@@ -7445,6 +7459,7 @@ namespace CapriDesktop
         {
             if (fileEditor != null && !fileEditor.Clear(Quit)) return;
             quitting = true;
+            GlassQuick.Stop();
             bool fromHolo = HoloShowing;
             LeaveHolo();
             ClearMarks(); if (heartbeat != null) heartbeat.Closing(); CheckKeepAwake();

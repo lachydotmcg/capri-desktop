@@ -999,7 +999,7 @@ namespace CapriDesktop
         private static readonly GlassQuickHooks hooks = new GlassQuickHooks();
         internal static Func<string> Game = delegate { return Hands.GameOpen(); };
 
-        private static bool GlassOn { get { return false; } }
+        private static bool GlassOn { get { return MainframeGlass.On; } }
 
         private readonly GlassQuickView view;
         private bool hiding;

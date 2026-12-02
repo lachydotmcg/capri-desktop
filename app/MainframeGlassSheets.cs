@@ -417,6 +417,7 @@ namespace CapriDesktop
             ui.Typed = Typed;
             ui.WantCursor = null;
             ui.Mouse = Mouse;
+            ui.Begin(g, Anim, now);
             g.Save();
             if (fade && t < 1) g.PushOpacity(t);
             g.PushClip(GlassPath.Rect(GlassSheetKit.R(0, 0, 40, 600 * grow)));
@@ -436,6 +437,7 @@ namespace CapriDesktop
             g.Translate(54, 70);
             ui.Mouse = new PointF(Mouse.X - 54, Mouse.Y - 70);
             Body.Draw(ui, now);
+            ui.End();
             g.Restore();
             ui.Mouse = Mouse;
             g.Stroke(GlassPath.Poly(36.75f, .75f, 36 + w - 18.31f, .75f, 36 + w - .75f, 18.31f, 36 + w - .75f, 279.69f, 36 + w - 8.75f, 287.69f, 36 + w - 8.75f, 583.69f, 36 + w - 24.31f, 599.25f, 36.75f, 599.25f), Color.FromArgb(232, 66, 70), 1.5f);

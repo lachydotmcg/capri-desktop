@@ -486,7 +486,9 @@ namespace CapriDesktop
             ui.G = g;
             ui.Now = now;
             g.Fill(new RectangleF(0, 0, GlassUi.Page.Width, GlassUi.Page.Height), Color.FromArgb(11, 10, 17));
+            ui.Begin(g, ui.Anim, now);
             page.Draw(ui, now);
+            ui.End();
         }
     }
 

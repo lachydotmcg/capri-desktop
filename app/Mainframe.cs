@@ -47,7 +47,7 @@ namespace CapriDesktop
         private static readonly string[] GapNames = { "Off", "10 s", "15 s", "30 s", "1 min", "1.5 min", "2 min", "3 min", "5 min", "10 min" };
         private const int SetupHeight = 118;
         // The left column is the taller one, and CLIPS' note at its foot sets this, with HER COMPUTER under Doomscroll guard, then SHARD and SCANNER.
-        private const int PageTall = 2292 + ShardTall + ScannerTall;
+        private const int PageTall = 2320 + ShardTall + ScannerTall;
         // Settings scrolls at this height rather than filling a tall screen (Lachy, 31 Oct).
         private const int MostView = 820;
         // Settings opens a second column to the right, so every setting shows at once.
@@ -300,13 +300,13 @@ namespace CapriDesktop
         private static readonly int[][] FoldedLeft = { new[] { 260, 372 }, new[] { 672, 1205 } };
         // Power saver's and Music app's rows stay in Simple Settings, so the right column's last band starts two rows lower, at In full screen.
         // SOUNDS, under HABITS, stays in Simple Settings too, so that band ends above it.
-        private static readonly int[][] FoldedRight = { new[] { 138, 418 }, new[] { 446, 474 }, new[] { 848, 1286 }, new[] { 1538, 1594 } };
+        private static readonly int[][] FoldedRight = { new[] { 138, 418 }, new[] { 446, 474 }, new[] { 876, 1314 }, new[] { 1566, 1622 } };
         private readonly Dictionary<Control, int> built = new Dictionary<Control, int>();
         private bool simple;
         private Key advancedKey;
         private int PageNow { get { return simple ? SimpleTall : PageTall; } }
         // The same for Simple Settings, with its hidden rows taken out.
-        private const int SimpleTall = 1554 + ShardTall + ScannerTall;
+        private const int SimpleTall = 1582 + ShardTall + ScannerTall;
         private int wheel;
         // A wheel turn glides the page to where it's headed over a few frames, instead of jumping a row at a time (Lachy, 3 Nov).
         private const double GlideMs = 140;
@@ -402,6 +402,7 @@ namespace CapriDesktop
         private static readonly string[] FrameSizeNames = { "Auto", "100%", "125%", "150%", "175%", "200%" };
         private readonly Slider frameSize;
         private readonly Slider frameColours;
+        private readonly Toggle newMainframe;
         private readonly Readout frameSizeName;
         // Settings' rows: a setting's name from x 28 and its value's box from x 184 to 356, 22 px tall on a 28 px row.
         private const int Row = 28;
@@ -893,7 +894,10 @@ namespace CapriDesktop
             frameSize = Setting("Mainframe size", FrameSizeNames, c, 166, "Mainframe size. Auto makes it bigger when Virtual Super Resolution or DSR shrinks a big desktop onto a smaller screen");
             frameSizeName = new Readout(frameSize);
             frameSize.Changed += delegate { if (!syncing) ShowFrameSize(); };
-            frameSize.Released += delegate { if (!syncing) { capri.SetMainframeSize(FrameSizes[frameSize.Value]); Rezoom(Wanted()); ShowFrameSize(); } };
+            frameSize.Released += delegate { if (!syncing) { capri.SetMainframeSize(FrameSizes[frameSize.Value]); Rezoom(Wanted()); ShowFrameSize(); MainframeGlass.Resized(this); } };
+            newMainframe = Switch("New Mainframe", c, 194, delegate { if (!syncing) MainframeGlass.SetLegacy(capri, this, !newMainframe.Checked); });
+            newMainframe.AccessibleName = "New Mainframe. Turn this off to go back to this older Mainframe";
+            int afterNewRow = Controls.Count;
             frameColours = Setting("Mainframe colours", Neon.LookNames, c, 194, "Mainframe colours. Night City is red and cyan; Black, White and Grey change the Mainframe, her menus, the Type box, her bubble, her TYPE | TALK pill, her music player and her notes");
             frameColours.Changed += delegate { if (!syncing) capri.SetMainframeColours(frameColours.Value); };
             headPats = Switch("Head pats", c, 222, delegate { if (!syncing) capri.ToggleHeadPats(); });
@@ -1105,6 +1109,8 @@ namespace CapriDesktop
                 Controls[talkSettingAt].Top += (talkSettingAt >= afterFollowUps ? 56 : 28);
             for (int belowFollowUps = afterFollowUps; belowFollowUps < Controls.Count; belowFollowUps++)
                 if (Controls[belowFollowUps].Left >= c) Controls[belowFollowUps].Top += Row * 2;
+            for (int belowSize = afterNewRow; belowSize < Controls.Count; belowSize++)
+                if (Controls[belowSize].Left >= c) Controls[belowSize].Top += Row;
             // Mainframe colours, Head pats, Pat stroke, Chaos when upset, Hologram, Legacy stand and the three jealousy rows each take a row under Mainframe size.
             for (int belowPats = afterPats; belowPats < Controls.Count; belowPats++)
                 if (Controls[belowPats].Left >= c) Controls[belowPats].Top += Row * 9;
@@ -2575,7 +2581,7 @@ namespace CapriDesktop
         private float autoZoom = 1f;
 
         // Her Mainframe at the size her settings tool just picked, as its own slider does.
-        internal void ResizeSettings() { Rezoom(Wanted()); ShowFrameSize(); }
+        internal void ResizeSettings() { Rezoom(Wanted()); ShowFrameSize(); MainframeGlass.Resized(this); }
 
         // Her Mainframe size as picked, or for Auto what her screen needs: how much bigger its desktop is than the panel showing
         // it, less what Windows' own scaling already makes up, to the nearest 5% from 100% to 200%. Zenni's Virtual Super
@@ -3291,6 +3297,7 @@ namespace CapriDesktop
 
         internal void Restore()
         {
+            if (MainframeGlass.Take(this, null)) return;
             bool busy = restoringFullScreen;
             restoringFullScreen = busy || capri.FullScreenDisplay;
             try
@@ -3309,6 +3316,7 @@ namespace CapriDesktop
             string page = (name ?? "main").Trim().ToLowerInvariant();
             if (page.Length == 0) page = "main";
             if (!Regex.IsMatch(page, @"\A(main|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|mods|plugins)\z")) return false;
+            if (MainframeGlass.Take(this, page)) return true;
             if (page == "mods" || page == "plugins")
             {
                 ShowMods(true);
@@ -3342,6 +3350,7 @@ namespace CapriDesktop
         internal void Sync()
         {
             GlassPoke();
+            MainframeGlass.Poke(this);
             syncing = true;
             huskMode.Text = HuskWatch.Names[HuskWatch.Choice(capri.HuskMode)];
             huskMode.Enabled = !capri.HuskChanging;
@@ -3365,6 +3374,7 @@ namespace CapriDesktop
             sizeName.Text = SizeNames[near];
             checkIns.Checked = capri.CheckIns;
             onTop.Checked = capri.OnTop;
+            newMainframe.Checked = !MainframeGlass.Legacy;
             startup.Checked = capri.StartsWithWindows;
             discord.Checked = capri.OnDiscord;
             security.Text = "Security: " + Security.PresetName;
@@ -5105,6 +5115,7 @@ namespace CapriDesktop
         {
             bool repeated = (msg.LParam.ToInt64() & 0x40000000) != 0, hinted = HintUp;
             if ((keyData & Keys.KeyCode) == Keys.Escape) DismissHint();
+            if (capturing == 0 && keyData == (Keys.Control | Keys.Shift | Keys.G)) { MainframeGlass.Flip(this); return true; }
             if (capturing == 0) return (hinted && keyData == Keys.Escape) || SearchKeys(keyData) || Steer(keyData, repeated) || base.ProcessCmdKey(ref msg, keyData);
             TakeKeyPress(keyData, repeated);
             return true;
@@ -5400,6 +5411,7 @@ namespace CapriDesktop
         // Windows' Online speech recognition switch is hard to find (Baguettboy couldn't), so a note that asks for it opens its page.
         internal void VoiceNote(string text, bool problem)
         {
+            MainframeGlass.Poke(this);
             speechFix = text != null && text != hearingNote.Text && text.IndexOf("Online speech recognition", StringComparison.Ordinal) >= 0;
             voiceNote.Text = speechFix ? text + OpenSpeech : text;
             voiceNote.ForeColor = problem ? Hot : Faint;
@@ -5431,6 +5443,7 @@ namespace CapriDesktop
 
         internal void UpdateNote(string text, bool problem)
         {
+            MainframeGlass.Poke(this);
             updateNote.Text = text;
             updateNote.ForeColor = problem ? Hot : Faint;
         }

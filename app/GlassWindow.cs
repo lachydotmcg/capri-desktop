@@ -8,8 +8,15 @@ using System.Windows.Forms;
 
 namespace CapriDesktop
 {
+    internal interface IGlassPaced
+    {
+        int Pace(double now);
+    }
+
     internal sealed class GlassClock : IDisposable
     {
+        private double dueAt;
+
         private static readonly Stopwatch time = Stopwatch.StartNew();
         private readonly object gate = new object();
         private readonly AutoResetEvent pulse = new AutoResetEvent(false);
@@ -79,6 +86,7 @@ namespace CapriDesktop
             lock (gate)
             {
                 if (disposed || !enabled) return;
+                dueAt = 0;
                 Interlocked.Exchange(ref requested, 1);
                 pulse.Set();
             }
@@ -89,7 +97,7 @@ namespace CapriDesktop
             lock (gate) return !disposed && !stopped && enabled && thread != null && token == binding;
         }
 
-        internal void FinishFrame(int token, bool presented, bool moving, double cpuTime)
+        internal void FinishFrame(int token, bool presented, bool moving, double cpuTime, int pace = 0)
         {
             lock (gate)
             {
@@ -102,7 +110,11 @@ namespace CapriDesktop
                     cpuTotal += cpuTime;
                     if (token == binding) ready = false;
                 }
-                if (moving && enabled) Interlocked.Exchange(ref requested, 1);
+                if (moving && enabled)
+                {
+                    dueAt = pace > 0 ? Now + 1000.0 / pace - 2 : 0;
+                    Interlocked.Exchange(ref requested, 1);
+                }
                 Interlocked.Exchange(ref pending, 0);
                 pulse.Set();
             }
@@ -135,10 +147,12 @@ namespace CapriDesktop
                 for (;;)
                 {
                     bool pace;
+                    double wait = 0;
                     lock (gate)
                     {
                         if (stopped) return;
                         pace = enabled && requested != 0 && pending == 0;
+                        if (pace && dueAt > Now) wait = dueAt - Now;
                         if (pace && ready)
                         {
                             Interlocked.Exchange(ref requested, 0);
@@ -151,6 +165,11 @@ namespace CapriDesktop
                     if (!pace)
                     {
                         pulse.WaitOne();
+                        continue;
+                    }
+                    if (wait > 0)
+                    {
+                        pulse.WaitOne((int)Math.Ceiling(wait));
                         continue;
                     }
                     if (latency != IntPtr.Zero)
@@ -245,6 +264,26 @@ namespace CapriDesktop
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque, true);
             Fit = 1;
             ClientSize = ScenePixels(scene.Size, 1);
+        }
+
+        private float zoom = 1;
+
+        internal float Zoom
+        {
+            get { return zoom; }
+            set
+            {
+                value = Math.Max(0.25f, Math.Min(4, value));
+                if (value == zoom) return;
+                zoom = value;
+                if (IsHandleCreated) UpdateLayout(0);
+            }
+        }
+
+        internal void ClearBackdrop()
+        {
+            backdropShape = null;
+            RemoveBackdrop();
         }
 
         internal GlassClock Clock { get { return clock; } }
@@ -362,7 +401,7 @@ namespace CapriDesktop
                 monitor = next;
                 display = nextDisplay;
                 if (dpi <= 0) dpi = GlassWindowNative.WindowDpi(Handle);
-                float dpiScale = dpi / 96f;
+                float dpiScale = dpi / 96f * zoom;
                 SizeF size = scene.Size;
                 sceneSize = size;
                 Fit = info.Work.Bottom > info.Work.Top && size.Height > 0
@@ -472,6 +511,7 @@ namespace CapriDesktop
         {
             bool presented = false;
             bool moving = false;
+            int pace = 0;
             double cpu = 0;
             try
             {
@@ -487,6 +527,8 @@ namespace CapriDesktop
                 presented = true;
                 recoveredSinceFrame = false;
                 moving = scene.Moving(now);
+                IGlassPaced paced = scene as IGlassPaced;
+                if (moving && paced != null) pace = paced.Pace(now);
             }
             catch (GlassGpuException error)
             {
@@ -494,7 +536,7 @@ namespace CapriDesktop
             }
             finally
             {
-                clock.FinishFrame(token, presented, moving, cpu);
+                clock.FinishFrame(token, presented, moving, cpu, pace);
             }
         }
 

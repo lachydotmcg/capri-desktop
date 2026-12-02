@@ -1161,7 +1161,9 @@ namespace CapriDesktop
                     page.playAt = now <= 0 ? -100000 : 0;
                 }
                 GlassUi ui = new GlassUi { G = g, Anim = anim, Now = now, Mouse = new PointF(-1, -1) };
+                ui.Begin(g, anim, now);
                 page.Draw(ui, now);
+                ui.End();
             }
 
             public bool Moving(double now) { return anim.Moving(now); }
