@@ -994,9 +994,9 @@ namespace CapriDesktop
         private void CheckArtIntros(List<string> checks, string output)
         {
             List<string> timing = new List<string>();
-            foreach (string id in new[] { "peek", "up-close" })
+            foreach (string id in new[] { "plug", "peek", "up-close" })
             {
-                int frames = ArtIntro.Frames(id), wanted = id == Intros.Peek ? 93 : 22;
+                int frames = ArtIntro.Frames(id), wanted = id == Intros.Plug ? 123 : id == Intros.Peek ? 93 : 22;
                 double fps = ArtIntro.Fps(id);
                 if (frames != wanted) throw new Exception(Intros.NameOf(id) + " has " + frames + " frames inside her, not " + wanted + ".");
                 for (int i = 0; i < frames; i++)
@@ -1115,7 +1115,7 @@ namespace CapriDesktop
                     bool shaped = Math.Abs(fit.Width * (double)ArtIntro.ArtHigh / ArtIntro.ArtWide - fit.Height) <= 1;
                     if (!bottom || !middle || !inside || !shaped) throw new Exception(Intros.NameOf(id) + " doesn't sit on the bottom of a " + other.Width + " x " + other.Height + " screen: " + fit);
                 }
-                int sample = id == Intros.Peek ? 82 : 5;
+                int sample = id == Intros.Plug ? 80 : id == Intros.Peek ? 82 : 5;
                 using (Bitmap exact = ArtIntro.Render(id, sample, size))
                 {
                     double[] truth = Looks(exact);
@@ -1243,15 +1243,15 @@ namespace CapriDesktop
             try
             {
                 preferences.IntroPick = null;
-                string first = ModList.WantsIntro ? Intros.FromMods : Intros.Peek;
+                string first = ModList.WantsIntro ? Intros.FromMods : Intros.Plug;
                 if (IntroPick != first) throw new Exception("With nothing picked her startup animation is " + IntroPick + ", not " + first + ".");
                 preferences.IntroPick = "nonsense";
-                if (IntroPick != Intros.Peek) throw new Exception("An unknown pick didn't fall back to Peek.");
-                if (Intros.AtStartup(Intros.Peek, true) != Intros.Peek || Intros.AtStartup(Intros.Holocall, true) != Intros.Holocall || Intros.AtStartup(Intros.Classic, true) != Intros.Door)
+                if (IntroPick != Intros.Plug) throw new Exception("An unknown pick didn't fall back to Plug in.");
+                if (Intros.AtStartup(Intros.Plug, true) != Intros.Plug || Intros.AtStartup(Intros.Peek, true) != Intros.Peek || Intros.AtStartup(Intros.Holocall, true) != Intros.Holocall || Intros.AtStartup(Intros.Classic, true) != Intros.Door)
                     throw new Exception("The once-after-update Door intro changed startup selection.");
                 preferences.IntroPick = Intros.Classic;
                 if (PickedIntro(false) != null) throw new Exception("Classic picked a full-screen intro.");
-                foreach (string id in new[] { "peek", "up-close", Intros.Door, Intros.Holocall })
+                foreach (string id in new[] { "plug", "peek", "up-close", Intros.Door, Intros.Holocall })
                 {
                     preferences.IntroPick = id;
                     ICapriIntro picked = PickedIntro(false);
@@ -1297,7 +1297,7 @@ namespace CapriDesktop
                 using (Bitmap sheet = new Bitmap(cellW * 2, cellH * ((Intros.Built.Length + 1) / 2)))
                 using (Graphics paper = Graphics.FromImage(sheet))
                 {
-                    double[] moments = { 1.2, 0.7, 1.2, 11.6, 2.4 };
+                    double[] moments = { 1.2, 2.7, 0.7, 1.2, 11.6, 2.4 };
                     for (int i = 0; i < Intros.Built.Length; i++)
                     {
                         mainframe.TickIntroPicker(moments[i]);

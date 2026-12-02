@@ -38,6 +38,7 @@ namespace CapriDesktop
         {
             if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
             if (args.Length >= 2 && args[0] == "--ui-shots") return UiShots.Run(args);
+            if (args.Length == 2 && args[0] == "--call-shot") return GlassCallRow.Shot(args);
             if (ServicePointManager.DefaultConnectionLimit < 16) ServicePointManager.DefaultConnectionLimit = 16;
             ServicePointManager.UseNagleAlgorithm = false;
             ServicePointManager.Expect100Continue = false;

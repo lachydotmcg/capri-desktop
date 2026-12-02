@@ -57,6 +57,17 @@ jobs:
             "GLASS-SHOT-END $name"
           }
           if ($run.ExitCode -ne 0) { throw 'ui shots failed' }
+      - name: Call selector
+        shell: pwsh
+        run: |
+          $frames = [IO.Path]::GetFullPath('shots/call')
+          $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--call-shot', ('"' + $frames + '"')) -Wait -PassThru -NoNewWindow
+          "call selector exit $($run.ExitCode)"
+          foreach ($png in Get-ChildItem $frames -Filter *.png -ErrorAction SilentlyContinue) {
+            "CALL-SHOT-BEGIN $($png.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
+            "CALL-SHOT-END $($png.Name)"
+          }
       - name: Live window
         shell: pwsh
         run: |
