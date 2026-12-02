@@ -52,11 +52,12 @@ namespace CapriDesktop
         }
 
         // Outside Discord the call's lines can be anyone or anything: on a browser call with ChatGPT she called it "the other
-        // voice" all through (Lachy, 2 Dec). Its window's title and what's been said tell her who it is.
+        // voice" all through (Lachy, 2 Dec). Its window's title and what's been said tell her who it is. Once Lachy asked her
+        // something mid-call, she took ChatGPT's next answers for his ("Lachy says no!"), so its lines are never his.
         internal static string Who(CallApp app, string window)
         {
             return app.Label + " lines are whoever is talking through " + app.Said + (window == null ? "" : ", whose window is titled " + Voice.Quote(window))
-                + ": a person, a video, a game or an AI voice like ChatGPT. Once the user, the line itself or the window says who it is, talk to them by that name as the other side of the call, never as \"the other voice\".\n";
+                + ": a person, a video, a game or an AI voice like ChatGPT. Once the user, the line itself or the window says who it is, talk to them by that name as the other side of the call, never as \"the other voice\". The user only ever speaks in You: lines: a " + app.Label + " line is never the user, even when it answers something the user asked.\n";
         }
         internal static string Tools
         {
