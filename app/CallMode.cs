@@ -1028,7 +1028,7 @@ namespace CapriDesktop
         private void HearCall(CallTranscript line, bool pushedLine = false)
         {
             string text = line.Text, user, discord;
-            if (!CallModeOn || text.Length == 0 || ears.Muted && !pushedLine) return;
+            if (!CallModeOn || text.Length == 0) return;
             line.Words(out user, out discord);
             // Only words clearly louder than the call's echo can wake her or answer her, so a friend heard through speakers can't.
             string sure = line.Sure;

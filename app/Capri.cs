@@ -15793,6 +15793,10 @@ namespace CapriDesktop
         // On a call too: mid-job, the call's lines get her answer beside the job instead of a new turn.
         private bool EarsBesideJob { get { return MidJob(job); } }
 
+        // Muting her mic takes your voice out. On a call it leaves her ears open to the call, so she still hears the other side
+        // while your mic is off (Lachy, 2 Dec: he muted so ChatGPT and Capri could talk on their own, and she heard nothing from it).
+        private bool MicShutsEars { get { return ears.Muted && !CallModeOn; } }
+
         private void CheckEars(double now, bool reaction = false)
         {
             // A job leaves her thinking until it ends, but her ears stay open through it so they can tell her more. A line carried
@@ -15802,9 +15806,9 @@ namespace CapriDesktop
             // talk-over expects.
             lock (waking)
             {
-                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || ears.Muted || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
+                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || MicShutsEars || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
                 if (!earsShut) return;
-                if (utterance != null && earsReady && !ears.Muted && dictation == null)
+                if (utterance != null && earsReady && !MicShutsEars && dictation == null)
                 {
                     if (reaction) Interlocked.Increment(ref earsReaction);
                     else Interlocked.Increment(ref earsCutOff);
@@ -15842,7 +15846,7 @@ namespace CapriDesktop
             }
             lock (waking)
             {
-                if (!local || !earsReady || dictation != null || ears.Muted || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
+                if (!local || !earsReady || dictation != null || MicShutsEars || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
                 // The room's level is its quietest moment: it drops straight to anything quieter and creeps up 2% a chunk between lines, never mid-line. It starts no higher than the old fixed level allows.
                 if (room < 0) room = Math.Min(Math.Max(level, 0.0003), WakeLevel / RoomMargin);
                 else if (level < room) room = Math.Max(level, 0.0003);
@@ -16047,9 +16051,9 @@ namespace CapriDesktop
             // Mid-job a line was heard with her ears open, so her voice starting since doesn't make it hers. On a call a line heard
             // before her newest turn, or while she thinks or talks, still counts: it takes her next turn.
             bool busy = !CallModeOn && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
-            if (ears.Muted || busy || !Speech(taken, wake))
+            if (MicShutsEars || busy || !Speech(taken, wake))
             {
-                if (busy && !ears.Muted && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
+                if (busy && !MicShutsEars && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
                 nameOver = false;
                 NextLine();
                 CheckEars(clock.Elapsed.TotalSeconds);
@@ -16137,9 +16141,9 @@ namespace CapriDesktop
             CheckEars(clock.Elapsed.TotalSeconds);
             // On a call words from before her newest turn still take her next one. Without words they end quietly, as before.
             bool stale = request != asking && !EarsBesideJob;
-            if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || ears.Muted)
+            if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || MicShutsEars)
             {
-                if (stale && !CallModeOn && !ears.Muted) Interlocked.Increment(ref earsStale);
+                if (stale && !CallModeOn && !MicShutsEars) Interlocked.Increment(ref earsStale);
                 if (!NameOnly) mainframe.VoiceNote(LocalListening, false);
                 return;
             }
