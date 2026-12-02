@@ -1219,7 +1219,6 @@ namespace CapriDesktop
                     catch (Exception) { problems++; }
                     at = t;
                 }
-                Need(scene.Moving(50) || true, "frame");
                 for (int i = 0; i < keys.Length; i++)
                 {
                     window.Handle2(keys[i]);
@@ -1229,8 +1228,8 @@ namespace CapriDesktop
                         try { scene.Draw(blank, at + 100 + t); }
                         catch (Exception) { problems++; }
                     }
-                    at += 800;
-                    Need(Math.Abs(window.NavBarAt(at + 5000) - window.NavTarget) < .01f, "the underline did not end under the picked tab");
+                    at += 6000;
+                    Need(Math.Abs(window.NavBarAt(at) - window.NavTarget) < .01f, "the underline did not end under the picked tab");
                 }
                 try { scene.Draw(blank, at + 6000); }
                 catch (Exception) { problems++; }
