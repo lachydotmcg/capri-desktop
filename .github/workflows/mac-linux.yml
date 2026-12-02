@@ -25,9 +25,9 @@ jobs:
           version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' cross/Capri.Cross.csproj)
           mkdir -p Capri.iconset
           for s in 16 32 128 256 512; do
-            sips -z $s $s cross/icon.png --out Capri.iconset/icon_${s}x${s}.png >/dev/null
+            sips -z $s $s cross/mac/icon-1024.png --out Capri.iconset/icon_${s}x${s}.png >/dev/null
             d=$((s * 2))
-            sips -z $d $d cross/icon.png --out Capri.iconset/icon_${s}x${s}@2x.png >/dev/null
+            sips -z $d $d cross/mac/icon-1024.png --out Capri.iconset/icon_${s}x${s}@2x.png >/dev/null
           done
           iconutil -c icns Capri.iconset -o Capri.icns
           for arch in arm64 x64; do

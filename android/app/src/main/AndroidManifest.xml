@@ -15,8 +15,8 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/capri_icon"
-        android:roundIcon="@drawable/capri_icon"
+        android:icon="@mipmap/capri_launcher"
+        android:roundIcon="@mipmap/capri_launcher"
         android:label="Capri"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
