@@ -145,7 +145,7 @@ namespace CapriSetup
         // release and runs her from them, so an install lays the two files running now. Run any other way (her Store
         // copy, or a 32-bit Windows, where the starter can't run), she installs whole as Capri.exe, as before.
         internal const string CoreName = "CapriCore.dll";
-        internal const string StarterSha = "cf3c27620893da6947daa5740dc8e8eabba6f1bbf043d00eed41905407d3832e";
+        internal const string StarterSha = "c29d978a851b66e99535b4c3f6b468025b46f6a33047a30f3945fe84fcc76b22";
 
         internal static bool Pair(out byte[] starter, out byte[] core)
         {
