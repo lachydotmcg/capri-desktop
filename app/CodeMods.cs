@@ -1058,6 +1058,7 @@ namespace CapriDesktop
                 Rectangle screen = new Rectangle(Point.Empty, size), spot = new Rectangle(860, 420, 200, 300);
                 const int across = 6, cellW = 320, cellH = 180;
                 int down = (frames + across - 1) / across, skipped = 0, draws = 0, slow = 0;
+                double decoded = 0;
                 double worst = 0, worstAt = 0;
                 using (Bitmap fake = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
                 using (Bitmap frame = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
@@ -1087,6 +1088,7 @@ namespace CapriDesktop
                             Thread.Sleep(15);
                         }
                         for (int i = 0; i < frames; i += every) if (!seen[i]) skipped++;
+                        decoded = intro.DecodeMs;
                         if (intro.Shown != frames - 1) throw new Exception(Intros.NameOf(id) + " stopped on frame " + intro.Shown + " playing in real time, not its last.");
                     }
                     // A startup so busy that a quarter of a second passes between ticks still shows every drawing, in order,
@@ -1216,8 +1218,8 @@ namespace CapriDesktop
                         }
                 }
                 if (slow > 2) throw new Exception(Intros.NameOf(id) + " drew " + slow + " of its " + draws + " frames slowly, the slowest " + worst.ToString("0") + " ms at " + worstAt.ToString("0.00") + " s.");
-                if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + (frames + every - 1) / every + " drawn frames playing in real time, in " + draws + " draws, the slowest " + worst.ToString("0") + " ms.");
-                timing.Add(Intros.NameOf(id) + " " + frames + " frames at " + fps + " fps in " + draws + " draws, " + (frames / fps).ToString("0.0") + " s, slowest " + worst.ToString("0") + " ms, " + slow + " over 60 ms, " + skipped + " skipped");
+                if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + (frames + every - 1) / every + " drawn frames playing in real time, in " + draws + " draws, the slowest " + worst.ToString("0") + " ms, decoding in " + decoded.ToString("0") + " ms.");
+                timing.Add(Intros.NameOf(id) + " " + frames + " frames at " + fps + " fps in " + draws + " draws, " + (frames / fps).ToString("0.0") + " s, slowest " + worst.ToString("0") + " ms, " + slow + " over 60 ms, " + skipped + " skipped, " + decoded.ToString("0") + " ms a decode");
             }
             checks.Add("PASS hand-drawn intros play in real time at 1920x1080, drawn only when a new frame is ready, with frames made ahead off the drawing thread; they scale cleanly from 768p to 4K and sit on the bottom of wide, tall and 4K screens, and a startup busy enough to tick only every 0.25 s still shows every drawn frame before ending, dropping only made-up in-betweens of a 60 fps clip (" + string.Join("; ", timing) + ")");
             CheckHolocallStartup(checks, output);

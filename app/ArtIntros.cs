@@ -72,7 +72,8 @@ namespace CapriDesktop
         private Rectangle spot, cut;
         private bool keepAll, ended, released;
         private ArtFrame shown;
-        private int shownAt = -1, wanted, round, lead, hold = -1, resume = -1;
+        private int shownAt = -1, wanted, round, lead, hold = -1, resume = -1, timed;
+        private double decodeMs;
 
         private ArtIntro(string name, int frames)
         {
@@ -125,6 +126,7 @@ namespace CapriDesktop
         internal int Count { get { return count; } }
         internal int Shown { get { return shownAt; } }
         internal int Chip { get { return hold; } }
+        internal double DecodeMs { get { lock (gate) return decodeMs; } }
         internal int Arm { get { return resume; } }
         internal bool Holding { get { return hold >= 0 && !released; } }
         internal bool PreviewReady { get { lock (gate) return keepAll ? ready.Count == count : shown != null || ready.Count > 0; } }
@@ -294,7 +296,7 @@ namespace CapriDesktop
         private void Fetch(int from, int to, int every)
         {
             for (int next = from; next < to && making.Count < Workers; next++) if (next % every == 0 || next + 1 == count) Fetch(next);
-            if (every > 1) for (int next = from; next < to && making.Count < Workers; next++) Fetch(next);
+            if (every > 1 && timed >= 3 && decodeMs * fps <= Workers * 600) for (int next = from; next < to && making.Count < Workers; next++) Fetch(next);
         }
 
         private void Fetch(int next)
@@ -310,10 +312,14 @@ namespace CapriDesktop
         private void Make(int frame, Size size, Rectangle part, int made)
         {
             ArtFrame art = null, toss = null;
+            System.Diagnostics.Stopwatch took = System.Diagnostics.Stopwatch.StartNew();
             try { art = ArtFrame.Load(id, frame, size, part); }
             catch (Exception error) { Brain.Log("art intro", -1, error.ToString()); }
+            double ms = took.Elapsed.TotalMilliseconds;
             lock (gate)
             {
+                decodeMs = timed == 0 ? ms : decodeMs * 0.8 + ms * 0.2;
+                timed++;
                 making.Remove(frame);
                 bool current = !ended && made == round;
                 if (art == null) { if (current) failed.Add(frame); }
