@@ -5757,6 +5757,17 @@ namespace CapriDesktop
                     using (Pen pen = new Pen(hot ? (Glyph == 2 ? Hot : Cyan) : Faint, 1.5f * s))
                     {
                         if (Glyph == 1) graphics.DrawLine(pen, x - 5 * s, y, x + 5 * s, y);
+                        else if (Glyph == 3)
+                        {
+                            // Full screen: four corners.
+                            float r = 5 * s, k = 2.5f * s;
+                            for (int c = 0; c < 4; c++)
+                            {
+                                float sx = c % 2 == 0 ? -1 : 1, sy = c < 2 ? -1 : 1;
+                                graphics.DrawLine(pen, x + sx * r, y + sy * r, x + sx * (r - k), y + sy * r);
+                                graphics.DrawLine(pen, x + sx * r, y + sy * r, x + sx * r, y + sy * (r - k));
+                            }
+                        }
                         else
                         {
                             graphics.DrawLine(pen, x - 4.5f * s, y - 4.5f * s, x + 4.5f * s, y + 4.5f * s);

@@ -463,7 +463,7 @@ namespace CapriRoom
 
         public void TestVoice()
         {
-            if (!speaker.Ready) { Say("Pick Fish Audio and add its key under VOICE first."); return; }
+            if (!speaker.Ready) { Say(speaker.Problem ?? "Pick Fish Audio and add its key under VOICE first."); return; }
             Talk("Testing, testing. Do I sound preem from over here?");
         }
 

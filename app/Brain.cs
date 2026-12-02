@@ -740,6 +740,10 @@ namespace CapriDesktop
         // No AI (Lachy, 12 Nov): with it on, nothing at all is asked of a model, a provider, Ollama, her own engine, Claude Code
         // or Codex. Every request to one is made in Create or PlanBrain's Start, and both turn it away here.
         internal static volatile bool Off;
+#if CROSS
+        // The one request No AI lets through: listing the models of a provider they're connecting, on that probe's own thread.
+        [ThreadStatic] internal static bool Probing;
+#endif
         internal const string OffLine = "My brain's switched off, so that one's beyond me. Turn one on under Mainframe > BRAIN.";
         internal static volatile bool Lite;
         internal const string LiteLine = "Lite mode keeps my brain on your PC switched off, so I can't think right now. A free key lets me think in the cloud instead. Want me to open the free key page?";
@@ -5866,7 +5870,11 @@ namespace CapriDesktop
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             // Cancelled before it's sent: nothing goes out, and its caller gets the usual cancelled request it already handles.
+#if CROSS
+            if (Off && !Probing) { TurnAway(url); request.Abort(); }
+#else
             if (Off) { TurnAway(url); request.Abort(); }
+#endif
             if (request.RequestUri.IsLoopback) request.AllowAutoRedirect = false;
             request.ServicePoint.ConnectionLimit = Math.Max(request.ServicePoint.ConnectionLimit, 16);
             request.ServicePoint.Expect100Continue = false;
@@ -6972,6 +6980,8 @@ namespace CapriDesktop
     internal static class Lines
     {
         internal static readonly string[] OnIt = { "On it. Esc stops me.", "Hands on. Esc if you change your mind.", "Mine now. Esc pulls me off.", "Okay, driving. Esc to bail.", "Watch this. Esc if I get weird.", "Going in. Esc stops me any time.", "Leave it with me. Esc if it goes sideways.", "Say less. Esc takes it back." };
+        // A job asked for on a phone call: they aren't at the PC to press Esc, but they can tell her to stop.
+        internal static readonly string[] OnItCall = { "On it. Say stop if you change your mind.", "Hands on. Say stop any time.", "Leave it with me. Just say stop if you need me to.", "Going in. Say stop and I'll let go.", "Doing it now. Say stop to pull me off." };
         internal static readonly string[] GotIt = { "Got it.", "Yep.", "Heard you.", "Sure, folding that in.", "Okay, adding that.", "Mm-hm, on the list.", "Noted.", "Yeah, I can do that too." };
         internal static readonly string[] Changed = { "Okay, changing course.", "Switching it up.", "Sure, new plan.", "Yep, doing it that way.", "Fine, your way.", "Got it, scrapping that bit." };
         internal static readonly string[] Stopped = { "Stopped.", "Okay, hands off.", "Dropped it.", "Done, I've let go.", "Fine, leaving it there.", "Stopped where I was." };
