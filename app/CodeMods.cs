@@ -1072,7 +1072,7 @@ namespace CapriDesktop
                         bool[] seen = new bool[frames];
                         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
                         double paced = 0, wall = 0;
-                        while (clock.Elapsed.TotalSeconds < intro.Seconds + 0.25)
+                        while (clock.Elapsed.TotalSeconds < intro.Seconds + 0.25 || every > 1 && !intro.Finished(paced) && clock.Elapsed.TotalSeconds < intro.Seconds * 1.2 + 0.25)
                         {
                             double at = clock.Elapsed.TotalSeconds;
                             if (every > 1)
