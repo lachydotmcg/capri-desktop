@@ -3335,7 +3335,18 @@ namespace CapriDesktop
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("Her rules (sys.md)", null, delegate { OpenSys(); }), "Rules she follows, like apps she never watches"));
             menu.Items.Add(things);
             ToolStripMenuItem callItem = GlassCallMenu.Group(callLook, menu, sizes, things, roomItem, ToggleHoloCamera, ToggleGlassPhone, GlassCallsLive);
-            if (callItem != null) pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); });
+            if (callItem != null)
+            {
+                pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); });
+                pill.Calls.Act = delegate(int what)
+                {
+                    if (what == GlassCallRow.OpenMainframe) mainframe.Restore();
+                    else if (what == GlassCallRow.OpenComputer) { if (!preferences.HerComputer) ToggleHerComputer(); OpenHerComputer(); }
+                    else if (what == GlassCallRow.OpenFiles) OpenFiles(0);
+                    else if (what == GlassCallRow.ToggleHologram) SetHologram(!preferences.Hologram);
+                    else if (what == GlassCallRow.HideHer) ToggleHidden();
+                };
+            }
             taskPanel.ContextMenuStrip = menu;
             taskPanel.EditRequested += EditCurrentJob;
             taskPanel.MicRequested += ToggleMic;
