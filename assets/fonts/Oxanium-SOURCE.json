@@ -1,0 +1,21 @@
+{
+  "repository": "https://github.com/sevmeyer/oxanium",
+  "commit": "a8f39e0c71186190027a093e9001459410192d1e",
+  "files": [
+    {
+      "file": "Oxanium-SemiBold.ttf",
+      "sha256": "e2d77ec4ee67b0152166adf5d6393360550a012c2066e0d4589053e14a733cdc",
+      "source": "fonts/ttf/Oxanium-SemiBold.ttf"
+    },
+    {
+      "file": "Oxanium-Bold.ttf",
+      "sha256": "15a44f661fd962c64cabe069a5f9f6fab85a412188f028d3e04da2ff917e37cc",
+      "source": "fonts/ttf/Oxanium-Bold.ttf"
+    },
+    {
+      "file": "Oxanium-OFL.txt",
+      "sha256": "fe17c0f2581d71b4e1ea7e636e7f4877c29223e11bb1dd1a871e8c3f2a86336b",
+      "source": "https://github.com/google/fonts/blob/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/oxanium/OFL.txt"
+    }
+  ]
+}

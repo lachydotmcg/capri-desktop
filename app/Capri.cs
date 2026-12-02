@@ -36,6 +36,7 @@ namespace CapriDesktop
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
             if (ServicePointManager.DefaultConnectionLimit < 16) ServicePointManager.DefaultConnectionLimit = 16;
             ServicePointManager.UseNagleAlgorithm = false;
             ServicePointManager.Expect100Continue = false;
@@ -969,6 +970,7 @@ namespace CapriDesktop
         [DataMember] public bool HasPosition;
         [DataMember] public int Size = 240;
         public bool Motion = true;
+        [DataMember(EmitDefaultValue = false)] public bool LegacyMainframe;
         [DataMember] public bool OnTop = true;
         [DataMember] public long UpdateCheckedAt;
         [DataMember] public string LastVersion;
@@ -3161,6 +3163,16 @@ namespace CapriDesktop
             heyCapri = new WakeWord(data);
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
+            MainframeGlass.Legacy = preferences.LegacyMainframe;
+            if (smoke) MainframeGlass.ForceOff = true;
+            MainframeGlass.SheetOpener = GlassSheet.Open;
+            GlassSettings.QuickRows = delegate { return GlassQuick.Rows(this); };
+            GlassHome.SettingsAt = delegate(MainframeGlass window, string section)
+            {
+                window.Go(MainframeGlass.Settings);
+                GlassSettings settings = window.Tabs[MainframeGlass.Settings] as GlassSettings;
+                if (settings != null) settings.OpenSection(section);
+            };
             Brain.Secrets = SavedKeys;
             Speaker.Chosen = preferences.Speaker;
             Speaker.Missing = delegate(string id) { Post(delegate { SpeakerGone(id); }); };
@@ -3237,25 +3249,39 @@ namespace CapriDesktop
             Look.UsePointer(this);
             AutoScaleMode = AutoScaleMode.None;
             menu = new ContextMenuStrip();
+            ToolStripRenderer menuLook = new Mainframe.MenuLook();
+            GlassCallMenu callLook = MainframeGlass.On ? new GlassCallMenu() : null;
             // Before her look's own Opening, which measures the words with the fonts they'll open with.
             menu.Opening += delegate { ScaleMenus(); TakeMenuFocus(); };
-            menu.Renderer = new Mainframe.MenuLook();
+            menu.Renderer = callLook == null ? menuLook : callLook;
             menu.ForeColor = Mainframe.MenuLook.Ink;
-            menu.BackColor = Mainframe.MenuLook.Panel;
+            menu.BackColor = callLook == null ? Mainframe.MenuLook.Panel : GlassCallMenu.Background;
             menu.Font = menuType;
             menu.ShowImageMargin = false;
             menu.ShowCheckMargin = true;
-            ToolStripMenuItem title = new ToolStripMenuItem("CAPRI  /  " + ShownVersion(Packaged.Is, true));
+            ToolStripMenuItem title = new ToolStripMenuItem((callLook == null ? "CAPRI  /  " : "CAPRI / ") + ShownVersion(Packaged.Is, true));
             title.Enabled = false;
             title.Font = menuTitle;
             title.Tag = Mainframe.MenuLook.Title;
             menu.Items.Add(title);
-            menu.Items.Add(new ToolStripSeparator());
-            ToolStripMenuItem editJobItem = Tip(new ToolStripMenuItem("Edit current job instructions", null, delegate { EditCurrentJob(); }), "Change what she's doing in this job");
-            ToolStripMenuItem jobMicItem = Tip(new ToolStripMenuItem("Mute Capri's mic", null, delegate { ToggleMic(); }), "Turn her mic off or on for this job");
-            menu.Items.Add(editJobItem);
-            menu.Items.Add(jobMicItem);
+            if (callLook == null)
+            {
+                menu.Items.Add(new ToolStripSeparator());
+                ToolStripMenuItem editJobItem = Tip(new ToolStripMenuItem("Edit current job instructions", null, delegate { EditCurrentJob(); }), "Change what she's doing in this job");
+                ToolStripMenuItem jobMicItem = Tip(new ToolStripMenuItem("Mute Capri's mic", null, delegate { ToggleMic(); }), "Turn her mic off or on for this job");
+                menu.Items.Add(editJobItem);
+                menu.Items.Add(jobMicItem);
+                menu.Opening += delegate
+                {
+                    bool activeJob = MidJob(job);
+                    editJobItem.Visible = activeJob;
+                    editJobItem.Enabled = activeJob && editingJob == null && !OwnCallQuestion();
+                    jobMicItem.Visible = activeJob && chatting;
+                    jobMicItem.Text = ears.Muted ? "Unmute Capri's mic" : "Mute Capri's mic";
+                };
+            }
             menu.Items.Add(Tip(new ToolStripMenuItem("Open Mainframe", null, delegate { mainframe.Restore(); }), "Her settings and controls"));
+            if (callLook != null) menu.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem playItem = Tip(new ToolStripMenuItem("Play"), "Your music and mini games with her");
             menu.Items.Add(playItem);
             ToolStripMenuItem moves = Tip(new ToolStripMenuItem("Move"), "How and where she moves");
@@ -3303,17 +3329,12 @@ namespace CapriDesktop
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("File editor", null, delegate { OpenFiles(0); }), "Edit her personality and her notes on you"));
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("Her folder", null, delegate { OpenHerFolder(); }), "Open the folder where she keeps her things"));
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("Her computer", null, delegate { if (!preferences.HerComputer) ToggleHerComputer(); OpenHerComputer(); }), "Her own little computer with a browser"));
-            things.DropDownItems.Add(Tip(new ToolStripMenuItem("Room camera", null, delegate { OpenRoomWindow(); }), "See her in your room through your camera"));
+            ToolStripMenuItem roomItem = Tip(new ToolStripMenuItem("Room camera", null, delegate { if (callLook == null) OpenRoomWindow(); else ToggleGlassRoom(); }), "See her in your room through your camera");
+            things.DropDownItems.Add(roomItem);
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("Her rules (sys.md)", null, delegate { OpenSys(); }), "Rules she follows, like apps she never watches"));
             menu.Items.Add(things);
-            menu.Opening += delegate
-            {
-                bool activeJob = MidJob(job);
-                editJobItem.Visible = activeJob;
-                editJobItem.Enabled = activeJob && editingJob == null && !OwnCallQuestion();
-                jobMicItem.Visible = activeJob && chatting;
-                jobMicItem.Text = ears.Muted ? "Unmute Capri's mic" : "Mute Capri's mic";
-            };
+            ToolStripMenuItem callItem = GlassCallMenu.Group(callLook, menu, sizes, things, roomItem, ToggleHoloCamera, ToggleGlassPhone, GlassCallsLive);
+            if (callItem != null) pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); });
             taskPanel.ContextMenuStrip = menu;
             taskPanel.EditRequested += EditCurrentJob;
             taskPanel.MicRequested += ToggleMic;
@@ -3356,9 +3377,9 @@ namespace CapriDesktop
             menu.Closed += delegate { Computer.MenuOpen = false; Post(GiveFocusBack); };
             playerMenu = new ContextMenuStrip();
             playerMenu.Opening += delegate { ScaleMenus(); TakeMenuFocus(); };
-            playerMenu.Renderer = menu.Renderer;
+            playerMenu.Renderer = menuLook;
             playerMenu.ForeColor = menu.ForeColor;
-            playerMenu.BackColor = menu.BackColor;
+            playerMenu.BackColor = Mainframe.MenuLook.Panel;
             playerMenu.Font = menu.Font;
             playerMenu.ShowImageMargin = false;
             playerOpenItem = new ToolStripMenuItem("Open the player", null, delegate { Tune tune = player.Tune; ThreadPool.QueueUserWorkItem(delegate { try { Tunes.Open(tune); } catch (Exception) { } }); });
@@ -3408,6 +3429,7 @@ namespace CapriDesktop
             mainframe = new Mainframe(this, tray.Icon, ShownVersion(Packaged.Is, false));
             Shown += delegate { StartRemote(); };
             playItem.DropDown = mainframe.MiniChoices();
+            if (callLook != null) playItem.DropDown.Renderer = callLook;
             playItem.DropDown.Font = menu.Font;
             playItem.DropDown.ShowItemToolTips = false;
             foreach (ToolStripItem game in playItem.DropDownItems) if (game.Text.Length > 0) game.ToolTipText = game.Text == "Music" ? "Play your music" : "Play " + game.Text.ToLowerInvariant() + " with her";
@@ -3660,6 +3682,7 @@ namespace CapriDesktop
             Ledges.Enabled = !testing;
             if (!testing) Native.WatchScreen(Handle);
             if (!testing) WatchGameCursor(true);
+            if (!testing) GlassQuick.Start(this);
             bool spawn = !instant && preferences.Motion && !preferences.NoIntro && !preferences.NoSitting;
             Action arrival = delegate
             {
@@ -3673,8 +3696,11 @@ namespace CapriDesktop
             bool card = !testing && WantsFirstRun();
             if (testing || preferences.Welcomed || card)
             {
-                mainframe.WindowState = FormWindowState.Minimized;
-                mainframe.Show();
+                if (!MainframeGlass.On)
+                {
+                    mainframe.WindowState = FormWindowState.Minimized;
+                    mainframe.Show();
+                }
             }
             else
             {
@@ -5406,6 +5432,7 @@ namespace CapriDesktop
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == ScannerKeyId) { ScannerPressed(); return; }
             if (message.Msg == 0x0312 && ScannerKey(message.WParam.ToInt32())) return;
             if (message.Msg == 0x0312 && ModHotkey(message.WParam.ToInt32())) return;
+            if (message.Msg == 0x001A && pill != null && pill.Calls != null) GlassMotion.Refresh();
             if (message.Msg == 0x02E0) DpiChanged();
             base.WndProc(ref message);
         }
@@ -5418,6 +5445,8 @@ namespace CapriDesktop
         {
             int dpi = MenuDpiAt(MenuSpot());
             if (dpi <= 0) return;
+            GlassCallMenu callLook = menu.Renderer as GlassCallMenu;
+            if (callLook != null) callLook.Scale = dpi / 96f;
             Font type = Neon.AtDpi(menuType, dpi);
             menu.Font = type;
             playerMenu.Font = type;
@@ -7430,6 +7459,7 @@ namespace CapriDesktop
         {
             if (fileEditor != null && !fileEditor.Clear(Quit)) return;
             quitting = true;
+            GlassQuick.Stop();
             bool fromHolo = HoloShowing;
             LeaveHolo();
             ClearMarks(); if (heartbeat != null) heartbeat.Closing(); CheckKeepAwake();
@@ -15079,14 +15109,16 @@ namespace CapriDesktop
             Point cursor = Cursor.Position;
             Point inside = PointToClient(cursor);
             bool near = frame != null && inside.X >= 0 && inside.Y >= 0 && inside.X < Width && inside.Y < Height && Solid(inside, true);
-            if (allowed && PillHeld(!gameAim && (near || (pill.Visible && pill.Bounds.Contains(cursor))))) pillUntil = Math.Max(pillUntil, now + 1.5);
+            if (allowed && PillHeld(!gameAim && (near || (pill.Visible && pill.Holds(cursor))))) pillUntil = Math.Max(pillUntil, now + 1.5);
             if (!allowed || now > pillUntil) { if (pill.Visible) pill.Hide(); return; }
             float s = TalkScale();
             Point feet = Feet();
             Rectangle area = Screen.FromPoint(feet).WorkingArea;
             int top = Math.Min(feet.Y + (int)(2 * s), area.Bottom - TalkPill.Measure(s).Height - 2);
             pill.Motion = preferences.Motion;
-            pill.Place(new Point(feet.X - (int)(4 * s), top), s);
+            Point at = new Point(feet.X - (int)(4 * s), top);
+            if (pill.Calls == null) pill.Place(at, s);
+            else pill.PlaceCalls(at, s, area, GlassCallsLive());
         }
 
         private void OpenTyper()
@@ -48470,6 +48502,19 @@ namespace CapriDesktop
             Section(checks, "SmokeTips", delegate { mainframe.SmokeTips(checks, Path.Combine(output, "tips")); });
             Section(checks, "SmokeSettingsSearch", delegate { mainframe.CheckSearch(checks, output); });
             Section(checks, "SmokeMainframeColours", delegate { SmokeMainframeColours(checks, Path.Combine(output, "colours")); });
+            Section(checks, "SmokeGlassCallRow", delegate { GlassCallRow.SmokeLegacyMenu(menu, CapriCamera.Bundled); GlassCallRow.Smoke(checks); });
+            Section(checks, "SmokeGlassCapri", delegate { GlassCapri.Smoke(checks); });
+            Section(checks, "SmokeGlassFrame", delegate { MainframeGlass.Smoke(checks); });
+            Section(checks, "SmokeGlassHome", delegate { GlassHome.Smoke(checks); });
+            Section(checks, "SmokeGlassCalls", delegate { GlassCalls.Smoke(checks); });
+            Section(checks, "SmokeGlassMods", delegate { GlassMods.Smoke(checks); });
+            Section(checks, "SmokeGlassSettings", delegate { GlassSettings.Smoke(checks); });
+            Section(checks, "SmokeGlassSheets", delegate { GlassSheet.Smoke(checks); });
+            Section(checks, "SmokeGlassQuick", delegate { GlassQuick.Smoke(checks); });
+            Section(checks, "SmokeGlassIcons", delegate { GlassIcons.Smoke(checks); });
+            Section(checks, "SmokeGlassMotion", delegate { GlassMotion.Smoke(checks); });
+            Section(checks, "SmokeGlassRows", delegate { mainframe.SmokeGlassRows(checks); });
+            Section(checks, "SmokeGlassLive", delegate { MainframeGlass.SmokeLive(checks, mainframe, Path.Combine(output, "glass-live")); });
             Section(checks, "SmokeCursorScale", delegate { SmokeCursorScale(checks); });
             Section(checks, "SmokeFiles", delegate { SmokeFiles(checks); });
             Section(checks, "SmokeModDrop", delegate { SmokeModDrop(checks, output); });
@@ -53128,6 +53173,260 @@ namespace CapriDesktop
             }
         }
 
+        private sealed class GlassProbe : IGlassScene, IDisposable
+        {
+            internal readonly GlassImage Picture = new GlassImage(new Bitmap(1, 1));
+            internal readonly GlassPath Ring = GlassPath.Rect(new RectangleF(2, 44, 20, 18)).Add(GlassPath.Rect(new RectangleF(6, 48, 12, 10)));
+            private readonly GlassPath glow = GlassPath.Rect(new RectangleF(58, 26, 8, 8));
+            private readonly GlassGradient stripes = GlassGradient.Stripes(90, Color.Cyan, 2, 7);
+            private readonly GlassGradient linear = GlassGradient.Linear(45, new GlassStop(0, Color.Black), new GlassStop(1, Color.White));
+            private readonly GlassGradient radial = GlassGradient.Ellipse(new GlassStop(0, Color.White), new GlassStop(1, Color.Black));
+            internal readonly GlassGradient Fade = GlassGradient.Linear(90, new GlassStop(0, Color.FromArgb(0, Color.Red)), new GlassStop(1, Color.Blue));
+            private readonly GlassFont plain = new GlassFont(GlassFace.Mono, 400, 20, 0, 24, false);
+            private readonly GlassFont tracked = new GlassFont(GlassFace.Mono, 400, 20, .1f, 24, false);
+            internal double First = -1, Last;
+            internal float OneSpace, ThreeSpaces, WrappedHeight;
+            internal SizeF Extent = new SizeF(96, 72);
+
+            internal GlassProbe()
+            {
+                Picture.Bitmap.SetPixel(0, 0, Color.Red);
+                Ring.EvenOdd = true;
+                radial.At = new PointF(8.5f, 4.5f);
+                radial.Radius = new SizeF(8, 4);
+            }
+
+            public SizeF Size { get { return Extent; } }
+            public bool Moving(double now)
+            {
+                if (First < 0) First = now;
+                Last = now;
+                return now - First < 400;
+            }
+
+            public void Draw(GlassCanvas g, double now)
+            {
+                RectangleF box = new RectangleF(0, 0, 32, 16);
+                g.Fill(box, stripes, box);
+                box.X += 32;
+                g.Fill(box, linear, box);
+                box.X += 32;
+                g.Fill(box, radial, box);
+                g.Inset(new RectangleF(0, 22, 20, 16), Color.FromArgb(128, Color.Red), 3);
+                g.Save();
+                g.Translate(36, 30);
+                g.RotateAt(45, 0, 0);
+                g.PushClip(new RectangleF(-6, -6, 12, 12));
+                g.PushOpacity(.5f);
+                g.Fill(new RectangleF(-16, -16, 32, 32), Color.Blue);
+                g.Fill(new RectangleF(-16, -16, 32, 32), Color.Red);
+                g.Pop();
+                g.Pop();
+                g.Restore();
+                g.Blur(glow, Color.White, 2);
+                g.Image(Picture, new RectangleF(80, 26, 8, 8), 1);
+                g.Fill(Ring, Color.White);
+                box = new RectangleF(30, 44, 32, 16);
+                g.Fill(box, Fade, box);
+                OneSpace = g.Measure("Q", tracked, 120, 1).Width - g.Measure("Q", plain, 120, 1).Width;
+                ThreeSpaces = g.Measure("QQ ", tracked, 120, 1).Width - g.Measure("QQ ", plain, 120, 1).Width;
+                WrappedHeight = g.Measure("ONE TWO THREE FOUR", tracked, 65, 2).Height;
+            }
+
+            public void Dispose() { Picture.Dispose(); }
+        }
+
+        private sealed class GlassProbeWindow : GlassWindow
+        {
+            [DllImport("user32.dll")] private static extern int GetWindowRgn(IntPtr window, IntPtr region);
+            [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+            [DllImport("gdi32.dll")] private static extern bool PtInRegion(IntPtr region, int x, int y);
+            [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr region);
+            internal GlassProbeWindow(IGlassScene scene) : base(scene) { }
+            protected override bool ShowWithoutActivation { get { return true; } }
+            protected override int HitTest(PointF point) { return point.Y < 10 ? 2 : 1; }
+
+            internal bool InShape(int x, int y)
+            {
+                IntPtr region = CreateRectRgn(0, 0, 0, 0);
+                try { return GetWindowRgn(Handle, region) != 0 && PtInRegion(region, x, y); }
+                finally { DeleteObject(region); }
+            }
+
+            internal int Hit(Point client)
+            {
+                Point screen = PointToScreen(client);
+                IntPtr xy = new IntPtr((screen.X & 65535) | (screen.Y << 16));
+                return Native.SendMessage(Handle, 0x0084, IntPtr.Zero, xy).ToInt32();
+            }
+        }
+
+        private static bool GlassPump(int ms, Func<bool> ready)
+        {
+            Stopwatch time = Stopwatch.StartNew();
+            do
+            {
+                Application.DoEvents();
+                if (ready != null && ready()) return true;
+                Thread.Sleep(2);
+            }
+            while (time.ElapsedMilliseconds < ms);
+            return ready == null || ready();
+        }
+
+        private static void SmokeGlass(List<string> checks, string output)
+        {
+            using (GlassCard card = new GlassCard())
+            {
+                for (int scale = 1; scale <= 2; scale++)
+                {
+                    string png = Path.Combine(output, "glass-card-" + scale + ".png");
+                    GlassGpu.Shot(card, 275, scale, png);
+                    using (Bitmap b = new Bitmap(png))
+                    {
+                        if (b.Width != 520 * scale || b.Height != 640 * scale || b.GetPixel(0, 0).A != 0 ||
+                            b.GetPixel(GlassCard.Sample.X * scale, GlassCard.Sample.Y * scale).ToArgb() != GlassCard.SampleColor.ToArgb())
+                            throw new Exception("The glass card size, alpha or solid sample changed at scale " + scale + ".");
+                    }
+                }
+            }
+            checks.Add("PASS glass card renders at 1x and 2x with a clear corner and the solid cyan sample.");
+
+            using (GlassProbe scene = new GlassProbe())
+            {
+                string png = Path.Combine(output, "glass-probe.png");
+                GlassGpu.Shot(scene, 0, 1, png);
+                if (Math.Abs(scene.OneSpace - 2) > .02f || Math.Abs(scene.ThreeSpaces - 6) > .02f || Math.Abs(scene.WrappedHeight - 48) > .02f)
+                    throw new Exception("Glass text lost its trailing spacing or wrapped line height.");
+                checks.Add("PASS glass text keeps spacing after the last letter and trailing space. Two lines measure 48 DIPs.");
+                using (Bitmap b = new Bitmap(png))
+                {
+                    Color mix = b.GetPixel(46, 52);
+                    if (mix.R > 2 || mix.B < 250 || Math.Abs(mix.A - 131) > 3)
+                        throw new Exception("A transparent glass stop tinted the gradient.");
+                    if (b.GetPixel(1, 4).ToArgb() != Color.Cyan.ToArgb() || b.GetPixel(2, 4).A != 0 ||
+                        b.GetPixel(8, 4).ToArgb() != Color.Cyan.ToArgb() || Math.Abs(b.GetPixel(53, 4).R - 175) > 3 ||
+                        b.GetPixel(72, 4).R < 235 || b.GetPixel(84, 4).R > 2)
+                        throw new Exception("A glass gradient lost its direction, stops or radius.");
+                    if (Math.Abs(b.GetPixel(1, 23).A - 128) > 1 || b.GetPixel(10, 29).A != 0 ||
+                        Math.Abs(b.GetPixel(36, 30).A - 128) > 1 || b.GetPixel(36, 30).R < 250 || b.GetPixel(43, 37).A != 0 ||
+                        b.GetPixel(10, 52).A != 0 || b.GetPixel(3, 52).A != 255)
+                        throw new Exception("A glass inset, rotated clip, opacity layer or path hole changed.");
+                    if (b.GetPixel(62, 30).A < 180 || b.GetPixel(56, 30).A < 8 || b.GetPixel(50, 30).A != 0 ||
+                        b.GetPixel(84, 30).ToArgb() != Color.Red.ToArgb())
+                        throw new Exception("The glass glow or bitmap moved.");
+                }
+                checks.Add("PASS glass gradients, insets, rotated clips, opacity, path holes, glow and bitmap land on their sample pixels.");
+
+                object image = scene.Picture.Cache;
+                scene.Picture.Bitmap.SetPixel(0, 0, Color.Blue);
+                scene.Picture.Version++;
+                scene.Ring.EvenOdd = false;
+                scene.Fade.Stops[1] = new GlassStop(1, Color.Lime);
+                GlassGpu.Shot(scene, 0, 1, png);
+                using (Bitmap b = new Bitmap(png))
+                {
+                    if (b.GetPixel(84, 30).ToArgb() != Color.Blue.ToArgb() || scene.Picture.Cache == image ||
+                        b.GetPixel(10, 52).A != 255 || b.GetPixel(46, 52).G < 250)
+                        throw new Exception("Glass reused an old image, fill rule or gradient stop.");
+                }
+                int generation = GlassGpu.Generation;
+                image = scene.Picture.Cache;
+                GlassGpu.Start();
+                if (GlassGpu.Generation != generation || !GlassGpu.Lost(unchecked((int)0x8899000C)) ||
+                    !GlassGpu.Lost(unchecked((int)0x887A0005)) || !GlassGpu.Lost(unchecked((int)0x887A0007)) || GlassGpu.Lost(0))
+                    throw new Exception("Glass device startup or loss detection changed.");
+                GlassGpu.Rebuild();
+                GlassGpu.Shot(scene, 0, 1, png);
+                using (Bitmap b = new Bitmap(png))
+                {
+                    if (GlassGpu.Generation == generation || scene.Picture.Cache == image || b.GetPixel(84, 30).ToArgb() != Color.Blue.ToArgb())
+                        throw new Exception("Glass kept old device resources after a rebuild.");
+                }
+                checks.Add("PASS glass picks up changed image pixels, fill rules and gradient stops and rebuilds them on a fresh device.");
+
+                scene.First = -1;
+                using (GlassProbeWindow window = new GlassProbeWindow(scene))
+                {
+                    window.ShowInTaskbar = false;
+                    window.StartPosition = FormStartPosition.Manual;
+                    Rectangle work = Screen.PrimaryScreen.WorkingArea;
+                    window.Location = new Point(work.Left + 16, work.Top + 16);
+                    window.Shape(GlassPath.CutBottomRight(new RectangleF(0, 0, 96, 72), 12));
+                    window.Show();
+                    if (!GlassPump(5000, delegate { return scene.First >= 0 && scene.Last - scene.First >= 400; }))
+                        throw new Exception(window.RenderProblem ?? "The glass clock did not finish its 400 ms scene.");
+                    long frames = window.Clock.Frames;
+                    GlassPump(300, null);
+                    if (frames < 2) throw new Exception("The glass clock missed the animation.");
+                    if (frames != window.Clock.Frames)
+                        throw new Exception("The idle glass clock advanced from " + frames + " to " + window.Clock.Frames + ".");
+                    PointF middle = window.ToScene(new Point(window.ClientSize.Width / 2, window.ClientSize.Height / 2));
+                    if (Math.Abs(middle.X - 48) > 1 || Math.Abs(middle.Y - 36) > 1)
+                        throw new Exception("The glass window input scale changed.");
+                    window.Hide();
+                    window.Redraw();
+                    GlassPump(80, null);
+                    if (frames != window.Clock.Frames) throw new Exception("A hidden glass window presented a frame.");
+                    window.Show();
+                    if (!GlassPump(2500, delegate { return window.Clock.Frames > frames; }))
+                        throw new Exception("Showing a glass window did not wake it.");
+                    checks.Add("PASS glass presented " + frames + " frames for 400 ms, slept for 300 ms, and woke after showing.");
+
+                    float scale = 100 / window.ToScene(new Point(100, 0)).X;
+                    scene.Extent = new SizeF(148, 108);
+                    window.Redraw();
+                    Size desired = new Size((int)Math.Ceiling(148 * scale), (int)Math.Ceiling(108 * scale));
+                    window.ClientSize = new Size(desired.Width + 12, desired.Height + 10);
+                    if (window.ClientSize != desired || window.Hit(new Point(2, 2)) != 2 ||
+                        window.Hit(new Point(2, desired.Height / 2)) != 1)
+                        throw new Exception("The glass window size or hit test drifted from the scene.");
+                    GlassPath left = GlassPath.Rect(new RectangleF(4, 4, 16, 16));
+                    window.Shape(left, GlassPath.Rect(new RectangleF(44, 4, 16, 16)));
+                    int edge = (int)Math.Round(4 * scale), inside = (int)Math.Round(10 * scale);
+                    if (!window.InShape(edge - 1, inside) || window.InShape(edge - 2, inside) ||
+                        window.InShape((int)(32 * scale), inside) || !window.InShape((int)(48 * scale), inside))
+                        throw new Exception("The glass window region lost a part, gap or outset.");
+                    IntPtr previous = Native.GetWindow(window.Handle, 4);
+                    window.Backdrop(left, Color.FromArgb(140, 35, 14, 22));
+                    bool acrylic = window.BackdropWorking;
+                    IntPtr owner = Native.GetWindow(window.Handle, 4);
+                    if (acrylic && (owner == IntPtr.Zero || owner == previous || !Native.IsWindowVisible(owner)))
+                        throw new Exception("The glass backdrop did not own the window.");
+                    window.Hide();
+                    if (acrylic && Native.IsWindowVisible(owner)) throw new Exception("The glass backdrop stayed up after hiding.");
+                    window.Show();
+                    window.Backdrop(null, Color.Empty);
+                    if (Native.GetWindow(window.Handle, 4) != previous) throw new Exception("The glass backdrop kept its owner.");
+                    frames = window.Clock.Frames;
+                    GlassGpu.Rebuild();
+                    if (!GlassPump(3000, delegate { return window.Clock.Frames > frames; }))
+                        throw new Exception("A live glass window did not present after a rebuild.");
+                    checks.Add("PASS glass scene resizing, hit tests, region outsets and live device recovery. Acrylic " + (acrylic ? "followed the window." : "was unavailable."));
+
+                    Screen current = Screen.FromHandle(window.Handle), other = null;
+                    int hz = int.MaxValue;
+                    foreach (Screen display in Screen.AllScreens)
+                    {
+                        int rate = GlassWindowNative.RefreshRate(display.DeviceName);
+                        if (display.DeviceName != current.DeviceName && rate > 0 && rate < hz) { other = display; hz = rate; }
+                    }
+                    if (other != null)
+                    {
+                        frames = window.Clock.Frames;
+                        scene.First = -1;
+                        window.Location = new Point(other.WorkingArea.Left + 16, other.WorkingArea.Top + 16);
+                        window.Redraw();
+                        if (!GlassPump(5000, delegate { return scene.First >= 0 && scene.Last - scene.First >= 400; }) ||
+                            window.Clock.RefreshHz != hz || Screen.FromHandle(window.Handle).DeviceName != other.DeviceName ||
+                            window.Clock.Frames - frames > Math.Ceiling((scene.Last - scene.First) * hz / 1000) + 3)
+                            throw new Exception("Glass missed the move or ran ahead of the second monitor.");
+                        checks.Add("PASS glass moved to a " + hz + " Hz monitor and paced its frames there.");
+                    }
+                }
+            }
+        }
+
         internal void StartSmokeTest(string output, SmokeOptions options)
         {
             // A video full screen on another monitor is full screen to Windows too, and the test shouldn't depend on what's on the PC.
@@ -53241,6 +53540,7 @@ namespace CapriDesktop
                         }
                         if (!sectionsRun)
                         {
+                            Section(checks, "SmokeGlass", delegate { SmokeGlass(checks, output); });
                             RunSmokeSections(checks, output, findGame);
                             SmokeRun.ValidateSelection(checks);
                             sectionsRun = true;

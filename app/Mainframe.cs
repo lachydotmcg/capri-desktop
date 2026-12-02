@@ -47,7 +47,7 @@ namespace CapriDesktop
         private static readonly string[] GapNames = { "Off", "10 s", "15 s", "30 s", "1 min", "1.5 min", "2 min", "3 min", "5 min", "10 min" };
         private const int SetupHeight = 118;
         // The left column is the taller one, and CLIPS' note at its foot sets this, with HER COMPUTER under Doomscroll guard, then SHARD and SCANNER.
-        private const int PageTall = 2292 + ShardTall + ScannerTall;
+        private const int PageTall = 2320 + ShardTall + ScannerTall;
         // Settings scrolls at this height rather than filling a tall screen (Lachy, 31 Oct).
         private const int MostView = 820;
         // Settings opens a second column to the right, so every setting shows at once.
@@ -300,13 +300,13 @@ namespace CapriDesktop
         private static readonly int[][] FoldedLeft = { new[] { 260, 372 }, new[] { 672, 1205 } };
         // Power saver's and Music app's rows stay in Simple Settings, so the right column's last band starts two rows lower, at In full screen.
         // SOUNDS, under HABITS, stays in Simple Settings too, so that band ends above it.
-        private static readonly int[][] FoldedRight = { new[] { 138, 418 }, new[] { 446, 474 }, new[] { 848, 1286 }, new[] { 1538, 1594 } };
+        private static readonly int[][] FoldedRight = { new[] { 138, 418 }, new[] { 446, 474 }, new[] { 876, 1314 }, new[] { 1566, 1622 } };
         private readonly Dictionary<Control, int> built = new Dictionary<Control, int>();
         private bool simple;
         private Key advancedKey;
         private int PageNow { get { return simple ? SimpleTall : PageTall; } }
         // The same for Simple Settings, with its hidden rows taken out.
-        private const int SimpleTall = 1554 + ShardTall + ScannerTall;
+        private const int SimpleTall = 1582 + ShardTall + ScannerTall;
         private int wheel;
         // A wheel turn glides the page to where it's headed over a few frames, instead of jumping a row at a time (Lachy, 3 Nov).
         private const double GlideMs = 140;
@@ -402,6 +402,7 @@ namespace CapriDesktop
         private static readonly string[] FrameSizeNames = { "Auto", "100%", "125%", "150%", "175%", "200%" };
         private readonly Slider frameSize;
         private readonly Slider frameColours;
+        private readonly Toggle newMainframe;
         private readonly Readout frameSizeName;
         // Settings' rows: a setting's name from x 28 and its value's box from x 184 to 356, 22 px tall on a 28 px row.
         private const int Row = 28;
@@ -451,7 +452,7 @@ namespace CapriDesktop
             provider.AccessibleName = "OpenAI-compatible provider address and key";
             brainNote = Caption("", 28, 101, Font, Faint);
             modelMenu = Dropdown();
-            models = Make("", 28, 134, 244, 28, delegate { modelMenu.Show(models, new Point(0, models.Height)); });
+            models = Make("", 28, 134, 244, 28, delegate { GlassShowMenu(modelMenu, models); });
             models.Chevron = true;
             models.AccessibleName = "Brain model";
             refresh = Make("Refresh", 280, 134, 76, 28, delegate { capri.FindBrain(); });
@@ -570,7 +571,7 @@ namespace CapriDesktop
                 string each = name;
                 cloudMenu.Items.Add(Choice(each, false, delegate { PickCloud(each); }));
             }
-            cloudPick = Lower(Make(Clouds[0], 28, KeyAt, 108, 28, delegate { cloudMenu.Show(cloudPick, new Point(0, cloudPick.Height)); }));
+            cloudPick = Lower(Make(Clouds[0], 28, KeyAt, 108, 28, delegate { GlassShowMenu(cloudMenu, cloudPick); }));
             cloudPick.Chevron = true;
             cloudPick.AccessibleName = "Cloud voice service";
             keyEntry = Lower(Input(136, KeyAt, 136));
@@ -586,14 +587,14 @@ namespace CapriDesktop
             voiceEntry.Chevron = true;
             voiceEntry.Cue = "Voice ID";
             voiceEntry.Box.AccessibleName = "ElevenLabs voice ID";
-            voiceEntry.Drop += delegate { voiceMenu.Show(voiceEntry, new Point(0, voiceEntry.Height)); };
-            voiceEntry.Box.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; capri.ChooseVoice(voiceEntry.Box.Text); } };
-            voiceEntry.Box.Leave += delegate { capri.ChooseVoice(voiceEntry.Box.Text); };
+            voiceEntry.Drop += delegate { GlassShowMenu(voiceMenu, voiceEntry); };
+            voiceEntry.Box.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; UseVoiceId(); } };
+            voiceEntry.Box.Leave += delegate { UseVoiceId(); };
             speechModelMenu = Dropdown();
-            speechModels = Lower(Make("Default model", 232, 346, 124, 28, delegate { speechModelMenu.Show(speechModels, new Point(0, speechModels.Height)); }));
+            speechModels = Lower(Make("Default model", 232, 346, 124, 28, delegate { GlassShowMenu(speechModelMenu, speechModels); }));
             speechModels.Chevron = true;
             freeMenu = Dropdown();
-            freeVoices = Lower(Make("Free voice: Her own", 28, 346, 196, 28, delegate { freeMenu.Show(freeVoices, new Point(0, freeVoices.Height)); }));
+            freeVoices = Lower(Make("Free voice: Her own", 28, 346, 196, 28, delegate { GlassShowMenu(freeMenu, freeVoices); }));
             freeVoices.Chevron = true;
             freeVoices.Visible = false;
             // CUSTOM LOCAL's model in use. Its panel offers only what runs on their PC.
@@ -752,7 +753,7 @@ namespace CapriDesktop
             Caption("Hearing", 28, 398, Type(9.5f), Rose).AccessibleName = "Hearing";
             hearingMenu = Dropdown();
             hearingMenu.AccessibleName = "Hearing engine choices";
-            hearingChoice = Make("Auto", ValueAt, 394, ValueWide, 22, delegate { hearingMenu.Show(hearingChoice, new Point(0, hearingChoice.Height)); });
+            hearingChoice = Make("Auto", ValueAt, 394, ValueWide, 22, delegate { GlassShowMenu(hearingMenu, hearingChoice); });
             hearingChoice.Chevron = true;
             hearingChoice.AccessibleName = "Hearing engine";
             for (int i = 0; i < HearingStatus.Choices.Length; i++)
@@ -893,7 +894,10 @@ namespace CapriDesktop
             frameSize = Setting("Mainframe size", FrameSizeNames, c, 166, "Mainframe size. Auto makes it bigger when Virtual Super Resolution or DSR shrinks a big desktop onto a smaller screen");
             frameSizeName = new Readout(frameSize);
             frameSize.Changed += delegate { if (!syncing) ShowFrameSize(); };
-            frameSize.Released += delegate { if (!syncing) { capri.SetMainframeSize(FrameSizes[frameSize.Value]); Rezoom(Wanted()); ShowFrameSize(); } };
+            frameSize.Released += delegate { if (!syncing) { capri.SetMainframeSize(FrameSizes[frameSize.Value]); Rezoom(Wanted()); ShowFrameSize(); MainframeGlass.Resized(this); } };
+            newMainframe = Switch("New Mainframe", c, 194, delegate { if (!syncing) MainframeGlass.SetLegacy(capri, this, !newMainframe.Checked); });
+            newMainframe.AccessibleName = "New Mainframe. Turn this off to go back to this older Mainframe";
+            int afterNewRow = Controls.Count;
             frameColours = Setting("Mainframe colours", Neon.LookNames, c, 194, "Mainframe colours. Night City is red and cyan; Black, White and Grey change the Mainframe, her menus, the Type box, her bubble, her TYPE | TALK pill, her music player and her notes");
             frameColours.Changed += delegate { if (!syncing) capri.SetMainframeColours(frameColours.Value); };
             headPats = Switch("Head pats", c, 222, delegate { if (!syncing) capri.ToggleHeadPats(); });
@@ -916,7 +920,7 @@ namespace CapriDesktop
             jealousAIs.Switch = 68;
             Named("Apps she may close", c, 418);
             jealousMenu = Dropdown();
-            jealousApps = Make("Choose apps", ValueAt + c, 421, ValueWide, 22, delegate { jealousMenu.Show(jealousApps, new Point(0, jealousApps.Height)); }, "Apps she may close");
+            jealousApps = Make("Choose apps", ValueAt + c, 421, ValueWide, 22, delegate { GlassShowMenu(jealousMenu, jealousApps); }, "Apps she may close");
             jealousApps.Chevron = true;
             jealousApps.AccessibleName = "Choose which other AIs she may ask to close. She asks before closing, and closes none until you choose";
             foreach (JealousApp app in Jealous.Apps)
@@ -945,7 +949,7 @@ namespace CapriDesktop
             Named("Code/Husk Mode", c, 354);
             huskMenu = Dropdown();
             huskMenu.AccessibleName = "Code/Husk Mode choices";
-            huskMode = Make("Off", ValueAt + c, 357, ValueWide, 22, delegate { huskMenu.Show(huskMode, new Point(0, huskMode.Height)); }, "Code/Husk Mode");
+            huskMode = Make("Off", ValueAt + c, 357, ValueWide, 22, delegate { GlassShowMenu(huskMenu, huskMode); }, "Code/Husk Mode");
             huskMode.Chevron = true;
             huskMode.AccessibleName = "Code/Husk Mode";
             for (int i = 0; i < HuskWatch.Names.Length; i++)
@@ -962,7 +966,7 @@ namespace CapriDesktop
             thinkingMenu = Dropdown();
             thinkingMenu.AccessibleName = "Thinking choices";
             thinkingMenu.Opening += delegate { FillThinking(); };
-            thinkingLevel = Make(ThinkingLevels.Names[0], ValueAt + c, 385, ValueWide, 22, delegate { thinkingMenu.Show(thinkingLevel, new Point(0, thinkingLevel.Height)); }, "Thinking");
+            thinkingLevel = Make(ThinkingLevels.Names[0], ValueAt + c, 385, ValueWide, 22, delegate { GlassShowMenu(thinkingMenu, thinkingLevel); }, "Thinking");
             thinkingLevel.Chevron = true;
             thinkingLevel.AccessibleName = "Thinking";
             for (int i = 0; i < ThinkingLevels.Names.Length; i++)
@@ -1105,6 +1109,8 @@ namespace CapriDesktop
                 Controls[talkSettingAt].Top += (talkSettingAt >= afterFollowUps ? 56 : 28);
             for (int belowFollowUps = afterFollowUps; belowFollowUps < Controls.Count; belowFollowUps++)
                 if (Controls[belowFollowUps].Left >= c) Controls[belowFollowUps].Top += Row * 2;
+            for (int belowSize = afterNewRow; belowSize < Controls.Count; belowSize++)
+                if (Controls[belowSize].Left >= c) Controls[belowSize].Top += Row;
             // Mainframe colours, Head pats, Pat stroke, Chaos when upset, Hologram, Legacy stand and the three jealousy rows each take a row under Mainframe size.
             for (int belowPats = afterPats; belowPats < Controls.Count; belowPats++)
                 if (Controls[belowPats].Left >= c) Controls[belowPats].Top += Row * 9;
@@ -1219,7 +1225,7 @@ namespace CapriDesktop
         internal ContextMenuStrip ShowMiniGames()
         {
             if (miniMenu == null) miniMenu = MiniChoices();
-            miniMenu.Show(miniGames, new Point(0, miniGames.Height));
+            GlassShowMenu(miniMenu, miniGames);
             return miniMenu;
         }
 
@@ -1387,14 +1393,18 @@ namespace CapriDesktop
         {
             CareChoices(kind);
             Key careButton = careTimes[(int)kind];
-            careMenu.Show(careButton, new Point(0, careButton.Height));
+            GlassShowMenu(careMenu, careButton);
+        }
+
+        private static int[] CareSteps(CareKind kind)
+        {
+            return kind == CareKind.Late ? new[] { 21, 22, 23, 0, 1, 2, 3, 4, 5 } : kind == CareKind.Meal ? new[] { 180, 240, 300, 360, 480 } : new[] { 15, 25, 30, 45, 60, 90, 120, 180, 240 };
         }
 
         private void CareChoices(CareKind kind)
         {
             careMenu.Items.Clear();
-            int[] choices = kind == CareKind.Late ? new[] { 21, 22, 23, 0, 1, 2, 3, 4, 5 } : kind == CareKind.Meal ? new[] { 180, 240, 300, 360, 480 } : new[] { 15, 25, 30, 45, 60, 90, 120, 180, 240 };
-            foreach (int careChoice in choices)
+            foreach (int careChoice in CareSteps(kind))
             {
                 int careValue = careChoice;
                 ToolStripMenuItem careItem = new ToolStripMenuItem(CareTimeName(kind, careValue));
@@ -1569,7 +1579,7 @@ namespace CapriDesktop
         // The language menu under a button: the Mainframe's Language row, or the setup card's.
         internal ContextMenuStrip ShowLanguages(Control under)
         {
-            return ShowLanguages(under, Screen.FromControl(under.FindForm() ?? this).WorkingArea);
+            return ShowLanguages(under, (GlassMenuHere(under) ? Screen.FromPoint(Cursor.Position) : Screen.FromControl(under.FindForm() ?? this)).WorkingArea);
         }
 
         // The same with the screen room given, so the smoke can try a 1366 x 768 screen on any PC.
@@ -1578,8 +1588,10 @@ namespace CapriDesktop
             DismissHint();
             languageMenu.Close();
             FillLanguages(area);
-            Point at = LanguageAt(under.PointToScreen(new Point(0, under.Height)), languageMenu.GetPreferredSize(Size.Empty), area);
-            languageMenu.Show(under, under.PointToClient(at));
+            bool glass = GlassMenuHere(under);
+            Point at = LanguageAt(glass ? Cursor.Position : under.PointToScreen(new Point(0, under.Height)), languageMenu.GetPreferredSize(Size.Empty), area);
+            if (glass) languageMenu.Show(at);
+            else languageMenu.Show(under, under.PointToClient(at));
             return languageMenu;
         }
 
@@ -1626,15 +1638,17 @@ namespace CapriDesktop
             FitMenu(answerMenu, area, ref answerFont);
         }
 
-        internal ContextMenuStrip ShowAnswers() { return ShowAnswers(answers, Screen.FromControl(this).WorkingArea); }
+        internal ContextMenuStrip ShowAnswers() { return ShowAnswers(answers, (GlassMenuHere(answers) ? Screen.FromPoint(Cursor.Position) : Screen.FromControl(this)).WorkingArea); }
 
         internal ContextMenuStrip ShowAnswers(Control under, Rectangle area)
         {
             DismissHint();
             answerMenu.Close();
             FillAnswers(area);
-            Point at = LanguageAt(under.PointToScreen(new Point(0, under.Height)), answerMenu.GetPreferredSize(Size.Empty), area);
-            answerMenu.Show(under, under.PointToClient(at));
+            bool glass = GlassMenuHere(under);
+            Point at = LanguageAt(glass ? Cursor.Position : under.PointToScreen(new Point(0, under.Height)), answerMenu.GetPreferredSize(Size.Empty), area);
+            if (glass) answerMenu.Show(at);
+            else answerMenu.Show(under, under.PointToClient(at));
             return answerMenu;
         }
 
@@ -1668,7 +1682,7 @@ namespace CapriDesktop
         internal void ShowFreeKeys()
         {
             DismissHint();
-            freeKeyMenu.Show(freeKey, new Point(freeKey.Width, freeKey.Height), ToolStripDropDownDirection.BelowLeft);
+            GlassShowMenu(freeKeyMenu, freeKey, true);
             freeKeyMenu.Items[0].Select();
         }
 
@@ -1677,7 +1691,7 @@ namespace CapriDesktop
         internal void ShowPlans()
         {
             DismissHint();
-            planMenu.Show(planKey, new Point(planKey.Width, planKey.Height), ToolStripDropDownDirection.BelowLeft);
+            GlassShowMenu(planMenu, planKey, true);
             planMenu.Items[0].Select();
         }
 
@@ -1769,6 +1783,7 @@ namespace CapriDesktop
 
         internal void ShowCallApp()
         {
+            GlassPoke();
             bool was = syncing;
             syncing = true;
             callMode.Checked = capri.CallModeOn;
@@ -1842,6 +1857,7 @@ namespace CapriDesktop
             FitMixInput();
             Retext(mixInput, "Input: " + (capri.MixInputName ?? "no mic found"));
             Retext(mixOutput, "Output: " + (cable ? MicMix.EndOf(capri.MixOutput) : "none yet"));
+            GlassSyncMix();
             voiceInMic.Invalidate();
             voiceInMicNote.Invalidate();
             voiceInMicState.Invalidate();
@@ -1876,7 +1892,7 @@ namespace CapriDesktop
         private void ShowMixInputs(Control under)
         {
             MixInputChoices(null);
-            mixInputMenu.Show(under, new Point(0, under.Height));
+            GlassShowMenu(mixInputMenu, under);
             capri.LookMics();
         }
 
@@ -1900,12 +1916,12 @@ namespace CapriDesktop
         private void ShowMixOutputs(Control under)
         {
             MixOutputItems(null);
-            mixOutputMenu.Show(under, new Point(0, under.Height));
+            GlassShowMenu(mixOutputMenu, under);
             capri.LookMixOutputs();
         }
 
         // Her look at your virtual mics is back, so an Output menu that's still checking fills in.
-        internal void ShowMixChoices() { if (mixOutputsWaiting) MixOutputItems(capri.MixChoices); }
+        internal void ShowMixChoices() { if (mixOutputsWaiting || glassSections != null) MixOutputItems(capri.MixChoices); }
 
         private void MixOutputItems(List<Companion.MixChoice> cables)
         {
@@ -2565,7 +2581,7 @@ namespace CapriDesktop
         private float autoZoom = 1f;
 
         // Her Mainframe at the size her settings tool just picked, as its own slider does.
-        internal void ResizeSettings() { Rezoom(Wanted()); ShowFrameSize(); }
+        internal void ResizeSettings() { Rezoom(Wanted()); ShowFrameSize(); MainframeGlass.Resized(this); }
 
         // Her Mainframe size as picked, or for Auto what her screen needs: how much bigger its desktop is than the panel showing
         // it, less what Windows' own scaling already makes up, to the nearest 5% from 100% to 200%. Zenni's Virtual Super
@@ -3281,6 +3297,7 @@ namespace CapriDesktop
 
         internal void Restore()
         {
+            if (MainframeGlass.Take(this, null)) return;
             bool busy = restoringFullScreen;
             restoringFullScreen = busy || capri.FullScreenDisplay;
             try
@@ -3299,6 +3316,7 @@ namespace CapriDesktop
             string page = (name ?? "main").Trim().ToLowerInvariant();
             if (page.Length == 0) page = "main";
             if (!Regex.IsMatch(page, @"\A(main|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|mods|plugins)\z")) return false;
+            if (MainframeGlass.Take(this, page)) return true;
             if (page == "mods" || page == "plugins")
             {
                 ShowMods(true);
@@ -3331,6 +3349,8 @@ namespace CapriDesktop
 
         internal void Sync()
         {
+            GlassPoke();
+            MainframeGlass.Poke(this);
             syncing = true;
             huskMode.Text = HuskWatch.Names[HuskWatch.Choice(capri.HuskMode)];
             huskMode.Enabled = !capri.HuskChanging;
@@ -3354,6 +3374,7 @@ namespace CapriDesktop
             sizeName.Text = SizeNames[near];
             checkIns.Checked = capri.CheckIns;
             onTop.Checked = capri.OnTop;
+            newMainframe.Checked = !MainframeGlass.Legacy;
             startup.Checked = capri.StartsWithWindows;
             discord.Checked = capri.OnDiscord;
             security.Text = "Security: " + Security.PresetName;
@@ -4552,6 +4573,8 @@ namespace CapriDesktop
             capri.Silence();
         }
 
+        private void UseVoiceId() { capri.ChooseVoice(voiceEntry.Box.Text); }
+
         internal void ShowVoice(string tail, string voiceId, string model, VoiceListing listing)
         {
             keySaved = tail != null;
@@ -4988,6 +5011,7 @@ namespace CapriDesktop
         internal void PickKeys(int slot)
         {
             capturing = slot + 1;
+            glassPicking = glassPressed == PickedKey;
             pendingMods = -1;
             heldMods = 0;
             if (keysNote != null) keysNote.Text = "";
@@ -5080,7 +5104,7 @@ namespace CapriDesktop
         // A key change answers where it was made: under the KEYS row in Settings, or under VOICE on the main page.
         private void KeysNote(string text, bool problem)
         {
-            if (!paged) { VoiceNote(text, problem); return; }
+            if (!paged && !glassPicking) { VoiceNote(text, problem); return; }
             keysNote.Text = text;
             keysNote.ForeColor = problem ? Hot : Faint;
         }
@@ -5091,9 +5115,9 @@ namespace CapriDesktop
         {
             bool repeated = (msg.LParam.ToInt64() & 0x40000000) != 0, hinted = HintUp;
             if ((keyData & Keys.KeyCode) == Keys.Escape) DismissHint();
+            if (capturing == 0 && keyData == (Keys.Control | Keys.Shift | Keys.G)) { MainframeGlass.Flip(this); return true; }
             if (capturing == 0) return (hinted && keyData == Keys.Escape) || SearchKeys(keyData) || Steer(keyData, repeated) || base.ProcessCmdKey(ref msg, keyData);
-            if (EndsPicking(keyData, repeated)) return true;
-            TakeKeys(keyData, WinHeld());
+            TakeKeyPress(keyData, repeated);
             return true;
         }
 
@@ -5171,8 +5195,12 @@ namespace CapriDesktop
             mics.Text = "Mic: " + (name ?? "default");
             mics.Invalidate();
             // Her look at your mics is back, so a menu that's still checking fills in.
-            if (micsWaiting) MicChoices(capri.HearingMics);
-            if (mixInputsWaiting) MixInputChoices(capri.HearingMics);
+            if (micsWaiting || mixInputsWaiting || glassSections != null)
+            {
+                List<Mic> devices = capri.HearingMics;
+                if (micsWaiting || glassSections != null) MicChoices(devices);
+                if (mixInputsWaiting || glassSections != null) MixInputChoices(devices);
+            }
         }
 
         internal void ShowSpeaker(string name)
@@ -5180,7 +5208,7 @@ namespace CapriDesktop
             speakers.Text = "Her speaker: " + (name ?? "Default");
             speakers.AccessibleName = "Her speaker: " + (name ?? "Default (follows Windows)");
             speakers.Invalidate();
-            if (speakersWaiting) SpeakerChoices(capri.SpeakerDevices);
+            if (speakersWaiting || glassSections != null) SpeakerChoices(capri.SpeakerDevices);
         }
 
         // VOICE's Mic and Her speaker menus open at once and look up your devices in the background (#100). Until that look is
@@ -5210,7 +5238,7 @@ namespace CapriDesktop
         private void ShowSpeakers()
         {
             SpeakerChoices(null);
-            speakerMenu.Show(speakers, new Point(0, speakers.Height));
+            GlassShowMenu(speakerMenu, speakers);
             capri.LookSpeakers();
         }
 
@@ -5219,11 +5247,17 @@ namespace CapriDesktop
             screens.Text = name ?? "All screens";
             screens.AccessibleName = "Screens to watch: " + screens.Text;
             screens.Invalidate();
+            if (glassSections != null) FillScreenChoices();
         }
 
         private void ScreenChoices()
         {
             capri.RefreshWatchScreens();
+            if (glassSections == null) FillScreenChoices();
+        }
+
+        private void FillScreenChoices()
+        {
             screenMenu.Items.Clear();
             screenMenu.Items.Add(Choice("All screens", string.IsNullOrEmpty(capri.WatchScreenId), delegate { capri.ChooseWatchScreen(null); }));
             List<Companion.WatchScreen> found = capri.WatchScreens;
@@ -5237,7 +5271,7 @@ namespace CapriDesktop
             if (missing) screenMenu.Items.Add(new ToolStripMenuItem(capri.WatchScreenName) { Checked = true, Enabled = false });
         }
 
-        private void ShowScreens() { ScreenChoices(); screenMenu.Show(screens, new Point(0, screens.Height)); }
+        private void ShowScreens() { ScreenChoices(); GlassShowMenu(screenMenu, screens); }
 
         internal string SpeakerShown { get { return speakers.Text; } }
         internal string WatchScreenShown { get { return screens.Text; } }
@@ -5311,7 +5345,7 @@ namespace CapriDesktop
         private void ShowMics()
         {
             MicChoices(null);
-            micMenu.Show(mics, new Point(0, mics.Height));
+            GlassShowMenu(micMenu, mics);
             capri.LookMics();
         }
 
@@ -5377,6 +5411,7 @@ namespace CapriDesktop
         // Windows' Online speech recognition switch is hard to find (Baguettboy couldn't), so a note that asks for it opens its page.
         internal void VoiceNote(string text, bool problem)
         {
+            MainframeGlass.Poke(this);
             speechFix = text != null && text != hearingNote.Text && text.IndexOf("Online speech recognition", StringComparison.Ordinal) >= 0;
             voiceNote.Text = speechFix ? text + OpenSpeech : text;
             voiceNote.ForeColor = problem ? Hot : Faint;
@@ -5408,6 +5443,7 @@ namespace CapriDesktop
 
         internal void UpdateNote(string text, bool problem)
         {
+            MainframeGlass.Poke(this);
             updateNote.Text = text;
             updateNote.ForeColor = problem ? Hot : Faint;
         }
@@ -5455,7 +5491,7 @@ namespace CapriDesktop
                 told.Enabled = false;
                 personalityMenu.Items.Add(told);
             }
-            personalityMenu.Show(personalityKey, new Point(0, personalityKey.Height));
+            GlassShowMenu(personalityMenu, personalityKey);
         }
 
         internal string PersonalityShown { get { return personalityKey.Text + (Brain.PersonalityNote.Length > 0 ? " | " + Brain.PersonalityNote : ""); } }
@@ -5689,6 +5725,12 @@ namespace CapriDesktop
                 Cursor = Look.Hand;
             }
 
+            private bool visibleHere = true;
+            internal bool VisibleHere { get { return visibleHere; } }
+            protected override void SetVisibleCore(bool value) { visibleHere = value; base.SetVisibleCore(value); }
+
+            internal void Press() { OnClick(EventArgs.Empty); }
+
             internal void Pick(bool on) { Picked = on; AccessibilityNotifyClients(AccessibleEvents.StateChange, -1); Invalidate(); }
 
             internal bool Marked { get { return Focused && ShowFocusCues; } }
@@ -5867,6 +5909,10 @@ namespace CapriDesktop
                 Box.HandleCreated += delegate { ShowCue(); };
                 Controls.Add(Box);
             }
+
+            private bool visibleHere = true;
+            internal bool VisibleHere { get { return visibleHere; } }
+            protected override void SetVisibleCore(bool value) { visibleHere = value; base.SetVisibleCore(value); }
 
             internal string Cue { get { return cue; } set { cue = value ?? ""; ShowCue(); } }
 
@@ -8509,6 +8555,8 @@ namespace CapriDesktop
                 finally { entering = false; }
             }
 
+            internal void Press() { OnClick(EventArgs.Empty); }
+
             protected override void OnClick(EventArgs e) { if (!entering) base.OnClick(e); }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -8605,6 +8653,8 @@ namespace CapriDesktop
             }
 
             protected override void OnMouseLeave(EventArgs e) { over = 2; Invalidate(); base.OnMouseLeave(e); }
+
+            internal void Press() { OnClick(EventArgs.Empty); }
 
             protected override void OnClick(EventArgs e)
             {
