@@ -576,7 +576,7 @@ namespace CapriDesktop
         internal static readonly string[] SoundNames = { "Off", "Quiet", "Normal", "Loud" };
         internal static readonly int[] SoundLevels = { 0, 30, 60, 100 };
         // What to press, as on Windows: a model's name like gemma4:e4b means nothing to most people.
-        internal const string Offline = "My brain's offline. Right-click me, open the Mainframe and press Set up her brain, or press Free key there for a free NVIDIA key.";
+        internal const string Offline = "My brain's offline. Right-click me, open the Mainframe and press Set up her brain, or press Change there for a free cloud key.";
         // The brain she downloads for herself through Ollama when it has none yet, so no terminal is needed.
         internal const string Starter = "gemma4:e4b";
         internal const string PullChoice = "Download " + Starter + ", her brain (a few GB)";
@@ -584,7 +584,7 @@ namespace CapriDesktop
         private const string FreeKeyPage = "https://build.nvidia.com/settings/api-keys";
         internal const string KeyChoice = "Use an API key...";
         internal const string NotAKey = "That doesn't look like a brain key. Try NVIDIA, Google AI Studio, OpenRouter, OpenAI, Claude, DeepSeek or xAI.";
-        internal const string FreeKeySteps = "Make a key on NVIDIA's page and copy it. Paste it under Mainframe > BRAIN.";
+        internal const string FreeKeySteps = "Make a key on NVIDIA's page and copy it. Open Mainframe > BRAIN > Change > NVIDIA and paste it.";
         internal const string DiscordPage = "https://discord.gg/capridesktop";
         internal const string HelpPage = "https://capriai.app/help/";
         private const string IssuesPage = "https://github.com/lachydotmcg/capri-desktop/issues";
@@ -953,7 +953,7 @@ namespace CapriDesktop
             }
             StartMods();
             Brain.BrainMenu = "under Mainframe > BRAIN";
-            Brain.FreeKeyHow = "Mainframe > BRAIN > Free key";
+            Brain.FreeKeyHow = "Mainframe > BRAIN > Change";
             Brain.Bin = OperatingSystem.IsMacOS() ? "Trash" : "trash";
             Brain.MemoryPath = Path.Combine(Program.Smoke ?? folder, "me.md");
             Favourites.Kept = Path.Combine(Program.Smoke ?? folder, Favourites.FileName);
@@ -4295,6 +4295,7 @@ namespace CapriDesktop
             frameModels = Array.Empty<string>();
             frameProblem = null;
             NotifySettings();
+            if (brainMenu == null) return;
             brainMenu.Items.Clear();
             brainMenu.Items.Add(new MenuItem { Header = "OFF · No AI · no brain at all", IsEnabled = false });
             brainMenu.Items.Add(new Separator());
@@ -4634,7 +4635,7 @@ namespace CapriDesktop
         private void ShowCloud()
         {
             Cloud remote = Brain.Remote;
-            if (remote == null) return;
+            if (remote == null || brainMenu == null) return;
             brainMenu.Items.Clear();
             brainMenu.Items.Add(new MenuItem { Header = remote.Name + " key ending " + Voice.Tail(remote.Key), IsEnabled = false });
             if (cloudModels == null) brainMenu.Items.Add(new MenuItem { Header = "Loading models...", IsEnabled = false });
@@ -4677,6 +4678,18 @@ namespace CapriDesktop
                     cloudListing = false;
                     if (found == null || Brain.Remote == null || Brain.Remote.Key != key) return;
                     cloudModels = found;
+                    if (found.Count > 0 && (Brain.Remote.Model == null || (freeOnly && Brain.Remote.Kind == "openrouter" && !Brain.Remote.Model.EndsWith(":free", StringComparison.Ordinal))))
+                    {
+                        string picked = KeyModel(Saved, Brain.Remote.Kind, found, freeOnly ? 1 : 2);
+                        if (!string.IsNullOrEmpty(picked))
+                        {
+                            Brain.Remote.Model = picked;
+                            Brain.Model = picked;
+                            Saved.CloudModel = picked;
+                            KeepBrainTier();
+                            Save();
+                        }
+                    }
                     ShowCloud();
                 });
             });
@@ -7095,12 +7108,10 @@ namespace CapriDesktop
             brainRequests++;
             cloudRequests++;
             frameProblem = null;
+            Saved.NoAi = false;
+            Brain.Off = false;
             KeepBrainTier();
-            ComputerJobs.Stop();
-            ownedVoice?.Cancel();
-            StopNativeListening();
-            Brain.Cancel();
-            LeavePlan();
+            StopProviderWork();
             Brain.Remote = new Cloud(key, model);
             Brain.Model = model;
             Saved.BrainProvider = Brain.Remote.Kind;
@@ -7109,6 +7120,7 @@ namespace CapriDesktop
             cloudListing = false;
             Saved.BrainTier = tier >= 0 ? tier : Cloud.MediumKind(Brain.Remote.Kind) ? 1 : 2;
             KeepBrainTier();
+            WriteSecret(BrainKeyFile, key, "brain key");
             Save();
         }
 
@@ -7116,13 +7128,8 @@ namespace CapriDesktop
         {
             Cloud remote = Brain.Remote;
             if (remote == null || string.IsNullOrEmpty(model)) return;
-            ComputerJobs.Stop();
-            ownedVoice?.Cancel();
-            StopNativeListening();
-            Brain.Cancel();
-            LeavePlan();
+            StopProviderWork();
             remote.Model = model;
-            LeavePlan();
             Brain.Model = model;
             Saved.CloudModel = model;
             KeepBrainTier();
@@ -7132,15 +7139,18 @@ namespace CapriDesktop
         // Back to Ollama: the key file goes, and she finds her Ollama model again.
         internal void ForgetBrainKey()
         {
+            string kind = Brain.Remote?.Kind;
+            if (kind != null)
+            {
+                WriteProviderKey(kind, null);
+                ClearLegacyCloudKeyIfKind(TierKeyFile(1), kind);
+                ClearLegacyCloudKeyIfKind(TierKeyFile(2), kind);
+            }
             brainRequests++;
             cloudRequests++;
             cloudListing = false;
-            ComputerJobs.Stop();
-            ownedVoice?.Cancel();
-            StopNativeListening();
-            Brain.Cancel();
+            StopProviderWork();
             Brain.Remote = null;
-            LeavePlan();
             Brain.Model = null;
             Saved.BrainProvider = null;
             cloudModels = null;
@@ -8168,13 +8178,14 @@ namespace CapriDesktop
             string oldModel = Brain.Model;
             IBrainProvider oldPlan = Brain.Provider;
             bool oldNative = Saved.NativePlan;
-            ComputerJobs.Stop();
-            ownedVoice?.Cancel();
-            StopNativeListening();
-            Brain.Cancel();
-            LeavePlan();
+            bool oldNoAi = Saved.NoAi, oldOff = Brain.Off;
+            string oldCloudModel = Saved.CloudModel;
+            StopProviderWork();
             KeepBrainTier();
+            Saved.NoAi = false;
+            Brain.Off = false;
             Brain.Remote = null;
+            Saved.CloudModel = null;
             Brain.SetServer(address, key);
             Brain.Model = picked.Length == 0 ? null : picked;
             Saved.BrainServer = address;
@@ -8182,7 +8193,11 @@ namespace CapriDesktop
             Saved.BrainTier = 0;
             if (picked.Length > 0) RememberProviderModel(Saved, provider, picked, 0);
             byte[] writtenMain, writtenNew;
-            if (SaveResult(out writtenMain, out writtenNew)) return true;
+            if (SaveResult(out writtenMain, out writtenNew))
+            {
+                WriteSecret(BrainKeyFile, null, "brain key");
+                return true;
+            }
             RestoreSettings(oldMain, oldNew, writtenMain, writtenNew);
             Saved.BrainProvider = oldProvider;
             Saved.BrainServer = oldBrainServer;
@@ -8191,6 +8206,9 @@ namespace CapriDesktop
             Saved.PaidModel = oldPaid;
             Saved.ProviderModels = oldModels;
             Saved.NativePlan = oldNative;
+            Saved.NoAi = oldNoAi;
+            Brain.Off = oldOff;
+            Saved.CloudModel = oldCloudModel;
             Brain.Provider = oldPlan;
             Brain.Remote = oldRemote;
             Brain.SetServer(oldServer, oldKey);

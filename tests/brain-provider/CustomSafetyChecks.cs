@@ -263,7 +263,7 @@ internal static class CustomSafetyChecks
                     Pet.ProviderModel(s, "custom:" + c[2], 0) == null && Pet.ProviderModel(s, "custom:" + c[3], 0) == "model-" + c[3] && p.ReadEndpointKey(c[2]) == null && p.ReadEndpointKey(c[3]) == (c[3] == "a" ? "sk-alpha" : "sk-beta"));
                 CapriDesktop.Program.Smoke = d; try { p.SetBrainTier(0); } finally { CapriDesktop.Program.Smoke = null; }
                 Check("B5 remaining " + string.Join("", c), s.BrainTier == 0 && s.BrainProvider == "custom:" + c[3] && p.Brain.Remote == null && p.Brain.Server == "http://localhost:8080" && p.Brain.ServerKey == (c[3] == "a" ? "sk-alpha" : "sk-beta") && p.Brain.Model == "model-" + c[3]);
-                string normal = "{\"type\":\"brain.state\",\"use\":\"normal\",\"name\":\"model-" + c[3] + "\",\"note\":\"http://localhost:8080\",\"brains\":[{\"id\":\"normal\",\"key\":false},{\"id\":\"medium\",\"key\":true},{\"id\":\"max\",\"key\":false}]}";
+                string normal = "{\"type\":\"brain.state\",\"use\":\"normal\",\"name\":\"model-" + c[3] + "\",\"note\":\"http://localhost:8080\",\"provider\":\"custom:" + c[3] + "\",\"model\":\"model-" + c[3] + "\",\"brains\":[{\"id\":\"normal\",\"key\":false},{\"id\":\"medium\",\"key\":true},{\"id\":\"max\",\"key\":false}]}";
                 Check("B5 normal phone " + string.Join("", c), (string)state.Invoke(p, null) == normal);
                 CapriDesktop.Program.Smoke = d; try { p.SetBrainTier(1); } finally { CapriDesktop.Program.Smoke = null; }
                 Check("B5 cloud round-trip " + string.Join("", c), s.BrainTier == 1 && p.Brain.Remote != null && p.Brain.Remote.Key == "nvapi-73692018" && p.Brain.Model == "free-model" && p.MainframeBrainName == name && (string)state.Invoke(p, null) == phone);

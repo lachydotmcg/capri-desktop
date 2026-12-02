@@ -51,10 +51,10 @@ namespace CapriDesktop
         private const double BusyCpu = 85;
         private const double BusiestCpu = 10;
         internal const string LiteOffer = "Lite mode's on, so my brain on your PC is off and its memory is yours again. A free key lets me think in the cloud instead. Want me to open the free key page?";
-        internal const string LiteLater = "Okay. Free key is under Mainframe > BRAIN whenever you want it, or turn Lite mode off to wake my brain on your PC.";
+        internal const string LiteLater = "Okay. Open Change under Mainframe > BRAIN whenever you want a cloud brain, or turn Lite mode off to wake my brain on your PC.";
         internal const string SlowUnread = "I couldn't check your PC just now. Try again in a moment.";
-        private const string FreeKeyFix = "Press Free key under Mainframe > BRAIN for a free cloud brain.";
-        private const string FreeKeyOr = "press Free key under BRAIN for a free cloud brain.";
+        private const string FreeKeyFix = "Open Change under Mainframe > BRAIN for a free cloud brain.";
+        private const string FreeKeyOr = "open Change under BRAIN for a free cloud brain.";
         internal static Func<long> FakedIdle;
         private static readonly string[] LiteWatchers = { "watch_my_screen", "game_comments", "clip_my_games", "save_big_moments" };
         private static readonly Regex WhySlow = new Regex(@"^(?:(?:hey\s+)?capri\W+)?(?:why\s+(?:are|r)\s+(?:you|u)\s+(?:so\s+|being\s+so\s+|this\s+|really\s+)?(?:slow|laggy|lagging|sluggish)|why\s+(?:is|does)\s+(?:capri|your\s+brain)\s+(?:so\s+)?(?:slow|laggy|lagging|lag)|why\s+(?:are\s+you|do\s+you)\s+(?:taking|take)\s+so\s+long(?:\s+to\s+(?:reply|answer|respond|think))?|why\s+are\s+your\s+(?:replies|answers)\s+(?:so\s+)?slow|what(?:'s|\s+is)\s+(?:making|slowing)\s+(?:you|u)\s+(?:so\s+)?(?:slow|down|laggy)|why\s+so\s+slow)(?:\s+(?:today|now|right\s+now|lately|tonight|on\s+my\s+(?:pc|computer|laptop)))?\W*$", RegexOptions.IgnoreCase);
@@ -325,7 +325,7 @@ namespace CapriDesktop
         {
             List<string[]> found = new List<string[]>();
             bool pc = s.OnPc && !s.Lite;
-            if (s.OnPc && s.Lite) found.Add(new[] { "Lite mode is on, so my brain on your PC is switched off.", "Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off." });
+            if (s.OnPc && s.Lite) found.Add(new[] { "Lite mode is on, so my brain on your PC is switched off.", "Open Change under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off." });
             if (pc)
             {
                 bool spilling = false;
@@ -365,7 +365,7 @@ namespace CapriDesktop
             if (s.Kind == "off") return "Nothing on your PC is slowing me down right now. No AI is on, so I'm not thinking at all.";
             if (s.Kind == "cloud") return "Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help.";
             if (s.Kind == "server") return "Nothing in Capri is slowing me down right now. Your own server does my thinking, so its speed is up to that server.";
-            if (s.Kind == "none") return "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or Free key under Mainframe > BRAIN.";
+            if (s.Kind == "none") return "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or open Change under Mainframe > BRAIN.";
             return "I checked your PC and nothing is slowing me down right now.";
         }
 

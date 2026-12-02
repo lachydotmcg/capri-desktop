@@ -135,12 +135,10 @@ namespace CapriDesktop
         private static readonly GlassFont fAdv = new GlassFont(GlassFace.Rajdhani, 700, 9, 0.16f, 11, true);
         private static readonly GlassFont fTick = new GlassFont(GlassFace.Rajdhani, 700, 13, 0.12f, 13, true);
 
-        private static readonly string[] BrainNames = { "OFF", "NORMAL", "MEDIUM INTELLIGENCE", "MAX INTELLIGENCE" };
-        private static readonly string[] BrainAbout = { "No AI · no brain at all", "Free · local model", "Free · free key", "API key · Claude plan · ChatGPT plan" };
         private static readonly string[] VoiceNames = { "OFF", "PREBUILT LOCAL", "CUSTOM LOCAL", "CLOUD VOICE" };
         private static readonly string[] VoiceAbout = { "Silent · text only", "Her voices · free", "Your own model", "Needs a key" };
-        private static readonly string[] BrainRows = { "brain_refresh", "spend", "brain_setup", "provider", "model", "free_key", "plan", "brain_key", "forget_plan", "move_paid" };
-        private static readonly string[] CardRows = { "brain", "voice_mode", "custom_voice_setup", "voice_guide" };
+        private static readonly string[] BrainRows = { "brain_refresh", "spend", "brain_setup", "model" };
+        private static readonly string[] CardRows = { "brain_change", "voice_mode", "custom_voice_setup", "voice_guide" };
 
         private View view = View.Index;
         private GlassSection open;
@@ -628,11 +626,10 @@ namespace CapriDesktop
             string brain = "", voice = "";
             foreach (GlassRow row in setup.Rows)
             {
-                if (row.Id == "brain") brain = row.Value();
+                if (row.Id == "brain_change" || row.Id == "brain") brain = row.Value();
                 else if (row.Id == "voice_mode") voice = row.Value();
             }
-            if (brain.Length == 0 && voice.Length == 0) return "Pick her brain and her voice";
-            return (brain.Length == 0 ? "No" : brain.ToUpperInvariant()) + " brain · " + (voice.Length == 0 ? "No" : voice.ToUpperInvariant()) + " voice";
+            return BrainProviders.GlassSetupBrainSummary(brain, voice);
         }
 
         private void Strip(GlassUi ui, string title, string tag, string value, string hint)
@@ -1026,8 +1023,8 @@ namespace CapriDesktop
                 if (Array.IndexOf(CardRows, row.Id) >= 0 || !row.Shown()) continue;
                 if (Array.IndexOf(BrainRows, row.Id) >= 0) brain.Add(row); else voice.Add(row);
             }
-            GlassRow brainCards = Pick(by, "brain"), voiceCards = Pick(by, "voice_mode");
-            int nb = brainCards == null ? 0 : brainCards.Options().Length, nv = voiceCards == null ? 0 : voiceCards.Options().Length;
+            GlassRow brainChange = Pick(by, "brain_change"), voiceCards = Pick(by, "voice_mode");
+            int nb = brainChange != null ? 1 : 0, nv = voiceCards == null ? 0 : voiceCards.Options().Length;
             h = 6 + 26 + 8 + nb * 46 + 6 + brain.Count * RowH + 12 + 26 + 8 + nv * 42 + voice.Count * RowH + 12;
             RectangleF box = new RectangleF(0, 36, 438, 668);
             ui.BeginScroll("set.sc.setup", box, h);
@@ -1038,7 +1035,19 @@ namespace CapriDesktop
             ui.G.Text("Pick one. Only one brain runs at a time.", fNote, Mute, new RectangleF(150, y + 7, 288, 12), GlassAlign.Right, 1, false);
             EndUp(ui, up);
             y += 34;
-            if (brainCards != null) y = DrawCards(ui, now, brainCards, y, 40, 46, BrainNames, BrainAbout, true, ref index, by);
+            if (brainChange != null)
+            {
+                bool cardUp = BeginUp(ui, now, GlassMoves.RowDelay(index++));
+                RectangleF card = new RectangleF(0, y, 438, 40);
+                string cap = brainChange.Value();
+                string cardName = BrainProviders.GlassSetupCardTitle(cap, brainChange.Text());
+                string cardAbout = BrainProviders.GlassSetupCardAbout(cap, brainChange.Text(), brainChange.Note());
+                if (ui.BrainCard("set.card.brain_change", card, cardName, cardAbout, "", true)) PressRow(brainChange, -1);
+                float cbw = Math.Max(56, Wide(ui, "CHANGE", fSmall) + 18 + 6);
+                if (ui.Button("set.card.brain_change.btn", new RectangleF(428 - cbw, y + 8, cbw, 24), "CHANGE", GlassButton.KSmall)) PressRow(brainChange, -1);
+                EndUp(ui, cardUp);
+                y += 46;
+            }
             y += 6;
             foreach (GlassRow row in brain)
             {
@@ -1226,7 +1235,10 @@ namespace CapriDesktop
                 GlassSection section = new GlassSection { Id = f[0], Name = f[1], Icon = f[2], Hue = f[3], Advanced = f[4] == "1" };
                 if (f[0] == "setup")
                 {
-                    section.Rows.Add(Fake(state, 0, "brain", "Brain", "pick", false, "", new[] { "No AI", "Normal", "Medium", "Max" }));
+                    GlassRow brainSample = Fake(state, 0, "brain_change", "Change her brain", "act", false, "Pick Local, a cloud provider, custom server, plan, or No AI.", new[] { "Free" });
+                    brainSample.Text = delegate { return "NVIDIA · nemotron"; };
+                    brainSample.Note = delegate { return "Key saved, ends 1234"; };
+                    section.Rows.Add(brainSample);
                     section.Rows.Add(Fake(state, 1, "voice_mode", "Voice", "pick", false, "", new[] { "Off", "Prebuilt local", "Custom local", "Cloud voice" }));
                     section.Rows.Add(Fake(state, 2, "freevoice", "Free voice", "pick", false, "Which of her free voices she uses.", new[] { "Her own", "Bright" }));
                     section.Rows.Add(Fake(state, 3, "mic", "Mic", "pickbtn", false, "The mic she listens to. Test it once.", new[] { "Default", "Headset" }));

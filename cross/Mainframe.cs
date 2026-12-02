@@ -389,19 +389,15 @@ namespace CapriDesktop
         private readonly DispatcherTimer heartbeat = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         private readonly Stopwatch beatClock = Stopwatch.StartNew();
         private readonly NeonButton support, remoteKey;
-        private readonly NeonCaption brainName, brainNote, tierNote, voiceNote, updateNote, nameListeningNote, spendLine, resourcesLine;
+        private readonly NeonCaption brainKind, brainName, brainNote, voiceNote, updateNote, nameListeningNote, spendLine, resourcesLine;
         private readonly NeonCaption hearingNote;
         private readonly NeonButton[] hearingFixes = new NeonButton[2];
         private readonly NeonSwitch nameToggle;
-        private readonly NeonButton more, advanced, minimize, close, setup, refresh, textConnect, voiceConnect, customVoice, showHide;
+        private readonly NeonButton more, advanced, minimize, close, changeBrain, setup, refresh, voiceConnect, customVoice, showHide;
         private readonly NeonCaption build;
         private readonly Dictionary<NeonEntry, string> entries = new Dictionary<NeonEntry, string>();
-        private readonly NeonRung[] brains = new NeonRung[3];
-        private readonly NeonRung offBrain;
-        // BRAIN's OFF row sits above NORMAL, so everything under it moves down one row, like Windows.
-        private const double OffRow = 24;
         private readonly NeonRung[] voices = new NeonRung[4];
-        private readonly NeonPicker models, freeKeys, voicePicker, speechModels;
+        private readonly NeonPicker models, voicePicker, speechModels;
         private readonly NeonPicker huskMode;
         private readonly NeonCaption huskLabel;
         private readonly NeonPicker thinkingLevel;
@@ -414,10 +410,9 @@ namespace CapriDesktop
         private static readonly string[] ChimeVolumeNames = { "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
         private readonly NeonPicker answers;
         private readonly Control answersLabel;
-        private readonly NeonEntry textKey, voiceKey, voiceId, nickname, custom, localAddress, weatherCity;
+        private readonly NeonEntry voiceKey, voiceId, nickname, custom, localAddress, weatherCity;
         private bool paged, syncing, closed, finishing;
         private string layout;
-        private string paidKey;
         private int building;
         private static readonly int[] FrameSizes = { 0, 100, 125, 150, 175, 200 };
         private static readonly string[] FrameNames = { "Auto", "100%", "125%", "150%", "175%", "200%" };
@@ -458,44 +453,19 @@ namespace CapriDesktop
             modsKey = Key("Mods", 234, 20, 56, 22, () => ShowMods(!modded));
             foreach (Item item in items) item.Page = -1;
             Section("BRAIN", 0, 58);
-            if (TerminalJobs.Supported) { Key("ChatGPT plan", 230, 56, 126, 20, pet.UsePlan); Key("Stop", 134, 56, 86, 20, pet.StopNativeWork); }
-            brainName = Caption("", 28, 79, 244, 20, MainframeTheme.White, 44.0 / 3, true); brainName.Ellipsis = true;
-            // Like Windows: the provider button beside her brain name opens a form for any OpenAI-compatible address and key,
-            // so she isn't limited to the providers Capri recognises from a key's prefix (the field below).
-            var provider = Key("Provider", 280, 79, 76, 20, OpenProvider);
-            AutomationProperties.SetName(provider, "OpenAI-compatible provider address and key");
-            brainNote = Caption("", 28, 101, 328, 24, MainframeTheme.Faint); brainNote.Ellipsis = true;
-            models = Picker("Brain model", 28, 134, 244, () => Array.IndexOf(pet.MainframeModels, pet.Brain.Model), i => { if (i >= models.Choices.Length) return; if (i == models.Choices.Length - 1 && pet.MainframeTier == 0) pet.AskPull(); else pet.MainframePickListedModel(models.Choices[i]); }); models.Ellipsis = true;
-            refresh = Key("Refresh", 280, 134, 76, 28, pet.MainframeRefresh);
-            setup = Key("Set up her brain", 28, 226, 170, 28, pet.PullBrain); setup.Accent = MainframeTheme.Cyan; setup.Loud = true;
+            brainKind = Caption("", 80, 58, 192, 18, MainframeTheme.Cyan, 34.0 / 3, true); brainKind.Ellipsis = true;
+            AutomationProperties.SetName(brainKind, "Brain capability");
+            changeBrain = Key("Change", 280, 56, 76, 20, OpenBrain); changeBrain.Accent = MainframeTheme.Cyan;
+            AutomationProperties.SetName(changeBrain, "Change her brain");
+            brainName = Caption("", 28, 82, 328, 20, MainframeTheme.White, 44.0 / 3, true); brainName.Ellipsis = true;
+            brainNote = Caption("", 28, 104, 328, 24, MainframeTheme.Faint); brainNote.Ellipsis = true;
+            models = Picker("Brain model", 28, 136, 244, () => Array.IndexOf(pet.MainframeModels, pet.Brain.Model), i => { if (i >= models.Choices.Length) return; if (i == models.Choices.Length - 1 && LocalOllama) pet.AskPull(); else pet.MainframePickListedModel(models.Choices[i]); }); models.Ellipsis = true;
+            refresh = Key("Refresh", 280, 136, 76, 28, pet.MainframeRefresh);
+            setup = Key("Set up her brain", 28, 212, 170, 28, pet.PullBrain); setup.Accent = MainframeTheme.Cyan; setup.Loud = true;
             Caption("1. Open Ollama.", 28, 138, 328, 18, MainframeTheme.Faint);
             Caption("2. Download her brain.", 28, 160, 328, 18, MainframeTheme.Faint);
             Caption("3. Pick a model.", 28, 182, 328, 18, MainframeTheme.Faint);
-            Caption("Have Ollama? Open it, then press Refresh.", 28, 264, 328, 18, MainframeTheme.Faint, 12);
-            tierNote = Caption("", 28, 168, 328, 16, MainframeTheme.Faint, 34.0 / 3);
-            offBrain = Add(new NeonRung { Text = "OFF", Hint = "No AI · no brain at all" }, 28, 184, 328, 24, "No AI");
-            AutomationProperties.SetName(offBrain, "OFF, No AI · no brain at all");
-            offBrain.Click += (_, _) => pet.SetNoAi(true);
-            string[] brainNames = { "NORMAL", "MEDIUM INTELLIGENCE", "MAX INTELLIGENCE" };
-            string[] brainHints = { "Free · local model", "Free", "Cloud API keys" };
-            for (int i = 0; i < 3; i++)
-            {
-                int at = i;
-                brains[i] = Add(new NeonRung { Text = brainNames[i], Hint = brainHints[i], Flag = i == 0 ? "Start with this!" : null }, 28, 184 + i * 24, i == 1 ? 232 : 328, 24, brainNames[i]);
-                brains[i].Click += (_, _) => pet.SetBrainTier(at);
-            }
-            freeKeys = Add(new NeonPicker(), 266, 209, 90, 22, "Free key");
-            freeKeys.Ellipsis = true;
-            freeKeys.Check = false;
-            freeKeys.Options(new[] { "NVIDIA", "Google AI Studio (Gemini)", "OpenRouter" });
-            freeKeys.Text = "Free key";
-            freeKeys.Changed += i => { if (Program.Smoke == null) Pet.Browse(new[] { "https://build.nvidia.com/settings/api-keys", "https://aistudio.google.com/apikey", "https://openrouter.ai/keys" }[i]); freeKeys.Text = "Free key"; };
-            textKey = Entry("Brain API key", "Paste a brain API key", 28, 262, 244, 28, ConnectBrain, true);
-            textConnect = Key("Connect", 280, 262, 76, 28, ConnectBrain);
-            MainframeTips.Explain(textConnect, "NVIDIA, Google AI Studio (Gemini) or OpenRouter API key");
-            Caption("Free keys can be rate limited and slow.", 28, 294, 328, 18, MainframeTheme.Yellow, 34.0 / 3);
-            Caption(RemoteBrainKeys.PaidNote, 28, 315, 328, 24, MainframeTheme.Yellow);
-            Key("Move to MAX", 28, 350, 128, 24, () => { string key = paidKey; if (key == null) return; paidKey = null; pet.SetBrainTier(2); pet.SaveBrainKey(key, 2); });
+            Caption("Have Ollama? Open it, then press Refresh.", 28, 248, 328, 18, MainframeTheme.Faint, 12);
             Section("VOICE", 0, 184);
             string[] voiceNames = { "OFF", "RETAINED LOCAL", "CUSTOM LOCAL", "CLOUD VOICE" };
             string[] voiceHints = { "Silent · text only", "Existing voice pack", "Your own model", "Needs a key" };
@@ -868,11 +838,10 @@ namespace CapriDesktop
             try
             {
                 var choices = new List<string>(pet.MainframeModels);
-                if (pet.MainframeTier == 0 && !pet.MainframeNoAi) choices.Add("Download a model...");
+                if (LocalOllama) choices.Add("Download a model...");
                 models.Options(choices.ToArray());
                 voicePicker.Options(pet.MainframeVoices);
                 speechModels.Options(pet.MainframeSpeechModels);
-                if (paidKey != null && pet.MainframeTier != 1) paidKey = null;
                 foreach (Action read in readers) read();
                 RemoteView remote = pet.ReadRemote();
                 remoteKey.Accent = remote.On ? MainframeTheme.Cyan : MainframeTheme.Rose;
@@ -880,14 +849,10 @@ namespace CapriDesktop
                 remoteKey.InvalidateVisual();
                 if (Array.IndexOf(pet.MainframeModels, pet.Brain.Model) < 0 && pet.Brain.Model != null) models.Text = pet.Brain.Model;
                 if (Array.IndexOf(pet.MainframeVoiceIds, pet.Saved.VoiceId) < 0) voicePicker.Text = "Voices";
-                for (int i = 0; i < brains.Length; i++) { brains[i].Checked = !pet.MainframeNoAi && i == pet.MainframeTier; brains[i].InvalidateVisual(); }
-                offBrain.Checked = pet.MainframeNoAi; offBrain.InvalidateVisual();
                 for (int i = 0; i < voices.Length; i++) if (voices[i] != null) { voices[i].Checked = i == pet.MainframeVoiceMode; voices[i].InvalidateVisual(); }
+                brainKind.Text = pet.MainframeBrainKindLabel;
                 brainName.Text = pet.MainframeBrainName;
                 brainNote.Text = pet.MainframeBrainNote;
-                tierNote.Text = pet.MainframeNoAi ? "Pick one. Only one brain runs at a time." : pet.MainframeTier == 1 ? pet.Brain.Remote?.Kind == "nvidia" ? "Most NVIDIA models can't see your screen." : "NVIDIA, Gemini, OpenRouter" : pet.MainframeTier == 2 ? "Gemini, OpenRouter, ChatGPT, Claude, DeepSeek" : "Pick one. Only one brain runs at a time.";
-                textKey.Cue = pet.MainframeBrainKey != null ? "Key saved, ends " + Voice.Tail(pet.MainframeBrainKey) : pet.MainframeTier == 1 ? "NVIDIA / Google AI Studio / OpenRouter" : "Paste a brain API key";
-                textConnect.Text = pet.MainframeBrainKey == null || !string.IsNullOrWhiteSpace(textKey.Box.Text) ? "Connect" : "Forget";
                 voiceKey.Cue = pet.MainframeVoiceKey == null ? "ElevenLabs key" : "Key saved, ends " + Voice.Tail(pet.MainframeVoiceKey);
                 voiceConnect.Text = pet.MainframeVoiceKey == null || !string.IsNullOrWhiteSpace(voiceKey.Box.Text) ? "Connect" : "Forget";
                 voiceNote.Text = pet.MainframeVoiceProblem ?? (pet.MainframeVoiceMode == 0 ? "Silent · text only" : pet.MainframeVoiceMode == 1 ? (pet.MainframeRetainedVoiceReady ? "Retained local voice · existing profile" : "Retained local voice isn't configured · text only") : pet.MainframeVoiceMode == 2 ? "Local voice server" : pet.MainframeVoiceName ?? "Connect your ElevenLabs key.");
@@ -897,7 +862,7 @@ namespace CapriDesktop
                 updateNote.Text = pet.MainframeUpdate;
                 Read(nickname, Brain.Nickname); Read(weatherCity, pet.WeatherCity); Read(custom, pet.Brain.Model); Read(localAddress, pet.Brain.Server); Read(voiceId, pet.Saved.VoiceId);
                 more.Text = paged || modded ? "Back" : "Settings"; advanced.Text = pet.Saved.AdvancedSettings ? "Simple Settings" : "Advanced Settings";
-                string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeTier + "|" + pet.MainframeVoiceMode + "|" + (pet.MainframeVoiceKey != null) + "|" + Expanded + "|" + (paidKey != null) + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi;
+                string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeBrainProviderId + "|" + pet.MainframeVoiceMode + "|" + (pet.MainframeVoiceKey != null) + "|" + Expanded + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi;
                 if (layout != next) { layout = next; ArrangePage(); }
                 HearingStatus hearing = pet.HearingNow;
                 bool main = !paged && !modded;
@@ -921,7 +886,8 @@ namespace CapriDesktop
             }
             finally { syncing = false; }
         }
-        private bool Expanded { get { return pet.MainframeTier == 0 && !pet.MainframeNoAi && (pet.Brain.Model == null || pet.MainframePulling); } }
+        private bool LocalOllama { get { return pet.MainframeTier == 0 && !pet.MainframeNoAi && pet.Brain.Server == null && Pet.EndpointIdOf(pet.Saved.BrainProvider) == null && pet.Brain.Provider == null; } }
+        private bool Expanded { get { return LocalOllama && (pet.Brain.Model == null || pet.MainframePulling); } }
         internal bool SettingsShown { get { return paged; } }
         internal string SpendLine { get { return spendLine == null ? null : spendLine.Text; } }
         internal string ResourcesLine { get { return resourcesLine == null ? null : resourcesLine.Text; } }
@@ -978,8 +944,8 @@ namespace CapriDesktop
         {
             bool simple = !pet.Saved.AdvancedSettings;
             bool inputSetup = pet.MainframeInputSetup;
-            int tier = pet.MainframeTier, voice = pet.MainframeVoiceMode;
-            double extra = Expanded ? 118 : 0, shift = extra + OffRow + (tier == 0 || pet.MainframeNoAi ? 94 : 128 + (tier != 1 ? 0 : paidKey != null ? 86 : 20));
+            int voice = pet.MainframeVoiceMode;
+            double shift = Expanded ? 102 : 0;
             double fold = voice == 0 ? 72 : voice == 3 && pet.MainframeVoiceKey != null ? 0 : 36;
             double bottom = 0;
             foreach (Item item in items)
@@ -1008,16 +974,10 @@ namespace CapriDesktop
                 }
                 if (item.Page == 0)
                 {
-                    if (control == setup || item.Y == 264) show &= Expanded;
+                    if (control == setup || item.Y == 248) show &= Expanded;
                     if (item.Y == 138 || item.Y == 160 || item.Y == 182) show &= Expanded;
-                    if (control == models) show &= !Expanded;
-                    if (control == refresh) y = Expanded ? 226 : 134;
-                    if (control == tierNote || control == offBrain || Array.IndexOf(brains, control) >= 0 || control == freeKeys || control == textKey || control == textConnect || item.Y == 294) y += extra;
-                    if (Array.IndexOf(brains, control) >= 0 || control == freeKeys || control == textKey || control == textConnect || item.Y == 294 || item.Y == 315 || item.Y == 350) y += OffRow;
-                    if (control == textKey || control == textConnect) show &= tier > 0 && !pet.MainframeNoAi;
-                    if (item.Y == 294) show &= tier == 1 && !pet.MainframeNoAi;
-                    if (item.Y == 315 || item.Y == 350) show &= tier == 1 && paidKey != null && !pet.MainframeNoAi;
-                    if (control == freeKeys) show &= tier == 1 && !pet.MainframeNoAi;
+                    if (control == models) show &= !Expanded && !pet.MainframeNoAi;
+                    if (control == refresh) { show &= !pet.MainframeNoAi; y = Expanded ? 212 : 136; }
                     bool below = control is NeonHead head && head.Text != "BRAIN" || item.Y >= 499 || Array.IndexOf(voices, control) >= 0 || item.Y == 257 || item.Y == 281 || item.Y == 310 || item.Y == 346;
                     if (below)
                     {
@@ -1045,14 +1005,6 @@ namespace CapriDesktop
             Fit(paged ? 760 : 380, bottom + 28, Pet.FrameSize(pet.Saved.MainframeSize) == 0 ? 1 : pet.Saved.MainframeSize / 100.0);
         }
         private void CloseMenus() { voicePicker?.CloseMenu(); foreach (Item item in items) if (item.Control is NeonPicker picker) picker.CloseMenu(); CloseSearch(); }
-        private void ConnectBrain()
-        {
-            string key = (textKey.Box.Text ?? "").Trim(); textKey.Box.Text = "";
-            if (pet.MainframeTier == 1 && Cloud.KindOf(key) != null && !Cloud.MediumKind(Cloud.KindOf(key))) { paidKey = key; layout = null; Sync(); return; }
-            paidKey = null;
-            if (key.Length == 0) { if (pet.MainframeBrainKey != null) pet.MainframeForgetBrain(); }
-            else pet.SaveBrainKey(key, pet.MainframeTier);
-        }
         private void ConnectVoice()
         {
             string key = (voiceKey.Box.Text ?? "").Trim(); voiceKey.Box.Text = "";
@@ -1061,8 +1013,7 @@ namespace CapriDesktop
         }
         private void UseServer() { if (string.IsNullOrWhiteSpace(localAddress.Box.Text)) pet.LeaveServer(); else pet.UseServer(localAddress.Box.Text); }
         internal void Change(string name, int value) { changes[name](value); Sync(); }
-        // -1 is BRAIN's OFF row (No AI), as Windows' smoke test names it.
-        internal void PickBrainTier(int tier) { (tier < 0 ? offBrain : brains[tier]).Press(); Sync(); }
+        internal string BrainKindLabel { get { return brainKind.Text; } }
         internal void PickVoiceTier(int tier) { voices[tier].Press(); Sync(); }
         internal void Press(string text) { foreach (Item item in items) if (item.Control is NeonButton button && button.Text == text && button.IsVisible) { button.Press(); return; } throw new Exception("No Mainframe button: " + text); }
         internal NeonButton Button(string text) { foreach (Item item in items) if (item.Control is NeonButton button && button.Text == text && button.IsVisible) return button; return null; }
@@ -1168,8 +1119,19 @@ namespace CapriDesktop
         {
             sheets.Add(sheet); sheet.Closed += (_, _) => sheets.Remove(sheet); sheet.Show(this);
         }
+        internal MainframeSheet BrainSheetWindow { get; private set; }
         internal void OpenServer() { ShowSheet(new MainframeSheet(pet, "CUSTOM LOCAL", "server")); }
-        internal void OpenProvider() { ShowSheet(new MainframeSheet(pet, "BRAIN PROVIDER", "provider")); }
+        internal void OpenBrain()
+        {
+            if (BrainSheetWindow == null)
+            {
+                var sheet = new MainframeSheet(pet, "Change her brain", "brain", "CHANGE HER BRAIN");
+                BrainSheetWindow = sheet;
+                sheet.Closed += delegate { BrainSheetWindow = null; };
+                ShowSheet(sheet);
+            }
+            else { BrainSheetWindow.WindowState = WindowState.Normal; BrainSheetWindow.Activate(); }
+        }
         internal void OpenThinkingExtra() { ShowSheet(new MainframeSheet(pet, "EXTRA REQUEST JSON", "thinking")); }
         internal void OpenLayers() { ShowSheet(new MainframeSheet(pet, "VOICE LAYERS", "layers")); }
         internal void OpenSecurity() { ShowSheet(new MainframeSheet(pet, "SECURITY", "security")); }

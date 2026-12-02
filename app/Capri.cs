@@ -264,6 +264,7 @@ namespace CapriDesktop
             fresh.AsideUrl = old.AsideUrl; fresh.AsideApi = old.AsideApi; fresh.AsideModel = old.AsideModel; fresh.AsideSpeaker = old.AsideSpeaker; fresh.AsideKey = old.AsideKey;
             // Their provider too, so a fresh start never sends their chats to a brain they moved away from.
             fresh.BrainProvider = old.BrainProvider; fresh.ProviderModel = old.ProviderModel; fresh.ProviderOn = old.ProviderOn;
+            BrainProviders.KeepKeys(old, fresh);
             fresh.CloudVoice = old.CloudVoice;
             fresh.TalkMods = old.TalkMods; fresh.TalkVk = old.TalkVk; fresh.MuteMods = old.MuteMods; fresh.MuteVk = old.MuteVk;
             fresh.TypeMods = old.TypeMods; fresh.TypeVk = old.TypeVk; fresh.HideMods = old.HideMods; fresh.HideVk = old.HideVk;
@@ -3093,7 +3094,7 @@ namespace CapriDesktop
                     if (!outside) TestFailed = true;
                     checks.Add((outside ? "LIMIT section " + name + ": something outside it brought the minimised Mainframe up while it ran, and it was put back" : "FAIL section " + name + " left her changed: " + before + " became " + after) + (mainframe.RestoredBy != null ? " (the Mainframe came up from " + mainframe.RestoredBy + ")" : "") + (SmokeRun.OwnAsync != null ? " (last later-run show or move of her own window: " + SmokeRun.OwnAsync + ")" : ""));
                     if (menu.Visible) menu.Close();
-                    if (mainframe.FreeKeysShown) mainframe.CloseFreeKeys();
+                    if (mainframe.BrainSheetOpen) mainframe.CloseBrain();
                     if (playerMenu != null && playerMenu.Visible) playerMenu.Close();
                     if (preferences.OnTop != onTop) { preferences.OnTop = onTop; TopMost = onTop; Layer(); }
                     // WinForms keeps its own TopMost, so a window that lost Windows' topmost bit behind its back is told again directly.
@@ -3120,7 +3121,7 @@ namespace CapriDesktop
         {
             return "Mainframe " + (mainframe.Visible ? mainframe.WindowState.ToString() : "hidden") + ", her " + (hidden ? "hidden" : "shown")
                 + ", her menu " + (menu.Visible ? "open" : "closed") + ", the player's menu " + (playerMenu != null && playerMenu.Visible ? "open" : "closed")
-                + ", free key menu " + (mainframe.FreeKeysShown ? "open" : "closed")
+                + ", brain sheet " + (mainframe.BrainSheetOpen ? "open" : "closed")
                 + ", Always on top " + preferences.OnTop + ", topmost in Windows " + NativeTop;
         }
 
@@ -9311,7 +9312,7 @@ namespace CapriDesktop
             Cloud remote = brain.Remote;
             if (remote == null && installed != null && Array.IndexOf(installed, name) < 0 && Array.IndexOf(installed, name + ":latest") < 0) return "Ollama doesn't have it. Run: ollama pull " + name;
             if (remote != null && remote.Kind != "local" && !Brain.ModelFits(remote.Kind, name)) return "That isn't a model for " + remote.Company + ".";
-            if (preferences.Tier == 1 && remote != null && remote.Kind == "openrouter" && !name.EndsWith(":free", StringComparison.Ordinal)) return "MEDIUM INTELLIGENCE needs a :free model. Paid models go under MAX INTELLIGENCE.";
+            if (preferences.Tier == 1 && remote != null && remote.Kind == "openrouter" && !name.EndsWith(":free", StringComparison.Ordinal)) return "Free tier needs a :free model. Switch to Paid for this model.";
             ChooseModel(name);
             if (remote == null) { mainframe.ShowOllama(installed ?? new[] { name }, name); return "Using " + name + "."; }
             if (remote.Kind == "local") { mainframe.ShowCloud(remote, null); return "Using " + name + " on " + remote.Name + "."; }
@@ -11195,13 +11196,13 @@ namespace CapriDesktop
                 return;
             }
             localWarned = true;
-            mainframe.ShowProblem("Slow? Press Free key for a free NVIDIA key.");
+            mainframe.ShowProblem(Brain.SlowLocalHint);
             UpdateTalk(now);
             if (testing) return;
             balloonPage = FreeKeyPage;
             balloonUpdate = false;
             balloonMainframe = false;
-            tray.ShowBalloonTip(15000, "Capri is replying slowly", "Her brain runs on your PC, and open games share that power. For fast replies, click here, make a free NVIDIA key, then paste it under Mainframe > BRAIN and press Connect.", ToolTipIcon.Info);
+            tray.ShowBalloonTip(15000, "Capri is replying slowly", "Her brain runs on your PC, and open games share that power. For fast replies, click here, make a free NVIDIA key, then open Mainframe > BRAIN > Change > NVIDIA and press Connect.", ToolTipIcon.Info);
         }
 
         internal int GlanceGap { get { return preferences.GlanceGap > 0 ? preferences.GlanceGap : 120; } }
@@ -11244,7 +11245,7 @@ namespace CapriDesktop
             Pick pick = brain.LocalPick;
             if (remote == null && local != null && pick != null && !preferences.Lite)
             {
-                if (pick.EyesFile == null) mainframe.ShowProblem("This brain can't see. Press Free key to fix.");
+                if (pick.EyesFile == null) mainframe.ShowProblem("This brain can't see. Open Change for a seeing key.");
                 else if (!local.HasEyes(pick)) FetchEyes(local, pick);
             }
         }
@@ -11280,7 +11281,7 @@ namespace CapriDesktop
             Pick pick = brain.LocalPick;
             if (local == null && !Brain.LocalSees(brain.Model) && Brain.LocalEyes() == null) return Brain.NoEyes;
             if (local == null || pick == null) return null;
-            if (pick.EyesFile == null) return "This brain can't see your screen. Pick a brain with eyes under Mainframe > BRAIN, or press Free key and connect an NVIDIA vision model.";
+            if (pick.EyesFile == null) return "This brain can't see your screen. Pick a brain with eyes under Mainframe > BRAIN, or open Change and connect an NVIDIA vision model.";
             if (local.HasEyes(pick)) return null;
             FetchEyes(local, pick);
             return "My eyes are still downloading. I'll be able to see your screen when they're ready.";
@@ -11883,7 +11884,7 @@ namespace CapriDesktop
             SavePreferences();
             bool local = brain.Remote == null || brain.Remote.Kind == "local";
             if (!testing && local) FindBrain();
-            return port == 0 ? "Local server address cleared." : local ? "Local server address saved. Pick its model under BRAIN." : "Local server address saved. Pick NORMAL to use it.";
+            return port == 0 ? "Local server address cleared." : local ? "Local server address saved. Pick its model under BRAIN." : "Local server address saved. Pick Local under Change to use it.";
         }
 
         internal void ChooseLocalBrain(Cloud server, string model, Pick local)
@@ -11914,35 +11915,60 @@ namespace CapriDesktop
 
         private bool SavedProvider(out string address, out string key)
         {
-            address = key = null;
-            string pair = Voice.Unprotect(preferences.BrainProvider);
-            if (pair == null) return false;
-            int split = pair.IndexOf('\n');
-            if (split < 0) return false;
-            address = Brain.ServerAddress(pair.Substring(0, split));
-            key = pair.Substring(split + 1);
-            if (key.Length == 0) key = null;
-            if (address == null || key != null && (Regex.IsMatch(key, @"\s|[\x00-\x1f\x7f]") || !Brain.ServerKeySafe(address))) { address = key = null; return false; }
-            return true;
+            return BrainProviders.ParseLegacyProvider(preferences.BrainProvider, Voice.Unprotect, out address, out key);
         }
 
         // Every key she has saved or is using, for Brain.Scrubbed to keep out of errors.txt. It can run on any thread.
         private string[] SavedKeys()
         {
-            string address, provider;
-            SavedProvider(out address, out provider);
             Cloud remote = brain.Remote;
-            return new[] { provider, brain.ServerKey, remote == null ? null : remote.Key, voice.Key, server.Key, Voice.Unprotect(preferences.VoiceKey), Voice.Unprotect(preferences.TextKey), Voice.Unprotect(preferences.NvidiaKey), Voice.Unprotect(preferences.PaidKey), Voice.Unprotect(preferences.ServerKey), Voice.Unprotect(preferences.AsideKey) };
+            List<string> all = new List<string>(BrainProviders.CollectSecrets(preferences, Voice.Unprotect));
+            all.Add(brain.ServerKey);
+            all.Add(remote == null ? null : remote.Key);
+            all.Add(voice.Key);
+            all.Add(server.Key);
+            return all.ToArray();
         }
 
-        internal string ProviderAddress { get { string address, key; return SavedProvider(out address, out key) ? address : ""; } }
+        internal string ProviderAddress
+        {
+            get
+            {
+                string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+                ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+                if (ep != null && !string.IsNullOrEmpty(ep.Address)) return ep.Address;
+                string address, key;
+                return SavedProvider(out address, out key) ? address : "";
+            }
+        }
 
-        internal bool ProviderKeySaved { get { string address, key; return SavedProvider(out address, out key) && key != null; } }
+        internal bool ProviderKeySaved
+        {
+            get
+            {
+                string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+                ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+                if (ep != null) return !string.IsNullOrEmpty(ep.Key);
+                string address, key;
+                return SavedProvider(out address, out key) && key != null;
+            }
+        }
 
         private void LoadProvider()
         {
             brain.SetServer(null, null);
             if (preferences.Tier != 0 || !preferences.ProviderOn) return;
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+            if (ep != null)
+            {
+                string epAddress = Brain.ServerAddress(ep.Address);
+                if (epAddress == null) { preferences.ProviderOn = false; return; }
+                string epKey = BrainProviders.EndpointKey(ep, Voice.Unprotect);
+                brain.SetServer(epAddress, epKey != null && Brain.ServerKeySafe(epAddress) ? epKey : null);
+                brain.Model = BrainProviders.ModelFor(preferences, BrainProviders.EndpointProviderId(ep.Id), 0) ?? preferences.ProviderModel;
+                return;
+            }
             string address, key;
             if (!SavedProvider(out address, out key)) { preferences.ProviderOn = false; return; }
             brain.SetServer(address, key);
@@ -11951,6 +11977,9 @@ namespace CapriDesktop
 
         internal void UseSavedProvider()
         {
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+            if (ep != null) { UseProvider(ep.Address, BrainProviders.EndpointKey(ep, Voice.Unprotect)); return; }
             string address, key;
             if (SavedProvider(out address, out key)) UseProvider(address, key);
         }
@@ -11984,21 +12013,37 @@ namespace CapriDesktop
                     string pair;
                     try { pair = Voice.Protect(address + "\n" + (key ?? "")); }
                     catch (System.Security.Cryptography.CryptographicException) { mainframe.ProviderProblem("Couldn't save the provider address and key."); return; }
-                    string previous = preferences.BrainProvider, previousModel = preferences.ProviderModel;
+                    string previous = preferences.BrainProvider, previousModel = preferences.ProviderModel, previousKind = preferences.BrainProviderKind;
+                    ProviderEndpointEntry[] prevEndpoints = preferences.ProviderEndpoints;
+                    ProviderModelEntry[] prevModels = preferences.ProviderModels;
                     bool previousOn = preferences.ProviderOn;
                     int previousTier = preferences.Tier;
                     string model = found[0];
+                    ProviderEndpointEntry existingEp = BrainProviders.EndpointByAddress(preferences, address);
                     string savedAddress, savedKey;
-                    if (SavedProvider(out savedAddress, out savedKey) && savedAddress == address && Array.IndexOf(found, previousModel) >= 0) model = previousModel;
+                    string epProviderId = existingEp == null ? null : BrainProviders.EndpointProviderId(existingEp.Id);
+                    string rememberedModel = epProviderId == null ? null : BrainProviders.ModelFor(preferences, epProviderId, 0);
+                    if (rememberedModel != null && Array.IndexOf(found, rememberedModel) >= 0) model = rememberedModel;
+                    else if (SavedProvider(out savedAddress, out savedKey) && savedAddress == address && Array.IndexOf(found, previousModel) >= 0) model = previousModel;
+                    string epProblem;
+                    string savedEpId = BrainProviders.SaveEndpoint(preferences, existingEp == null ? null : existingEp.Id, existingEp == null ? BrainProviders.DefaultEndpointName(address) : existingEp.Name, address, key, Voice.Protect, out epProblem);
                     preferences.BrainProvider = pair;
                     preferences.ProviderModel = model;
                     preferences.ProviderOn = true;
                     preferences.Tier = 0;
+                    if (savedEpId != null)
+                    {
+                        preferences.BrainProviderKind = BrainProviders.EndpointProviderId(savedEpId);
+                        BrainProviders.RememberModel(preferences, preferences.BrainProviderKind, model, 0);
+                    }
                     Mirror();
                     if (!SavePreferences())
                     {
                         preferences.BrainProvider = previous;
                         preferences.ProviderModel = previousModel;
+                        preferences.BrainProviderKind = previousKind;
+                        preferences.ProviderEndpoints = prevEndpoints;
+                        preferences.ProviderModels = prevModels;
                         preferences.ProviderOn = previousOn;
                         preferences.Tier = previousTier;
                         Mirror();
@@ -12045,7 +12090,7 @@ namespace CapriDesktop
                     if (Array.IndexOf(found, brain.Model) < 0)
                     {
                         if (look < 0) { ChooseProviderModel(address, found[0], found); if (Array.IndexOf(found, brain.Model) < 0) return; }
-                        else { brain.Model = found[0]; preferences.ProviderModel = brain.Model; SavePreferences(); }
+                        else { brain.Model = found[0]; BrainProviders.RememberActiveEndpointModel(preferences, brain.Model); SavePreferences(); }
                     }
                     mainframe.ShowProvider(address, key != null, brain.Model, found);
                 });
@@ -12058,7 +12103,7 @@ namespace CapriDesktop
             if (!preferences.ProviderOn || preferences.Tier != 0 || brain.Remote != null || brain.Server != address || providerModels != listed || Array.IndexOf(listed, model) < 0) return;
             if (AfterLine(delegate { ChooseProviderModel(address, model, listed); })) return;
             ChooseModel(model, false);
-            preferences.ProviderModel = model;
+            BrainProviders.RememberActiveEndpointModel(preferences, model);
             SavePreferences();
             mainframe.ShowProvider(address, brain.ServerKey != null, brain.Model, listed);
         }
@@ -12069,6 +12114,9 @@ namespace CapriDesktop
             ++providerListing;
             ++cloudListing;
             bool active = brain.Server != null && brain.Remote == null;
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            if (epId != null) BrainProviders.RemoveEndpoint(preferences, epId, Voice.Unprotect);
+            else preferences.BrainProviderKind = null;
             preferences.BrainProvider = null;
             preferences.ProviderModel = null;
             preferences.ProviderOn = false;
@@ -13072,7 +13120,7 @@ namespace CapriDesktop
             if (remote != null) Keep(remote);
             else if (preferences.ProviderOn && brain.Server != null)
             {
-                preferences.ProviderModel = name;
+                BrainProviders.RememberActiveEndpointModel(preferences, name);
                 SavePreferences();
             }
             else
@@ -13120,6 +13168,8 @@ namespace CapriDesktop
             if (preferences.Tiered)
             {
                 if (SplitPlan() && !testing) SavePreferences();
+                BrainProviders.MigrateLegacyProvider(preferences, Voice.Protect, Voice.Unprotect);
+                BrainProviders.AdoptLegacyKeys(preferences, Voice.Unprotect);
                 return;
             }
             string textKey = Voice.Unprotect(preferences.TextKey);
@@ -13137,6 +13187,8 @@ namespace CapriDesktop
             preferences.Tier = textKey == null ? 0 : nvidia ? 1 : 2;
             preferences.Tiered = true;
             SplitPlan();
+            BrainProviders.MigrateLegacyProvider(preferences, Voice.Protect, Voice.Unprotect);
+            BrainProviders.AdoptLegacyKeys(preferences, Voice.Unprotect);
             if (!testing) SavePreferences();
         }
 
@@ -13156,9 +13208,9 @@ namespace CapriDesktop
             if (preferences.Tier == 0 && preferences.ProviderOn && brain.Server != null) return null;
             if (preferences.Tier == 0 && preferences.BrainPort > 0 && preferences.BrainPort <= 65535 && !string.IsNullOrEmpty(preferences.LocalModel)) return new Cloud(preferences.BrainPort, preferences.LocalModel, preferences.BrainAddress);
             string key = Voice.Unprotect(preferences.Tier == 1 ? preferences.NvidiaKey : preferences.Tier == 2 ? preferences.PlanPicked ? preferences.PaidPlan : preferences.PaidKey : null);
-            string model = preferences.Tier == 1 ? preferences.NvidiaModel : preferences.PlanPicked ? preferences.PlanModel : preferences.PaidModel;
             string kind = Cloud.KindOf(key);
             if (kind == null || preferences.Tier == 1 && !Cloud.MediumKind(kind)) return null;
+            string model = preferences.Tier == 1 ? (!string.IsNullOrEmpty(preferences.NvidiaModel) ? preferences.NvidiaModel : BrainProviders.CloudModelFor(preferences, kind, 1)) : preferences.PlanPicked ? preferences.PlanModel : (!string.IsNullOrEmpty(preferences.PaidModel) ? preferences.PaidModel : BrainProviders.CloudModelFor(preferences, kind, 2));
             bool fits = Brain.ModelFits(kind, model) && (preferences.Tier != 1 || kind != "openrouter" || model.EndsWith(":free", StringComparison.Ordinal));
             return new Cloud(key, fits ? model : null);
         }
@@ -13183,6 +13235,12 @@ namespace CapriDesktop
             else if (preferences.Tier == 1) preferences.NvidiaModel = remote.Model;
             else if (remote.Plan) preferences.PlanModel = remote.Model;
             else preferences.PaidModel = remote.Model;
+            string providerId = remote.Plan ? BrainProviders.PlanProviderId(remote.Kind) : remote.Kind;
+            if (!string.IsNullOrEmpty(providerId))
+            {
+                if (remote.Kind != "local" || BrainProviders.EndpointIdOf(preferences.BrainProviderKind) == null) preferences.BrainProviderKind = providerId;
+                BrainProviders.RememberModel(preferences, providerId, remote.Model, remote.Kind == "local" ? 0 : preferences.Tier);
+            }
             Mirror();
             SavePreferences();
         }
@@ -13321,17 +13379,23 @@ namespace CapriDesktop
             cloudModels = null;
             if (preferences.Tier == 1)
             {
+                string kind = Cloud.KindOf(Voice.Unprotect(preferences.NvidiaKey));
+                if (!string.IsNullOrEmpty(kind)) BrainProviders.ForgetProviderKey(preferences, kind, 1, Voice.Unprotect);
                 preferences.NvidiaKey = null;
                 preferences.NvidiaModel = null;
             }
             else if (preferences.PlanPicked)
             {
+                string planKind = Plans.KindOf(Voice.Unprotect(preferences.PaidPlan));
+                if (!string.IsNullOrEmpty(planKind)) BrainProviders.ForgetProviderKey(preferences, BrainProviders.PlanProviderId(planKind) ?? planKind, 2, Voice.Unprotect);
                 preferences.PaidPlan = null;
                 preferences.PlanModel = null;
                 preferences.PlanPicked = false;
             }
             else
             {
+                string kind = Cloud.KindOf(Voice.Unprotect(preferences.PaidKey));
+                if (!string.IsNullOrEmpty(kind)) BrainProviders.ForgetProviderKey(preferences, kind, 2, Voice.Unprotect);
                 preferences.PaidKey = null;
                 preferences.PaidModel = null;
                 preferences.PlanPicked = Plans.KindOf(Voice.Unprotect(preferences.PaidPlan)) != null;
@@ -13371,16 +13435,16 @@ namespace CapriDesktop
                     if (problem != null) { if (look < 0 && (connecting || brain.Remote != null && brain.Remote.Key == key)) TextProblem(problem, connecting); return; }
                     if (connecting)
                     {
-                        Cloud remote = new Cloud(key, Brain.DefaultCloudModel(probe.Kind, found));
+                        string providerId = probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind;
+                        string preferredModel = BrainProviders.ConnectModelFor(preferences, providerId, pickedTier, key, found, Brain.DefaultCloudModel(probe.Kind, found), Voice.Unprotect);
+                        Cloud remote = new Cloud(key, preferredModel);
                         if (remote.Model == null) { TextProblem("That key can't use any chat models.", true); return; }
                         brain.Cancel();
                         brain.SetServer(null, null);
                         brain.Remote = remote;
                         DropLocalBrain(true);
                         UseSpare();
-                        if (pickedTier == 1) preferences.NvidiaKey = Voice.Protect(key);
-                        else if (probe.Plan) { preferences.PaidPlan = Voice.Protect(key); preferences.PlanPicked = true; }
-                        else { preferences.PaidKey = Voice.Protect(key); preferences.PlanPicked = false; }
+                        BrainProviders.SetKey(preferences, probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind, key, pickedTier, Voice.Protect, Voice.Unprotect);
                         preferences.Tier = pickedTier;
                         Keep(remote);
                         ShowTiers();
@@ -13398,6 +13462,245 @@ namespace CapriDesktop
                     if (connecting) Greet();
                 });
             });
+        }
+
+        internal string BrainKindLabel()
+        {
+            return BrainProviders.CapabilityLabel(preferences, brain.Remote, brain.Server);
+        }
+
+        internal string BrainProviderId()
+        {
+            return BrainProviders.ActiveProviderId(preferences, brain.Remote, brain.Server, Voice.Unprotect);
+        }
+
+        internal void SelectLocalBrain()
+        {
+            ++brainLook;
+            if (AfterLine(SelectLocalBrain)) return;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            preferences.ProviderOn = false;
+            preferences.BrainProviderKind = "local";
+            brain.SetServer(null, null);
+            ChooseTier(0, true);
+        }
+
+        internal void SelectCloudProvider(string kind, int tier)
+        {
+            if (!BrainProviders.ValidCloudKind(kind)) return;
+            ++brainLook;
+            int resolvedTier = Cloud.MediumKind(kind) ? (tier == 2 ? 2 : 1) : 2;
+            if (kind == "nvidia") resolvedTier = 1;
+            if (AfterLine(delegate { SelectCloudProvider(kind, resolvedTier); })) return;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            ++cloudListing;
+            ++providerListing;
+            brain.Cancel();
+            ++asking;
+            CloseTalk();
+            brain.SetServer(null, null);
+            preferences.ProviderOn = false;
+            preferences.Tier = resolvedTier;
+            preferences.PlanPicked = false;
+            preferences.BrainProviderKind = kind;
+            string savedKey = BrainProviders.KeyFor(preferences, kind, Voice.Unprotect);
+            if (!string.IsNullOrEmpty(savedKey))
+            {
+                string remembered = BrainProviders.CloudModelFor(preferences, kind, resolvedTier);
+                BrainProviders.SetKey(preferences, kind, savedKey, resolvedTier, Voice.Protect, Voice.Unprotect);
+                if (resolvedTier == 1) preferences.NvidiaModel = remembered;
+                else preferences.PaidModel = remembered;
+                Mirror();
+                SavePreferences();
+                brain.Remote = TierCloud();
+                brain.Model = brain.Remote == null ? null : brain.Remote.Model;
+                cloudModels = null;
+                ShowTiers();
+                if (brain.Remote != null) ListCloud(savedKey, false, resolvedTier);
+                return;
+            }
+            Mirror();
+            SavePreferences();
+            brain.Remote = null;
+            brain.Model = null;
+            cloudModels = null;
+            ShowTiers();
+        }
+
+        internal void SelectPlan(string kind)
+        {
+            UsePlan(kind);
+        }
+
+        internal void UseEndpoint(string id)
+        {
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, id);
+            if (ep == null) return;
+            ++brainLook;
+            if (AfterLine(delegate { UseEndpoint(id); })) return;
+            string address = Brain.ServerAddress(ep.Address);
+            if (address == null) { mainframe.ProviderProblem("That address doesn't work. Try https://... or http://localhost:1234."); return; }
+            string key = BrainProviders.EndpointKey(ep, Voice.Unprotect);
+            if (key != null && !Brain.ServerKeySafe(address)) key = null;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            ++cloudListing;
+            ++providerListing;
+            brain.Cancel();
+            ++asking;
+            CloseTalk();
+            brain.Remote = null;
+            DropLocalBrain(true);
+            UseSpare();
+            preferences.Tier = 0;
+            preferences.ProviderOn = true;
+            string providerId = BrainProviders.EndpointProviderId(ep.Id);
+            preferences.BrainProviderKind = providerId;
+            string model = BrainProviders.ModelFor(preferences, providerId, 0);
+            preferences.ProviderModel = model;
+            Mirror();
+            SavePreferences();
+            brain.SetServer(address, key);
+            brain.Model = model;
+            cloudModels = null;
+            ShowTiers();
+            RefreshProvider();
+        }
+
+        internal string SaveNamedEndpoint(string id, string name, string typedAddress, string plainKey, out string problem)
+        {
+            ProviderEndpointEntry[] prevEndpoints = preferences.ProviderEndpoints;
+            ProviderModelEntry[] prevModels = preferences.ProviderModels;
+            string savedId = BrainProviders.SaveEndpoint(preferences, id, name, typedAddress, plainKey, Voice.Protect, out problem);
+            if (savedId == null) return null;
+            if (!SavePreferences())
+            {
+                preferences.ProviderEndpoints = prevEndpoints;
+                preferences.ProviderModels = prevModels;
+                problem = "Couldn't save the provider address and key.";
+                return null;
+            }
+            return savedId;
+        }
+
+        internal bool RemoveNamedEndpoint(string id)
+        {
+            ++brainLook;
+            ++providerListing;
+            ++cloudListing;
+            string providerId = BrainProviders.EndpointProviderId(id);
+            bool active = providerId != null && preferences.BrainProviderKind == providerId && brain.Server != null && brain.Remote == null;
+            if (!BrainProviders.RemoveEndpoint(preferences, id, Voice.Unprotect)) return false;
+            if (active)
+            {
+                brain.Cancel();
+                ++asking;
+                CloseTalk();
+                brain.SetServer(null, null);
+                brain.Model = null;
+                providerModels = null;
+            }
+            SavePreferences();
+            ShowTiers();
+            if (active && !testing) FindBrain();
+            return true;
+        }
+
+        internal void ForgetCloudProvider(string kind)
+        {
+            if (string.IsNullOrEmpty(kind)) return;
+            ++brainLook;
+            if (AfterLine(delegate { ForgetCloudProvider(kind); })) return;
+            bool wasActive = brain.Remote != null && !brain.Remote.Plan && brain.Remote.Kind == kind;
+            BrainProviders.ForgetProviderKey(preferences, kind, preferences.Tier, Voice.Unprotect);
+            if (wasActive)
+            {
+                ++cloudListing;
+                brain.Cancel();
+                ++asking;
+                CloseTalk();
+                brain.Remote = null;
+                brain.Model = null;
+                cloudModels = null;
+                preferences.Tier = preferences.Tier == 2 && !string.IsNullOrEmpty(preferences.PaidKey) ? 2 : preferences.Tier == 1 && !string.IsNullOrEmpty(preferences.NvidiaKey) ? 1 : 0;
+            }
+            Mirror();
+            SavePreferences();
+            if (wasActive)
+            {
+                brain.Remote = TierCloud();
+                brain.Model = brain.Remote == null ? null : brain.Remote.Model;
+            }
+            ShowTiers();
+            if (wasActive && brain.Remote == null && !testing) FindBrain();
+        }
+
+        internal ProviderEndpointEntry[] CustomEndpoints { get { return preferences.ProviderEndpoints ?? new ProviderEndpointEntry[0]; } }
+
+        internal string ActiveBrainModel { get { return brain.Model; } }
+
+        internal bool ActiveBrainProviderMatch(string kind)
+        {
+            if (string.IsNullOrEmpty(kind)) return false;
+            return BrainProviderId() == kind;
+        }
+
+        internal bool HasSavedCloudKey(string kind)
+        {
+            return !string.IsNullOrEmpty(BrainProviders.KeyFor(preferences, kind, Voice.Unprotect));
+        }
+
+        internal string SavedCloudStatus(string kind, int tier)
+        {
+            return BrainProviders.CloudDetailStatus(preferences, kind, tier, false, null, Voice.Unprotect);
+        }
+
+        internal int CloudDualTier(string kind, int? explicitTier)
+        {
+            return BrainProviders.DualTier(preferences, brain.Remote, kind, explicitTier);
+        }
+
+        internal bool HasSavedPlan(string kind)
+        {
+            return Plans.KindOf(Voice.Unprotect(preferences.PaidPlan)) == kind;
+        }
+
+        internal string[] CloudModelChoices(string kind, int tier)
+        {
+            string[] listed = brain.Remote != null && brain.Remote.Kind == kind && cloudModels != null ? cloudModels.ToArray() : new string[0];
+            return BrainProviders.FilterCloudModels(kind, tier, listed);
+        }
+
+        internal string[] PlanModelChoices(string kind)
+        {
+            return BrainProviderId() == BrainProviders.PlanProviderId(kind) && cloudModels != null ? cloudModels.ToArray() : Plans.Models(kind).ToArray();
+        }
+
+        internal string[] CustomModelChoices(string providerId)
+        {
+            return brain.Server != null && BrainProviderId() == providerId && providerModels != null ? providerModels : new string[0];
+        }
+
+        internal void ConnectCloudKey(string key, int tier)
+        {
+            ConnectText(key, tier);
+        }
+
+        internal void PickSheetModel(string model)
+        {
+            if (string.IsNullOrEmpty(model)) return;
+            if (brain.Remote != null) { ChooseCloudModel(brain.Remote, model); return; }
+            if (brain.Server != null && providerModels != null) { ChooseProviderModel(brain.Server, model, providerModels); return; }
+            ChooseModel(model);
+        }
+
+        internal void OpenCloudSignup(string kind)
+        {
+            if (kind == "nvidia") OpenFreeKeyPage();
+            else if (kind == "google") OpenGeminiKeyPage();
+            else if (kind == "openrouter") OpenRouterKeyPage();
         }
 
         internal void ConnectVoice(string key)
@@ -25542,9 +25845,9 @@ namespace CapriDesktop
                 if (!selfSteps[selfStep].StartsWith((selfStep + 1) + ". ", StringComparison.Ordinal)) throw new Exception("Her tutorial lost its step order.");
             checks.Add("PASS self knowledge: sample asks find the right topic, every named topic is reachable, a tutorial has six steps, only the three best topics fit, and ordinary chat and game questions find nothing");
             string selfGamingHelp = SelfKnow.Matching("how do I activate game mode?");
-            foreach (string selfGamingFact in new[] { "Hey Capri, activate gaming mode", "Mainframe > Settings > GAMES", "no switch of its own", "default key is Ctrl + Alt + G", "Off stays off", "asking her to turn game comments on brings them back", "MAX INTELLIGENCE", "weaker on other brains" })
+            foreach (string selfGamingFact in new[] { "Hey Capri, activate gaming mode", "Mainframe > Settings > GAMES", "no switch of its own", "default key is Ctrl + Alt + G", "Off stays off", "asking her to turn game comments on brings them back", "stronger cloud brain", "smaller local brains" })
                 if (selfGamingHelp == null || !selfGamingHelp.Contains(selfGamingFact)) throw new Exception("Gaming Mode help missed: " + selfGamingFact);
-            checks.Add("PASS self knowledge: Gaming Mode explains asking her, that Comments in Settings is its only setting, the default key, that Comments Off stays off until Comments itself turns it back on, and the difference between MAX INTELLIGENCE and other brains");
+            checks.Add("PASS self knowledge: Gaming Mode explains asking her, that Comments in Settings is its only setting, the default key, that Comments Off stays off until Comments itself turns it back on, and the difference between a stronger cloud brain and smaller local brains");
 
             string selfFreeKeyHelp = SelfKnow.Matching("how do I get a free key");
             foreach (string provider in new[] { "NVIDIA", "Google AI Studio (Gemini)", "OpenRouter", "free models", "rate limited" })
@@ -26962,10 +27265,10 @@ namespace CapriDesktop
                 if (!logged.Contains("llama-server couldn't start: Windows error 4551 (packaged, Smart App Control on)") || !logged.Contains("with exit code 0xC0000428 (packaged, Smart App Control on)"))
                     throw new Exception("A blocked engine's log line lost its Windows error or Windows' app guards.");
                 string brief = Brain.Brief(Engine.Refused);
-                if (brief == null || brief.Length > 60 || brief.IndexOf("Free key", StringComparison.Ordinal) < 0 || Engine.Refused.IndexOf(Brain.FreeKeyHow, StringComparison.Ordinal) < 0
+                if (brief == null || brief.Length > 60 || brief.IndexOf("Open Change", StringComparison.Ordinal) < 0 || Engine.Refused.IndexOf(Brain.FreeKeyHow, StringComparison.Ordinal) < 0
                     || Engine.Barred(unchecked((int)0xC0000005)) || Engine.Barred(unchecked((int)0xC0000135)) || Engine.Barred(2) || !Engine.Barred(unchecked((int)0xC0000361)))
                     throw new Exception("A blocked engine's BRAIN note lost its fix, or a crash or missing file read as blocked: " + brief);
-                checks.Add("PASS blocked engine: when Windows won't run llama-server.exe, at start or as it loads its files, she says so with the Free key fix instead of a spark or a graphics card crash, logs the Windows error with whether she's packaged and Windows' app guards, and an antivirus block says to allow it");
+                checks.Add("PASS blocked engine: when Windows won't run llama-server.exe, at start or as it loads its files, she says so with the Open Change fix instead of a spark or a graphics card crash, logs the Windows error with whether she's packaged and Windows' app guards, and an antivirus block says to allow it");
             }
             finally
             {
@@ -40301,7 +40604,7 @@ namespace CapriDesktop
                         if (action == "Forget") ForgetText();
                         else ChooseTier(action == "NORMAL" ? 0 : action == "empty MEDIUM INTELLIGENCE" ? 1 : 2);
                         bool empty = action.StartsWith("empty", StringComparison.Ordinal);
-                        string waiting = empty ? "No key yet | Paste a key below, or pick NORMAL for her brain on this PC." : "Looking for a brain... | ";
+                        string waiting = empty ? "No key yet | Press Change to connect a provider, or pick Local." : "Looking for a brain... | ";
                         if (brain.Remote != null || brain.Model != null || mainframe.Status != waiting || mainframe.BrainChoices.Length != 0) throw new Exception("The " + action + " action left the old cloud menu or model while local discovery was pending: " + mainframe.Status);
                         brain.Local = engine;
                         UseBrain(new[] { "ollama-picker-test" }, new Machine { Ram = 8L << 30 }, null);
@@ -42636,13 +42939,14 @@ namespace CapriDesktop
                     if (plan ? preferences.PaidPlan != saved || preferences.PlanModel != model || preferences.PaidKey != null || preferences.PaidModel != null : preferences.PaidKey != saved || preferences.PaidModel != model || preferences.PaidPlan != null) throw new Exception("Migration replaced a saved credential.");
                     if (SplitPlan()) throw new Exception("The plan migration ran twice.");
                     ShowTiers();
-                    if (mainframe.PlanChoice != (plan ? Plans.Plan(kind) : "API key")) throw new Exception("Updating picked the wrong MAX choice.");
+                    string expectedId = plan ? BrainProviders.PlanProviderId(kind) : (kind ?? "local");
+                    if (BrainProviderId() != expectedId) throw new Exception("Updating picked the wrong brain provider: " + (BrainProviderId() ?? "null"));
                     checks.Add("PASS 0.9.1 saved " + (kind ?? "no brain") + " settings keep the same brain and model without another key or sign-in");
                 }
                 preferences = read("{\"Tier\":2,\"Tiered\":true}");
                 SplitKeys();
                 ShowTiers();
-                if (TierCloud() != null || preferences.Tier != 2 || preferences.PlanPicked || !mainframe.PlanTicked(0)) throw new Exception("An empty 0.9.1 MAX setup changed its brain.");
+                if (TierCloud() != null || preferences.Tier != 2 || preferences.PlanPicked || HasSavedPlan("claudecode") || HasSavedPlan("codex")) throw new Exception("An empty 0.9.1 MAX setup changed its brain.");
                 foreach (string mediumKey in new[] { "nvapi-plan-choice-saved", "AIza-plan-choice-saved", "sk-or-plan-choice-saved" })
                 {
                     string saved = Voice.Protect(mediumKey), kind = Cloud.KindOf(mediumKey), model = kind == "google" ? "gemini-90-flash" : kind == "openrouter" ? "example/chat:free" : "kept-model";
@@ -42654,8 +42958,8 @@ namespace CapriDesktop
                 }
                 preferences = new Preferences();
                 ShowTiers();
-                if (preferences.PlanPicked || !mainframe.PlanTicked(0) || string.Join(",", mainframe.PlanChoices) != "API key,Claude plan,ChatGPT plan") throw new Exception("A fresh MAX setup did not default to API key with all three choices.");
-                checks.Add("PASS fresh MAX defaults to API key; empty MAX and MEDIUM settings keep their choices");
+                if (preferences.PlanPicked || HasSavedPlan("claudecode") || HasSavedPlan("codex") || BrainProviderId() != "local") throw new Exception("A fresh setup did not default to local without saved plans.");
+                checks.Add("PASS fresh setup defaults cleanly without saved plans; empty paid and free settings keep their choices");
 
                 System.Collections.Generic.List<string> asked = new System.Collections.Generic.List<string>();
                 Brain.OpenAi = FakeServer(new string[80], asked, out server, respond: delegate(string request)
@@ -42674,25 +42978,25 @@ namespace CapriDesktop
                 checks.Add("PASS key only, plan only, both with key picked and both with plan picked route replies to the selected API, Claude Code or Codex stand-in");
 
                 use(0);
-                mainframe.PickPlan(1);
+                SelectPlan("claudecode");
                 WaitVoice(delegate { return brain.Remote != null && brain.Remote.Kind == "claudecode" && cloudModels != null; }, "Connecting a plan did not finish.");
                 ++asking; CloseTalk();
                 if (preferences.PaidKey != sealedKey || preferences.PaidModel != "gpt-90-mini" || !preferences.PlanPicked) throw new Exception("Connecting a plan replaced the saved API key or model.");
                 ChooseModel("opus");
                 string keptPlan = preferences.PaidPlan;
-                mainframe.PickPlan(0);
+                UseApiKey();
                 if (brain.Remote == null || brain.Remote.Key != key || brain.Remote.Model != "gpt-90-mini" || preferences.PaidPlan != keptPlan || preferences.PlanModel != "opus" || preferences.PlanPicked) throw new Exception("Returning to API key did not use its saved key and model straight away.");
                 settled();
-                mainframe.PickPlan(1);
+                SelectPlan("claudecode");
                 if (brain.Remote == null || brain.Remote.Kind != "claudecode" || brain.Remote.Model != "opus" || preferences.PaidKey != sealedKey) throw new Exception("Returning to the saved plan lost its model or the key.");
                 settled();
-                mainframe.PickPlan(0);
+                UseApiKey();
                 settled();
-                mainframe.PickPlan(2);
+                SelectPlan("codex");
                 WaitVoice(delegate { return brain.Remote != null && brain.Remote.Kind == "codex" && cloudModels != null; }, "Connecting the ChatGPT plan did not finish.");
                 ++asking; CloseTalk();
                 if (preferences.PaidKey != sealedKey || preferences.PaidModel != "gpt-90-mini") throw new Exception("Connecting the ChatGPT plan replaced the saved API key.");
-                mainframe.PickPlan(0);
+                UseApiKey();
                 settled();
                 if (brain.Remote.Key != key || preferences.PlanPicked || Plans.KindOf(Voice.Unprotect(preferences.PaidPlan)) != "codex") throw new Exception("Returning from ChatGPT plan lost a saved choice.");
                 checks.Add("PASS connecting either plan and switching both ways keeps the saved key and each active source's model");
@@ -42704,7 +43008,7 @@ namespace CapriDesktop
                 if (!preferences.PlanPicked || preferences.PaidKey != sealedKey || preferences.PaidPlan != sealedClaude || TierCloud().Kind != "claudecode") throw new Exception("The saved key and plan did not survive a restart.");
                 string written = File.ReadAllText(settingsPath);
                 if (written.Contains(key) || written.Contains(Plans.ClaudeKey) || written.Contains(Plans.CodexKey)) throw new Exception("A saved brain credential was written in plain text.");
-                mainframe.PickPlan(0);
+                UseApiKey();
                 settled();
                 preferences = LoadPreferences();
                 SplitKeys();
@@ -42726,7 +43030,7 @@ namespace CapriDesktop
                 forgetNote("Using your saved Claude plan.");
                 checks.Add("PASS Forget API key says Using your saved Claude plan. before and after model refresh");
                 use(5);
-                mainframe.PickPlan(0);
+                UseApiKey();
                 settled();
                 ForgetText();
                 if (preferences.PaidKey != null || preferences.PaidPlan != sealedCodex || !preferences.PlanPicked || brain.Remote == null || brain.Remote.Kind != "codex" || brain.Remote.Model != "default") throw new Exception("Removing an API key did not leave the saved ChatGPT plan in use.");
@@ -42746,7 +43050,7 @@ namespace CapriDesktop
                 refuse = false;
                 claudeSays("{\"type\":\"result\",\"is_error\":true,\"result\":\"OAuth session expired\"}", false);
                 use(5);
-                mainframe.PickPlan(1);
+                SelectPlan("claudecode");
                 WaitVoice(delegate { return mainframe.Status.Contains("Still using your ChatGPT plan."); }, "A failed plan connection did not explain which brain stayed in use.");
                 if (!preferences.PlanPicked || preferences.PaidKey != sealedKey || preferences.PaidPlan != sealedCodex || brain.Remote.Kind != "codex") throw new Exception("A failed plan connection replaced a saved choice.");
                 use(3);
@@ -42833,25 +43137,26 @@ namespace CapriDesktop
                 if (Cloud.KindOf(Plans.ClaudeKey) != "claudecode" || Cloud.KindOf(Plans.CodexKey) != "codex") throw new Exception("Her plans aren't their own kinds of brain.");
                 Cloud claudePlan = new Cloud(Plans.ClaudeKey, "haiku"), codexPlan = new Cloud(Plans.CodexKey, "default");
                 if (!claudePlan.Plan || claudePlan.Name != "Claude Code" || claudePlan.Company != "Anthropic" || codexPlan.Name != "Codex" || codexPlan.Company != "OpenAI") throw new Exception("Her plans have the wrong names.");
-                SelfKnow.Topic topic = SelfKnow.Setting("Mainframe.cs", "API key, Claude plan or ChatGPT plan");
+                SelfKnow.Topic topic = SelfKnow.Setting("Mainframe.cs", "Use plan");
                 if (topic == null) throw new Exception("Her My plan topic is missing.");
                 foreach (string fact in new[] {
-                    "API key, Claude plan and ChatGPT plan; switching keeps your saved key and plan.",
+                    "Claude plan and ChatGPT plan as separate providers; switching keeps your saved keys and plans.",
                     "The plan choices run her brain on your own Claude or ChatGPT plan, with no API key.",
                     "Claude plan runs Claude Code on this PC, and ChatGPT plan runs Codex.",
                     "Install the app and sign in to it with your own account first:",
                     "for Claude Code, install it from claude.com/claude-code, run claude and sign in;",
                     "for Codex, run npm install -g @openai/codex, then codex login and sign in with ChatGPT.",
-                    "Then pick your plan here.", "Choose a model in BRAIN's model menu where the key box was:",
+                    "Then pick your plan in Change her brain and press Use plan, and choose a model in BRAIN's model menu:",
                     "for Claude, Haiku is fastest and Opus uses your plan fastest; for Codex, she uses the model Codex is set to.",
                     "She runs the app hidden with none of its own tools and saves nothing in it, and she never touches its sign-in.",
                     "Her own tools, like opening apps and using your PC, still work.",
                     "Replies take a few seconds longer than with a key and count toward your plan's limits.",
-                    "To stop, pick API key to use your saved key, or paste one and press Connect, or pick another tier." })
+                    "To stop, pick Local or another provider in Change her brain." })
                     if (!topic.Facts.Contains(fact)) throw new Exception("Her My plan topic lost: " + fact);
-                checks.Add("PASS My plan keeps all 0.9.1 setup, model, tool and limit guidance with the MAX source picker");
-                if (mainframe.MaxName != "MAX INTELLIGENCE" || mainframe.PlanName != "API key, Claude plan or ChatGPT plan") throw new Exception("The MAX row or its source picker has the wrong accessible name.");
-                checks.Add("PASS MAX row and source picker have separate plain accessible names with no trailing separator");
+                checks.Add("PASS My plan keeps all 0.9.1 setup, model, tool and limit guidance in Change her brain");
+                mainframe.OpenBrain("claude-plan");
+                if (Array.IndexOf(mainframe.SheetRowIds, "claude-plan") < 0 || Array.IndexOf(mainframe.SheetRowIds, "chatgpt-plan") < 0 || mainframe.SheetBadge != "Plan") throw new Exception("Change her brain missed separate Claude plan / ChatGPT plan rows.");
+                checks.Add("PASS Change her brain offers separate Claude plan and ChatGPT plan rows with Plan badge");
                 if (Brain.HasTools(claudePlan) || Brain.HasTools(codexPlan)) throw new Exception("A plan brain was sent native tools instead of her written ones.");
                 if (!Brain.ModelFits("claudecode", "sonnet") || Brain.ModelFits("claudecode", "bad model &") || !Brain.ModelFits("codex", "default") || Brain.DefaultCloudModel("claudecode", Plans.Models("claudecode")) != "haiku") throw new Exception("Her plan models are wrong.");
                 Directory.CreateDirectory(runs);
@@ -42939,11 +43244,11 @@ namespace CapriDesktop
                     if (problem != null) throw new Exception("BRAIN with My plan doesn't fit at " + dpi + " DPI: " + problem);
                 }
                 mainframe.LayoutScale(96, 100);
-                if (mainframe.PlanTicked(0) || !mainframe.PlanTicked(1) || mainframe.PlanTicked(2)) throw new Exception("The brain choice didn't tick the plan in use.");
-                if (mainframe.TextStatus != "tier 2 | Claude Code · haiku | Using your Claude plan · Claude Code on this PC | Haiku | Forget") throw new Exception("BRAIN showed " + mainframe.TextStatus);
+                if (mainframe.BrainKindShown != "Plan") throw new Exception("BRAIN badge missed Plan.");
+                if (mainframe.TextStatus != "tier 2 | Claude Code · haiku | Plan | Using your Claude plan · Claude Code on this PC") throw new Exception("BRAIN showed " + mainframe.TextStatus);
                 if (string.Join("|", mainframe.BrainChoices) != "Haiku · fastest|Sonnet|Opus · smartest, uses your plan fastest") throw new Exception("The plan model menu lost its 0.9.1 guidance.");
                 checks.Add("PASS plan model menu keeps the 0.9.1 speed and plan-use guidance while the closed box stays short");
-                checks.Add("PASS your plan as her brain: Claude Code and Codex run hidden with her prompt on stdin, none of their own tools, no MCP servers, nothing saved and no API key from the environment; a screenshot goes along as a picture; signed out, out of plan and not installed each get her plain line; a reply talked over ends the app " + stoppedIn + " ms after it starts; and My plan fits MAX INTELLIGENCE's rung at 100%, 150% and 200%");
+                checks.Add("PASS your plan as her brain: Claude Code and Codex run hidden with her prompt on stdin, none of their own tools, no MCP servers, nothing saved and no API key from the environment; a screenshot goes along as a picture; signed out, out of plan and not installed each get her plain line; a reply talked over ends the app " + stoppedIn + " ms after it starts; and My plan fits compact BRAIN card at 100%, 150% and 200%");
             }
             finally
             {
@@ -60243,12 +60548,12 @@ namespace CapriDesktop
                                     if (ramLine != "Not enough free RAM: it needs 8.8 GB, only 4.8 GB is free." || diskLine != "Your storage is full. Free up space, then try again." || Brain.Brief("There is not enough space on the disk.") != diskLine || Brain.Brief("model 'gemma' not found") != null || ramLine.Length > 60 || diskLine.Length > 60) throw new Exception("The short Mainframe lines for memory and storage went wrong: " + ramLine + " / " + diskLine);
                                     checks.Add("PASS plain errors: not enough RAM says how much the brain needs and how much is free and to close apps or pick a smaller brain, a full drive says your storage is full and to free up space, both have short Mainframe lines, and other errors pass through");
                                     if (!Engine.Lost("got exception: vk::Queue::submit: ErrorDeviceLost") || Engine.Lost("model not found")) throw new Exception("A lost graphics card was not spotted.");
-                                    const string broke = "No credits on this key. Add credits on the service's site, or press Free key for a free NVIDIA key.";
+                                    const string broke = Brain.NoCredits;
                                     if (Brain.Meaning(429, "{\"error\":{\"message\":\"You have no credits remaining. Add credits to continue using the API.\",\"type\":\"insufficient_quota\"}}") != broke || Brain.Meaning(402, "{\"error\":{\"message\":\"Insufficient Balance\"}}") != broke
                                         || Brain.Meaning(400, "{\"type\":\"error\",\"error\":{\"message\":\"Your credit balance is too low to access the Anthropic API.\"}}") != broke || Brain.Meaning(429, "{\"status\":429,\"title\":\"Too Many Requests\"}") != "Too many requests. Wait a minute, then try again."
                                         || Brain.Meaning(401, "{\"error\":\"bad key\"}") != Brain.Rejected(null) || Brain.Meaning(400, "{\"error\":\"bad request\"}") != null
-                                        || Brain.Meaning(401, "{\"error\":\"bad key\"}", false, false, "NVIDIA") != "NVIDIA rejected the key for my brain. Press Forget under Mainframe > BRAIN, then paste it again."
-                                        || Brain.Meaning(403, "{\"error\":\"bad key\"}", false, false, Cloud.CompanyOf("custom")) != "The key for my brain was rejected. Press Forget under Mainframe > BRAIN, then paste it again."
+                                        || Brain.Meaning(401, "{\"error\":\"bad key\"}", false, false, "NVIDIA") != Brain.Rejected("NVIDIA")
+                                        || Brain.Meaning(403, "{\"error\":\"bad key\"}", false, false, Cloud.CompanyOf("custom")) != Brain.Rejected(null)
                                         || Brain.Meaning(403, "{\"error\":{\"message\":\"Method doesn't allow unregistered callers\",\"status\":\"PERMISSION_DENIED\"}}", true) != Brain.NewKey || Brain.Meaning(400, "{\"error\":{\"message\":\"API key not valid.\"}}") != null
                                         || Brain.Meaning(400, "{\"error\":{\"message\":\"Gemini API free tier is not available in your country. Please enable billing on your project in Google AI Studio.\",\"status\":\"FAILED_PRECONDITION\"}}", true) != Brain.Unserved
                                         || Brain.Meaning(400, "{\"error\":{\"message\":\"Billing is disabled for this project.\",\"status\":\"FAILED_PRECONDITION\"}}", true) != broke || Brain.Meaning(400, "{\"error\":{\"message\":\"contents is not specified\",\"status\":\"INVALID_ARGUMENT\"}}", true) != null
@@ -60462,90 +60767,113 @@ namespace CapriDesktop
                                         checks.Add("PASS her picker keeps its Gaming Mode choice from a suggestion without Gaming Mode, game or HUD words");
                                     }
                                     finally { Hands.GameOpen = strayGame; Hands.GamingMode = straySwitch; strayFake.Stop(); cloudy.Forget(); }
-                                    if (!mainframe.TextStatus.StartsWith("tier 0 | ", StringComparison.Ordinal) || !mainframe.TextStatus.EndsWith("| no key row", StringComparison.Ordinal) || !mainframe.TiersFit) throw new Exception("The brain tiers are wrong with no key: " + mainframe.TextStatus);
+                                    if (!mainframe.TextStatus.StartsWith("tier 0 | ", StringComparison.Ordinal) || mainframe.BrainKindShown != "Local" || !mainframe.TiersFit) throw new Exception("The brain card is wrong with no key: " + mainframe.TextStatus);
                                     mainframe.ShowSetup(new Machine { Ram = 16L << 30 }, Engine.Picks[0], false, null);
                                     mainframe.ShowNoAi(true);
-                                    if (mainframe.HintShown || !mainframe.TiersFit) throw new Exception("The Ollama hint stayed over the tiers once the setup steps closed: " + mainframe.TiersProblem);
+                                    if (mainframe.HintShown || !mainframe.TiersFit) throw new Exception("The Ollama hint stayed over the BRAIN card: " + mainframe.TiersProblem);
                                     mainframe.ShowNoAi(false);
-                                    checks.Add("PASS the Have Ollama hint goes with the setup steps, never over MAX INTELLIGENCE");
-                                    mainframe.ShowTiers(1, null, null);
-                                    if (!mainframe.TextStatus.EndsWith("| NVIDIA / Google AI Studio / OpenRouter | Connect", StringComparison.Ordinal) || !mainframe.TiersFit) throw new Exception("MEDIUM INTELLIGENCE without a key is wrong: " + mainframe.TextStatus);
-                                    // MEDIUM INTELLIGENCE's model menu marks Nemotron Super and Nemotron's reasoning model as recommended, at its top.
-                                    mainframe.ShowCloud(new Cloud("nvapi-test", "nvidia/nemotron-3.5-super-vl-120b-a12b"), freeModels);
-                                    string freeMenu = mainframe.ModelChoices;
-                                    if (freeMenu != "nvidia/nemotron-3.5-super-vl-120b-a12b · recommended (picked), nvidia/nemotron-3-nano-omni-30b-a3b-reasoning · recommended, mistralai/mistral-large-3-675b-instruct-2512")
-                                        throw new Exception("MEDIUM INTELLIGENCE's model menu didn't mark the recommended models: " + freeMenu);
-                                    mainframe.ShowTiers(2, null, null);
-                                    foreach (Cloud panelBrain in new[] { new Cloud("AIza-test", "gemini-90-flash"), new Cloud("sk-or-test", "example/vision:free") })
-                                    {
-                                        mainframe.ShowCloud(panelBrain, new System.Collections.Generic.List<string> { panelBrain.Model });
-                                        if (!mainframe.TextStatus.Contains(panelBrain.Name + " · " + panelBrain.Model) || !mainframe.TextStatus.Contains("Using your " + panelBrain.Company + " key") || !mainframe.TextStatus.EndsWith("Paste a brain API key | Connect", StringComparison.Ordinal) || !mainframe.TiersFit) throw new Exception("A new provider's BRAIN label, key box or note didn't fit.");
-                                    }
-                                    checks.Add("PASS BRAIN offers Gemini and OpenRouter under Cloud API keys with readable provider names and fitting tier labels and notes");
-                                    // OpenRouter's hundreds of models go in at once, and showing the same list again only moves the tick.
-                                    System.Collections.Generic.List<string> routerModels = new System.Collections.Generic.List<string>();
-                                    for (int routerIndex = 0; routerIndex < 400; routerIndex++) routerModels.Add("vendor/model-" + routerIndex);
-                                    Cloud routerBrain = new Cloud("sk-or-test", "vendor/model-0");
-                                    Stopwatch routerTime = Stopwatch.StartNew();
-                                    mainframe.ShowCloud(routerBrain, routerModels);
-                                    routerBrain.Model = "vendor/model-7";
-                                    mainframe.ShowCloud(routerBrain, routerModels);
-                                    long routerTook = routerTime.ElapsedMilliseconds;
-                                    string routerMenu = mainframe.ModelChoices;
-                                    if (mainframe.BrainChoices.Length != 400 || routerMenu.IndexOf("vendor/model-7 (picked)", StringComparison.Ordinal) < 0 || routerMenu.IndexOf("vendor/model-0 (picked)", StringComparison.Ordinal) >= 0 || routerTook > 3000)
-                                        throw new Exception("A long model list didn't go into her menu at once or move its tick: " + mainframe.BrainChoices.Length + " models, " + routerTook + " ms.");
-                                    checks.Add("PASS a model list of hundreds goes into her model menu at once, and showing the same list again only moves the tick");
-                                    mainframe.ShowCloud(new Cloud("sk-ant-test", "claude-opus-5-5"), claudeModels);
-                                    mainframe.ShowTiers(2, null, "test");
-                                    if (mainframe.TextStatus != "tier 2 | Claude · claude-opus-5-5 | Using your Anthropic key | Key saved, ends test | Forget" || !mainframe.TiersFit) throw new Exception("The Mainframe did not show the API brain: " + mainframe.TextStatus);
-                                    string[] keptKeys = { preferences.TextKey, preferences.TextModel, preferences.NvidiaKey, preferences.NvidiaModel, preferences.PaidKey, preferences.PaidModel };
-                                    int keptTier = preferences.Tier;
-                                    bool keptTiered = preferences.Tiered, keptFinding = finding;
-                                    Cloud keptRemote = brain.Remote;
+                                    checks.Add("PASS the Have Ollama hint goes with the setup steps, cleanly inside the BRAIN card");
+                                    int panelTierWas = preferences.Tier;
+                                    bool panelNoAiWas = preferences.NoAi;
+                                    Cloud panelRemoteWas = brain.Remote;
+                                    string panelKindWas = preferences.BrainProviderKind;
+                                    ProviderEndpointEntry[] panelEndpointsWas = preferences.ProviderEndpoints;
+                                    ProviderModelEntry[] panelModelsWas = preferences.ProviderModels;
+                                    ProviderKeySlot[] panelKeySlotsWas = preferences.ProviderKeys;
                                     try
                                     {
-                                        finding = true;
-                                        preferences.Tiered = false;
-                                        preferences.TextKey = Voice.Protect("nvapi-test");
-                                        preferences.TextModel = "nvidia/nemotron-3.5-super-vl-120b-a12b";
-                                        preferences.NvidiaKey = null;
-                                        preferences.NvidiaModel = null;
-                                        preferences.PaidKey = null;
-                                        preferences.PaidModel = null;
-                                        SplitKeys();
-                                        if (preferences.Tier != 1 || Voice.Unprotect(preferences.TextKey) != "nvapi-test" || Voice.Unprotect(preferences.NvidiaKey) != "nvapi-test" || preferences.NvidiaModel != "nvidia/nemotron-3.5-super-vl-120b-a12b" || preferences.PaidKey != null) throw new Exception("An old NVIDIA key did not move to MEDIUM INTELLIGENCE.");
-                                        preferences.PaidKey = Voice.Protect("sk-ant-test");
-                                        preferences.PaidModel = "claude-opus-5-5";
-                                        Cloud higher = TierCloud();
-                                        preferences.Tier = 2;
-                                        Cloud max = TierCloud();
-                                        preferences.Tier = 0;
-                                        if (higher == null || higher.Kind != "nvidia" || max == null || max.Kind != "anthropic" || max.Model != "claude-opus-5-5" || TierCloud() != null) throw new Exception("Each brain tier did not use its own key.");
+                                        Cloud nvPanel = new Cloud("nvapi-test", "nvidia/nemotron-3.5-super-vl-120b-a12b");
+                                        brain.Remote = nvPanel;
                                         preferences.Tier = 1;
-                                        ChooseTier(0);
-                                        if (preferences.Tier != 0 || brain.Remote != null || preferences.TextKey != null || !mainframe.TextStatus.EndsWith("| no key row", StringComparison.Ordinal)) throw new Exception("Picking NORMAL did not move her to her own brain: " + mainframe.TextStatus);
                                         mainframe.ShowTiers(1, null, null);
-                                        string nvidiaNote = mainframe.TierNote;
-                                        ShowTiers();
-                                        if (nvidiaNote != "NVIDIA, Gemini, OpenRouter" || mainframe.TierNote != "Pick one. Only one brain runs at a time.") throw new Exception("MEDIUM INTELLIGENCE didn't list its providers, or the note stayed: " + nvidiaNote + " / " + mainframe.TierNote);
-                                        checks.Add("PASS MEDIUM INTELLIGENCE lists NVIDIA, Gemini and OpenRouter under BRAIN");
-                                        preferences.PaidKey = null;
-                                        ChooseTier(2);
-                                        if (preferences.Tier != 2 || brain.Remote != null || preferences.TextKey != null || !mainframe.TextStatus.EndsWith("| Paste a brain API key | Connect", StringComparison.Ordinal) || !mainframe.TiersFit) throw new Exception("MAX INTELLIGENCE without its key was wrong: " + mainframe.TextStatus);
-                                        if (brain.Model != null || brain.Local != null || !mainframe.TextStatus.Contains("No key yet")) throw new Exception("MAX INTELLIGENCE without its key ran the brain on their PC: " + mainframe.TextStatus);
+                                        mainframe.ShowCloud(nvPanel, freeModels);
+                                        string freeMenu = mainframe.ModelChoices;
+                                        if (freeMenu != "nvidia/nemotron-3.5-super-vl-120b-a12b · recommended (picked), nvidia/nemotron-3-nano-omni-30b-a3b-reasoning · recommended, mistralai/mistral-large-3-675b-instruct-2512")
+                                            throw new Exception("NVIDIA's model menu didn't mark the recommended models: " + freeMenu);
+                                        preferences.Tier = 2;
+                                        mainframe.ShowTiers(2, null, null);
+                                        foreach (Cloud panelBrain in new[] { new Cloud("AIza-test", "gemini-90-flash"), new Cloud("sk-or-test", "example/vision:free") })
+                                        {
+                                            brain.Remote = panelBrain;
+                                            mainframe.ShowTiers(2, null, null);
+                                            mainframe.ShowCloud(panelBrain, new System.Collections.Generic.List<string> { panelBrain.Model });
+                                            if (!mainframe.TextStatus.Contains(panelBrain.Name + " · " + panelBrain.Model) || !mainframe.TextStatus.Contains("Using your " + panelBrain.Company + " key") || mainframe.BrainKindShown != "Paid" || !mainframe.TiersFit) throw new Exception("A provider's BRAIN label, badge or note didn't fit: " + mainframe.TextStatus);
+                                        }
+                                        checks.Add("PASS BRAIN offers Gemini and OpenRouter with readable provider names, capability badges and fitting notes");
+                                        System.Collections.Generic.List<string> routerModels = new System.Collections.Generic.List<string>();
+                                        for (int routerIndex = 0; routerIndex < 400; routerIndex++) routerModels.Add("vendor/model-" + routerIndex);
+                                        Cloud routerBrain = new Cloud("sk-or-test", "vendor/model-0");
+                                        brain.Remote = routerBrain;
+                                        Stopwatch routerTime = Stopwatch.StartNew();
+                                        mainframe.ShowCloud(routerBrain, routerModels);
+                                        routerBrain.Model = "vendor/model-7";
+                                        mainframe.ShowCloud(routerBrain, routerModels);
+                                        long routerTook = routerTime.ElapsedMilliseconds;
+                                        string routerMenu = mainframe.ModelChoices;
+                                        if (mainframe.BrainChoices.Length != 400 || routerMenu.IndexOf("vendor/model-7 (picked)", StringComparison.Ordinal) < 0 || routerMenu.IndexOf("vendor/model-0 (picked)", StringComparison.Ordinal) >= 0 || routerTook > 3000)
+                                            throw new Exception("A long model list didn't go into her menu at once or move its tick: " + mainframe.BrainChoices.Length + " models, " + routerTook + " ms.");
+                                        checks.Add("PASS a model list of hundreds goes into her model menu at once, and showing the same list again only moves the tick");
+                                        Cloud claudePanel = new Cloud("sk-ant-test", "claude-opus-5-5");
+                                        brain.Remote = claudePanel;
+                                        mainframe.ShowCloud(claudePanel, claudeModels);
+                                        mainframe.ShowTiers(2, null, "test");
+                                        if (mainframe.TextStatus != "tier 2 | Claude · claude-opus-5-5 | Paid | Using your Anthropic key" || !mainframe.TiersFit) throw new Exception("The Mainframe did not show the API brain: " + mainframe.TextStatus);
+                                        string[] keptKeys = { preferences.TextKey, preferences.TextModel, preferences.NvidiaKey, preferences.NvidiaModel, preferences.PaidKey, preferences.PaidModel };
+                                        int keptTier = preferences.Tier;
+                                        bool keptTiered = preferences.Tiered, keptFinding = finding;
+                                        Cloud keptRemote = brain.Remote;
+                                        try
+                                        {
+                                            finding = true;
+                                            preferences.Tiered = false;
+                                            preferences.TextKey = Voice.Protect("nvapi-test");
+                                            preferences.TextModel = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+                                            preferences.NvidiaKey = null;
+                                            preferences.NvidiaModel = null;
+                                            preferences.PaidKey = null;
+                                            preferences.PaidModel = null;
+                                            SplitKeys();
+                                            if (preferences.Tier != 1 || Voice.Unprotect(preferences.TextKey) != "nvapi-test" || Voice.Unprotect(preferences.NvidiaKey) != "nvapi-test" || preferences.NvidiaModel != "nvidia/nemotron-3.5-super-vl-120b-a12b" || preferences.PaidKey != null) throw new Exception("An old NVIDIA key did not move to Free.");
+                                            preferences.PaidKey = Voice.Protect("sk-ant-test");
+                                            preferences.PaidModel = "claude-opus-5-5";
+                                            Cloud higher = TierCloud();
+                                            preferences.Tier = 2;
+                                            Cloud max = TierCloud();
+                                            preferences.Tier = 0;
+                                            if (higher == null || higher.Kind != "nvidia" || max == null || max.Kind != "anthropic" || max.Model != "claude-opus-5-5" || TierCloud() != null) throw new Exception("Each brain tier did not use its own key.");
+                                            preferences.Tier = 1;
+                                            ChooseTier(0);
+                                            if (preferences.Tier != 0 || brain.Remote != null || preferences.TextKey != null || mainframe.BrainKindShown != "Local") throw new Exception("Picking Local did not move her to her own brain: " + mainframe.TextStatus);
+                                            preferences.PaidKey = null;
+                                            ChooseTier(2);
+                                            if (preferences.Tier != 2 || brain.Remote != null || preferences.TextKey != null || mainframe.BrainKindShown != "Paid" || !mainframe.TiersFit) throw new Exception("Paid tier without its key was wrong: " + mainframe.TextStatus);
+                                            if (brain.Model != null || brain.Local != null || !mainframe.TextStatus.Contains("No key yet")) throw new Exception("Paid tier without its key ran the brain on their PC: " + mainframe.TextStatus);
+                                        }
+                                        finally
+                                        {
+                                            preferences.TextKey = keptKeys[0];
+                                            preferences.TextModel = keptKeys[1];
+                                            preferences.NvidiaKey = keptKeys[2];
+                                            preferences.NvidiaModel = keptKeys[3];
+                                            preferences.PaidKey = keptKeys[4];
+                                            preferences.PaidModel = keptKeys[5];
+                                            preferences.Tier = keptTier;
+                                            preferences.Tiered = keptTiered;
+                                            finding = keptFinding;
+                                            brain.Remote = keptRemote;
+                                            ShowTiers();
+                                        }
                                     }
                                     finally
                                     {
-                                        preferences.TextKey = keptKeys[0];
-                                        preferences.TextModel = keptKeys[1];
-                                        preferences.NvidiaKey = keptKeys[2];
-                                        preferences.NvidiaModel = keptKeys[3];
-                                        preferences.PaidKey = keptKeys[4];
-                                        preferences.PaidModel = keptKeys[5];
-                                        preferences.Tier = keptTier;
-                                        preferences.Tiered = keptTiered;
-                                        finding = keptFinding;
-                                        brain.Remote = keptRemote;
+                                        preferences.Tier = panelTierWas;
+                                        preferences.NoAi = panelNoAiWas;
+                                        Brain.Off = panelNoAiWas;
+                                        preferences.BrainProviderKind = panelKindWas;
+                                        preferences.ProviderEndpoints = panelEndpointsWas;
+                                        preferences.ProviderModels = panelModelsWas;
+                                        preferences.ProviderKeys = panelKeySlotsWas;
+                                        brain.Remote = panelRemoteWas;
                                         ShowTiers();
                                     }
                                 }
@@ -61104,7 +61432,7 @@ namespace CapriDesktop
                                     if (slowWarned) throw new Exception("The slow-brain hint came too early.");
                                     thinkingSince = clock.Elapsed.TotalSeconds - 30;
                                     CheckSlow(clock.Elapsed.TotalSeconds);
-                                    if (!slowWarned || mainframe.Status.IndexOf("free NVIDIA key", StringComparison.Ordinal) < 0) throw new Exception("A slow brain did not point to the free NVIDIA key: " + mainframe.Status);
+                                    if (!slowWarned || mainframe.Status.IndexOf(Brain.SlowLocalHint, StringComparison.Ordinal) < 0) throw new Exception("A slow brain did not point to the free NVIDIA key: " + mainframe.Status);
                                     if (box.Reply != SlowLocal) throw new Exception("A slow local brain left her bubble blank: " + box.Reply);
                                     slowWarned = false;
                                     CheckSlow(clock.Elapsed.TotalSeconds);
@@ -65638,13 +65966,14 @@ namespace CapriDesktop
                                 OpenKeyPage();
                                 if (reply != GuideLine || heard != "get a key") throw new Exception("Get a key did not tell them to follow the guide: " + reply);
                                 CloseTalk();
+                                string[] keyIds = { "nvidia", "google", "openrouter" };
                                 string[] keyLines = { FreeKeyLine, GeminiKeyLine, RouterKeyLine };
+                                mainframe.OpenBrain("nvidia");
                                 for (int provider = 0; provider < keyLines.Length; provider++)
                                 {
-                                    mainframe.ShowFreeKeys();
-                                    if (!mainframe.FreeKeysShown || mainframe.FreeKeyChoices != 3) throw new Exception("Free key did not offer all three providers.");
-                                    mainframe.PickFreeKey(provider);
-                                    if (reply != keyLines[provider] || heard != "free key") throw new Exception("Free key did not explain provider " + provider + ": " + reply);
+                                    mainframe.SelectSheetProvider(keyIds[provider]);
+                                    mainframe.PressSheetButton("Get key");
+                                    if (reply != keyLines[provider] || heard != "free key") throw new Exception("Get key did not explain provider " + provider + ": " + reply);
                                     CloseTalk();
                                 }
                                 MenuRow("Join the Discord").PerformClick();
@@ -65652,7 +65981,7 @@ namespace CapriDesktop
                                 OpenHelp();
                                 if (string.Join(" ", browsed.ToArray()) != GuidePage + " " + FreeKeyPage + " " + GeminiKeyPage + " " + RouterKeyPage + " " + DiscordPage + " " + HelpPage + " " + HelpPage) throw new Exception("Key buttons, Join the Discord or Help opened the wrong pages: " + string.Join(" ", browsed.ToArray()));
                             }
-                            finally { mainframe.CloseFreeKeys(); Browse = realBrowse; }
+                            finally { mainframe.CloseBrain(); Browse = realBrowse; }
                             checks.Add("PASS key buttons: Setup guide opens the setup guide's voice steps, Free key offers NVIDIA, Google AI Studio and OpenRouter and she says what to do for each, and Help opens the help page");
                             mainframe.WindowState = FormWindowState.Minimized;
                             if (TalkPill.Render(1, 0).Width != TalkPill.Measure(1).Width) throw new Exception("Mic button showed outside voice chat.");

@@ -32,7 +32,7 @@ namespace CapriDesktop
         private const int LiteRestTries = 12;
         private const double LiteRestGap = 5;
         internal const string SlowUnread = "I couldn't check your PC just now. Try again in a moment.";
-        private const string FreeKeyFix = "Press Free key under Mainframe > BRAIN for a free cloud brain.";
+        private const string FreeKeyFix = "Open Change under Mainframe > BRAIN for a free cloud brain.";
         internal static Func<SlowSigns> FakedSigns;
         private bool slowChecking;
         private readonly object liteRestGate = new object();
@@ -252,14 +252,14 @@ namespace CapriDesktop
             if (s.OnPc && s.Lite)
             {
                 if (s.Kind != "built-in" || !s.Running)
-                    found.Add(new[] { "Lite mode is on, so my brain on your PC is switched off.", "Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off." });
+                    found.Add(new[] { "Lite mode is on, so my brain on your PC is switched off.", "Open Change under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off." });
                 else if (s.Winding)
                     found.Add(new[] { "Lite mode is on, and my brain on your PC is still winding down, so it's using your PC's power for a moment.", "It stops as soon as it finishes what it's doing." });
                 else
                     found.Add(new[] { "Lite mode is on, but my brain on your PC is still busy, so it's using your PC's power.", "Turn Lite mode off and on once it's free to stop it." });
             }
             if (pc && s.Kind == "built-in" && s.CpuOnly)
-                found.Add(new[] { "My brain is set to run on your processor, so it's slower than on a graphics card.", "Turn on Lite mode to stop my brain on your PC, or press Free key under BRAIN for a free cloud brain." });
+                found.Add(new[] { "My brain is set to run on your processor, so it's slower than on a graphics card.", "Turn on Lite mode to stop my brain on your PC, or open Change under BRAIN for a free cloud brain." });
             if (pc && s.Kind == "built-in" && !s.Running)
                 found.Add(new[] { "My brain on your PC rests after 15 minutes unused, so my next reply waits while it loads again.", "Only that first reply is slow. " + FreeKeyFix });
             if (s.Threads > 0 && s.Threads <= SmallCpu)
@@ -278,7 +278,7 @@ namespace CapriDesktop
             if (s.Kind == "off") return "Nothing on your PC is slowing me down right now. No AI is on, so I'm not thinking at all.";
             if (s.Kind == "cloud") return "Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help.";
             if (s.Kind == "server") return "Nothing in Capri is slowing me down right now. Your own server does my thinking, so its speed is up to that server.";
-            if (s.Kind == "none") return "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or Free key under Mainframe > BRAIN.";
+            if (s.Kind == "none") return "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or open Change under Mainframe > BRAIN.";
             if (!s.Read) return "I can't read your memory or processor use here yet, so I only checked my brain and Watch my screen. Nothing in those is slowing me down right now.";
             return "I checked your PC and nothing is slowing me down right now.";
         }

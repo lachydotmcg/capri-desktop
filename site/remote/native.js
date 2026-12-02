@@ -683,19 +683,41 @@
     parts.pcOld.hidden = !live || offered;
     parts.pcBrainsPart.hidden = !offered || !pcBrains;
     if (offered && pcBrains) {
+      const meta = pcProviderMeta(pcBrains);
+      const first = meta.first;
+      parts.pcCard.hidden = !first;
+      parts.pcSwitch.hidden = !first;
+      parts.pcNow.hidden = first || !pcBrains.name;
       for (const rung of parts.rungs) {
         const row = pcBrains.brains.find(item => item.id === rung.dataset.brain);
+        rung.hidden = first;
         rung.setAttribute('aria-pressed', String(pcBrains.use === rung.dataset.brain));
         rung.querySelector('.native-saved').hidden = !(row && row.key);
       }
-      parts.pcNow.textContent = pcBrains.name ? 'Now: ' + pcBrains.name + (pcBrains.note ? '. ' + pcBrains.note : '') : '';
-      parts.pcNow.hidden = !pcBrains.name;
-      const keyed = pcBrains.use !== 'normal';
+      if (first) {
+        parts.pcKind.textContent = meta.kind;
+        parts.pcProvider.textContent = meta.label;
+        const model = meta.noAi ? '' : pcBrains.model || (pcBrains.name && pcBrains.name !== meta.label ? pcBrains.name : '');
+        parts.pcModel.textContent = model;
+        parts.pcModel.hidden = !model;
+        parts.pcCardNote.textContent = pcBrains.note || '';
+        parts.pcCardNote.hidden = !pcBrains.note;
+        for (const pick of parts.pcSwitches) {
+          const id = pick.dataset.brain;
+          const row = pcBrains.brains.find(item => item.id === id);
+          pick.setAttribute('aria-pressed', String(!meta.noAi && pcBrains.use === id));
+          const savedTag = pick.querySelector('.native-saved');
+          if (savedTag) savedTag.hidden = !(row && row.key);
+        }
+      } else {
+        parts.pcNow.textContent = pcBrains.name ? 'Now: ' + pcBrains.name + (pcBrains.note ? '. ' + pcBrains.note : '') : '';
+      }
+      const row = pcBrains.brains.find(item => item.id === pcBrains.use);
+      const keyed = first || pcBrains.use !== 'normal';
       parts.pcKeyPart.hidden = !keyed;
       if (keyed) {
-        const row = pcBrains.brains.find(item => item.id === pcBrains.use);
-        parts.pcKeyLabel.textContent = 'Key for ' + BRAIN_ROWS.find(item => item[0] === pcBrains.use)[1];
-        parts.pcKey.placeholder = row && row.key ? 'Key saved' : 'Paste a key';
+        parts.pcKeyLabel.textContent = first ? 'Connect a provider key on your PC' : 'Key for ' + BRAIN_ROWS.find(item => item[0] === pcBrains.use)[1];
+        parts.pcKey.placeholder = first ? (row && row.key ? 'Key saved on your PC' : 'Paste an API key') : (row && row.key ? 'Key saved' : 'Paste a key');
       }
     }
     const kind = parts.provider.value;
@@ -761,6 +783,33 @@
     const usePc = button('Use your PC', 'nbtn solid wide native-use-pc');
     const pcBrainsPart = make('div', 'native-brains');
     pcBrainsPart.hidden = true;
+    const pcCard = make('div', 'native-pc-card');
+    pcCard.hidden = true;
+    const pcHead = make('div', 'native-pc-head');
+    const pcTitle = make('span', 'native-pc-title', 'Her brain');
+    const pcKind = make('span', 'tag native-pc-kind');
+    pcHead.append(pcTitle, pcKind);
+    const pcProvider = make('p', 'native-line native-pc-provider');
+    const pcModel = make('p', 'native-note native-pc-model');
+    const pcCardNote = make('p', 'native-note native-pc-note');
+    pcCard.append(pcHead, pcProvider, pcModel, pcCardNote);
+    const pcSwitch = make('div', 'native-pc-switch');
+    pcSwitch.hidden = true;
+    const pcSwitches = PC_SWITCH_ROWS.map(([id, label]) => {
+      const pick = button('', 'nbtn native-pc-use');
+      pick.dataset.brain = id;
+      const saved = make('span', 'tag native-saved', 'Key saved');
+      saved.hidden = true;
+      pick.append(make('span', 'native-pc-use-label', label), saved);
+      pick.addEventListener('click', () => {
+        if (!pcBrains) return;
+        const noAi = pcProviderMeta(pcBrains).noAi;
+        if (!noAi && pcBrains.use === id) return;
+        if (remote().send('brain.use', { brain: id })) { pcBrains.use = id; pcStatus(''); render(); }
+      });
+      return pick;
+    });
+    pcSwitch.append(...pcSwitches);
     const rungs = BRAIN_ROWS.map(([id, name, note]) => {
       const rung = button('', 'nbtn wide native-rung');
       rung.dataset.brain = id;
@@ -788,17 +837,26 @@
     const pcState = make('p', 'card-note');
     pcState.setAttribute('role', 'status');
     pcState.hidden = true;
-    pcBrainsPart.append(make('p', 'native-note', 'Her brain on your PC. Tap one to switch, like Mainframe > BRAIN.'), ...rungs, pcNow, pcKeyPart, pcState,
+    pcBrainsPart.append(make('p', 'native-note', 'Her brain on your PC. Tap one to switch, like Mainframe > BRAIN.'), pcCard, pcSwitch, ...rungs, pcNow, pcKeyPart, pcState,
       make('p', 'native-note', 'Keys go to your PC end-to-end encrypted. It saves them like her Mainframe does and never sends them back.'));
     const pcOld = make('p', 'native-note', 'Update Capri on your PC to pick her brain from here.');
     pcOld.hidden = true;
     pcPart.append(pcLine, pcBrainsPart, pcOld, make('p', 'native-note', 'Her tools, her screen and her voice need Capri on your PC.'), usePc);
     pcSend.addEventListener('click', () => {
       const typed = pcKey.value.trim();
-      if (!pcBrains || pcBrains.use === 'normal') return;
+      if (!pcBrains) return;
+      const first = pcProviderMeta(pcBrains).first;
+      if (!first && pcBrains.use === 'normal') return;
       if (!typed) { pcStatus('Paste a key first.', true); pcKey.focus(); return; }
+      let targetBrain = pcBrains.use;
+      if (first) {
+        const detected = kindOf(typed);
+        if (detected === 'nvidia') targetBrain = 'medium';
+        else if (detected === 'google' || detected === 'openrouter') targetBrain = pcBrains.use === 'max' ? 'max' : 'medium';
+        else targetBrain = 'max';
+      }
       const id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-      if (!remote().send('brain.key', { id, brain: pcBrains.use, key: typed })) { pcStatus('Not connected to your PC.', true); return; }
+      if (!remote().send('brain.key', { id, brain: targetBrain, key: typed })) { pcStatus('Not connected to your PC.', true); return; }
       pcKeyAsk = id;
       pcStatus('Sending to your PC...');
     });
@@ -879,7 +937,7 @@
     words.append(title, make('h3', 'nhead', 'Her brain'), modes, pcPart, phonePart, callHead, overHer, homeHead, home, done);
     sheet.append(words);
     ($('#app') || document.body).append(sheet);
-    parts = { words, pcTab, phoneTab, pcPart, pcLine, usePc, pcBrainsPart, rungs, pcNow, pcKeyPart, pcKeyLabel, pcKey, pcState, pcOld, phonePart, freeChoice, freeOn, freeCount, freeInfo, freeLeft, freeReset, freePool, freeKofi, ownKey, keyPart, keyOpen: false, provider, key, keyField, get, modelPart, model, note, status: state, useHere, forget, home, callHead, overHer, overState, view: '' };
+    parts = { words, pcTab, phoneTab, pcPart, pcLine, usePc, pcBrainsPart, pcCard, pcKind, pcProvider, pcModel, pcCardNote, pcSwitch, pcSwitches, rungs, pcNow, pcKeyPart, pcKeyLabel, pcKey, pcState, pcOld, phonePart, freeChoice, freeOn, freeCount, freeInfo, freeLeft, freeReset, freePool, freeKofi, ownKey, keyPart, keyOpen: false, provider, key, keyField, get, modelPart, model, note, status: state, useHere, forget, home, callHead, overHer, overState, view: '' };
 
     // A browser that saves nothing (some private modes) can't remember the choice, so it says so instead of going nowhere.
     freeChoice.addEventListener('click', () => {
@@ -967,6 +1025,34 @@
   };
   // Her brains on the paired PC (PROTOCOL.md section 8.1): the rung she uses, and keys that only ever go to the PC.
   const BRAIN_ROWS = [['normal', 'NORMAL', 'Free, local model'], ['medium', 'MEDIUM INTELLIGENCE', 'Free'], ['max', 'MAX INTELLIGENCE', 'Key or plan']];
+  const PC_SWITCH_ROWS = [['normal', 'Local'], ['medium', 'Free key'], ['max', 'Paid key']];
+  const PC_PROVIDERS = {
+    local: ['Local', 'Local'],
+    nvidia: ['NVIDIA', 'Free'],
+    google: ['Google AI Studio', 'dual'],
+    openrouter: ['OpenRouter', 'dual'],
+    openai: ['OpenAI', 'Paid'],
+    anthropic: ['Anthropic', 'Paid'],
+    deepseek: ['DeepSeek', 'Paid'],
+    xai: ['xAI', 'Paid'],
+    'chatgpt-plan': ['ChatGPT plan', 'Plan'],
+    'claude-plan': ['Claude plan', 'Plan'],
+    server: ['Your server', 'Your server'],
+    'no-ai': ['No AI', 'No AI']
+  };
+  const pcProviderMeta = pc => {
+    const id = (pc.provider || '').trim();
+    const noAi = id === 'no-ai' || (!id && pc.name === 'No AI');
+    if (noAi) return { first: true, noAi: true, label: 'No AI', kind: 'No AI' };
+    if (!id) return { first: false, noAi: false, label: '', kind: '' };
+    const entry = PC_PROVIDERS[id];
+    if (entry) {
+      const kind = entry[1] === 'dual' ? (pc.use === 'max' ? 'Paid' : 'Free') : entry[1];
+      return { first: true, noAi: false, label: entry[0], kind };
+    }
+    if (id.startsWith('custom:')) return { first: true, noAi: false, label: 'Custom provider', kind: 'Your server' };
+    return { first: true, noAi: false, label: id, kind: pc.use === 'medium' ? 'Free' : pc.use === 'max' ? 'Paid' : 'Local' };
+  };
   let pcBrains = null, pcKeyAsk = '', pcAsked = false;
   const pcStatus = (text, bad) => {
     if (!parts) return;
@@ -984,6 +1070,8 @@
         use: message.use,
         name: typeof message.name === 'string' ? message.name.slice(0, 64) : '',
         note: typeof message.note === 'string' ? message.note.slice(0, 200) : '',
+        provider: typeof message.provider === 'string' ? message.provider.trim().slice(0, 64) : '',
+        model: typeof message.model === 'string' ? message.model.trim().slice(0, 120) : '',
         brains: message.brains.filter(row => row && typeof row.id === 'string').map(row => ({ id: row.id, key: row.key === true }))
       };
     } else if (message.type === 'brain.note' && message.re && message.re === pcKeyAsk && typeof message.text === 'string') {
