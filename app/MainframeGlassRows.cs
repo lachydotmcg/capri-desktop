@@ -415,6 +415,7 @@ namespace CapriDesktop
         private GlassRow GlassIntro(GlassSection section, string id, string name, bool advanced, string hint)
         {
             GlassRow row = GlassSwitch(section, id, name, advanced, hint, intro);
+            row.Kind = "pickbtn";
             Func<string> chosen = GlassText(introPick);
             string[] ids = null, labels = null;
             string mod = null;
@@ -446,8 +447,8 @@ namespace CapriDesktop
             row.Pick = delegate(int at)
             {
                 if (!row.OptionEnabled(at)) return;
-                if (at != 0) ChooseIntroCard(ids[at]);
-                if ((at != 0) != row.On()) row.Flip();
+                if (at != 0) capri.SetIntroPick(ids[at], true);
+                else if (row.On()) row.Flip();
             };
             row.Step = delegate(int by)
             {
@@ -455,12 +456,10 @@ namespace CapriDesktop
                 int at = row.Index(), count = labels.Length;
                 row.Pick((at + by % count + count) % count);
             };
-            row.Button = chosen;
+            row.Button = delegate { return "Preview"; };
             row.Press = delegate { GlassClick(introPick); };
             return row;
         }
-
-        private void ChooseIntroCard(string id) { capri.SetIntroPick(id); }
 
         internal List<GlassSection> GlassSections()
         {
@@ -524,7 +523,7 @@ namespace CapriDesktop
             GlassSlide(section, "popins", "Pop-ins", "pick", true, "How often she pops in to say hi.", pops);
             GlassAction(section, "poptimes", "Pop-in times", "wide", true, "Set the shortest and longest wait in minutes.", popTimes);
             GlassSwitch(section, "top", "Always on top", false, "She stays above your other windows.", onTop);
-            GlassSlide(section, "mfsize", "Mainframe size", "pick", true, "Auto makes it bigger when Virtual Super Resolution or DSR shrinks a big desktop onto a smaller screen.", frameSize);
+            GlassSlide(section, "mfsize", "Mainframe size", "pick", true, "Auto makes it bigger when Virtual Super Resolution or DSR shrinks a big desktop onto a smaller screen. Drag the Mainframe's bottom-right corner, or hold Ctrl and scroll, to size it freely.", frameSize);
             GlassSlide(section, "colours", "Mainframe colours", "pick", false, "Night City is red and cyan; Black, White and Grey change the Mainframe, her menus, the Type box and her bubble.", frameColours);
             GlassSwitch(section, "pats", "Head pats", false, "Rubbing the cursor over her gets a grin and a line.", headPats);
             GlassSlide(section, "stroke", "Pat stroke", "pick", false, "How long a stroke over her a head pat needs.", patStroke);

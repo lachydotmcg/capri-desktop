@@ -618,7 +618,7 @@ namespace CapriDesktop
     {
         internal const int Steps = 24, Across = 5;
         internal Rectangle Box;
-        internal int[] Top, Bottom, Lash;
+        internal int[] Top, Bottom, Lash, IrisTop, IrisBottom;
         internal int Green, Ink;
         internal Bitmap Clean, Iris, Lids;
         internal GlassPath Shape;
@@ -811,27 +811,43 @@ namespace CapriDesktop
             int[] clean = Read(idle, eye.Box), iris = new int[width * (height + extra)];
             bool[] moving = IrisArea(clean, width, height, band);
             int startY = eye.Bottom[x0];
+            int[] baselines = new int[width];
+            for (int x = 0; x < width; x++)
+                baselines[x] = Math.Max(0, Math.Min(height - 1, (int)Math.Round(startY + (x - x0) * slope)));
+            bool[] socket = Socket(clean, cells, w, left, top, width, height, baselines, moving);
+            int middle = 0, widest = -1;
+            for (int y = 0; y < height; y++)
+            {
+                int lo = width, hi = -1;
+                for (int x = 0; x < width; x++)
+                    if (socket[y * width + x]) { lo = Math.Min(lo, x); hi = x; }
+                if (hi - lo > widest) { widest = hi - lo; middle = y; }
+            }
+            eye.IrisTop = new int[width]; eye.IrisBottom = new int[width];
             for (int x = 0; x < width; x++)
             {
-                int baseline = Math.Max(0, Math.Min(height - 1, (int)Math.Round(startY + (x - x0) * slope)));
+                int baseline = baselines[x];
                 if (left + x >= irisLeft - band && left + x <= irisRight + band) eye.Bottom[x] = Math.Max(eye.Bottom[x], baseline);
                 for (int y = baseline + 1; y <= eye.Bottom[x]; y++)
                     if (cells[(top + y) * w + left + x] == 1) { eye.Bottom[x] = y - 1; break; }
                 eye.Top[x] = Math.Max(0, eye.Top[x] - 1);
                 eye.Lash[x] = baseline;
-                if (left + x < irisLeft - band || left + x > irisRight + band) continue;
-                for (int y = eye.Top[x]; y <= eye.Bottom[x]; y++)
+                int first = -1, last = -1;
+                for (int y = 0; y < height; y++)
+                    if (socket[y * width + x]) { if (first < 0) first = y; last = y; }
+                eye.IrisTop[x] = first;
+                eye.IrisBottom[x] = last;
+                if (first < 0) continue;
+                for (int y = first; y <= last; y++)
                 {
-                    int i = y * width + x, p = clean[i];
-                    if (!moving[i] || (!IrisColour(p) && y <= eye.Top[x] + 1)) continue;
-                    iris[i] = p;
+                    int i = y * width + x;
+                    iris[i] = clean[i];
                     clean[i] = ink;
                 }
-                for (int y = baseline + 1; y < Math.Min(height + extra, baseline + extra * 2); y++)
+                for (int y = last + 1; y < height + extra; y++)
                 {
-                    if (y <= eye.Bottom[x] && iris[y * width + x] != 0) continue;
-                    int mirror = 2 * baseline - y;
-                    if (mirror >= eye.Top[x]) iris[y * width + x] = iris[mirror * width + x];
+                    int mirror = 2 * middle - y;
+                    if (mirror >= first && mirror <= last) iris[y * width + x] = iris[mirror * width + x];
                 }
             }
             eye.Clean = Picture(clean, width, height);
@@ -840,15 +856,66 @@ namespace CapriDesktop
             return eye;
         }
 
+        private static bool[] Socket(int[] pixels, byte[] cells, int stride, int left, int top, int width, int height, int[] baselines, bool[] moving)
+        {
+            bool[] inner = new bool[width * height];
+            int[] queue = new int[inner.Length];
+            int end = 0, iris = 0;
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    int i = y * width + x;
+                    if (!IrisColour(pixels[i])) continue;
+                    iris++;
+                    if (y < baselines[x] && cells[(top + y) * stride + left + x] == 0) { inner[i] = true; queue[end++] = i; }
+                }
+            for (int n = 0; n < end; n++)
+            {
+                int i = queue[n], x = i % width, y = i / width;
+                for (int k = 0; k < 4; k++)
+                {
+                    int jx = x + (k == 0 ? -1 : k == 1 ? 1 : 0), jy = y + (k == 2 ? -1 : k == 3 ? 1 : 0);
+                    if (jx < 0 || jx >= width || jy < 0 || jy >= baselines[jx]) continue;
+                    int j = jy * width + jx;
+                    if (inner[j] || cells[(top + jy) * stride + left + jx] != 0 || IsGreen(pixels[j])) continue;
+                    inner[j] = true;
+                    queue[end++] = j;
+                }
+            }
+            if (end > 0 && end <= iris * 3) return inner;
+            for (int i = 0; i < inner.Length; i++) inner[i] = moving[i] && i / width < baselines[i % width] && cells[(top + i / width) * stride + left + i % width] == 0;
+            return inner;
+        }
+
+        private GlassPath IrisShape()
+        {
+            int w = Box.Width;
+            int[] above = IrisTop ?? Top, below = IrisBottom ?? Bottom;
+            GlassPath shape = new GlassPath();
+            for (int x = 0; x <= w; x++)
+            {
+                bool inside = x < w && above[x] >= 0 && below[x] >= above[x];
+                if (inside)
+                {
+                    int start = x;
+                    int stop = start;
+                    while (stop + 1 < w && above[stop + 1] >= 0 && below[stop + 1] >= above[stop + 1]) stop++;
+                    shape.Move(Box.X + start, Box.Y + above[start]);
+                    for (int c = start; c <= stop; c++) shape.Line(Box.X + c + .5f, Box.Y + above[c]);
+                    shape.Line(Box.X + stop + 1, Box.Y + above[stop]).Line(Box.X + stop + 1, Box.Y + below[stop] + 1);
+                    for (int c = stop; c >= start; c--) shape.Line(Box.X + c + .5f, Box.Y + below[c] + 1);
+                    shape.Line(Box.X + start, Box.Y + below[start] + 1).Close();
+                    x = stop;
+                }
+            }
+            return shape;
+        }
+
         private void MakeLids()
         {
             int w = Box.Width, h = Box.Height, stride = Across * (w + 2);
             int[] atlas = new int[stride * Across * (h + 2)];
-            Shape = new GlassPath().Move(Box.Left, Box.Top + Top[0]);
-            for (int x = 0; x < w; x++) Shape.Line(Box.X + x + .5f, Box.Y + Top[x]);
-            Shape.Line(Box.Right, Box.Y + Top[w - 1]).Line(Box.Right, Box.Y + Bottom[w - 1] + 1);
-            for (int x = w - 1; x >= 0; x--) Shape.Line(Box.X + x + .5f, Box.Y + Bottom[x] + 1);
-            Shape.Line(Box.Left, Box.Y + Bottom[0] + 1).Close();
+            Shape = IrisShape();
             int lash = Math.Max(2, (int)Math.Round(w * .022));
             for (int step = 1; step <= Steps; step++)
             {

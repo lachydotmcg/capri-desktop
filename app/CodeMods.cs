@@ -582,10 +582,11 @@ namespace CapriDesktop
 
         internal string IntroModName { get { return ModList.IntroName; } }
 
-        internal void SetIntroPick(string id)
+        internal void SetIntroPick(string id, bool enable = false)
         {
             if (!Intros.Known(id)) return;
             preferences.IntroPick = id;
+            if (enable) preferences.NoIntro = false;
             SavePreferences();
             mainframe.Sync();
         }
@@ -696,7 +697,17 @@ namespace CapriDesktop
                 if (done != null) done();
             };
             if (length <= 0) { finished(); return; }
-            IntroScreen playing = new IntroScreen(intro, screen, body, length, finished);
+            Action waiting = null;
+            if (art != null && !testing && ArtIntro.Waits(art.Id))
+            {
+                art.WaitForClick();
+                waiting = delegate
+                {
+                    double now = clock.Elapsed.TotalSeconds;
+                    if (veilUntil > now) veilUntil = Math.Max(veilUntil, now + LongestIntro + 5);
+                };
+            }
+            IntroScreen playing = new IntroScreen(intro, screen, body, length, finished, waiting);
             introScreen = playing;
             playing.Begin();
             if (introScreen == playing && art != null && art.Id == Intros.Holocall) introSound = PlayHolocallOpeningSound();
@@ -707,26 +718,35 @@ namespace CapriDesktop
             private readonly ICapriIntro intro;
             private readonly Rectangle her;
             private readonly double length;
-            private readonly Action finished;
+            private readonly Action finished, waiting;
+            private readonly Rectangle whole;
+            private readonly Point offset;
             private readonly System.Diagnostics.Stopwatch ran = new System.Diagnostics.Stopwatch();
             private readonly System.Windows.Forms.Timer beat = new System.Windows.Forms.Timer { Interval = 15 };
             private readonly ArtIntro art;
             private Native.Surface surface;
             private Bitmap desktop;
-            private bool over, drawn;
-            private double playhead, lastWall;
+            private bool over, drawn, clickable;
+            private double playhead, lastWall, waited;
 
-            internal IntroScreen(ICapriIntro mod, Rectangle screen, Rectangle body, double seconds, Action done)
+            internal IntroScreen(ICapriIntro mod, Rectangle screen, Rectangle body, double seconds, Action done, Action wait)
             {
                 intro = mod;
                 art = mod as ArtIntro;
                 her = body;
                 length = seconds;
                 finished = done;
+                waiting = wait;
+                clickable = art != null && art.Holding;
+                whole = new Rectangle(0, 0, screen.Width, screen.Height);
+                Rectangle area = art == null ? whole : Rectangle.Intersect(ArtIntro.Cut(art.Id, whole), whole);
+                if (area.Width <= 0 || area.Height <= 0) area = whole;
+                offset = area.Location;
                 FormBorderStyle = FormBorderStyle.None;
                 ShowInTaskbar = false;
                 StartPosition = FormStartPosition.Manual;
-                Bounds = screen;
+                Bounds = new Rectangle(screen.X + area.X, screen.Y + area.Y, area.Width, area.Height);
+                if (clickable) Cursor = Cursors.Hand;
                 beat.Tick += delegate { Frame(); };
             }
 
@@ -735,22 +755,39 @@ namespace CapriDesktop
                 get
                 {
                     CreateParams value = base.CreateParams;
-                    value.ExStyle |= 0x00080000 | 0x00000080 | 0x08000000 | 0x00000020 | 0x00000008;
+                    value.ExStyle |= 0x00080000 | 0x00000080 | 0x08000000 | 0x00000008;
+                    if (!clickable) value.ExStyle |= 0x00000020;
                     return value;
                 }
             }
 
             protected override bool ShowWithoutActivation { get { return true; } }
 
+            internal bool Holding { get { return !over && art != null && art.Holding; } }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left || over || art == null || !art.Holding) return;
+                playhead = art.Release(playhead);
+                clickable = false;
+                Cursor = Cursors.Default;
+                if (IsHandleCreated) Native.SetWindowLong(Handle, -20, Native.GetWindowLong(Handle, -20) | 0x00000020);
+                Frame();
+            }
+
             internal void Begin()
             {
                 try
                 {
                     surface = new Native.Surface(Width, Height);
-                    desktop = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-                    try { using (Graphics grab = Graphics.FromImage(desktop)) grab.CopyFromScreen(Bounds.Location, Point.Empty, Bounds.Size); }
-                    catch (System.ComponentModel.Win32Exception) { using (Graphics grab = Graphics.FromImage(desktop)) grab.Clear(Color.Black); }
-                    intro.Begin(desktop, new Rectangle(0, 0, Width, Height), her);
+                    if (art == null)
+                    {
+                        desktop = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                        try { using (Graphics grab = Graphics.FromImage(desktop)) grab.CopyFromScreen(Bounds.Location, Point.Empty, Bounds.Size); }
+                        catch (System.ComponentModel.Win32Exception) { using (Graphics grab = Graphics.FromImage(desktop)) grab.Clear(Color.Black); }
+                    }
+                    intro.Begin(desktop, whole, her);
                     Show();
                 }
                 catch (Exception error)
@@ -772,10 +809,16 @@ namespace CapriDesktop
                 {
                     // Drawn intros keep their own clock: it moves with real time but never past a frame that hasn't been
                     // shown, so a busy startup slows the clip down instead of cutting frames out of it.
-                    playhead = art.Paced(playhead + Math.Max(0, wall - lastWall));
+                    double step = Math.Max(0, wall - lastWall);
                     lastWall = wall;
+                    if (art.Holding)
+                    {
+                        waited += step;
+                        if (waiting != null) waiting();
+                    }
+                    playhead = art.Paced(playhead + step);
                     at = playhead;
-                    if (art.Finished(at) || wall >= length * 3 + 5) { End(); return; }
+                    if (art.Finished(at) || wall - waited >= length * 3 + 5) { End(); return; }
                 }
                 else if (at >= length) { End(); return; }
                 if (drawn && art != null && !art.Changes(at)) return;
@@ -784,7 +827,8 @@ namespace CapriDesktop
                     using (Graphics graphics = Graphics.FromImage(surface.Image))
                     {
                         graphics.Clear(Color.Transparent);
-                        intro.Draw(graphics, new Rectangle(0, 0, Width, Height), her, at);
+                        graphics.TranslateTransform(-offset.X, -offset.Y);
+                        intro.Draw(graphics, whole, her, at);
                     }
                     surface.Show(Handle, Location);
                     drawn = true;
@@ -996,15 +1040,17 @@ namespace CapriDesktop
             List<string> timing = new List<string>();
             foreach (string id in new[] { "plug", "peek", "up-close" })
             {
-                int frames = ArtIntro.Frames(id), wanted = id == Intros.Plug ? 123 : id == Intros.Peek ? 93 : 22;
+                int frames = ArtIntro.Frames(id), wanted = id == Intros.Plug ? 245 : id == Intros.Peek ? 93 : 22;
                 double fps = ArtIntro.Fps(id);
+                int every = ArtIntro.KeyEvery(id);
+                Size stored = ArtIntro.Box(id).Size;
                 if (frames != wanted) throw new Exception(Intros.NameOf(id) + " has " + frames + " frames inside her, not " + wanted + ".");
                 for (int i = 0; i < frames; i++)
                 {
                     string name = ArtIntro.Resource(id, i);
                     int wide, high;
                     using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
-                        if (!Mods.PngSize(stream, out wide, out high) || wide != ArtIntro.ArtWide || high != ArtIntro.ArtHigh) throw new Exception(name + " isn't a " + ArtIntro.ArtWide + " x " + ArtIntro.ArtHigh + " picture.");
+                        if (!Mods.PngSize(stream, out wide, out high) || wide != stored.Width || high != stored.Height) throw new Exception(name + " isn't a " + stored.Width + " x " + stored.Height + " picture.");
                     foreach (string kind in Chunks(name))
                         if (kind != "IHDR" && kind != "PLTE" && kind != "tRNS" && kind != "IDAT" && kind != "IEND") throw new Exception(name + " carries more than its picture: " + kind);
                 }
@@ -1012,6 +1058,7 @@ namespace CapriDesktop
                 Rectangle screen = new Rectangle(Point.Empty, size), spot = new Rectangle(860, 420, 200, 300);
                 const int across = 6, cellW = 320, cellH = 180;
                 int down = (frames + across - 1) / across, skipped = 0, draws = 0, slow = 0;
+                double decoded = 0;
                 double worst = 0, worstAt = 0;
                 using (Bitmap fake = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
                 using (Bitmap frame = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
@@ -1024,9 +1071,16 @@ namespace CapriDesktop
                         if (intro.Shown != 0) throw new Exception(Intros.NameOf(id) + " hadn't got its first frame ready when it began.");
                         bool[] seen = new bool[frames];
                         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-                        while (clock.Elapsed.TotalSeconds < intro.Seconds + 0.25)
+                        double paced = 0, wall = 0;
+                        while (clock.Elapsed.TotalSeconds < intro.Seconds + 0.25 || every > 1 && !intro.Finished(paced) && clock.Elapsed.TotalSeconds < intro.Seconds * 1.2 + 0.25)
                         {
                             double at = clock.Elapsed.TotalSeconds;
+                            if (every > 1)
+                            {
+                                paced = intro.Paced(paced + at - wall);
+                                wall = at;
+                                at = paced;
+                            }
                             if (draws == 0 || intro.Changes(at))
                             {
                                 pen.Clear(Color.Transparent);
@@ -1040,7 +1094,8 @@ namespace CapriDesktop
                             }
                             Thread.Sleep(15);
                         }
-                        foreach (bool one in seen) if (!one) skipped++;
+                        for (int i = 0; i < frames; i += every) if (!seen[i]) skipped++;
+                        decoded = intro.DecodeMs;
                         if (intro.Shown != frames - 1) throw new Exception(Intros.NameOf(id) + " stopped on frame " + intro.Shown + " playing in real time, not its last.");
                     }
                     // A startup so busy that a quarter of a second passes between ticks still shows every drawing, in order,
@@ -1062,7 +1117,8 @@ namespace CapriDesktop
                                 intro.Draw(pen, screen, spot, playhead);
                                 if (intro.Shown >= 0)
                                 {
-                                    if (intro.Shown > last + 1) throw new Exception(Intros.NameOf(id) + " jumped from frame " + last + " to " + intro.Shown + " on a busy startup.");
+                                    bool between = every > 1 && intro.Shown == last + 2 && (last + 1) % every != 0;
+                                    if (intro.Shown > last + 1 && !between) throw new Exception(Intros.NameOf(id) + " jumped from frame " + last + " to " + intro.Shown + " on a busy startup.");
                                     if (intro.Shown > last) last = intro.Shown;
                                     seen[intro.Shown] = true;
                                 }
@@ -1070,9 +1126,49 @@ namespace CapriDesktop
                             Thread.Sleep(2);
                         }
                         int missed = 0;
-                        foreach (bool one in seen) if (!one) missed++;
+                        for (int i = 0; i < frames; i += every) if (!seen[i]) missed++;
                         if (!intro.Finished(playhead) || missed > 0) throw new Exception(Intros.NameOf(id) + " missed " + missed + " of its " + frames + " frames on a busy startup, or never finished (last " + last + ").");
                     }
+                    if (ArtIntro.Waits(id))
+                        using (ArtIntro intro = ArtIntro.Make(id))
+                        {
+                            intro.WaitForClick();
+                            intro.Begin(fake, screen, spot);
+                            double playhead = 0;
+                            for (int i = 0; i < 160; i++)
+                            {
+                                playhead = intro.Paced(playhead + 0.05);
+                                if (intro.Changes(playhead) || intro.Shown < 0)
+                                {
+                                    pen.Clear(Color.Transparent);
+                                    intro.Draw(pen, screen, spot, playhead);
+                                }
+                                Thread.Sleep(2);
+                            }
+                            if (!intro.Holding || intro.Shown != intro.Chip || intro.Finished(playhead)) throw new Exception(Intros.NameOf(id) + " didn't wait on its chip for a click: frame " + intro.Shown + " of " + frames + ", chip " + intro.Chip + ".");
+                            Rectangle chip = ArtIntro.Cut(id, screen);
+                            int solid = 0;
+                            for (int y = chip.Top; y < chip.Bottom; y += 4)
+                                for (int x = chip.Left; x < chip.Right; x += 4)
+                                    if (frame.GetPixel(x, y).A > 0) solid++;
+                            if (solid < 100) throw new Exception(Intros.NameOf(id) + " waits on a chip with only " + solid + " solid spots to click.");
+                            playhead = intro.Release(playhead);
+                            int after = -1;
+                            System.Diagnostics.Stopwatch guard = System.Diagnostics.Stopwatch.StartNew();
+                            while (!intro.Finished(playhead) && guard.Elapsed.TotalSeconds < 30)
+                            {
+                                playhead = intro.Paced(playhead + 0.05);
+                                if (intro.Changes(playhead))
+                                {
+                                    pen.Clear(Color.Transparent);
+                                    intro.Draw(pen, screen, spot, playhead);
+                                    if (after < 0 && intro.Shown != intro.Chip) after = intro.Shown;
+                                }
+                                Thread.Sleep(2);
+                            }
+                            if (intro.Holding || after < intro.Arm || !intro.Finished(playhead)) throw new Exception(Intros.NameOf(id) + " didn't go from its chip straight to her arm and finish after the click: first frame " + after + ", arm " + intro.Arm + ".");
+                            timing.Add(Intros.NameOf(id) + " waits on frame " + (intro.Chip + 1) + " until clicked, then plays from " + (intro.Arm + 1));
+                        }
                     using (ArtIntro intro = ArtIntro.Make(id))
                     using (Bitmap sheet = new Bitmap(across * cellW, down * cellH))
                     using (Graphics paper = Graphics.FromImage(sheet))
@@ -1115,7 +1211,7 @@ namespace CapriDesktop
                     bool shaped = Math.Abs(fit.Width * (double)ArtIntro.ArtHigh / ArtIntro.ArtWide - fit.Height) <= 1;
                     if (!bottom || !middle || !inside || !shaped) throw new Exception(Intros.NameOf(id) + " doesn't sit on the bottom of a " + other.Width + " x " + other.Height + " screen: " + fit);
                 }
-                int sample = id == Intros.Plug ? 80 : id == Intros.Peek ? 82 : 5;
+                int sample = id == Intros.Plug ? 160 : id == Intros.Peek ? 82 : 5;
                 using (Bitmap exact = ArtIntro.Render(id, sample, size))
                 {
                     double[] truth = Looks(exact);
@@ -1129,10 +1225,10 @@ namespace CapriDesktop
                         }
                 }
                 if (slow > 2) throw new Exception(Intros.NameOf(id) + " drew " + slow + " of its " + draws + " frames slowly, the slowest " + worst.ToString("0") + " ms at " + worstAt.ToString("0.00") + " s.");
-                if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + frames + " frames playing in real time.");
-                timing.Add(Intros.NameOf(id) + " " + frames + " frames at " + fps + " fps in " + draws + " draws, " + (frames / fps).ToString("0.0") + " s, slowest " + worst.ToString("0") + " ms, " + slow + " over 60 ms, " + skipped + " skipped");
+                if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + (frames + every - 1) / every + " drawn frames playing in real time, in " + draws + " draws, the slowest " + worst.ToString("0") + " ms, decoding in " + decoded.ToString("0") + " ms.");
+                timing.Add(Intros.NameOf(id) + " " + frames + " frames at " + fps + " fps in " + draws + " draws, " + (frames / fps).ToString("0.0") + " s, slowest " + worst.ToString("0") + " ms, " + slow + " over 60 ms, " + skipped + " skipped, " + decoded.ToString("0") + " ms a decode");
             }
-            checks.Add("PASS hand-drawn intros play in real time at 1920x1080, drawn only when a new frame is ready, with frames made ahead off the drawing thread; they scale cleanly from 768p to 4K and sit on the bottom of wide, tall and 4K screens, and a startup busy enough to tick only every 0.25 s still shows every frame before ending (" + string.Join("; ", timing) + ")");
+            checks.Add("PASS hand-drawn intros play in real time at 1920x1080, drawn only when a new frame is ready, with frames made ahead off the drawing thread; they scale cleanly from 768p to 4K and sit on the bottom of wide, tall and 4K screens, and a startup busy enough to tick only every 0.25 s still shows every drawn frame before ending, dropping only made-up in-betweens of a 60 fps clip (" + string.Join("; ", timing) + ")");
             CheckHolocallStartup(checks, output);
         }
 

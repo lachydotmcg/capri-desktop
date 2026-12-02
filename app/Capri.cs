@@ -33,8 +33,36 @@ namespace CapriDesktop
         internal static bool WatchFrame;
         internal static event Action FirstFrame;
 
+        // A staged update put in place by her core, not her starter, so the starter never writes a file: this one moved
+        // aside (a loaded file can be renamed), the new one in its place, and her starter run again to load it.
+        private static bool TakeStagedCore()
+        {
+            try
+            {
+                string core = typeof(Updater).Assembly.Location, home = Path.GetDirectoryName(core);
+                string next = Path.Combine(home, Updater.NextCore), old = Path.Combine(home, "CapriCore.old.dll");
+                if (!File.Exists(next)) return false;
+                // The last update's old core can still be held by a helper of hers on its way out; then this one goes to temp.
+                bool cleared = true;
+                if (File.Exists(old))
+                    try { File.Delete(old); }
+                    catch (IOException) { cleared = false; }
+                    catch (UnauthorizedAccessException) { cleared = false; }
+                string aside = old;
+                if (cleared) File.Move(core, old); else aside = SetupFiles.SetAside(core);
+                try { File.Move(next, core); }
+                catch (Exception) { SetupFiles.PutBack(aside, core); throw; }
+                string[] given = Environment.GetCommandLineArgs();
+                System.Collections.Generic.List<string> passed = new System.Collections.Generic.List<string>();
+                for (int i = 1; i < given.Length; i++) if (given[i] != "--after-update" && !(i > 1 && given[i - 1] == "--after-update")) passed.Add(given[i].IndexOf(' ') >= 0 ? "\"" + given[i] + "\"" : given[i]);
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath, string.Join(" ", passed.ToArray())) { UseShellExecute = false });
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
         [STAThread]
-        private static int Main(string[] args)
+        internal static int Main(string[] args)
         {
             if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
             if (args.Length >= 2 && args[0] == "--ui-shots") return UiShots.Run(args);
@@ -43,6 +71,19 @@ namespace CapriDesktop
             ServicePointManager.UseNagleAlgorithm = false;
             ServicePointManager.Expect100Continue = false;
             Started = Stopwatch.GetTimestamp();
+            // Started by an update: the Capri that staged it goes first, then this one starts as usual.
+            if (args.Length >= 2 && args[0] == "--after-update")
+            {
+                int before;
+                if (int.TryParse(args[1], out before))
+                    try { using (Process going = Process.GetProcessById(before)) going.WaitForExit(30000); }
+                    catch (ArgumentException) { }
+                    catch (InvalidOperationException) { }
+                string[] rest = new string[args.Length - 2];
+                Array.Copy(args, 2, rest, 0, rest.Length);
+                args = rest;
+            }
+            if (Updater.Split && TakeStagedCore()) return 0;
             if (args.Length > 1 && args[0] == "--smoke-child" && args[1] == "game") return FakeGame.Run(args);
             if (args.Length > 0 && args[0] == "--smoke-child") return SmokeRun.Child(args);
             if (args.Length > 0 && args[0] == "--hook") return HuskHook.Run(args.Length > 1 ? args[1] : "");
@@ -84,6 +125,7 @@ namespace CapriDesktop
                 {
                     string data = smoke || bench ? Path.GetFullPath(args[1]) : Packaged.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
                     Brain.LogPath = Path.Combine(data, "errors.txt");
+                    if (smoke) Updater.SplitAs = false;
                     if (smokeOptions != null && smokeOptions.MachineRam > 0)
                     {
                         Machine real = Machine.Read();
@@ -973,6 +1015,7 @@ namespace CapriDesktop
         [DataMember] public int Size = 240;
         public bool Motion = true;
         [DataMember(EmitDefaultValue = false)] public bool LegacyMainframe;
+        [DataMember(EmitDefaultValue = false)] public int MainframeScale;
         [DataMember] public bool OnTop = true;
         [DataMember] public long UpdateCheckedAt;
         [DataMember] public string LastVersion;
@@ -1347,6 +1390,11 @@ namespace CapriDesktop
             return size == 100 || size == 125 || size == 150 || size == 175 || size == 200 ? size : 0;
         }
 
+        internal static int GlassScale(int percent)
+        {
+            return percent >= 60 && percent <= 200 ? percent : 0;
+        }
+
         [OnDeserialized]
         private void Loaded(StreamingContext context)
         {
@@ -1486,11 +1534,24 @@ namespace CapriDesktop
             catch (Exception) { return "your package manager"; }
         }
 
-        internal static ReleaseAsset Installer(Release release)
+        // Her code is CapriCore.dll beside her starter, so an update is that one file: the starter is never replaced.
+        internal const string Core = "CapriCore.dll", NextCore = "CapriCore.next.dll";
+        internal static bool Split { get { return SplitAs ?? string.Equals(Path.GetFileName(typeof(Updater).Assembly.Location), Core, StringComparison.OrdinalIgnoreCase); } }
+        // Check runs set it, so the update checks test the path they were written for wherever they run.
+        internal static bool? SplitAs;
+
+        internal static ReleaseAsset Installer(Release release) { return Installer(release, Split); }
+
+        internal static ReleaseAsset Installer(Release release, bool split)
         {
             ReleaseAsset first = null;
             ReleaseAsset plain = null;
             if (release == null || release.Assets == null) return null;
+            if (split)
+            {
+                foreach (ReleaseAsset asset in release.Assets) if (asset != null && string.Equals(asset.Name, Core, StringComparison.OrdinalIgnoreCase)) return asset;
+                return null;
+            }
             foreach (ReleaseAsset asset in release.Assets)
             {
                 if (asset == null || asset.Name == null || !asset.Name.StartsWith("Capri-Setup", StringComparison.OrdinalIgnoreCase) || !asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || asset.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
@@ -1506,7 +1567,7 @@ namespace CapriDesktop
             Version version;
             if (release == null || release.Draft || release.Prerelease || !Companion.ReleaseVersion(release.Tag, out version)) throw new BrainException("This release can't be installed.");
             ReleaseAsset asset = Installer(release);
-            if (asset == null) throw new BrainException("This release has no Capri installer.");
+            if (asset == null) throw new BrainException(Split ? "This release has no " + Core + "." : "This release has no Capri installer.");
             if (asset.Size <= 0 || asset.Size > 512L * 1024 * 1024) throw new BrainException("The update size is invalid.");
             Address(asset.Url);
             ReleaseAsset sums = null;
@@ -1527,7 +1588,7 @@ namespace CapriDesktop
                 }
             }
             UpdateFile update = new UpdateFile { Version = version.Revision == 0 ? version.ToString(3) : version.ToString(4), Hash = hash, Size = asset.Size };
-            update.Path = Path.Combine(folder, "Capri-Setup-" + update.Version + "-" + asset.Id + ".exe");
+            update.Path = Path.Combine(folder, (Split ? "CapriCore-" : "Capri-Setup-") + update.Version + "-" + asset.Id + (Split ? ".dll" : ".exe"));
             Directory.CreateDirectory(folder);
             string partial = update.Path + ".partial";
             if (File.Exists(partial)) File.Delete(partial);
@@ -1632,12 +1693,20 @@ namespace CapriDesktop
 
         internal void Install(UpdateFile update, int parent, long started)
         {
-            if (update == null || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(update.Path)), folder, StringComparison.OrdinalIgnoreCase) || !update.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || parent <= 0 || started <= 0) throw new BrainException("The update isn't ready to install.");
+            if (update == null || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(update.Path)), folder, StringComparison.OrdinalIgnoreCase) || !update.Path.EndsWith(Split ? ".dll" : ".exe", StringComparison.OrdinalIgnoreCase) || parent <= 0 || started <= 0) throw new BrainException("The update isn't ready to install.");
             using (FileStream file = new FileStream(update.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 Verify(update.Path, update);
                 string package = Package();
                 if (package != null) throw new BrainException("Update through " + package + ".");
+                if (Split)
+                {
+                    // Staged beside her; she puts it in place herself as she starts again, once this one has gone.
+                    string home = Path.GetDirectoryName(app);
+                    File.Copy(update.Path, Path.Combine(home, NextCore), true);
+                    Run(new ProcessStartInfo(app, "--after-update " + parent.ToString(System.Globalization.CultureInfo.InvariantCulture)) { UseShellExecute = false, WorkingDirectory = home });
+                    return;
+                }
                 Run(new ProcessStartInfo(update.Path, "--update " + parent.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + started.ToString(System.Globalization.CultureInfo.InvariantCulture)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder });
             }
         }
@@ -3063,6 +3132,8 @@ namespace CapriDesktop
 
         internal Companion(string data, EventWaitHandle signal, EventWaitHandle shownSignal, bool smoke, RunMark running)
         {
+            // A Run key entry from before becomes her Startup shortcut.
+            if (!smoke && !Packaged.Is) Startup.Moved(Application.ExecutablePath);
             Clip.ArtChanged += bodyCells.Clear;
             Program.FirstFrame += FirstFrame;
             this.running = running;
@@ -3336,7 +3407,19 @@ namespace CapriDesktop
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("Her rules (sys.md)", null, delegate { OpenSys(); }), "Rules she follows, like apps she never watches"));
             menu.Items.Add(things);
             ToolStripMenuItem callItem = GlassCallMenu.Group(callLook, menu, sizes, things, roomItem, ToggleHoloCamera, ToggleGlassPhone, GlassCallsLive);
-            if (callItem != null) pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); });
+            if (callItem != null)
+            {
+                pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); });
+                pill.Calls.Sound = Sfx.Play;
+                pill.Calls.Act = delegate(int what)
+                {
+                    if (what == GlassCallRow.OpenMainframe) mainframe.Restore();
+                    else if (what == GlassCallRow.OpenComputer) { if (!preferences.HerComputer) ToggleHerComputer(); OpenHerComputer(); }
+                    else if (what == GlassCallRow.OpenFiles) OpenFiles(0);
+                    else if (what == GlassCallRow.ToggleHologram) SetHologram(!preferences.Hologram);
+                    else if (what == GlassCallRow.HideHer) ToggleHidden();
+                };
+            }
             taskPanel.ContextMenuStrip = menu;
             taskPanel.EditRequested += EditCurrentJob;
             taskPanel.MicRequested += ToggleMic;
@@ -3698,7 +3781,7 @@ namespace CapriDesktop
             bool card = !testing && WantsFirstRun();
             if (testing || preferences.Welcomed || card)
             {
-                if (!MainframeGlass.On)
+                if (!MainframeGlass.Dock(mainframe))
                 {
                     mainframe.WindowState = FormWindowState.Minimized;
                     mainframe.Show();
@@ -5151,6 +5234,7 @@ namespace CapriDesktop
         // Her first line uses the same voice and effects as her replies, including while a local voice loads.
         private void Greet(int ticket, DateTime now)
         {
+            if (introScreen != null && introScreen.Holding && ticket == asking) { GreetSoon(); return; }
             greetTried = true;
             string[] holiday = Brain.Holiday(now);
             string line = holiday != null ? holiday[random.Next(holiday.Length)] : Brain.Greeting(now.Hour);
@@ -6162,7 +6246,7 @@ namespace CapriDesktop
                     if (!testing) { balloonPage = null; balloonUpdate = false; balloonMainframe = false; tray.ShowBalloonTip(8000, "Capri", refused, ToolTipIcon.Info); }
                 }
             }
-            else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Run entry.");
+            else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Startup shortcut.");
             mainframe.Sync();
         }
 
@@ -7818,6 +7902,7 @@ namespace CapriDesktop
         internal void SetMainframeSize(int size)
         {
             preferences.MainframeSize = Preferences.FrameSize(size);
+            preferences.MainframeScale = 0;
             SavePreferences();
         }
 
@@ -15795,6 +15880,10 @@ namespace CapriDesktop
         // On a call too: mid-job, the call's lines get her answer beside the job instead of a new turn.
         private bool EarsBesideJob { get { return MidJob(job); } }
 
+        // Muting her mic takes your voice out. On a call it leaves her ears open to the call, so she still hears the other side
+        // while your mic is off (Lachy, 2 Dec: he muted so ChatGPT and Capri could talk on their own, and she heard nothing from it).
+        private bool MicShutsEars { get { return ears.Muted && !CallModeOn; } }
+
         private void CheckEars(double now, bool reaction = false)
         {
             // A job leaves her thinking until it ends, but her ears stay open through it so they can tell her more. A line carried
@@ -15804,9 +15893,9 @@ namespace CapriDesktop
             // talk-over expects.
             lock (waking)
             {
-                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || ears.Muted || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
+                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || MicShutsEars || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
                 if (!earsShut) return;
-                if (utterance != null && earsReady && !ears.Muted && dictation == null)
+                if (utterance != null && earsReady && !MicShutsEars && dictation == null)
                 {
                     if (reaction) Interlocked.Increment(ref earsReaction);
                     else Interlocked.Increment(ref earsCutOff);
@@ -15844,7 +15933,7 @@ namespace CapriDesktop
             }
             lock (waking)
             {
-                if (!local || !earsReady || dictation != null || ears.Muted || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
+                if (!local || !earsReady || dictation != null || MicShutsEars || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
                 // The room's level is its quietest moment: it drops straight to anything quieter and creeps up 2% a chunk between lines, never mid-line. It starts no higher than the old fixed level allows.
                 if (room < 0) room = Math.Min(Math.Max(level, 0.0003), WakeLevel / RoomMargin);
                 else if (level < room) room = Math.Max(level, 0.0003);
@@ -16049,9 +16138,9 @@ namespace CapriDesktop
             // Mid-job a line was heard with her ears open, so her voice starting since doesn't make it hers. On a call a line heard
             // before her newest turn, or while she thinks or talks, still counts: it takes her next turn.
             bool busy = !CallModeOn && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
-            if (ears.Muted || busy || !Speech(taken, wake))
+            if (MicShutsEars || busy || !Speech(taken, wake))
             {
-                if (busy && !ears.Muted && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
+                if (busy && !MicShutsEars && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
                 nameOver = false;
                 NextLine();
                 CheckEars(clock.Elapsed.TotalSeconds);
@@ -16139,9 +16228,9 @@ namespace CapriDesktop
             CheckEars(clock.Elapsed.TotalSeconds);
             // On a call words from before her newest turn still take her next one. Without words they end quietly, as before.
             bool stale = request != asking && !EarsBesideJob;
-            if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || ears.Muted)
+            if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || MicShutsEars)
             {
-                if (stale && !CallModeOn && !ears.Muted) Interlocked.Increment(ref earsStale);
+                if (stale && !CallModeOn && !MicShutsEars) Interlocked.Increment(ref earsStale);
                 if (!NameOnly) mainframe.VoiceNote(LocalListening, false);
                 return;
             }
@@ -31538,6 +31627,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = startupRoot + "\\Run";
                 Startup.ApprovedKey = startupRoot + "\\Approved";
+                Startup.Aside(startupRoot);
                 File.WriteAllText(marker, "installed");
                 File.WriteAllText(file, "current uninstaller");
                 File.WriteAllText(old, "previous uninstaller");
@@ -31594,6 +31684,28 @@ namespace CapriDesktop
                 File.Delete(file);
                 File.Delete(setup);
                 checks.Add("PASS a failed removal puts her uninstaller back under its own name, from its old file or the running setup, so her uninstall entry can run it again");
+                // Under the starter the uninstaller runs from her core, which Windows won't delete while it's mapped.
+                string library = Path.Combine(folder, CapriSetup.Program.CoreName), aside = null;
+                File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), library);
+                IntPtr mapped = SetupFiles.LoadLibraryEx(library, IntPtr.Zero, 0x20);
+                bool denied = false;
+                try
+                {
+                    try { if (mapped != IntPtr.Zero) File.Delete(library); }
+                    catch (UnauthorizedAccessException) { denied = true; }
+                    catch (IOException) { denied = true; }
+                    if (denied)
+                    {
+                        aside = SetupFiles.SetAside(library);
+                        if (File.Exists(library) || !File.Exists(aside)) throw new Exception("Her core in use wasn't moved aside for the uninstall.");
+                        SetupFiles.PutBack(aside, library);
+                        if (!File.Exists(library) || File.Exists(aside)) throw new Exception("A failed removal didn't put her core back.");
+                        aside = SetupFiles.SetAside(library);
+                    }
+                }
+                finally { if (mapped != IntPtr.Zero) SetupFiles.FreeLibrary(mapped); }
+                foreach (string left in new[] { library, aside, library + ".old" }) if (left != null && File.Exists(left)) File.Delete(left);
+                checks.Add(denied ? "PASS her core in use can't be deleted, so the uninstall moves it aside, and back when the removal fails" : "LIMIT a library in use couldn't be held here, so moving her core aside wasn't tried");
                 string app = Path.Combine(folder, "Capri.exe");
                 File.WriteAllText(app, "installed app");
                 if (!Startup.Set(app, true) || !Startup.On(app)) throw new Exception("The uninstall check could not make a test startup entry.");
@@ -31632,6 +31744,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = runWas;
                 Startup.ApprovedKey = approvedWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                 foreach (string each in Directory.GetFiles(folder)) File.Delete(each);
                 Directory.Delete(folder);
@@ -32056,6 +32169,7 @@ namespace CapriDesktop
 
                 Startup.RunKey = startupRoot + "\\Run";
                 Startup.ApprovedKey = startupRoot + "\\StartupApproved";
+                Startup.Aside(startupRoot);
                 bool taskOn = false;
                 string answer = null;
                 int sets = 0;
@@ -32097,6 +32211,7 @@ namespace CapriDesktop
                 cableSetupLine = cableLineWas;
                 Startup.RunKey = runKeyWas;
                 Startup.ApprovedKey = approvedKeyWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                 updater.Latest = latestWas;
                 updater.Signer = signerWas;
@@ -34499,9 +34614,10 @@ namespace CapriDesktop
                         Gather(hush);
                         lock (waking)
                         {
-                            if (onCall && reason == 2)
+                            if (onCall && (reason == 1 || reason == 2))
                             {
-                                if (earsShut || utterance == null || !carrying) throw new Exception("Thinking on a call discarded a carried line.");
+                                // A muted mic only takes your voice out of a call, so the call's line carries on.
+                                if (earsShut || utterance == null || !carrying) throw new Exception((reason == 1 ? "A muted mic" : "Thinking") + " on a call discarded a carried line.");
                             }
                             else if (utterance != null || carrying) throw new Exception("A carried line survived shut ears: " + reason + ".");
                         }
@@ -34612,17 +34728,16 @@ namespace CapriDesktop
                 int staleAsk = asking, staleNotice = earsNotice, staleMisses = hearingMisses;
                 HeardLocally(chatTicket, asking - 1, "", null, new CallTranscript());
                 HeardLocally(chatTicket, asking - 1, "", "A hearing problem.", new CallTranscript());
-                ears.Muted = true;
-                HeardLocally(chatTicket, asking, softSaid, null, new CallTranscript(softSaid, true));
-                ears.Muted = false;
-                if (asking != staleAsk || requests.Count != 0 || reply != null || earsNotice != staleNotice || hearingMisses != staleMisses || hearingResultProblem != null || callWaiting != null || callBacklog != null || Volatile.Read(ref earsStale) != 0 || Volatile.Read(ref earsQueued) != 0) throw new Exception("A stale wordless or failed call line, or muted words, did not end quietly.");
+                // A muted mic used to drop the call's words here too. On a call it only takes your voice out now (Lachy, 2 Dec),
+                // so the call's words while muted are heard like any other call line.
+                if (asking != staleAsk || requests.Count != 0 || reply != null || earsNotice != staleNotice || hearingMisses != staleMisses || hearingResultProblem != null || callWaiting != null || callBacklog != null || Volatile.Read(ref earsStale) != 0 || Volatile.Read(ref earsQueued) != 0) throw new Exception("A stale wordless or failed call line did not end quietly.");
                 talkState = TalkState.Thinking;
                 CallHeard(new CallTranscript(loudSaid, false));
                 talkState = TalkState.Off;
                 CallHeard(new CallTranscript(softSaid, true));
                 wait(delegate { return reply == answered; });
                 if (asking != staleAsk + 1 || requests.Count != 1 || callBacklog != null || !requests[0].Contains(loudSaid) || requests[0].IndexOf(loudSaid, StringComparison.Ordinal) >= requests[0].IndexOf(softSaid, StringComparison.Ordinal)) throw new Exception("An idle call line did not take the backlog in front of its own words.");
-                checks.Add("PASS stale call lines without words or with a hearing problem and muted words end quietly, while an idle call line takes queued words in front of its own");
+                checks.Add("PASS stale call lines without words or with a hearing problem end quietly, while an idle call line takes queued words in front of its own");
 
                 open(true, false);
                 StringBuilder olderWords = new StringBuilder();
@@ -35607,6 +35722,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = testKey + "\\Run";
                 Startup.ApprovedKey = testKey + "\\Approved";
+                Startup.Aside(testKey);
                 Sfx.TypeOut = null;
                 CableSetup.Start = delegate { setups++; return null; };
                 StandInDevices devices = new StandInDevices();
@@ -35817,6 +35933,7 @@ namespace CapriDesktop
                 mainframe.ShowSettings(pageWas);
                 Startup.RunKey = runWas;
                 Startup.ApprovedKey = approvedWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testKey, false);
                 preferences = preferencesWas;
                 Brain.Language = languageWas;
@@ -52825,7 +52942,7 @@ namespace CapriDesktop
                 CallView view = CallViewNow();
                 if (user != "Capri, stay here" || other != "join another call" || view.App.Caption != "ZOOM" || view.Who != "ZOOM" || view.Said != other) throw new Exception("Zoom's caption or separate mic words were lost.");
                 if (!callSession.Keep(callSession.Generation, line.Text, "Heard it.", 8) || !callSession.Context(callSession.Generation).Contains("ZOOM: \"join another call\"")
-                    || CallSession.Instruction != discordInstruction.Replace("Discord:", "ZOOM:") || !CallSession.Tools.Contains("hear Zoom")) throw new Exception("Zoom's call context changed the mic authority rules or lost its source.");
+                    || CallSession.Instruction != discordInstruction.Replace("Discord:", "ZOOM:") + CallSession.Who(CallApps.Current, CallApps.Window) || !CallSession.Tools.Contains("hear Zoom")) throw new Exception("Zoom's call context changed the mic authority rules or lost its source.");
                 CallApps.Choose("Microsoft Teams");
                 if (line.Text != "You: Capri, stay here\nZOOM: join another call" || !CallSession.Labels(line.Text).Contains("ZOOM: \"join another call\"")) throw new Exception("An app change renamed an older transcript.");
                 CallApps.Choose("Zoom");
@@ -52957,7 +53074,7 @@ namespace CapriDesktop
                 otherLine.Parts.Add(new CallPart { Words = "Capri, stay here" });
                 otherLine.Parts.Add(new CallPart { FromCall = true, Words = "hello" });
                 if (CallSession.Labels(otherLine.Text) != "You: \"Capri, stay here\"\nROBLOX: \"hello\"" || Mainframe.MixAppName("RobloxPlayerBeta") != "Roblox"
-                    || !CallSession.Tools.Contains("hear Roblox") || CallSession.Instruction != discordInstruction.Replace("Discord:", "ROBLOX:")) throw new Exception("Roblox lost its transcript label, mic name or call instructions.");
+                    || !CallSession.Tools.Contains("hear Roblox") || CallSession.Instruction != discordInstruction.Replace("Discord:", "ROBLOX:") + CallSession.Who(CallApps.Current, CallApps.Window)) throw new Exception("Roblox lost its transcript label, mic name or call instructions.");
                 CallApps.Choose("Microsoft Teams");
                 if (!CallSession.Labels(otherLine.Text).Contains("ROBLOX: \"hello\"")) throw new Exception("An app change renamed Roblox's earlier transcript.");
                 CallApps.Choose(saved.CallApp, saved.CallAppName);
@@ -53395,6 +53512,13 @@ namespace CapriDesktop
                     IntPtr owner = Native.GetWindow(window.Handle, 4);
                     if (acrylic && (owner == IntPtr.Zero || owner == previous || !Native.IsWindowVisible(owner)))
                         throw new Exception("The glass backdrop did not own the window.");
+                    GlassPath frostShape;
+                    Rectangle frost = window.BackdropArea(out frostShape), glassAt = window.Bounds;
+                    if (Math.Abs(frost.X - (glassAt.X + edge)) > 1 || Math.Abs(frost.Y - (glassAt.Y + edge)) > 1 || frost.Width > (int)Math.Ceiling(16 * scale) + 1
+                        || frost.Height > (int)Math.Ceiling(16 * scale) + 1 || Math.Abs(frostShape.Bounds().X) > 1 || Math.Abs(frostShape.Bounds().Y) > 1)
+                        throw new Exception("The glass backdrop covered " + frost + " instead of only its shape's box in " + glassAt + ".");
+                    if (acrylic && !Native.WindowBounds(owner).Equals(frost))
+                        throw new Exception("The glass backdrop window sits at " + Native.WindowBounds(owner) + " instead of " + frost + ".");
                     window.Hide();
                     if (acrylic && Native.IsWindowVisible(owner)) throw new Exception("The glass backdrop stayed up after hiding.");
                     window.Show();
@@ -53404,7 +53528,7 @@ namespace CapriDesktop
                     GlassGpu.Rebuild();
                     if (!GlassPump(3000, delegate { return window.Clock.Frames > frames; }))
                         throw new Exception("A live glass window did not present after a rebuild.");
-                    checks.Add("PASS glass scene resizing, hit tests, region outsets and live device recovery. Acrylic " + (acrylic ? "followed the window." : "was unavailable."));
+                    checks.Add("PASS glass scene resizing, hit tests, region outsets and live device recovery. Acrylic " + (acrylic ? "followed the window and covered only its shape's box." : "was unavailable."));
 
                     Screen current = Screen.FromHandle(window.Handle), other = null;
                     int hz = int.MaxValue;
@@ -55704,6 +55828,11 @@ namespace CapriDesktop
                             ReleaseAsset installer = Updater.Installer(release);
                             ReleaseAsset sums = release.Assets[3];
                             if (installer != release.Assets[2] || installer.Size != 10 || installer.Url == null || Updater.Installer(new Release { Assets = new[] { release.Assets[0], release.Assets[1] } }) != release.Assets[1] || Updater.Installer(new Release { Assets = new[] { new ReleaseAsset { Name = "Capri-Setup-other.exe" } } }) == null || Updater.Installer(new Release { Assets = new[] { release.Assets[0], new ReleaseAsset { Name = "Capri-Setup.exe.zip" }, new ReleaseAsset { Name = "Capri-Setup/evil.exe" } } }) != null) throw new Exception("Installer asset picking failed.");
+                            // A split build takes the release's CapriCore.dll and nothing else; an unsplit one still takes the installer.
+                            Release splitRelease = new Release { Tag = "v9.0.0", Assets = new[] { new ReleaseAsset { Name = "Capri-Setup-9.0.0.exe" }, new ReleaseAsset { Name = Updater.Core } } };
+                            if (Updater.Installer(splitRelease, true) != splitRelease.Assets[1] || Updater.Installer(splitRelease, false) != splitRelease.Assets[0]
+                                || Updater.Installer(new Release { Tag = "v9.0.0", Assets = new[] { splitRelease.Assets[0] } }, true) != null)
+                                throw new Exception("A split build's update didn't take CapriCore.dll alone, or an unsplit one stopped taking the installer.");
                             release.Prerelease = true;
                             if (UsableRelease(release)) throw new Exception("A prerelease was accepted.");
                             release.Prerelease = false;
@@ -56248,9 +56377,10 @@ namespace CapriDesktop
                             // new, fresh after a crash or from before 0.8.7, says it's been set, so an older copy never turns it on.
                             string runKeyWas = Startup.RunKey, approvedKeyWas = Startup.ApprovedKey, startupRoot = "Software\\Capri smoke " + Guid.NewGuid().ToString("N");
                             string startupExe = Path.GetFullPath(Application.ExecutablePath), elsewhere = Path.Combine(Path.GetTempPath(), "Capri elsewhere", "Capri.exe"), startupShown, startupOld = "\"" + startupExe + "\"";
-                            bool newOff, settingsSet, oldKept, turnedOff, turnedOn, taskManagerOff, backOn, otherCopy, keptOther, cleared, startupParsed;
+                            bool newOff, settingsSet, oldKept, turnedOff, turnedOn, taskManagerOff, backOn, otherCopy, keptOther, cleared, startupParsed, runMoved;
                             Startup.RunKey = startupRoot + "\\Run";
                             Startup.ApprovedKey = startupRoot + "\\StartupApproved";
+                            Startup.Aside(startupRoot);
                             try
                             {
                                 Func<string> startupEntry = delegate
@@ -56271,8 +56401,9 @@ namespace CapriDesktop
                                 ToggleStartup();
                                 turnedOff = !StartsWithWindows && startupEntry() == null && mainframe.HabitsStatus == "-";
                                 ToggleStartup();
-                                turnedOn = StartsWithWindows && startupEntry() == startupOld && mainframe.HabitsStatus == "startup";
-                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.ApprovedKey)) startupApproved.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                                string startupLink = Path.Combine(Startup.Folder(), Startup.LinkName);
+                                turnedOn = StartsWithWindows && startupEntry() == null && File.Exists(startupLink) && mainframe.HabitsStatus == "startup";
+                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.FolderApprovedKey)) startupApproved.SetValue(Startup.LinkName, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
                                 taskManagerOff = !StartsWithWindows;
                                 ToggleStartup();
                                 backOn = StartsWithWindows;
@@ -56282,6 +56413,16 @@ namespace CapriDesktop
                                 keptOther = Startup.On(elsewhere);
                                 Startup.Clear(elsewhere);
                                 cleared = !Startup.On(elsewhere);
+                                // A Run entry from before becomes the shortcut once, off if Task Manager had it off.
+                                using (Microsoft.Win32.RegistryKey startupRun = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.RunKey)) startupRun.SetValue(Startup.Name, startupOld);
+                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.ApprovedKey)) startupApproved.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                                Startup.Moved(startupExe);
+                                bool movedOff = startupEntry() == null && File.Exists(startupLink) && !StartsWithWindows;
+                                Startup.Set(startupExe, false);
+                                using (Microsoft.Win32.RegistryKey startupRun = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.RunKey)) startupRun.SetValue(Startup.Name, startupOld);
+                                Startup.Moved(startupExe);
+                                runMoved = movedOff && startupEntry() == null && File.Exists(startupLink) && StartsWithWindows;
+                                Startup.Set(startupExe, false);
                                 startupParsed = Startup.Starts("\"C:\\Apps\\Capri.exe\" --quiet", "C:\\Apps\\Capri.exe") && !Startup.Starts("C:\\Apps\\Capri2.exe", "C:\\Apps\\Capri.exe") && !Startup.Starts("", "C:\\Apps\\Capri.exe");
                             }
                             finally
@@ -56289,10 +56430,11 @@ namespace CapriDesktop
                                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                                 Startup.RunKey = runKeyWas;
                                 Startup.ApprovedKey = approvedKeyWas;
+                                Startup.Back();
                                 mainframe.Sync();
                             }
-                            if (!newOff || !settingsSet || !oldKept || startupShown != "startup" || !turnedOff || !turnedOn || !taskManagerOff || !backOn || !otherCopy || !keptOther || !cleared || !startupParsed) throw new Exception("Start with Windows went wrong: new install off " + newOff + ", settings say set " + settingsSet + ", older entry kept " + oldKept + ", shown " + startupShown + ", off " + turnedOff + ", on " + turnedOn + ", Task Manager off " + taskManagerOff + ", back on " + backOn + ", other copy " + otherCopy + ", kept other " + keptOther + ", cleared " + cleared + ", startupParsed " + startupParsed);
-                            checks.Add("PASS start with Windows: off until it's turned on, with nothing in the Run key on a new install and every settings file marked so an older copy leaves it alone; an entry from before 0.8.7 keeps her starting with Windows, the switch turns it off and on, Task Manager's off shows as off and turning it on again clears that, and uninstalling only removes the entry that starts that copy");
+                            if (!newOff || !settingsSet || !oldKept || startupShown != "startup" || !turnedOff || !turnedOn || !taskManagerOff || !backOn || !otherCopy || !keptOther || !cleared || !startupParsed || !runMoved) throw new Exception("Start with Windows went wrong: new install off " + newOff + ", settings say set " + settingsSet + ", older entry kept " + oldKept + ", shown " + startupShown + ", off " + turnedOff + ", on " + turnedOn + ", Task Manager off " + taskManagerOff + ", back on " + backOn + ", other copy " + otherCopy + ", kept other " + keptOther + ", cleared " + cleared + ", startupParsed " + startupParsed + ", Run entry moved to the shortcut " + runMoved);
+                            checks.Add("PASS start with Windows: off until it's turned on, with nothing in the Run key on a new install and every settings file marked so an older copy leaves it alone; an entry from before 0.8.7 keeps her starting with Windows, the switch turns it off and on by her Startup-folder shortcut (never the Run key), a Run entry from before is moved to the shortcut once and stays off if Task Manager had it off, Task Manager's off shows as off and turning it on again clears that, and uninstalling only removes the entry that starts that copy");
                             SavePreferences();
                             if (LoadPreferences().Size != 240) throw new Exception("Settings did not round-trip.");
                             checks.Add("PASS settings round-trip in isolated test directory");
@@ -68266,6 +68408,11 @@ namespace CapriDesktop
         [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc, ref Dib info, int usage, out IntPtr bits, IntPtr section, int offset);
         [StructLayout(LayoutKind.Sequential)] private struct WindowBox { internal int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out WindowBox bounds);
+        internal static Rectangle WindowBounds(IntPtr window)
+        {
+            WindowBox box;
+            return GetWindowRect(window, out box) ? Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom) : Rectangle.Empty;
+        }
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
         [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
         [DllImport("user32.dll")] private static extern IntPtr RegisterPowerSettingNotification(IntPtr window, ref Guid setting, int flags);

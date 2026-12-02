@@ -77,6 +77,13 @@ namespace CapriDesktop
         {
             Startup.Clear(file);
             Patiently(delegate { File.Delete(file); });
+            // Her core beside the starter goes with it, and an update's staged or set-aside copy.
+            if (!string.Equals(Path.GetFileName(file), "Capri.exe", StringComparison.OrdinalIgnoreCase)) return;
+            foreach (string name in new[] { CapriSetup.Program.CoreName, CapriDesktop.Updater.NextCore, "CapriCore.old.dll" })
+            {
+                string core = Path.Combine(Path.GetDirectoryName(file), name);
+                if (File.Exists(core)) Patiently(delegate { File.Delete(core); });
+            }
         }
 
         internal static void Retire(string file, bool running)
@@ -88,6 +95,39 @@ namespace CapriDesktop
             }
             else Patiently(delegate { File.Delete(file); });
             Gone(file);
+        }
+
+        // Windows moves a library in use but won't delete it: to the temp folder when it's on the same drive, else beside itself.
+        // Across drives Windows copies instead of moving, and a library in use stays where it was with only a copy in temp,
+        // so temp is only tried on the same drive and the move counts only when the file has really gone.
+        internal static string SetAside(string file)
+        {
+            string full = Path.GetFullPath(file), temp = Path.GetTempPath();
+            if (string.Equals(Path.GetPathRoot(full), Path.GetPathRoot(Path.GetFullPath(temp)), StringComparison.OrdinalIgnoreCase))
+            {
+                string aside = Path.Combine(temp, "Capri-Uninstall-" + Guid.NewGuid().ToString("N") + ".dll");
+                try
+                {
+                    File.Move(file, aside);
+                    if (!File.Exists(file)) return aside;
+                    File.Delete(aside);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            ClearOld(file);
+            File.Move(file, file + ".old");
+            return file + ".old";
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)] internal static extern IntPtr LoadLibraryEx(string file, IntPtr reserved, int flags);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] internal static extern bool FreeLibrary(IntPtr library);
+
+        internal static void PutBack(string aside, string file)
+        {
+            try { if (!File.Exists(file) && File.Exists(aside)) File.Move(aside, file); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         // A removal that fails after the uninstaller retired itself puts it back under its own name, so her uninstall entry
@@ -315,41 +355,63 @@ namespace CapriDesktop
         }
     }
 
-    // Starting with Windows is her value in the user's Run key, the same entry Task Manager's Startup apps turns on and off.
+    // Starting with Windows is her shortcut in the user's Startup folder, which Task Manager's Startup apps turns on and
+    // off. A Run key entry from before is still read, and moved to the shortcut once.
     internal static class Startup
     {
         internal static string RunKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
         internal static string ApprovedKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
-        internal const string Name = "Capri";
+        internal static string FolderApprovedKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder";
+        internal static Func<string> Folder = RealFolder;
+        internal const string Name = "Capri", LinkName = "Capri.lnk";
+
+        private static string RealFolder() { return Environment.GetFolderPath(Environment.SpecialFolder.Startup, Environment.SpecialFolderOption.Create); }
+
+        private static string Link { get { return Path.Combine(Folder(), LinkName); } }
 
         internal static bool On(string exe)
         {
             try
             {
+                if (LinkStarts(exe)) return Approved(FolderApprovedKey, LinkName);
                 using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey))
                     if (run == null || !Starts(run.GetValue(Name) as string, exe)) return false;
-                using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(ApprovedKey))
-                {
-                    byte[] state = approved == null ? null : approved.GetValue(Name) as byte[];
-                    return state == null || state.Length == 0 || (state[0] & 1) == 0;
-                }
+                return Approved(ApprovedKey, Name);
             }
             catch (UnauthorizedAccessException) { return false; }
             catch (System.Security.SecurityException) { return false; }
             catch (IOException) { return false; }
         }
 
+        // Task Manager's off is a first byte with its lowest bit set; nothing there is on.
+        private static bool Approved(string key, string name)
+        {
+            using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(key))
+            {
+                byte[] state = approved == null ? null : approved.GetValue(name) as byte[];
+                return state == null || state.Length == 0 || (state[0] & 1) == 0;
+            }
+        }
+
+        private static bool LinkStarts(string exe)
+        {
+            string link = Link;
+            if (!File.Exists(link)) return false;
+            try { return Starts(CapriSetup.Program.LinkTarget(link), exe); }
+            catch (Exception) { return false; }
+        }
+
         internal static bool Set(string exe, bool on)
         {
             try
             {
-                using (RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKey))
-                {
-                    if (on) run.SetValue(Name, "\"" + Path.GetFullPath(exe) + "\"");
-                    else run.DeleteValue(Name, false);
-                }
-                using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(ApprovedKey, true))
-                    if (approved != null) approved.DeleteValue(Name, false);
+                // Only ever one way in: a Run entry goes whichever way the switch turns.
+                DropRun();
+                using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(FolderApprovedKey, true))
+                    if (approved != null) approved.DeleteValue(LinkName, false);
+                string link = Link;
+                if (on) return CapriSetup.Program.Shortcut(link, Path.GetFullPath(exe)) == null;
+                if (File.Exists(link)) File.Delete(link);
                 return true;
             }
             catch (UnauthorizedAccessException) { return false; }
@@ -357,19 +419,72 @@ namespace CapriDesktop
             catch (IOException) { return false; }
         }
 
-        // Removing a Capri only takes the entry away when it starts that Capri, not another copy.
-        internal static void Clear(string exe)
+        private static void DropRun()
         {
-            string command = null;
+            using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                if (run != null) run.DeleteValue(Name, false);
+            using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(ApprovedKey, true))
+                if (approved != null) approved.DeleteValue(Name, false);
+        }
+
+        // A Run entry of this copy's becomes the shortcut, kept off if Task Manager had it off. Once, at her start.
+        internal static void Moved(string exe)
+        {
             try
             {
+                string command;
                 using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey))
-                    if (run != null) command = run.GetValue(Name) as string;
+                    command = run == null ? null : run.GetValue(Name) as string;
+                if (!Starts(command, exe)) return;
+                bool wasOn = Approved(ApprovedKey, Name);
+                if (CapriSetup.Program.Shortcut(Link, Path.GetFullPath(exe)) != null) return;
+                DropRun();
+                if (!wasOn)
+                    using (RegistryKey approved = Registry.CurrentUser.CreateSubKey(FolderApprovedKey))
+                        approved.SetValue(LinkName, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, RegistryValueKind.Binary);
             }
-            catch (UnauthorizedAccessException) { return; }
-            catch (System.Security.SecurityException) { return; }
-            catch (IOException) { return; }
-            if (Starts(command, exe)) Set(exe, false);
+            catch (UnauthorizedAccessException) { }
+            catch (System.Security.SecurityException) { }
+            catch (IOException) { }
+        }
+
+        // Removing a Capri only takes away what starts that Capri, not another copy.
+        internal static void Clear(string exe)
+        {
+            try
+            {
+                if (LinkStarts(exe))
+                {
+                    File.Delete(Link);
+                    using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(FolderApprovedKey, true))
+                        if (approved != null) approved.DeleteValue(LinkName, false);
+                }
+                string command;
+                using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey))
+                    command = run == null ? null : run.GetValue(Name) as string;
+                if (Starts(command, exe)) DropRun();
+            }
+            catch (UnauthorizedAccessException) { }
+            catch (System.Security.SecurityException) { }
+            catch (IOException) { }
+        }
+
+        // For the checks: her keys under a stand-in root and her Startup folder a stand-in one, so no check touches the
+        // PC's own; and back.
+        internal static void Aside(string root)
+        {
+            FolderApprovedKey = root + "\\StartupFolder";
+            string folder = Path.Combine(Path.GetTempPath(), "Capri startup " + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            Folder = delegate { return folder; };
+        }
+
+        internal static void Back()
+        {
+            string folder = Folder();
+            FolderApprovedKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder";
+            Folder = RealFolder;
+            try { if (folder != RealFolder()) Directory.Delete(folder, true); } catch (IOException) { }
         }
 
         internal static bool Starts(string command, string exe)
