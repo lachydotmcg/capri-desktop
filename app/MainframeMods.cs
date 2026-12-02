@@ -418,6 +418,7 @@ namespace CapriDesktop
         // a stopped mod's options close and a plug-in's window catches up.
         internal void ModsChanged()
         {
+            GlassPoke();
             if (optionsSheet != null && !optionsSheet.IsDisposed && !capri.HasModOptions(optionsSheet.ModId)) optionsSheet.Close();
             if (pageSheet != null && !pageSheet.IsDisposed && !capri.ModRunningNow(pageSheet.ModId)) pageSheet.Close();
             if (modded) FillMods();

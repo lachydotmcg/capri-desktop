@@ -1777,6 +1777,7 @@ namespace CapriDesktop
 
         internal void ShowCallApp()
         {
+            GlassPoke();
             bool was = syncing;
             syncing = true;
             callMode.Checked = capri.CallModeOn;
@@ -3340,6 +3341,7 @@ namespace CapriDesktop
 
         internal void Sync()
         {
+            GlassPoke();
             syncing = true;
             huskMode.Text = HuskWatch.Names[HuskWatch.Choice(capri.HuskMode)];
             huskMode.Enabled = !capri.HuskChanging;
