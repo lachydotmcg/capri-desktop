@@ -4001,16 +4001,17 @@ namespace CapriDesktop
             // Lying, she keeps the way she lay down, which had the room.
             if (lying) return;
             Point hip = Hip();
-            Rectangle area = Screen.FromPoint(new Point(hip.X, hip.Y - 1)).WorkingArea;
             bool sitting = seat != null || onPanel;
-            bool left = sitting ? SitsLeft(hip.X, area, preferences.Size, facingLeft) : area.Right - hip.X < preferences.Size * (facingLeft ? 0.9f : 0.6f);
-            if (!sitting && ink.Moving && Math.Abs(ink.Tip.X - hip.X) < preferences.Size * 4 && Math.Abs(ink.Tip.Y - hip.Y) < preferences.Size * 4) left = ink.Tip.X < hip.X;
-            if (!sitting && Sulking && !doomSulk) left = Sulks.Away(hip.X, MouseAt().X, preferences.Size / 2, facingLeft);
+            int across = sitting ? hip.X : anchor.X + Width / 2;
+            Rectangle area = Screen.FromPoint(new Point(across, hip.Y - 1)).WorkingArea;
+            bool left = SitsLeft(across, area, preferences.Size, facingLeft);
+            if (!sitting && ink.Moving && Math.Abs(ink.Tip.X - across) < preferences.Size * 4 && Math.Abs(ink.Tip.Y - hip.Y) < preferences.Size * 4) left = ink.Tip.X < across;
+            if (!sitting && Sulking && !doomSulk) left = Sulks.Away(across, MouseAt().X, preferences.Size / 2, facingLeft);
             if (left == facingLeft) return;
             bool aside = asideAt == anchor;
             int? stood = stoodOn;
             facingLeft = left;
-            anchor = new Point(anchor.X + hip.X - Hip().X, anchor.Y);
+            if (sitting) anchor = new Point(anchor.X + hip.X - Hip().X, anchor.Y);
             stoodOn = stood;
             if (aside) asideAt = anchor;
             Location = anchor;
@@ -10092,6 +10093,7 @@ namespace CapriDesktop
             hanging = false;
             walking = false;
             seat = null;
+            facingLeft = SitsLeft(x, Screen.FromPoint(new Point(x, spot.Y - 1)).WorkingArea, preferences.Size, facingLeft);
             anchor = Seated(x, spot.Y);
             Land(spot, true);
             if (seat != spot) { anchor = KeepOnScreen(anchor); Play(arrive); dropAfter = true; }
@@ -10663,7 +10665,8 @@ namespace CapriDesktop
             Point hip = Hip();
             Rectangle area = Screen.FromPoint(hip).WorkingArea;
             int size = preferences.Size, hop = (int)(size * (0.85 + random.NextDouble() * 0.4));
-            int away = cursor.X > hip.X ? -1 : 1;
+            int from = seat != null || onPanel ? hip.X : anchor.X + Width / 2;
+            int away = cursor.X > from ? -1 : 1;
             if (seat != null && !seat.Free && seat.Icon.IsEmpty)
             {
                 int low = Math.Max(seat.Left, area.Left) + size / 3, high = Math.Min(seat.Right, area.Right) - size / 3;
@@ -18335,6 +18338,7 @@ namespace CapriDesktop
         {
             Point spot = onPanel ? panelHome : anchor;
             float across = onPanel ? (panelLeft ? 1 - SitRight : SitRight) : SitX;
+            if (onPanel ? panelSeat == null : seat == null) across = SitRight;
             spot.X += (int)(preferences.Size * across) - (int)(preferences.Size * SitRight);
             if (!onPanel && lying && seat != null && seat.Floor) spot.Y = seat.Y - PaddingSize - (int)(preferences.Size * SitY);
             return spot;
@@ -21003,10 +21007,110 @@ namespace CapriDesktop
             checks.Add("PASS sulking, she turns down a head pat in her first " + Sulks.PatsAfter + " s with a line of her own, and a pat after that ends her sulk with a pat line that says so");
         }
 
+        private void SmokeFacing(System.Collections.Generic.List<string> checks)
+        {
+            Point anchorWas = anchor;
+            Point? asideWas = asideAt;
+            Ledge seatWas = seat;
+            Clip clipWas = clip;
+            Action outroWas = outro;
+            double sulkWas = sulkSince, clipStartWas = clipStart;
+            int? stoodWas = stoodOn;
+            bool doomWas = doomSulk;
+            bool leftWas = facingLeft, fallingWas = falling, walkingWas = walking, lyingWas = lying, hangingWas = hanging, ridingWas = riding, draggingWas = dragging, panelWas = onPanel;
+            try
+            {
+                seat = null;
+                falling = walking = lying = riding = dragging = onPanel = doomSulk = false;
+                sulkSince = -1;
+                outro = null;
+                if (ink.Moving) ink.Clear();
+                Func<Rectangle, int, bool, Clip, bool> standsLeftAt = delegate(Rectangle area, int eighths, bool left, Clip pose)
+                {
+                    hanging = pose == dangle;
+                    Play(pose);
+                    facingLeft = left;
+                    anchor = new Point(area.Left + area.Width * eighths / 8 - Width / 2, area.Top + area.Height / 2 - Height / 2);
+                    Location = anchor;
+                    Point stoodAt = anchor;
+                    Face();
+                    if (anchor != stoodAt) throw new Exception("Turning to face the middle moved her off her spot: " + stoodAt + " to " + anchor);
+                    return facingLeft;
+                };
+                Rectangle primaryArea = Screen.PrimaryScreen.WorkingArea;
+                Clip[] poses = { idle, dance, sleep, dangle };
+                string[] poseNames = { "standing", "dancing", "asleep standing", "hanging" };
+                string wrong = "";
+                for (int k = 0; k < poses.Length; k++)
+                    if (standsLeftAt(primaryArea, 2, true, poses[k]) || standsLeftAt(primaryArea, 2, false, poses[k]) || !standsLeftAt(primaryArea, 6, false, poses[k]) || !standsLeftAt(primaryArea, 6, true, poses[k])) wrong += (wrong.Length == 0 ? "" : ", ") + poseNames[k];
+                hanging = false;
+                Play(idle);
+                int middle = primaryArea.Left + primaryArea.Width / 2, keep = preferences.Size / 8, floatY = primaryArea.Top + primaryArea.Height / 2 - Height / 2;
+                facingLeft = false;
+                anchor = new Point(middle + keep + 1 - Width / 2, floatY);
+                Point pastMiddle = anchor;
+                Face();
+                bool turned = facingLeft;
+                Face();
+                Face();
+                bool steady = turned && facingLeft && anchor == pastMiddle;
+                anchor = new Point(middle + keep - Width / 2, floatY);
+                facingLeft = false;
+                Face();
+                bool keptRight = !facingLeft;
+                anchor = new Point(middle - keep + 1 - Width / 2, floatY);
+                facingLeft = true;
+                Face();
+                steady = steady && keptRight && facingLeft;
+                standsLeftAt(primaryArea, 6, false, idle);
+                Point floatedAt = anchor;
+                bool saved = false;
+                for (int attempt = 0; attempt < 3 && !saved; attempt++) saved = SavePreferences();
+                Preferences reloaded = LoadPreferences();
+                facingLeft = false;
+                anchor = new Point(reloaded.X, reloaded.Y);
+                Face();
+                bool comesBack = saved && reloaded.HasPosition && anchor == floatedAt && facingLeft;
+                int otherScreens = 0;
+                bool otherMiddle = true;
+                foreach (Screen other in Screen.AllScreens)
+                {
+                    if (other.Primary) continue;
+                    otherScreens++;
+                    if (standsLeftAt(other.WorkingArea, 2, true, idle) || !standsLeftAt(other.WorkingArea, 6, false, idle)) otherMiddle = false;
+                }
+                if (wrong.Length != 0 || !steady || !comesBack || !otherMiddle) throw new Exception("Floating, she didn't face the middle of her screen: wrong for " + (wrong.Length == 0 ? "none" : wrong) + ", steady near the middle " + steady + ", comes back where she floated " + comesBack + ", other screens " + otherMiddle + " of " + otherScreens);
+                checks.Add("PASS floating, she faces the middle of her screen like when she sits: standing, dancing, asleep standing and hanging face right on its left half and left on its right half, turn without moving, don't flip back and forth near the middle, do the same on a second monitor, and come back where she floated after a restart");
+                if (otherScreens == 0) checks.Add("LIMIT floating facing the middle on a real second monitor: only one monitor is available");
+            }
+            finally
+            {
+                anchor = anchorWas;
+                asideAt = asideWas;
+                seat = seatWas;
+                clip = clipWas;
+                clipStart = clipStartWas;
+                outro = outroWas;
+                sulkSince = sulkWas;
+                doomSulk = doomWas;
+                facingLeft = leftWas;
+                falling = fallingWas;
+                walking = walkingWas;
+                lying = lyingWas;
+                hanging = hangingWas;
+                riding = ridingWas;
+                dragging = draggingWas;
+                onPanel = panelWas;
+                Location = anchor;
+                stoodOn = stoodWas;
+                SavePreferences();
+            }
+        }
+
         private void SmokeThrowPose(System.Collections.Generic.List<string> checks, System.Collections.Generic.List<short[]> sounds)
         {
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
-            StandForThrow(new Point(work.Left + work.Width / 2, work.Top + work.Height / 2));
+            StandForThrow(new Point(work.Left + work.Width / 4, work.Top + work.Height / 2));
             int size = preferences.Size;
             Point cursorAt = Hip();
             MouseAt = delegate { return cursorAt; };
@@ -48595,6 +48699,7 @@ namespace CapriDesktop
             Section(checks, "SmokeStartFailure", delegate { SmokeStartFailure(checks, output); });
             Section(checks, "SmokeInstallerErrors", delegate { SmokeInstallerErrors(checks, output); });
             Section(checks, "SmokeMoves", delegate { string movesOut = Path.Combine(output, "moves"); Directory.CreateDirectory(movesOut); SmokeMoves(checks, movesOut); });
+            Section(checks, "SmokeFacing", delegate { SmokeFacing(checks); });
             Section(checks, "SmokeStanding", delegate { string standOut = Path.Combine(output, "standing"); Directory.CreateDirectory(standOut); CheckStanding(checks, standOut); });
             Section(checks, "SmokeLegacyStand", delegate { string legacyOut = Path.Combine(output, "legacy-stand"); Directory.CreateDirectory(legacyOut); CheckLegacyStand(checks, legacyOut); });
             Section(checks, "SmokeGlitchUnder", delegate { SmokeGlitchUnder(checks, Path.Combine(output, "glitch-under")); });
@@ -55306,7 +55411,10 @@ namespace CapriDesktop
                                     Pixels(perch.Strip, new Rectangle(27 * cellWide, 0, cellWide, cellHigh), loopPixels, false);
                                     Pixels(perchBlink.Strip, new Rectangle(0, 0, cellWide, cellHigh), blinkPixels, false);
                                     perchMix = 128;
+                                    bool tweenLeft = facingLeft;
+                                    facingLeft = false;
                                     Pixels(Tween(perch, 27, 28), new Rectangle(0, 0, cellWide, cellHigh), mixPixels, false);
+                                    facingLeft = tweenLeft;
                                     int mixMisses = 0, blinkChanged = 0;
                                     for (int i = 0; i < mixPixels.Length; i++)
                                     {
@@ -55527,9 +55635,9 @@ namespace CapriDesktop
                                 Rectangle faceArea = Screen.PrimaryScreen.WorkingArea;
                                 anchor = Seated(faceArea.Right - preferences.Size / 3, faceArea.Bottom);
                                 Location = anchor;
-                                int faceHip = Hip().X;
+                                Point cornerAt = anchor;
                                 Face();
-                                bool turned = facingLeft && Hip().X == faceHip && Head().X < Hip().X;
+                                bool turned = facingLeft && anchor == cornerAt && Head().X < Hip().X;
                                 int[] faceMass = new int[2];
                                 float[] faceMiddle = new float[2];
                                 for (int pass = 0; pass < 2; pass++)
@@ -55545,7 +55653,7 @@ namespace CapriDesktop
                                 }
                                 facingLeft = true;
                                 bool mirrored = faceMass[0] > 0 && Math.Abs(faceMass[0] - faceMass[1]) < faceMass[0] / 10 && Math.Abs(faceMiddle[0] + faceMiddle[1] - Width) < 8 && Math.Abs(faceMiddle[0] - Width / 2f) > 4;
-                                anchor = Seated(faceArea.Left + faceArea.Width / 2, faceArea.Bottom);
+                                anchor = Seated(faceArea.Left + faceArea.Width / 4, faceArea.Bottom);
                                 Location = anchor;
                                 Face();
                                 bool turnedBack = !facingLeft;
@@ -55555,7 +55663,7 @@ namespace CapriDesktop
                                 walking = faceWalking;
                                 Location = anchor;
                                 if (!turned || !mirrored || !turnedBack) throw new Exception("Facing the corner went wrong: turned " + turned + ", mirrored " + mirrored + " (" + faceMiddle[0] + " / " + faceMiddle[1] + ", width " + Width + "), back " + turnedBack);
-                                checks.Add("PASS corner: near the right edge of the screen she turns to face left without leaving her spot, and turns back when she's away from it");
+                                checks.Add("PASS corner: standing near the right edge of the screen she turns to face left where she stands, in her mirrored art, and turns back on the left half");
                             }
                             {
                                 Point middleAnchor = anchor;
@@ -55661,10 +55769,6 @@ namespace CapriDesktop
                                     Rectangle fromBody = BodyOnScreen(Standing(StrollFrom(walkLedgeLeft), walkLedgeY), Body), toBody = BodyOnScreen(Standing(StrollTo(walkLedgeRight), walkLedgeY), Body);
                                     if (fromBody.Left < walkLedgeLeft || toBody.Right > walkLedgeRight) walkFits = false;
                                 }
-                                bool standsRight = sitsLeftAt(primaryArea, 5, false);
-                                seat = null;
-                                Face();
-                                standsRight = (standsRight && !facingLeft) || primaryArea.Width * 3 / 8 < preferences.Size;
                                 int otherScreens = 0;
                                 bool otherMiddle = true;
                                 foreach (Screen other in Screen.AllScreens)
@@ -55692,8 +55796,9 @@ namespace CapriDesktop
                                         Face();
                                         inkKept = !facingLeft && Hip() == inkHip;
                                         seat = null;
+                                        Point inkStood = anchor;
                                         Face();
-                                        inkWatched = facingLeft && Hip() == inkHip;
+                                        inkWatched = facingLeft && anchor == inkStood;
                                         if (!ink.Moving) { inkSkipped = "her drawing finished before she was checked"; inkKept = inkWatched = true; }
                                     }
                                 }
@@ -55716,8 +55821,8 @@ namespace CapriDesktop
                                 leanAngle = middleLean;
                                 Location = anchor;
                                 SavePreferences();
-                                if (!primaryMiddle || !savedHip || !standsRight || !walkKept || !walkFits || !otherMiddle || !helperMiddle || !inkKept || !inkWatched) throw new Exception("Facing the middle went wrong: primary " + primaryMiddle + ", saved hip " + savedHip + ", standing " + standsRight + ", walk kept her hip " + walkKept + ", walk fits the ledge " + walkFits + ", other screens " + otherMiddle + " of " + otherScreens + ", monitor math " + helperMiddle + ", ink kept her way sitting " + inkKept + ", ink turned her standing " + inkWatched);
-                                checks.Add("PASS sitting she faces the middle of her screen: right on its left half and left on its right half, without leaving her spot, keeping her way near the middle, on a second monitor left or right of the main one, and saving her spot sitting, lying or on the task panel so she comes back with her hip where it was; starting and ending a walk facing either way keeps her hip in place, and her walk stays on the window facing either way; standing she still only turns at the right edge");
+                                if (!primaryMiddle || !savedHip || !walkKept || !walkFits || !otherMiddle || !helperMiddle || !inkKept || !inkWatched) throw new Exception("Facing the middle went wrong: primary " + primaryMiddle + ", saved hip " + savedHip + ", walk kept her hip " + walkKept + ", walk fits the ledge " + walkFits + ", other screens " + otherMiddle + " of " + otherScreens + ", monitor math " + helperMiddle + ", ink kept her way sitting " + inkKept + ", ink turned her standing " + inkWatched);
+                                checks.Add("PASS sitting she faces the middle of her screen: right on its left half and left on its right half, without leaving her spot, keeping her way near the middle, on a second monitor left or right of the main one, and saving her spot sitting, lying or on the task panel so she comes back with her hip where it was; starting and ending a walk facing either way keeps her hip in place, and her walk stays on the window facing either way");
                                 if (otherScreens == 0) checks.Add("LIMIT facing the middle on a real second monitor: only one monitor is available, so it was checked with made-up monitors");
                                 checks.Add(inkSkipped == null ? "PASS her ink doesn't turn her while she sits: drawing beside her keeps her facing the middle of her screen with her hip in place, and standing she still turns to watch it" : "LIMIT her ink while she sits: " + inkSkipped);
                             }
