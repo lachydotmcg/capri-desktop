@@ -48424,6 +48424,7 @@ namespace CapriDesktop
             Section(checks, "SmokeRemote", delegate { SmokeRemote(checks, output); });
             Section(checks, "SmokeResources", delegate { SmokeResources(checks, Path.Combine(output, "resources")); });
             Section(checks, "SmokeSpend", delegate { SmokeSpend(checks, Path.Combine(output, "spend")); });
+            Section(checks, "SmokeCacheUsage", delegate { SmokeCacheUsage(checks, Path.Combine(output, "cache-usage")); });
             Section(checks, "SmokeRemotePictures", delegate { SmokeRemotePictures(checks); });
             Section(checks, "SmokeRemoteJobs", delegate { SmokeRemoteJobs(checks); });
             Section(checks, "SmokeRemoteCall", delegate { SmokeRemoteCall(checks); });
