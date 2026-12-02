@@ -10,7 +10,7 @@ namespace CapriDesktop
         internal const int Count = 5;
         internal const float Top = 158;
         private const float Middle = 79, Radius = 88, Step = 19.5f, PlateHigh = 23, PlateWide = 178, Tip = 10, Lean = 5;
-        private const float Left = -14, Lens = 430, Yaw = 17, Pop = 26, Thorns = 1;
+        private const float Left = -14, Lens = 430, Yaw = 17, Pop = 26, Inset = 24, Portal = Left - 8;
         internal static readonly Color Wine = Color.FromArgb(34, 14, 20), Rose = Color.FromArgb(240, 96, 90), Ink = Color.FromArgb(245, 128, 120);
         internal static readonly Color Bright = Color.FromArgb(255, 236, 232), Cyan = Color.FromArgb(68, 225, 240);
 
@@ -32,14 +32,14 @@ namespace CapriDesktop
         {
             float angle = (index - (Count - 1) / 2f) * Step;
             float half = (float)(PlateHigh / 2 / Radius * 180 / Math.PI);
-            float shift = -(1 - slide) * PlateWide * .55f + pop * 8, lift = pop * Pop, end = PlateWide + shift;
+            float shift = -(1 - slide) * (PlateWide + Inset) + pop * 8, lift = pop * Pop, end = PlateWide + shift;
             return new[]
             {
-                OnDrum(shift + Lean, angle - half, lift),
+                OnDrum(shift - Inset + Lean, angle - half, lift),
                 OnDrum(end - Tip, angle - half, lift),
                 OnDrum(end, angle, lift),
                 OnDrum(end - Tip, angle + half, lift),
-                OnDrum(shift, angle + half, lift)
+                OnDrum(shift - Inset, angle + half, lift)
             };
         }
 
@@ -54,6 +54,7 @@ namespace CapriDesktop
 
         internal static int At(float x, float y)
         {
+            if (x < Portal) return -1;
             for (int i = 0; i < Count; i++) if (Inside(Plate(i, 0, 1), x, y)) return i;
             return -1;
         }
@@ -64,94 +65,88 @@ namespace CapriDesktop
             return new PointF((shape[0].X + shape[1].X + shape[3].X + shape[4].X) / 4, (shape[0].Y + shape[4].Y) / 2);
         }
 
-        private static PointF Bezier(PointF a, PointF b, PointF c, PointF d, float t)
+        private static PointF[] Blade(float x, float top, float bottom, float wide, float grow)
         {
-            float u = 1 - t;
-            return new PointF(u * u * u * a.X + 3 * u * u * t * b.X + 3 * u * t * t * c.X + t * t * t * d.X, u * u * u * a.Y + 3 * u * u * t * b.Y + 3 * u * t * t * c.Y + t * t * t * d.Y);
-        }
-
-        private static PointF[] Taper(PointF a, PointF b, PointF c, PointF d, float thick, float from, float to, float belly)
-        {
-            const int steps = 18;
-            List<PointF> line = new List<PointF>();
-            for (int i = 0; i <= steps; i++) line.Add(Bezier(a, b, c, d, from + (to - from) * i / (float)steps));
-            PointF[] shape = new PointF[line.Count * 2];
-            for (int i = 0; i < line.Count; i++)
+            float middle = (top + bottom) / 2, half = (bottom - top) / 2 * grow;
+            const int steps = 24;
+            PointF[] shape = new PointF[steps * 2];
+            for (int i = 0; i < steps; i++)
             {
-                PointF before = line[Math.Max(0, i - 1)], after = line[Math.Min(line.Count - 1, i + 1)];
-                float dx = after.X - before.X, dy = after.Y - before.Y, length = (float)Math.Sqrt(dx * dx + dy * dy);
-                if (length < .0001f) { dx = 1; dy = 0; length = 1; }
-                float u = from + (to - from) * i / (float)steps;
-                float w = thick * (float)Math.Pow(Math.Sin(Math.PI * Math.Max(0, Math.Min(1, u))), belly) / 2;
-                shape[i] = new PointF(line[i].X - dy / length * w, line[i].Y + dx / length * w);
-                shape[shape.Length - 1 - i] = new PointF(line[i].X + dy / length * w, line[i].Y - dx / length * w);
+                float u = i / (float)(steps - 1), y = middle - half + 2 * half * u;
+                float w = wide / 2 * (float)Math.Pow(Math.Sin(Math.PI * u), .7);
+                shape[i] = new PointF(x - w, y);
+                shape[steps * 2 - 1 - i] = new PointF(x + w, y);
             }
             return shape;
+        }
+
+        private static PointF[] Zigzag(PointF[] line, float wide, float reach)
+        {
+            List<PointF> points = new List<PointF>();
+            List<float> widths = new List<float>();
+            float total = 0;
+            for (int i = 1; i < line.Length; i++) total += Distance(line[i - 1], line[i]);
+            float want = total * Math.Max(0, Math.Min(1, reach)), walked = 0;
+            points.Add(line[0]);
+            for (int i = 1; i < line.Length && walked < want; i++)
+            {
+                float step = Distance(line[i - 1], line[i]);
+                if (walked + step <= want) points.Add(line[i]);
+                else points.Add(Lerp(line[i - 1], line[i], (want - walked) / step));
+                walked += step;
+            }
+            if (points.Count < 2) return null;
+            float along = 0;
+            for (int i = 0; i < points.Count; i++)
+            {
+                if (i > 0) along += Distance(points[i - 1], points[i]);
+                float u = along / total;
+                widths.Add(wide * Math.Min(1, Math.Min(u / .16f, (1 - u) / .3f)));
+            }
+            PointF[] shape = new PointF[points.Count * 2];
+            for (int i = 0; i < points.Count; i++)
+            {
+                PointF before = Normal(points[Math.Max(0, i - 1)], points[Math.Max(1, i)]);
+                PointF after = Normal(points[Math.Min(points.Count - 2, i)], points[Math.Min(points.Count - 1, i + 1)]);
+                PointF miter = new PointF(before.X + after.X, before.Y + after.Y);
+                float length = (float)Math.Sqrt(miter.X * miter.X + miter.Y * miter.Y);
+                if (length < .001f) miter = before; else miter = new PointF(miter.X / length, miter.Y / length);
+                float scale = widths[i] / 2 / Math.Max(.3f, miter.X * before.X + miter.Y * before.Y);
+                shape[i] = new PointF(points[i].X + miter.X * scale, points[i].Y + miter.Y * scale);
+                shape[shape.Length - 1 - i] = new PointF(points[i].X - miter.X * scale, points[i].Y - miter.Y * scale);
+            }
+            return shape;
+        }
+
+        private static float Distance(PointF a, PointF b) { return (float)Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y)); }
+
+        private static PointF Normal(PointF a, PointF b)
+        {
+            float dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Max(.0001f, (float)Math.Sqrt(dx * dx + dy * dy));
+            return new PointF(-dy / length, dx / length);
         }
 
         private static float Grow(float t, float start, float length) { return Math.Max(0, Math.Min(1, (t - start) / length)); }
 
         private static float Out(float t) { return 1 - (1 - t) * (1 - t) * (1 - t); }
 
-        private static PointF Mirror(PointF p) { return new PointF(p.X, Middle * 2 - p.Y); }
-
         internal static List<PointF[]> Shapes(float t)
         {
             List<PointF[]> shapes = new List<PointF[]>();
-            float spine = Out(Grow(t, 0, .55f));
+            float spine = Out(Grow(t, 0, .45f));
             if (spine <= 0) return shapes;
-            PointF top = new PointF(Left - 2, Middle - 84), bottom = Mirror(top);
-            PointF upper = OnDrum(-10, -50, 0), lower = OnDrum(-10, 50, 0);
-            PointF a = top, b = new PointF(upper.X - 2, upper.Y), c = new PointF(lower.X - 2, lower.Y), d = bottom;
-            shapes.Add(Taper(a, b, c, d, 5.6f, .5f - spine / 2, .5f + spine / 2, .5f));
-            PointF hairTop = new PointF(Left - 30, Middle - 64);
-            shapes.Add(Taper(hairTop, new PointF(Left - 8, Middle - 30), new PointF(Left - 8, Middle + 30), Mirror(hairTop), 1.7f, .5f - spine / 2, .5f + spine / 2, .9f));
-            float[,] thorns =
+            float x = Left - 8;
+            shapes.Add(Blade(x, Middle - 94, Middle + 94, 7.5f, spine));
+            PointF[] line =
             {
-                { .04f, -36, -6, -4, -20, .10f, 3.8f },
-                { .13f, -16, -18, -11, -5, .18f, 2.4f },
-                { .21f, -42, 12, -18, -12, .22f, 3.6f },
-                { .32f, -13, 9, -9, 0, .30f, 2.2f },
-                { .41f, -32, 18, -14, 1, .34f, 3f },
-                { .10f, 15, -15, 3, -10, .36f, 2f },
-                { .29f, 13, -6, 7, -7, .42f, 1.8f }
+                new PointF(x + 2, Middle - 70), new PointF(x - 38, Middle - 44), new PointF(x + 3, Middle - 18),
+                new PointF(x - 46, Middle + 8), new PointF(x + 7, Middle + 44), new PointF(x - 14, Middle + 66), new PointF(x + 12, Middle + 100)
             };
-            for (int i = 0; i < thorns.GetLength(0); i++)
-            {
-                float grow = Out(Grow(t, thorns[i, 5], .4f)) * Thorns;
-                if (grow <= 0) continue;
-                PointF root = Bezier(a, b, c, d, thorns[i, 0]);
-                PointF tip = new PointF(root.X + thorns[i, 1] * grow, root.Y + thorns[i, 2] * grow);
-                PointF bend = new PointF(root.X + thorns[i, 3] * grow, root.Y + thorns[i, 4] * grow);
-                PointF[] thorn = Taper(root, bend, new PointF((bend.X + tip.X) / 2, (bend.Y + tip.Y) / 2), tip, thorns[i, 6], 0, 1, .3f);
-                shapes.Add(Half(thorn));
-                PointF[] mirrored = new PointF[thorn.Length];
-                for (int j = 0; j < thorn.Length; j++) mirrored[j] = Mirror(thorn[j]);
-                shapes.Add(Half(mirrored));
-            }
-            PointF heart = Bezier(a, b, c, d, .5f);
-            float r = 8 * Out(Grow(t, .2f, .5f));
-            if (r > 0)
-            {
-                shapes.Add(new[] { new PointF(heart.X - r * 1.4f, heart.Y), new PointF(heart.X, heart.Y - r * 1.3f), new PointF(heart.X + r * .7f, heart.Y), new PointF(heart.X, heart.Y + r * 1.3f) });
-                shapes.Add(Taper(new PointF(heart.X - r * 6, heart.Y), new PointF(heart.X - r * 4, heart.Y - 1.5f), new PointF(heart.X - r * 2, heart.Y - 1), new PointF(heart.X - r, heart.Y), 2.6f, 0, 1, .25f));
-            }
+            PointF[] zig = Zigzag(line, 6.5f, Out(Grow(t, .2f, .8f)));
+            if (zig != null) shapes.Add(zig);
+            float r = 5 * Out(Grow(t, .35f, .4f));
+            if (r > 0) shapes.Add(new[] { new PointF(x - r * 1.3f, Middle + 30), new PointF(x, Middle + 30 - r * 1.6f), new PointF(x + r * 1.3f, Middle + 30), new PointF(x, Middle + 30 + r * 1.6f) });
             return shapes;
-        }
-
-        private static PointF[] Half(PointF[] thorn)
-        {
-            int keep = thorn.Length / 2;
-            PointF[] sharp = new PointF[thorn.Length];
-            for (int i = 0; i < thorn.Length; i++)
-            {
-                int side = i < keep ? i : thorn.Length - 1 - i;
-                float pinch = side / (float)Math.Max(1, keep - 1);
-                PointF centre = new PointF((thorn[side].X + thorn[thorn.Length - 1 - side].X) / 2, (thorn[side].Y + thorn[thorn.Length - 1 - side].Y) / 2);
-                float keepWide = pinch < .15f ? 1 : 1 - (pinch - .15f) / .85f;
-                sharp[i] = new PointF(centre.X + (thorn[i].X - centre.X) * (.35f + .65f * keepWide), centre.Y + (thorn[i].Y - centre.Y) * (.35f + .65f * keepWide));
-            }
-            return sharp;
         }
 
         internal static void DrawSigil(Graphics g, float k, float t, float opacity)
@@ -181,6 +176,8 @@ namespace CapriDesktop
             for (int i = 0; i < shape.Length; i++) scaled[i] = new PointF(shape[i].X * k, shape[i].Y * k);
             Color face = Mix(Wine, Rose, light), rim = Mix(Rose, Bright, light * .6f);
             Color words = live ? Mix(Cyan, Wine, light) : Mix(Ink, Wine, light);
+            GraphicsState portal = g.Save();
+            g.SetClip(new RectangleF(Portal * k, -100 * k, 320 * k, 400 * k), CombineMode.Intersect);
             using (Brush fill = new SolidBrush(Color.FromArgb((int)Math.Round((228 + 27 * light) * opacity), face)))
             using (Pen edge = new Pen(Color.FromArgb((int)Math.Round(255 * opacity), rim), Math.Max(1, 1.3f * k)) { LineJoin = LineJoin.Miter })
             using (GraphicsPath path = new GraphicsPath())
@@ -197,18 +194,18 @@ namespace CapriDesktop
                 g.Restore(clip);
                 g.DrawPath(edge, path);
             }
-            float wide = PlateWide - Tip - Lean;
+            float wide = PlateWide + Inset - Tip - Lean;
             RectangleF box = new RectangleF(0, 0, wide, PlateHigh);
             using (Matrix plane = new Matrix(box, new[] { scaled[0], scaled[1], new PointF(scaled[4].X + (scaled[0].X - scaled[4].X), scaled[4].Y) }))
             {
                 GraphicsState saved = g.Save();
                 g.MultiplyTransform(plane);
                 Color tone = Color.FromArgb((int)Math.Round(255 * opacity), words);
-                icon(g, new RectangleF(12, 3.5f, 16, 16), tone, opacity);
+                icon(g, new RectangleF(12 + Inset, 3.5f, 16, 16), tone, opacity);
                 using (StringFormat format = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center })
                 using (Brush ink = new SolidBrush(tone))
                 {
-                    float x = 36;
+                    float x = 36 + Inset;
                     foreach (char letter in name.ToUpperInvariant())
                     {
                         string glyph = letter.ToString();
@@ -218,6 +215,10 @@ namespace CapriDesktop
                 }
                 g.Restore(saved);
             }
+            g.Restore(portal);
+            float top = Math.Min(scaled[0].Y, scaled[1].Y), bottom = Math.Max(scaled[4].Y, scaled[3].Y);
+            using (Pen seam = new Pen(Color.FromArgb((int)Math.Round(230 * opacity), Bright), Math.Max(1, 1.6f * k)))
+                g.DrawLine(seam, Portal * k, top + k, Portal * k, bottom - k);
         }
 
         private static PointF Lerp(PointF a, PointF b, float t) { return new PointF(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t); }
