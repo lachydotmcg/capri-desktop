@@ -1837,7 +1837,9 @@ namespace CapriDesktop
 
             GlassArm arm = new GlassArm();
             if (arm.Press("a", 1000) || !arm.Is("a", 1000) || !arm.Press("a", 2000) || arm.Is("a", 2000)) throw new Exception("Revoke didn't need its second press");
+            arm.Clear();
             if (arm.Press("a", 1000) || arm.Press("b", 1500) || arm.Press("a", 2000)) throw new Exception("A press on another phone counted as the second press");
+            arm.Clear();
             if (arm.Press("a", 1000) || arm.Press("a", 6001)) throw new Exception("A late second press counted");
             GlassRemoteSheet remote = new GlassRemoteSheet();
             if (remote.Revoke("p", 100) || !remote.Revoke("p", 200) || remote.RemoveAll(300) || !remote.RemoveAll(400)) throw new Exception("Revoke or Remove all went through on one press");
