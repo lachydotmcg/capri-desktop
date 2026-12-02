@@ -1232,25 +1232,26 @@ namespace CapriDesktop
         private double PerchFar { get { return FacingLeft ? 1 - PerchLeft : PerchRight; } }
         internal PixelPoint Hip { get { return walking && seat != null ? new PixelPoint(anchor.X + Px(body.Size * StandAcross), anchor.Y + Px(body.Size * StandY)) : new PixelPoint(anchor.X + Px(body.Size * SitAcross), anchor.Y + Px(body.Size * SitY)); } }
 
-        internal void SetFacing(bool left)
+        internal void SetFacing(bool left, bool keepHip = true)
         {
             if (left == FacingLeft) return;
             PixelPoint hip = Hip;
             body.FacingLeft = left;
-            Move(new PixelPoint(anchor.X + hip.X - Hip.X, anchor.Y));
+            if (keepHip) Move(new PixelPoint(anchor.X + hip.X - Hip.X, anchor.Y));
             if (left) { idle.WarmLeft(); idleBlink.WarmLeft(); idleBlinkGlitch.WarmLeft(); }
             body.InvalidateVisual();
         }
 
-        // Like the released app, leave room at a screen edge without oscillating around one threshold.
         private void Face()
         {
             if (MoveStuck) return;
             if (dragging || pressed || walking || falling || riding || lying || outro != null || clip == arrive || clip == leave) return;
-            PixelRect area = WorkAt(new PixelPoint(Hip.X, Hip.Y - 1));
-            bool left = seat != null ? SitsLeft(Hip.X, area, Px(body.Size), FacingLeft) : area.Right - Hip.X < Px(body.Size * (FacingLeft ? 0.9 : 0.6));
-            if (seat == null && Sulking && sulkLeft != null) left = sulkLeft.Value;
-            SetFacing(left);
+            bool sitting = seat != null;
+            int across = sitting ? Hip.X : Middle.X;
+            PixelRect area = WorkAt(new PixelPoint(across, Hip.Y - 1));
+            bool left = SitsLeft(across, area, Px(body.Size), FacingLeft);
+            if (!sitting && Sulking && sulkLeft != null) left = sulkLeft.Value;
+            SetFacing(left, sitting);
         }
 
         internal static bool SitsLeft(int hipX, PixelRect area, int size, bool left)
@@ -4964,6 +4965,7 @@ namespace CapriDesktop
             }
             walking = false;
             seat = null;
+            SetFacing(SitsLeft(x, WorkAt(new PixelPoint(x, spot.Y - 1)), Px(body.Size), FacingLeft), false);
             Move(Seated(x, spot.Y));
             Land(spot);
             if (seat == spot) Play(perchArrive);
@@ -8347,7 +8349,7 @@ namespace CapriDesktop
 
         private bool SaveResult(out byte[] main, out byte[] newer)
         {
-            Saved.X = anchor.X + Px(body.Size * SitAcross) - Px(body.Size * SitX);
+            Saved.X = seat == null ? anchor.X : anchor.X + Px(body.Size * SitAcross) - Px(body.Size * SitX);
             Saved.Y = anchor.Y;
             Saved.Placed = true;
             NotifySettings();

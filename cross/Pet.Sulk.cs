@@ -91,7 +91,7 @@ namespace CapriDesktop
             if (seat != null || lying) { sulkLeft = null; return; }
             PixelPoint? cursor = ReadMoveMouse();
             if (cursor == null) return;
-            sulkLeft = Sulks.Away(Hip.X, cursor.Value.X, Px(body.Size / 2), sulkLeft ?? FacingLeft);
+            sulkLeft = Sulks.Away(Middle.X, cursor.Value.X, Px(body.Size / 2), sulkLeft ?? FacingLeft);
         }
 
         internal void Pat() { Petted(); }

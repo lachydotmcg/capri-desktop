@@ -101,7 +101,7 @@ namespace CapriDesktop
             }),
             new KeyValuePair<string, string[]>("Animations", new[]
             {
-                "SmokeMoves", "SmokeStanding", "SmokeLegacyStand", "SmokeGlitchUnder", "SmokeGlitchFilm",
+                "SmokeMoves", "SmokeFacing", "SmokeStanding", "SmokeLegacyStand", "SmokeGlitchUnder", "SmokeGlitchFilm",
                 "SmokeOldStand", "SmokeStandFilm", "SmokeSleepWake", "SmokeClickEffect", "SmokeThrows", "SmokeRoam",
                 "SmokeReactions", "SmokeRibbons", "SmokeEmotes", "SmokeEmoteFilms", "SmokeStarvedPaint",
                 "SmokeEmoteStarved", "SmokeStarvedFlood", "SmokeBeatCost", "SmokeTimerStarve", "SmokeGivingWay",
