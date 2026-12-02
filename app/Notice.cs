@@ -148,7 +148,11 @@ namespace CapriDesktop
                 RectangleF box = new RectangleF(0, 0, plate.Width - 1, plate.Height - 1);
                 if (primary) GlassLook.Cta(g, box, Lingo.Of(plate.Text).ToUpperInvariant(), plate.Font, s, lit, tint);
                 else GlassLook.Chip(g, box, Lingo.Of(plate.Text).ToUpperInvariant(), plate.Font, s, lit, tint);
-                if (plate.Focused) GlassLook.Brackets(g, new RectangleF(1, 1, plate.Width - 3, plate.Height - 3), primary ? (tint ?? GlassLook.Cyan) : (tint ?? GlassLook.Coral), s * 0.7f);
+                if (plate.Focused)
+                {
+                    GlassLook.Brackets(g, new RectangleF(1, 1, plate.Width - 3, plate.Height - 3), primary ? (tint ?? GlassLook.Cyan) : (tint ?? GlassLook.Coral), s * 0.7f);
+                    using (Brush bar = new SolidBrush(GlassLook.White)) g.FillRectangle(bar, 6 * s, 0, plate.Width - 12 * s, Math.Max(2, 2 * s));
+                }
             };
         }
 

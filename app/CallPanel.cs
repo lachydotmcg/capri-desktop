@@ -1304,7 +1304,11 @@ namespace CapriDesktop
             using (Graphics graphics = Graphics.FromImage(bitmap))
                 foreach (float scale in new[] { 1f, 1.5f, 2f })
                     using (Font font = Neon.Display(15 * scale, GraphicsUnit.Pixel))
+                    {
                         if (CallCaption.Measure(graphics, caption, font) > room * scale + 0.5f || CallCaption.Measure(graphics, caption + " talking", font) > 162 * scale + 0.5f) return false;
+                        Font glass = GlassLook.Label(14 * scale);
+                        if (CallCaption.Measure(graphics, caption, glass) > room * scale + 0.5f || CallCaption.Measure(graphics, caption + " TALKING", glass) > 162 * scale + 0.5f) return false;
+                    }
             return true;
         }
 
