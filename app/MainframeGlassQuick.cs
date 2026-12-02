@@ -994,6 +994,8 @@ namespace CapriDesktop
         internal static readonly GlassQuickPrefs Prefs = new GlassQuickPrefs();
         private static GlassQuick shared;
         private static GlassQuickKey hotkey;
+        private static System.Windows.Forms.Timer watch;
+        private static bool gameOpen;
         private static readonly GlassQuickHooks hooks = new GlassQuickHooks();
         internal static Func<string> Game = delegate { return Hands.GameOpen(); };
 
@@ -1103,16 +1105,42 @@ namespace CapriDesktop
             bool wanted = GlassOn && Bound != null && Prefs.Games;
             if (!wanted)
             {
+                if (watch != null) watch.Stop();
+                if (hotkey != null) hotkey.Clear();
+                gameOpen = false;
+                return;
+            }
+            if (watch == null)
+            {
+                watch = new System.Windows.Forms.Timer { Interval = 3000 };
+                watch.Tick += delegate { Watch(); };
+            }
+            watch.Start();
+            Watch();
+        }
+
+        private static void Watch()
+        {
+            bool open;
+            try { open = Game() != null; }
+            catch (Exception) { open = false; }
+            if (open == gameOpen && (!open || hotkey != null)) return;
+            gameOpen = open;
+            if (!open)
+            {
                 if (hotkey != null) hotkey.Clear();
                 return;
             }
             if (hotkey == null) hotkey = new GlassQuickKey { Pressed = Pressed };
             hotkey.Set(Prefs.Mods, Prefs.Vk);
+            GameStarted();
         }
 
         internal static void Stop()
         {
             hooks.Stop();
+            if (watch != null) { watch.Dispose(); watch = null; }
+            gameOpen = false;
             if (hotkey != null) { hotkey.Dispose(); hotkey = null; }
             if (shared != null) { shared.Dispose(); shared = null; }
         }

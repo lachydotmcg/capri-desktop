@@ -1300,7 +1300,7 @@ namespace CapriDesktop
 
         private void Qr(GlassCanvas g, RectangleF box)
         {
-            g.Fill(box, Color.FromArgb(166, 6, 14, 18));
+            g.Fill(box, code == null ? Color.FromArgb(166, 6, 14, 18) : Color.FromArgb(242, 236, 238));
             g.Inset(box, GlassSheetKit.A(GlassSheetKit.Cyan, .55f), 1);
             if (code == null) return;
             float inner = 124, unit = inner / code.Size;
@@ -1310,7 +1310,7 @@ namespace CapriDesktop
                     {
                         float left = (float)Math.Floor(box.X + 8 + x * unit), top = (float)Math.Floor(box.Y + 8 + y * unit);
                         float right = (float)Math.Ceiling(box.X + 8 + (x + 1) * unit), bottom = (float)Math.Ceiling(box.Y + 8 + (y + 1) * unit);
-                        g.Fill(RectangleF.FromLTRB(left, top, right, bottom), GlassSheetKit.Cyan);
+                        g.Fill(RectangleF.FromLTRB(left, top, right, bottom), Color.FromArgb(11, 11, 18));
                     }
         }
 
