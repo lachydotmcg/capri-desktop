@@ -400,5 +400,23 @@ internal static class WindowsBrainProviderChecks
             && BrainProviders.ShouldSwitchDualTier(true, true, 1, 2, false)
             && BrainProviders.ShouldSwitchDualTier(true, false, 1, 1, false),
             "sameActive=" + BrainProviders.ShouldSwitchDualTier(true, true, 1, 1, false));
+
+        Preferences googleConnectPrefs = new Preferences();
+        BrainProviders.SetKey(googleConnectPrefs, "google", "AIza-medium-connect", 1, Seal, Unseal);
+        BrainProviders.RememberModel(googleConnectPrefs, "google", "gemini-90-pro", 1);
+        System.Collections.Generic.List<string> googleFound = new System.Collections.Generic.List<string> { "gemini-90-flash", "gemini-90-pro" };
+        Check("windows ConnectModelFor prefers defaultModel when connecting a different key",
+            BrainProviders.ConnectModelFor(googleConnectPrefs, "google", 1, "AQ.medium-connect", googleFound, "gemini-90-flash", Unseal) == "gemini-90-flash"
+            && BrainProviders.ConnectModelFor(googleConnectPrefs, "google", 1, "AIza-medium-connect", googleFound, "gemini-90-flash", Unseal) == "gemini-90-pro"
+            && BrainProviders.ConnectModelFor(googleConnectPrefs, "google", 1, "AIza-medium-connect", new System.Collections.Generic.List<string> { "gemini-90-flash" }, "gemini-90-flash", Unseal) == "gemini-90-flash",
+            "diff=" + BrainProviders.ConnectModelFor(googleConnectPrefs, "google", 1, "AQ.medium-connect", googleFound, "gemini-90-flash", Unseal));
+
+        Preferences routerConnectPrefs = new Preferences();
+        BrainProviders.SetKey(routerConnectPrefs, "openrouter", "sk-or-same", 1, Seal, Unseal);
+        BrainProviders.RememberModel(routerConnectPrefs, "openrouter", "paid/vision", 1);
+        System.Collections.Generic.List<string> routerFound = new System.Collections.Generic.List<string> { "paid/vision", "z/vision:free" };
+        Check("windows ConnectModelFor never reuses non-:free model on OpenRouter Free tier even for same key",
+            BrainProviders.ConnectModelFor(routerConnectPrefs, "openrouter", 1, "sk-or-same", routerFound, "z/vision:free", Unseal) == "z/vision:free",
+            "router=" + BrainProviders.ConnectModelFor(routerConnectPrefs, "openrouter", 1, "sk-or-same", routerFound, "z/vision:free", Unseal));
     }
 }

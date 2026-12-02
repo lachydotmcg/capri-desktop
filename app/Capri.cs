@@ -13366,8 +13366,9 @@ namespace CapriDesktop
                     if (problem != null) { if (look < 0 && (connecting || brain.Remote != null && brain.Remote.Key == key)) TextProblem(problem, connecting); return; }
                     if (connecting)
                     {
-                        string preferredModel = BrainProviders.CloudModelFor(preferences, probe.Kind, pickedTier);
-                        Cloud remote = new Cloud(key, (preferredModel != null && found.Contains(preferredModel)) ? preferredModel : Brain.DefaultCloudModel(probe.Kind, found));
+                        string providerId = probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind;
+                        string preferredModel = BrainProviders.ConnectModelFor(preferences, providerId, pickedTier, key, found, Brain.DefaultCloudModel(probe.Kind, found), Voice.Unprotect);
+                        Cloud remote = new Cloud(key, preferredModel);
                         if (remote.Model == null) { TextProblem("That key can't use any chat models.", true); return; }
                         brain.Cancel();
                         brain.SetServer(null, null);
@@ -60425,85 +60426,107 @@ namespace CapriDesktop
                                     if (mainframe.HintShown || !mainframe.TiersFit) throw new Exception("The Ollama hint stayed over the BRAIN card: " + mainframe.TiersProblem);
                                     mainframe.ShowNoAi(false);
                                     checks.Add("PASS the Have Ollama hint goes with the setup steps, cleanly inside the BRAIN card");
-                                    Cloud nvPanel = new Cloud("nvapi-test", "nvidia/nemotron-3.5-super-vl-120b-a12b");
-                                    brain.Remote = nvPanel;
-                                    preferences.Tier = 1;
-                                    mainframe.ShowTiers(1, null, null);
-                                    mainframe.ShowCloud(nvPanel, freeModels);
-                                    string freeMenu = mainframe.ModelChoices;
-                                    if (freeMenu != "nvidia/nemotron-3.5-super-vl-120b-a12b · recommended (picked), nvidia/nemotron-3-nano-omni-30b-a3b-reasoning · recommended, mistralai/mistral-large-3-675b-instruct-2512")
-                                        throw new Exception("NVIDIA's model menu didn't mark the recommended models: " + freeMenu);
-                                    preferences.Tier = 2;
-                                    mainframe.ShowTiers(2, null, null);
-                                    foreach (Cloud panelBrain in new[] { new Cloud("AIza-test", "gemini-90-flash"), new Cloud("sk-or-test", "example/vision:free") })
-                                    {
-                                        brain.Remote = panelBrain;
-                                        mainframe.ShowTiers(2, null, null);
-                                        mainframe.ShowCloud(panelBrain, new System.Collections.Generic.List<string> { panelBrain.Model });
-                                        if (!mainframe.TextStatus.Contains(panelBrain.Name + " · " + panelBrain.Model) || !mainframe.TextStatus.Contains("Using your " + panelBrain.Company + " key") || mainframe.BrainKindShown != "Paid" || !mainframe.TiersFit) throw new Exception("A provider's BRAIN label, badge or note didn't fit: " + mainframe.TextStatus);
-                                    }
-                                    checks.Add("PASS BRAIN offers Gemini and OpenRouter with readable provider names, capability badges and fitting notes");
-                                    System.Collections.Generic.List<string> routerModels = new System.Collections.Generic.List<string>();
-                                    for (int routerIndex = 0; routerIndex < 400; routerIndex++) routerModels.Add("vendor/model-" + routerIndex);
-                                    Cloud routerBrain = new Cloud("sk-or-test", "vendor/model-0");
-                                    brain.Remote = routerBrain;
-                                    Stopwatch routerTime = Stopwatch.StartNew();
-                                    mainframe.ShowCloud(routerBrain, routerModels);
-                                    routerBrain.Model = "vendor/model-7";
-                                    mainframe.ShowCloud(routerBrain, routerModels);
-                                    long routerTook = routerTime.ElapsedMilliseconds;
-                                    string routerMenu = mainframe.ModelChoices;
-                                    if (mainframe.BrainChoices.Length != 400 || routerMenu.IndexOf("vendor/model-7 (picked)", StringComparison.Ordinal) < 0 || routerMenu.IndexOf("vendor/model-0 (picked)", StringComparison.Ordinal) >= 0 || routerTook > 3000)
-                                        throw new Exception("A long model list didn't go into her menu at once or move its tick: " + mainframe.BrainChoices.Length + " models, " + routerTook + " ms.");
-                                    checks.Add("PASS a model list of hundreds goes into her model menu at once, and showing the same list again only moves the tick");
-                                    Cloud claudePanel = new Cloud("sk-ant-test", "claude-opus-5-5");
-                                    brain.Remote = claudePanel;
-                                    mainframe.ShowCloud(claudePanel, claudeModels);
-                                    mainframe.ShowTiers(2, null, "test");
-                                    if (mainframe.TextStatus != "tier 2 | Claude · claude-opus-5-5 | Paid | Using your Anthropic key" || !mainframe.TiersFit) throw new Exception("The Mainframe did not show the API brain: " + mainframe.TextStatus);
-                                    string[] keptKeys = { preferences.TextKey, preferences.TextModel, preferences.NvidiaKey, preferences.NvidiaModel, preferences.PaidKey, preferences.PaidModel };
-                                    int keptTier = preferences.Tier;
-                                    bool keptTiered = preferences.Tiered, keptFinding = finding;
-                                    Cloud keptRemote = brain.Remote;
+                                    int panelTierWas = preferences.Tier;
+                                    bool panelNoAiWas = preferences.NoAi;
+                                    Cloud panelRemoteWas = brain.Remote;
+                                    string panelKindWas = preferences.BrainProviderKind;
+                                    ProviderEndpointEntry[] panelEndpointsWas = preferences.ProviderEndpoints;
+                                    ProviderModelEntry[] panelModelsWas = preferences.ProviderModels;
+                                    ProviderKeySlot[] panelKeySlotsWas = preferences.ProviderKeys;
                                     try
                                     {
-                                        finding = true;
-                                        preferences.Tiered = false;
-                                        preferences.TextKey = Voice.Protect("nvapi-test");
-                                        preferences.TextModel = "nvidia/nemotron-3.5-super-vl-120b-a12b";
-                                        preferences.NvidiaKey = null;
-                                        preferences.NvidiaModel = null;
-                                        preferences.PaidKey = null;
-                                        preferences.PaidModel = null;
-                                        SplitKeys();
-                                        if (preferences.Tier != 1 || Voice.Unprotect(preferences.TextKey) != "nvapi-test" || Voice.Unprotect(preferences.NvidiaKey) != "nvapi-test" || preferences.NvidiaModel != "nvidia/nemotron-3.5-super-vl-120b-a12b" || preferences.PaidKey != null) throw new Exception("An old NVIDIA key did not move to Free.");
-                                        preferences.PaidKey = Voice.Protect("sk-ant-test");
-                                        preferences.PaidModel = "claude-opus-5-5";
-                                        Cloud higher = TierCloud();
-                                        preferences.Tier = 2;
-                                        Cloud max = TierCloud();
-                                        preferences.Tier = 0;
-                                        if (higher == null || higher.Kind != "nvidia" || max == null || max.Kind != "anthropic" || max.Model != "claude-opus-5-5" || TierCloud() != null) throw new Exception("Each brain tier did not use its own key.");
+                                        Cloud nvPanel = new Cloud("nvapi-test", "nvidia/nemotron-3.5-super-vl-120b-a12b");
+                                        brain.Remote = nvPanel;
                                         preferences.Tier = 1;
-                                        ChooseTier(0);
-                                        if (preferences.Tier != 0 || brain.Remote != null || preferences.TextKey != null || mainframe.BrainKindShown != "Local") throw new Exception("Picking Local did not move her to her own brain: " + mainframe.TextStatus);
-                                        preferences.PaidKey = null;
-                                        ChooseTier(2);
-                                        if (preferences.Tier != 2 || brain.Remote != null || preferences.TextKey != null || mainframe.BrainKindShown != "Paid" || !mainframe.TiersFit) throw new Exception("Paid tier without its key was wrong: " + mainframe.TextStatus);
-                                        if (brain.Model != null || brain.Local != null || !mainframe.TextStatus.Contains("No key yet")) throw new Exception("Paid tier without its key ran the brain on their PC: " + mainframe.TextStatus);
+                                        mainframe.ShowTiers(1, null, null);
+                                        mainframe.ShowCloud(nvPanel, freeModels);
+                                        string freeMenu = mainframe.ModelChoices;
+                                        if (freeMenu != "nvidia/nemotron-3.5-super-vl-120b-a12b · recommended (picked), nvidia/nemotron-3-nano-omni-30b-a3b-reasoning · recommended, mistralai/mistral-large-3-675b-instruct-2512")
+                                            throw new Exception("NVIDIA's model menu didn't mark the recommended models: " + freeMenu);
+                                        preferences.Tier = 2;
+                                        mainframe.ShowTiers(2, null, null);
+                                        foreach (Cloud panelBrain in new[] { new Cloud("AIza-test", "gemini-90-flash"), new Cloud("sk-or-test", "example/vision:free") })
+                                        {
+                                            brain.Remote = panelBrain;
+                                            mainframe.ShowTiers(2, null, null);
+                                            mainframe.ShowCloud(panelBrain, new System.Collections.Generic.List<string> { panelBrain.Model });
+                                            if (!mainframe.TextStatus.Contains(panelBrain.Name + " · " + panelBrain.Model) || !mainframe.TextStatus.Contains("Using your " + panelBrain.Company + " key") || mainframe.BrainKindShown != "Paid" || !mainframe.TiersFit) throw new Exception("A provider's BRAIN label, badge or note didn't fit: " + mainframe.TextStatus);
+                                        }
+                                        checks.Add("PASS BRAIN offers Gemini and OpenRouter with readable provider names, capability badges and fitting notes");
+                                        System.Collections.Generic.List<string> routerModels = new System.Collections.Generic.List<string>();
+                                        for (int routerIndex = 0; routerIndex < 400; routerIndex++) routerModels.Add("vendor/model-" + routerIndex);
+                                        Cloud routerBrain = new Cloud("sk-or-test", "vendor/model-0");
+                                        brain.Remote = routerBrain;
+                                        Stopwatch routerTime = Stopwatch.StartNew();
+                                        mainframe.ShowCloud(routerBrain, routerModels);
+                                        routerBrain.Model = "vendor/model-7";
+                                        mainframe.ShowCloud(routerBrain, routerModels);
+                                        long routerTook = routerTime.ElapsedMilliseconds;
+                                        string routerMenu = mainframe.ModelChoices;
+                                        if (mainframe.BrainChoices.Length != 400 || routerMenu.IndexOf("vendor/model-7 (picked)", StringComparison.Ordinal) < 0 || routerMenu.IndexOf("vendor/model-0 (picked)", StringComparison.Ordinal) >= 0 || routerTook > 3000)
+                                            throw new Exception("A long model list didn't go into her menu at once or move its tick: " + mainframe.BrainChoices.Length + " models, " + routerTook + " ms.");
+                                        checks.Add("PASS a model list of hundreds goes into her model menu at once, and showing the same list again only moves the tick");
+                                        Cloud claudePanel = new Cloud("sk-ant-test", "claude-opus-5-5");
+                                        brain.Remote = claudePanel;
+                                        mainframe.ShowCloud(claudePanel, claudeModels);
+                                        mainframe.ShowTiers(2, null, "test");
+                                        if (mainframe.TextStatus != "tier 2 | Claude · claude-opus-5-5 | Paid | Using your Anthropic key" || !mainframe.TiersFit) throw new Exception("The Mainframe did not show the API brain: " + mainframe.TextStatus);
+                                        string[] keptKeys = { preferences.TextKey, preferences.TextModel, preferences.NvidiaKey, preferences.NvidiaModel, preferences.PaidKey, preferences.PaidModel };
+                                        int keptTier = preferences.Tier;
+                                        bool keptTiered = preferences.Tiered, keptFinding = finding;
+                                        Cloud keptRemote = brain.Remote;
+                                        try
+                                        {
+                                            finding = true;
+                                            preferences.Tiered = false;
+                                            preferences.TextKey = Voice.Protect("nvapi-test");
+                                            preferences.TextModel = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+                                            preferences.NvidiaKey = null;
+                                            preferences.NvidiaModel = null;
+                                            preferences.PaidKey = null;
+                                            preferences.PaidModel = null;
+                                            SplitKeys();
+                                            if (preferences.Tier != 1 || Voice.Unprotect(preferences.TextKey) != "nvapi-test" || Voice.Unprotect(preferences.NvidiaKey) != "nvapi-test" || preferences.NvidiaModel != "nvidia/nemotron-3.5-super-vl-120b-a12b" || preferences.PaidKey != null) throw new Exception("An old NVIDIA key did not move to Free.");
+                                            preferences.PaidKey = Voice.Protect("sk-ant-test");
+                                            preferences.PaidModel = "claude-opus-5-5";
+                                            Cloud higher = TierCloud();
+                                            preferences.Tier = 2;
+                                            Cloud max = TierCloud();
+                                            preferences.Tier = 0;
+                                            if (higher == null || higher.Kind != "nvidia" || max == null || max.Kind != "anthropic" || max.Model != "claude-opus-5-5" || TierCloud() != null) throw new Exception("Each brain tier did not use its own key.");
+                                            preferences.Tier = 1;
+                                            ChooseTier(0);
+                                            if (preferences.Tier != 0 || brain.Remote != null || preferences.TextKey != null || mainframe.BrainKindShown != "Local") throw new Exception("Picking Local did not move her to her own brain: " + mainframe.TextStatus);
+                                            preferences.PaidKey = null;
+                                            ChooseTier(2);
+                                            if (preferences.Tier != 2 || brain.Remote != null || preferences.TextKey != null || mainframe.BrainKindShown != "Paid" || !mainframe.TiersFit) throw new Exception("Paid tier without its key was wrong: " + mainframe.TextStatus);
+                                            if (brain.Model != null || brain.Local != null || !mainframe.TextStatus.Contains("No key yet")) throw new Exception("Paid tier without its key ran the brain on their PC: " + mainframe.TextStatus);
+                                        }
+                                        finally
+                                        {
+                                            preferences.TextKey = keptKeys[0];
+                                            preferences.TextModel = keptKeys[1];
+                                            preferences.NvidiaKey = keptKeys[2];
+                                            preferences.NvidiaModel = keptKeys[3];
+                                            preferences.PaidKey = keptKeys[4];
+                                            preferences.PaidModel = keptKeys[5];
+                                            preferences.Tier = keptTier;
+                                            preferences.Tiered = keptTiered;
+                                            finding = keptFinding;
+                                            brain.Remote = keptRemote;
+                                            ShowTiers();
+                                        }
                                     }
                                     finally
                                     {
-                                        preferences.TextKey = keptKeys[0];
-                                        preferences.TextModel = keptKeys[1];
-                                        preferences.NvidiaKey = keptKeys[2];
-                                        preferences.NvidiaModel = keptKeys[3];
-                                        preferences.PaidKey = keptKeys[4];
-                                        preferences.PaidModel = keptKeys[5];
-                                        preferences.Tier = keptTier;
-                                        preferences.Tiered = keptTiered;
-                                        finding = keptFinding;
-                                        brain.Remote = keptRemote;
+                                        preferences.Tier = panelTierWas;
+                                        preferences.NoAi = panelNoAiWas;
+                                        Brain.Off = panelNoAiWas;
+                                        preferences.BrainProviderKind = panelKindWas;
+                                        preferences.ProviderEndpoints = panelEndpointsWas;
+                                        preferences.ProviderModels = panelModelsWas;
+                                        preferences.ProviderKeys = panelKeySlotsWas;
+                                        brain.Remote = panelRemoteWas;
                                         ShowTiers();
                                     }
                                 }

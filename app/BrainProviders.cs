@@ -758,5 +758,16 @@ namespace CapriDesktop
             if (!hasSavedKey || hasPendingKey) return false;
             return !activeProviderMatch || currentDualTier != targetTier;
         }
+
+        internal static string ConnectModelFor(Preferences prefs, string provider, int tier, string incomingKey, List<string> found, string defaultModel, Func<string, string> unprotect)
+        {
+            if (string.IsNullOrEmpty(incomingKey) || found == null || string.IsNullOrEmpty(provider)) return defaultModel;
+            string existingKey = KeyFor(prefs, provider, unprotect);
+            if (!string.Equals(existingKey, incomingKey, StringComparison.Ordinal)) return defaultModel;
+            string remembered = CloudModelFor(prefs, provider, tier);
+            if (string.IsNullOrEmpty(remembered) || !found.Contains(remembered)) return defaultModel;
+            if (provider == "openrouter" && tier == 1 && !remembered.EndsWith(":free", StringComparison.Ordinal)) return defaultModel;
+            return remembered;
+        }
     }
 }
