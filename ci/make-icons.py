@@ -7,23 +7,13 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 SOURCE = Image.open(os.path.join(ROOT, "assets", "icon-source.png")).convert("RGBA")
 SCALE = SOURCE.width / 1000.0
 
-WHOLE = (150, 170, 880, 900)
-FACE = (240, 250, 790, 800)
-CLOSE = (300, 300, 760, 760)
+WHOLE = (0, 0, 1000, 1000)
 PINK = (252, 30, 87)
 
 
 def art(box, size):
     x0, y0, x1, y1 = (round(v * SCALE) for v in box)
     return SOURCE.crop((x0, y0, x1, y1)).resize((size, size), Image.LANCZOS)
-
-
-def crop_for(size):
-    if size <= 24:
-        return CLOSE
-    if size <= 48:
-        return FACE
-    return WHOLE
 
 
 def rounded(img, radius):
@@ -36,8 +26,8 @@ def rounded(img, radius):
     return out
 
 
-def icon(size, box=None):
-    return rounded(art(box or crop_for(size), size), max(2, round(size * 0.18)))
+def icon(size):
+    return art(WHOLE, size)
 
 
 def opaque(size, box=WHOLE):
@@ -92,7 +82,7 @@ def main():
     save(mac(), "cross", "mac", "icon-1024.png")
     save(opaque(192), "site", "remote", "icons", "icon-192.png")
     save(opaque(512), "site", "remote", "icons", "icon-512.png")
-    save(opaque(512, (90, 110, 940, 960)), "site", "remote", "icons", "icon-maskable-512.png")
+    save(opaque(512), "site", "remote", "icons", "icon-maskable-512.png")
     save(opaque(180), "site", "remote", "icons", "apple-touch-icon.png")
     save(SOURCE.resize((432, 432), Image.LANCZOS), "android", "app", "src", "main", "res", "drawable-nodpi", "capri_icon_art.png")
     save(art(WHOLE, 512), "quest", "Assets", "Capri", "Icon", "capri-icon.png")
