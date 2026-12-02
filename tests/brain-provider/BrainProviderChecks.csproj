@@ -6,5 +6,8 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../cross/Capri.Cross.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../cross/Capri.Cross.csproj" />
+    <Compile Include="../../app/BrainProviders.cs" Link="WindowsBrainProviders.cs" />
+  </ItemGroup>
 </Project>

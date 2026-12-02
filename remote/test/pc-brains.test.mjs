@@ -13,15 +13,25 @@ import { FakePc } from './lib/fakes.mjs';
 import { HOME_SCREEN, IPHONES, SAFARI, misfitsOf, scrollSheet, setPhone } from './lib/fit.mjs';
 import * as R from './lib/capri-remote.mjs';
 import { startRelay } from './lib/relay-dev.mjs';
+import { startLocalRelay } from './lib/local-relay.mjs';
 import { earlyAccess, startSite } from './lib/site.mjs';
 
 const SITE_PORT = 8792, CHROME_PORT = 8794;
 const SHOTS = process.env.CAPRI_PHONE_SHOTS || '';
 const KEY = 'sk-ant-test-pc-key-000000000000000';
+const FREE_KEY = 'nvapi-test-pc-key-000000000000000';
 const WRONG = 'sk-ant-test-pc-wrong-0000000000000';
 
+const openRelay = async () => {
+  try { return await startRelay(); }
+  catch (error) {
+    if (/wrangler is not installed/.test(error?.message)) return await startLocalRelay();
+    throw error;
+  }
+};
+
 test('SETTINGS on a paired PC: her brain picked from the phone, and a key that goes to the PC only', { skip: !chromePath() && 'Chrome is not installed', timeout: 180000 }, async () => {
-  const relay = await startRelay();
+  const relay = await openRelay();
   const site = await startSite(SITE_PORT);
   const pc = new FakePc(relay);
   let page = null;
@@ -110,6 +120,67 @@ test('SETTINGS on a paired PC: her brain picked from the phone, and a key that g
         await shot(`settings-${mode.name}-${size.join('x')}-end`);
       }
     }
+
+    const tierCount = () => page.run(`[...document.querySelectorAll('.native-rung')].filter(n => !n.hidden).length`);
+    const pcText = () => page.run(`document.querySelector('.native-pc-card').textContent`);
+    const cases = [
+      { state: { use: 'normal', provider: 'local', model: 'qwen3-4b', name: 'qwen3-4b', note: 'Local model · Ollama' }, kind: 'Local', provider: 'Local', model: 'qwen3-4b' },
+      { state: { use: 'medium', provider: 'nvidia', model: 'meta/llama-3.3-70b-instruct', name: 'NVIDIA · meta/llama-3.3-70b-instruct', note: 'Key saved. She uses it now.' }, kind: 'Free', provider: 'NVIDIA', model: 'meta/llama-3.3-70b-instruct' },
+      { state: { use: 'medium', provider: 'google', model: 'gemini-2.5-flash', name: 'Gemini · gemini-2.5-flash', note: 'Key saved. She uses it now.' }, kind: 'Free', provider: 'Google AI Studio', model: 'gemini-2.5-flash' },
+      { state: { use: 'max', provider: 'google', model: 'gemini-2.5-pro', name: 'Gemini · gemini-2.5-pro', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'Google AI Studio', model: 'gemini-2.5-pro' },
+      { state: { use: 'medium', provider: 'openrouter', model: 'vendor/model:free', name: 'OpenRouter · vendor/model:free', note: 'Key saved. She uses it now.' }, kind: 'Free', provider: 'OpenRouter', model: 'vendor/model:free' },
+      { state: { use: 'max', provider: 'openrouter', model: 'vendor/model', name: 'OpenRouter · vendor/model', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'OpenRouter', model: 'vendor/model' },
+      { state: { use: 'max', provider: 'openai', model: 'gpt-5', name: 'ChatGPT · gpt-5', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'OpenAI', model: 'gpt-5' },
+      { state: { use: 'max', provider: 'anthropic', model: 'claude-haiku-5-5', name: 'Claude · claude-haiku-5-5', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'Anthropic', model: 'claude-haiku-5-5' },
+      { state: { use: 'max', provider: 'deepseek', model: 'deepseek-chat', name: 'DeepSeek · deepseek-chat', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'DeepSeek', model: 'deepseek-chat' },
+      { state: { use: 'max', provider: 'xai', model: 'grok-4', name: 'Grok · grok-4', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'xAI', model: 'grok-4' },
+      { state: { use: 'normal', provider: 'chatgpt-plan', model: 'gpt-5.4', name: 'gpt-5.4', note: 'ChatGPT plan · retained account' }, kind: 'Plan', provider: 'ChatGPT plan', model: 'gpt-5.4' },
+      { state: { use: 'normal', provider: 'custom:home-gpu', model: 'qwen3-32b', name: 'qwen3-32b', note: 'http://localhost:8080' }, kind: 'Your server', provider: 'Custom provider', model: 'qwen3-32b' },
+      { state: { use: 'normal', provider: 'server', model: 'llama-3.1-8b', name: 'llama-3.1-8b', note: 'http://127.0.0.1:8080' }, kind: 'Your server', provider: 'Your server', model: 'llama-3.1-8b' },
+      { state: { use: 'normal', provider: 'no-ai', name: 'No AI', note: 'No brain runs, and nothing is sent anywhere.' }, kind: 'No AI', provider: 'No AI', model: '' },
+      { state: { use: 'normal', name: 'No AI', note: 'No brain runs, and nothing is sent anywhere.' }, kind: 'No AI', provider: 'No AI', model: '' }
+    ];
+    for (const item of cases) {
+      await pc.send(device.id, { type: 'brain.state', brains: [{ id: 'normal', key: false }, { id: 'medium', key: true }, { id: 'max', key: true }], ...item.state });
+      await page.until(`document.querySelector('.native-pc-card') && !document.querySelector('.native-pc-card').hidden && document.querySelector('.native-pc-kind').textContent === ${JSON.stringify(item.kind)} && document.querySelector('.native-pc-provider').textContent === ${JSON.stringify(item.provider)}`, `provider-first card for ${item.provider} (${item.kind})`);
+      assert.equal(await tierCount(), 0);
+      assert.equal(await text('.native-pc-kind'), item.kind);
+      assert.equal(await text('.native-pc-provider'), item.provider);
+      if (item.model) assert.equal(await text('.native-pc-model'), item.model);
+      const rendered = await pcText();
+      assert.ok(!/NORMAL|MEDIUM INTELLIGENCE|MAX INTELLIGENCE/.test(rendered));
+      assert.ok(!rendered.includes(KEY) && !rendered.includes(FREE_KEY));
+    }
+
+    await click('.native-pc-use[data-brain="normal"]');
+    assert.equal((await next('brain.use')).message.brain, 'normal');
+    await click('.native-pc-use[data-brain="medium"]');
+    assert.equal((await next('brain.use')).message.brain, 'medium');
+
+    await pc.send(device.id, { type: 'brain.state', use: 'normal', provider: 'local', model: 'qwen3-4b', name: 'qwen3-4b', note: 'Local model · Ollama', brains: none });
+    await page.until(`document.querySelector('.native-pc-kind').textContent === 'Local'`, 'local state');
+    await type('#pc-key', FREE_KEY);
+    await click('.native-send');
+    const freeSent = (await next('brain.key')).message;
+    assert.equal(freeSent.brain, 'medium');
+    assert.equal(freeSent.key, FREE_KEY);
+    await pc.send(device.id, { type: 'brain.note', re: freeSent.id, state: 'saved', text: 'Key saved. She uses it now.' });
+    await pc.send(device.id, { type: 'brain.state', use: 'medium', provider: 'nvidia', model: 'meta/llama-3.3-70b-instruct', name: 'NVIDIA · meta/llama-3.3-70b-instruct', note: 'Key saved. She uses it now.', brains: [{ id: 'normal', key: false }, { id: 'medium', key: true }, { id: 'max', key: false }] });
+    await page.until(`document.querySelector('.native-pc-provider').textContent === 'NVIDIA' && document.querySelector('#pc-key').value === ''`, 'nvidia key saved');
+    assert.ok(!(await page.run(`JSON.stringify(Object.assign({}, localStorage))`)).includes(FREE_KEY));
+
+    await pc.send(device.id, { type: 'brain.state', use: 'max', provider: 'openrouter', model: 'nvidia/llama-3.1-nemotron-ultra-253b-v1:free', name: 'OpenRouter · nvidia/llama-3.1-nemotron-ultra-253b-v1:free', note: 'Key saved. She uses it now.', brains: [{ id: 'normal', key: false }, { id: 'medium', key: true }, { id: 'max', key: true }] });
+    await page.until(`document.querySelector('.native-pc-model').textContent.includes('nemotron')`, 'long provider-first model');
+    for (const mode of [SAFARI, HOME_SCREEN]) {
+      for (const size of IPHONES) {
+        await setPhone(page, size, mode);
+        assert.deepEqual(await misfitsOf(page, '#brain'), [], `provider-first SETTINGS at ${size.join('x')} (${mode.name})`);
+      }
+    }
+
+    await pc.send(device.id, { type: 'brain.state', use: 'normal', name: 'Built-in · qwen3-4b', note: 'Running on this PC', brains: none });
+    await page.until(`document.querySelector('.native-pc-card').hidden && !document.querySelector('.native-rung[data-brain="normal"]').hidden`, 'fallback to legacy rungs');
+    assert.equal(await tierCount(), 3);
   } finally {
     if (page) await page.close();
     pc.close();

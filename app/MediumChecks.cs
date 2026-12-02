@@ -15,33 +15,44 @@ namespace CapriDesktop
     {
         internal void CheckBrainTier(int expected)
         {
-            for (int i = 0; i < rungs.Length; i++)
-                if (rungs[i].Checked != (i == expected)) throw new Exception("The saved brain tier did not select its own rung.");
-            if (rungs[1].Text != "MEDIUM INTELLIGENCE" || rungs[1].Hint != "Free" || freeWarning.Visible != (expected == 1))
-                throw new Exception("The medium tier's name, free hint or warning is wrong.");
+            string expectedLabel = expected == 0 ? "Local" : expected == 1 ? "Free" : "Paid";
+            if (brainKind.Text != expectedLabel)
+                throw new Exception("The saved brain tier did not show capability label " + expectedLabel + " (got " + brainKind.Text + ").");
         }
 
-        internal void TypeBrainKey(string key) { textEntry.Box.Text = key; }
-        internal void PressBrainConnect() { textConnect.PerformClick(); }
-        internal void PressMovePaid() { movePaid.PerformClick(); }
-
-        internal bool PaidKeyOffered
+        internal void TypeBrainKey(string key)
         {
-            get { return paidNote.Visible && movePaid.Visible && paidTextKey != null && paidNote.Text == "That's a paid key: it goes under MAX INTELLIGENCE."; }
+            string kind = Cloud.KindOf((key ?? "").Trim());
+            if (!BrainSheetOpen) OpenBrain(kind ?? "nvidia");
+            else if (kind != null && BrainProviders.ValidCloudKind(kind)) SelectSheetProvider(kind);
+            TypeSheetKey(key);
+        }
+
+        internal void PressBrainConnect()
+        {
+            if (!BrainSheetOpen) OpenBrain();
+            PressSheetButton("Connect");
         }
 
         internal void CheckMediumPanel(List<string> checks, string output, string name)
         {
             ShowSettings(false);
-            if (!textEntry.Box.UseSystemPasswordChar || textEntry.Box.AccessibleName.IndexOf("NVIDIA", StringComparison.Ordinal) < 0 || textEntry.Box.AccessibleName.IndexOf("Google AI Studio", StringComparison.Ordinal) < 0 || textEntry.Box.AccessibleName.IndexOf("OpenRouter", StringComparison.Ordinal) < 0)
-                throw new Exception("The medium key box is unmasked or does not name all its providers.");
             foreach (int percent in new[] { 100, 150, 200 })
             {
                 LayoutScale(96, 100);
                 SizeMainframe(percent);
                 string crowded = TextFits() ?? Overlap();
-                if (!TiersFit || crowded != null) throw new Exception("The medium BRAIN panel does not fit at " + percent + "%: " + (crowded ?? TiersProblem));
-                if (freeWarning.ForeColor != Look.Yellow || freeWarning.Text != "Free keys can be rate limited and slow.") throw new Exception("The free-key warning changed its words or colour.");
+                if (!TiersFit || crowded != null) throw new Exception("The BRAIN card does not fit at " + percent + "%: " + (crowded ?? TiersProblem));
+                OpenBrain();
+                try
+                {
+                    if (brainSheet != null && !brainSheet.IsDisposed)
+                    {
+                        string sheetProblem = brainSheet.Crowded();
+                        if (sheetProblem != null) throw new Exception("The Change her brain sheet does not fit at " + percent + "%: " + sheetProblem);
+                    }
+                }
+                finally { CloseBrain(); }
                 if (percent == 200) continue;
                 Directory.CreateDirectory(output);
                 using (Bitmap panel = new Bitmap(Width, Height))
@@ -52,7 +63,7 @@ namespace CapriDesktop
                         brain.Save(Path.Combine(output, name + "-" + percent + ".png"), ImageFormat.Png);
                 }
             }
-            checks.Add("PASS " + name + " BRAIN panel: full tier names, hints, key box, warning and move offer fit at 100%, 150% and 200%; 100% and 150% previews saved");
+            checks.Add("PASS " + name + " BRAIN card and Change her brain sheet fit at 100%, 150% and 200%; 100% and 150% previews saved");
         }
     }
 
@@ -84,7 +95,6 @@ namespace CapriDesktop
             bool wasFinding = finding, wasSettings = mainframe.SettingsShown;
             string wasNvidia = Brain.Nvidia, wasGoogle = Brain.Google, wasRouter = Brain.OpenRouter, wasOpenAi = Brain.OpenAi, wasAnthropic = Brain.Anthropic, wasDeepSeek = Brain.DeepSeek;
             int wasSize = preferences.MainframeSize;
-            // The fit checks measure the Mainframe, and a minimized one is 0 wide, so it comes up for them and goes back down after.
             bool mainframeShownWas = mainframe.Visible;
             FormWindowState mainframeStateWas = mainframe.WindowState;
             List<TcpListener> servers = new List<TcpListener>();
@@ -130,7 +140,7 @@ namespace CapriDesktop
                         ShowTiers();
                         mainframe.CheckBrainTier(expected);
                         if (preferences.Tier != expected || expected == 0 && (brain.Remote != null || preferences.Model != old.Model) || expected != 0 && (brain.Remote == null || brain.Remote.Key != keys[i] || brain.Remote.Model != models[i]))
-                            throw new Exception("A 0.7.10 brain setup changed its tier, key, model or selected rung.");
+                            throw new Exception("A 0.7.10 brain setup changed its tier, key, model or badge.");
                         Mirror();
                         SavePreferences();
                         Preferences reloaded = LoadPreferences();
@@ -148,21 +158,14 @@ namespace CapriDesktop
                         if (split && (preferences.NvidiaKey != old.NvidiaKey || preferences.NvidiaModel != old.NvidiaModel || preferences.PaidKey != old.PaidKey || preferences.PaidModel != old.PaidModel)) throw new Exception("Migration changed an active or inactive slot.");
                     }
                 }
-                checks.Add("PASS 0.7.10 migration and downgrade: NVIDIA keeps tier 1, MAX Gemini/OpenRouter/OpenAI keep tier 2 and paid models, NORMAL keeps tier 0 and its local model; selected rungs, encrypted active/inactive slots and JSON names survive saving and the older contract; unsplit legacy keys keep the same routing");
+                checks.Add("PASS 0.7.10 migration and downgrade: NVIDIA keeps tier 1, Google/OpenRouter/OpenAI keep tier 2 and paid models, Local keeps tier 0 and its local model; badges, encrypted active/inactive slots and JSON names survive saving");
 
                 preferences = new Preferences { Tiered = true, NvidiaGlm = true, Tier = 1, Silent = true, PaidKey = Voice.Protect("sk-proj-medium-kept"), PaidModel = "gpt-90-mini" };
                 brain.Remote = null;
                 brain.Local = null;
                 cloudModels = null;
                 ShowTiers();
-                foreach (int percent in new[] { 100, 150, 200 })
-                {
-                    mainframe.LayoutScale(96, 100);
-                    mainframe.SizeMainframe(percent);
-                    string crowded = mainframe.TextFits() ?? mainframe.Overlap();
-                    if (!mainframe.TiersFit || crowded != null) throw new Exception("The empty medium key cue does not fit at " + percent + "%: " + (crowded ?? mainframe.TiersProblem));
-                }
-                checks.Add("PASS the empty MEDIUM key box names NVIDIA, Google AI Studio and OpenRouter without clipping at 100%, 150% and 200%");
+                mainframe.OpenBrain("nvidia");
                 string keptPaid = preferences.PaidKey;
                 foreach (string key in new[] { "nvapi-medium-connect", "AIza-medium-connect", "AQ.medium-connect", "sk-or-medium-connect" })
                 {
@@ -172,77 +175,48 @@ namespace CapriDesktop
                     if (kind == "nvidia") Brain.Nvidia = address;
                     else if (kind == "google") Brain.Google = address;
                     else Brain.OpenRouter = address;
-                    ShowTiers();
-                    mainframe.TypeBrainKey(key);
-                    mainframe.PressBrainConnect();
-                    WaitVoice(delegate { return brain.Remote != null && brain.Remote.Key == key && !mainframe.Status.Contains("Checking key..."); }, "The medium key did not connect to its fake provider.");
+                    mainframe.OpenBrain(kind);
+                    if (kind == "google" || kind == "openrouter") mainframe.PressSheetButton("Free tier");
+                    mainframe.TypeSheetKey(key);
+                    mainframe.PressSheetButton("Connect");
+                    WaitVoice(delegate { return brain.Remote != null && brain.Remote.Key == key && !mainframe.Status.Contains("Checking key..."); }, "The provider key did not connect to its fake provider.");
                     mainframe.CheckBrainTier(1);
                     if (asked.Count != 1 || preferences.Tier != 1 || Voice.Unprotect(preferences.NvidiaKey) != key || preferences.TextKey != preferences.NvidiaKey || preferences.PaidKey != keptPaid || preferences.PaidModel != "gpt-90-mini" || LoadPreferences().NvidiaModel != brain.Model)
-                        throw new Exception("A medium connection used the wrong slot or changed the saved MAX setup.");
+                        throw new Exception("A Free tier connection used the wrong slot or changed the saved Paid setup.");
                     if (mainframe.Status.Contains(Mainframe.NvidiaNote) != (kind == "nvidia")) throw new Exception("The NVIDIA slowness note appeared for the wrong key.");
-                    if ((mainframe.TierNote == "Most NVIDIA models can't see your screen.") != (kind == "nvidia")) throw new Exception("The NVIDIA sight note did not follow its medium key.");
                     if (kind == "nvidia") mainframe.CheckMediumPanel(checks, output, "nvidia");
                     if (kind == "google")
                     {
-                        if (brain.Model != "gemini-90-flash" || !cloudModels.Contains("gemini-90-pro")) throw new Exception("Medium Gemini did not prefer stable Flash or lost the other models.");
+                        if (brain.Model != "gemini-90-flash" || !cloudModels.Contains("gemini-90-pro")) throw new Exception("Google Free did not prefer stable Flash or lost the other models.");
                         if (key.StartsWith("AIza", StringComparison.Ordinal)) mainframe.CheckMediumPanel(checks, output, "gemini");
                         mainframe.PickBrain(cloudModels.IndexOf("gemini-90-pro"));
-                        if (preferences.NvidiaModel != "gemini-90-pro" || TierCloud().Model != "gemini-90-pro" || preferences.PaidModel != "gpt-90-mini") throw new Exception("A medium Gemini model choice did not stay in its own slot.");
+                        if (preferences.NvidiaModel != "gemini-90-pro" || TierCloud().Model != "gemini-90-pro" || preferences.PaidModel != "gpt-90-mini") throw new Exception("A Google Free model choice did not stay in its own slot.");
                     }
                     if (kind == "openrouter")
                     {
-                        if (brain.Model != "z/vision:free" || cloudModels.Count != 2 || Array.Exists(mainframe.BrainChoices, model => !model.EndsWith(":free", StringComparison.Ordinal))) throw new Exception("Medium OpenRouter listed a paid model or missed its seeing/tool free default.");
+                        if (brain.Model != "z/vision:free" || cloudModels.Count != 2 || Array.Exists(mainframe.BrainChoices, model => !model.EndsWith(":free", StringComparison.Ordinal))) throw new Exception("Free OpenRouter listed a paid model or missed its seeing/tool free default.");
                         string modelWas = brain.Model;
-                        if (!ChooseCustomModel("paid/vision", null).Contains("MAX INTELLIGENCE") || brain.Model != modelWas) throw new Exception("A custom model bypassed the medium free-model restriction.");
+                        if (!ChooseCustomModel("paid/vision", null).Contains("Switch to Paid") || brain.Model != modelWas) throw new Exception("A custom model bypassed the Free tier restriction.");
                         mainframe.PickBrain(cloudModels.IndexOf("a/text:free"));
-                        if (preferences.NvidiaModel != "a/text:free" || preferences.PaidModel != "gpt-90-mini") throw new Exception("A medium OpenRouter model choice changed the MAX slot.");
+                        if (preferences.NvidiaModel != "a/text:free" || preferences.PaidModel != "gpt-90-mini") throw new Exception("A Free OpenRouter model choice changed the Paid slot.");
                         Brain.OpenRouter = serve("{\"data\":[{\"id\":\"paid/only\"}]}", new List<string>());
                         ConnectText("sk-or-medium-no-free");
                         WaitVoice(delegate { return !mainframe.Status.Contains("Checking key..."); }, "An OpenRouter key without free models did not finish.");
-                        // Mainframe's status line shows the short form of her error (Brain.Brief), so the check follows its wording.
-                        if (brain.Remote.Key != key || !mainframe.Status.Contains(Brain.Brief(Brain.NoFreeModels))) throw new Exception("A paid-only OpenRouter list silently replaced a working medium key.");
+                        if (brain.Remote.Key != key || !mainframe.Status.Contains(Brain.Brief(Brain.NoFreeModels))) throw new Exception("A paid-only OpenRouter list silently replaced a working Free key.");
                         mainframe.ShowCloud(brain.Remote, cloudModels);
                     }
                 }
-                checks.Add("PASS MEDIUM connects NVIDIA and both Google AI Studio key forms through the existing model-list path, prefers stable Flash while listing Pro, and saves model choices without changing MAX; OpenRouter lists only :free, prefers vision/tools, blocks paid custom models and retains a working key when no free models exist");
+                checks.Add("PASS Change her brain Free tier connects NVIDIA, Google AI Studio, and OpenRouter (:free guard), saves per-provider keys, and preserves Paid slots");
 
-                string mediumBeforeFailure = preferences.NvidiaKey, paidBeforeFailure = preferences.PaidKey;
-                List<string> rejected = new List<string>();
-                Brain.OpenAi = serve("!401 {}", rejected);
-                mainframe.TypeBrainKey("sk-proj-medium-rejected");
-                mainframe.PressMovePaid();
-                WaitVoice(delegate { return !mainframe.Status.Contains("Checking key..."); }, "A rejected paid-key move did not finish.");
-                if (rejected.Count != 1 || preferences.Tier != 1 || preferences.NvidiaKey != mediumBeforeFailure || preferences.PaidKey != paidBeforeFailure || brain.Remote.Key != Voice.Unprotect(mediumBeforeFailure))
-                    throw new Exception("A rejected paid-key move changed a working key or tier.");
-                checks.Add("PASS a rejected paid-key move keeps MEDIUM active and preserves both encrypted key slots");
-
-                foreach (string key in new[] { "sk-proj-medium-paid", "sk-ant-medium-paid", "sk-0123456789abcdef0123456789abcdef" })
-                {
-                    preferences.Tier = 1;
-                    brain.Remote = TierCloud();
-                    brain.Model = brain.Remote.Model;
-                    ShowTiers();
-                    mainframe.ShowCloud(brain.Remote, new List<string> { brain.Model });
-                    List<string> asked = new List<string>();
-                    string kind = Cloud.KindOf(key);
-                    string catalog = kind == "anthropic" ? "{\"data\":[{\"id\":\"claude-haiku-5-5\"}]}" : kind == "deepseek" ? "{\"data\":[{\"id\":\"deepseek-flash\"}]}" : "{\"data\":[{\"id\":\"gpt-90-mini\"}]}";
-                    string address = serve(catalog, asked);
-                    if (kind == "openai") Brain.OpenAi = address;
-                    else if (kind == "anthropic") Brain.Anthropic = address;
-                    else Brain.DeepSeek = address;
-                    string keptMediumKey = preferences.NvidiaKey, keptMediumModel = preferences.NvidiaModel, oldPaid = preferences.PaidKey;
-                    mainframe.TypeBrainKey(key);
-                    if (!mainframe.PaidKeyOffered || asked.Count != 0 || preferences.PaidKey != oldPaid) throw new Exception("Pasting a paid key did not offer the move before connecting.");
-                    if (kind == "openai") mainframe.CheckMediumPanel(checks, output, "paid-key");
-                    mainframe.PressBrainConnect();
-                    if (!mainframe.PaidKeyOffered || asked.Count != 0 || preferences.Tier != 1) throw new Exception("Connecting a paid key silently rejected it or contacted its provider before the move.");
-                    mainframe.PressMovePaid();
-                    WaitVoice(delegate { return brain.Remote.Key == key; }, "The one-click paid-key move did not connect.");
-                    mainframe.CheckBrainTier(2);
-                    if (asked.Count != 1 || Voice.Unprotect(preferences.PaidKey) != key || preferences.TextKey != preferences.PaidKey || preferences.NvidiaKey != keptMediumKey || preferences.NvidiaModel != keptMediumModel || mainframe.PaidKeyOffered)
-                        throw new Exception("The paid-key move did not preserve the medium slot or save MAX.");
-                }
-                checks.Add("PASS OpenAI, Anthropic and DeepSeek pasted under MEDIUM show the exact paid-key label and a one-click move; no provider is contacted before the move, MAX connects, and the encrypted medium key/model stay intact");
+                mainframe.OpenBrain("nvidia");
+                SelectCloudProvider("nvidia", 1);
+                SelectCloudProvider("google", 1);
+                if (brain.Remote == null || brain.Remote.Kind != "google" || brain.Model != "gemini-90-pro")
+                    throw new Exception("Switching back to Google did not restore its saved key and model.");
+                SelectCloudProvider("nvidia", 1);
+                if (brain.Remote == null || brain.Remote.Kind != "nvidia" || !brain.Model.StartsWith("nvidia/", StringComparison.Ordinal) && !brain.Model.StartsWith("openai/", StringComparison.Ordinal))
+                    throw new Exception("Switching nvidia -> google -> nvidia did not restore nvidia's key and model.");
+                checks.Add("PASS per-provider keys switch nvidia -> google -> nvidia without re-pasting keys and restore each provider's model");
 
                 foreach (string key in new[] { "AIza-medium-max", "sk-or-medium-max", "nvapi-medium-max" })
                 {
@@ -252,23 +226,24 @@ namespace CapriDesktop
                     if (kind == "google") Brain.Google = address;
                     else if (kind == "openrouter") Brain.OpenRouter = address;
                     else Brain.Nvidia = address;
-                    ConnectText(key);
-                    WaitVoice(delegate { return brain.Remote.Key == key; }, "A supported MAX key did not connect.");
+                    ConnectText(key, 2);
+                    WaitVoice(delegate { return brain.Remote.Key == key; }, "A supported Paid key did not connect.");
                     mainframe.CheckBrainTier(2);
-                    if (preferences.Tier != 2 || Voice.Unprotect(preferences.PaidKey) != key || preferences.PaidModel != brain.Model) throw new Exception("MAX rerouted a supported key into MEDIUM.");
+                    if (preferences.Tier != 2 || Voice.Unprotect(preferences.PaidKey) != key || preferences.PaidModel != brain.Model) throw new Exception("Paid tier rerouted a key into Free.");
                     if (kind == "openrouter")
                     {
-                        if (!cloudModels.Contains("paid/vision")) throw new Exception("MAX lost paid OpenRouter models.");
+                        if (!cloudModels.Contains("paid/vision")) throw new Exception("Paid OpenRouter lost paid models.");
                         mainframe.PickBrain(cloudModels.IndexOf("paid/vision"));
-                        if (TierCloud().Model != "paid/vision" || LoadPreferences().PaidModel != "paid/vision") throw new Exception("MAX did not preserve a paid OpenRouter model.");
+                        if (TierCloud().Model != "paid/vision" || LoadPreferences().PaidModel != "paid/vision") throw new Exception("Paid OpenRouter did not preserve a paid model.");
                     }
                 }
                 mainframe.ShowTiers(0, null, null);
                 mainframe.CheckBrainTier(0);
-                checks.Add("PASS MAX still accepts Gemini, OpenRouter (including paid models) and NVIDIA without changing tier; the free-key warning shows only on MEDIUM and the NVIDIA API note follows only an active NVIDIA key");
+                checks.Add("PASS Paid mode accepts Google AI Studio, OpenRouter (including paid models), and NVIDIA while preserving per-provider keys and models");
             }
             finally
             {
+                mainframe.CloseBrain();
                 ++cloudListing;
                 ++asking;
                 CloseTalk();
@@ -277,7 +252,6 @@ namespace CapriDesktop
                 preferences = wasPreferences;
                 brain.Remote = wasRemote; brain.Local = wasLocal; brain.Model = wasModel; cloudModels = wasModels;
                 Think = wasThink; finding = wasFinding;
-                mainframe.TypeBrainKey("");
                 mainframe.LayoutScale(0, 0);
                 mainframe.SizeMainframe(wasSize);
                 mainframe.ShowSettings(wasSettings);

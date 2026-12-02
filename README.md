@@ -213,7 +213,7 @@ Press **Y** in the headset for her settings. Her brain and voice keys stay on yo
 <summary><a name="getting-started-1"><img src="site/assets/presence/plugged.gif" alt="Capri glitching as she powers up" width="96" align="left"></a><h2><a name="getting-started"></a>Getting started</h2><br>Three steps, and what your PC needs<br clear="left"></summary>
 
 1. Download **[Capri-Setup.exe](https://github.com/lachydotmcg/capri-desktop/releases/latest/download/Capri-Setup.exe)** and run it
-2. In the Mainframe, press **Set up her brain**, or press **Free key** to use a free NVIDIA key
+2. In the Mainframe, press **Set up her brain**, or press **Change** to pick a cloud provider like a free NVIDIA key
 3. Optional: pick another voice under **VOICE** (see [Her voice](#her-voice))
 
 **On Windows,** the latest release, Capri-Setup.exe, updates herself, but it isn't signed yet, so SmartScreen may show an unrecognized-app warning. Check the official release and checksum before deciding whether to run it. A named malware detection is different: keep the file quarantined and report the exact detection for review. Every download is on [capriai.app](https://capriai.app/#download), with the one for your device on top. The Microsoft Store copy isn't available to download right now.
@@ -232,7 +232,7 @@ Stuck? The [setup guide](https://capriai.app/setup/) walks through it, or ask in
 
 <div align="center">
 
-| | Brain on your PC | Brain from a key (like the free NVIDIA one) |
+| | Local brain on your PC | Cloud brain from a key (like a free NVIDIA one) |
 | --- | --- | --- |
 | Memory | 8 GB, 16 GB is better | 4 GB |
 | Graphics card | Optional, but 4 GB or more makes her faster | Not needed |
@@ -353,7 +353,7 @@ All the changes are in the [release notes](https://github.com/lachydotmcg/capri-
 - [x] A brain on your PC that sets itself up, or Ollama if you have it
 - [x] A free NVIDIA key, or your own Gemini, OpenRouter, ChatGPT, Claude or DeepSeek key
 - [x] Any OpenAI-compatible provider with a key (0.8.3)
-- [x] Three brain tiers: NORMAL, MEDIUM INTELLIGENCE (free) and MAX INTELLIGENCE
+- [x] Provider-first brain picker: Local, Free tier, Paid, custom providers, plans and No AI
 - [x] Remembering things about you, in her notes (me.md)
 - [x] Editing her notes and memories right in the Mainframe (0.8.3)
 - [x] Keeping your chat for up to a week

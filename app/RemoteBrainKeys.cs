@@ -71,13 +71,19 @@ namespace CapriDesktop
         }
 
         // Her brains for a phone: the one in use, how her Mainframe names it, and only whether each brain has a key.
-        internal static string State(int use, string name, string note, bool medium, bool max)
+        internal static string State(int use, string name, string note, bool medium, bool max, string provider = null, string model = null)
         {
             bool[] keys = { false, medium, max };
             List<RemoteJson.Writer> brains = new List<RemoteJson.Writer>();
             for (int i = 0; i < Brains.Length; i++) brains.Add(new RemoteJson.Writer().Text("id", Brains[i]).Flag("key", keys[i]));
-            return new RemoteJson.Writer().Text("type", "brain.state").Text("use", Brains[Math.Max(0, Math.Min(Brains.Length - 1, use))])
-                .Text("name", RemoteMessages.CleanText(name, 64)).Text("note", RemoteMessages.CleanText(note, 200)).Objects("brains", brains).ToString();
+            RemoteJson.Writer state = new RemoteJson.Writer().Text("type", "brain.state").Text("use", Brains[Math.Max(0, Math.Min(Brains.Length - 1, use))])
+                .Text("name", RemoteMessages.CleanText(name, 64)).Text("note", RemoteMessages.CleanText(note, 200));
+            if (!string.IsNullOrEmpty(provider))
+            {
+                state.Text("provider", RemoteMessages.CleanText(provider, 64));
+                if (!string.IsNullOrEmpty(model)) state.Text("model", RemoteMessages.CleanText(model, 120));
+            }
+            return state.Objects("brains", brains).ToString();
         }
 
         // How a phone's key went: "checking", "saved" or "failed", in her Mainframe's words. The key that was sent never

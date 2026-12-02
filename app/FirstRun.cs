@@ -491,7 +491,7 @@ namespace CapriDesktop
                 Hint(note, y + 76);
                 // A free key screen doesn't talk about paid keys; MY PLAN OR KEY does.
                 if (pageLink) Linked("Open the page again", 28, y + 106, Body(18, true), Rose, delegate { capri.FirstRunPage(Provider); });
-                else Hint("A paid key goes under MAX INTELLIGENCE by itself.", y + 96);
+                else Hint("A paid key connects on Paid by itself.", y + 96);
                 heard = Caption("", 28, y + (pageLink ? 138 : 126), Wide - 56, 46, Body(18), Hot);
                 return y + (pageLink ? 184 : 172);
             }
@@ -1820,7 +1820,7 @@ namespace CapriDesktop
             }
         }
 
-        internal string FirstRunTierName { get { return preferences.Tier == 1 ? "MEDIUM INTELLIGENCE" : preferences.Tier == 2 ? "MAX INTELLIGENCE" : "NORMAL"; } }
+        internal string FirstRunTierName { get { return preferences.Tier == 1 ? "Free tier" : preferences.Tier == 2 ? "Paid" : "Local"; } }
 
         internal string FirstRunMicName
         {

@@ -348,28 +348,29 @@ Each envelope holds one UTF-8 JSON object with a string `type`. Ignore unknown t
 
 ### 8.1 Her brains and keys (feature `brains`)
 
-A PC that lists `brains` in `hello-ok.features` lets a paired phone see which of her brains she uses, pick another and send a brain's API key. A phone must not send these to a PC that doesn't list it. Her brains are the three rungs under BRAIN in her Mainframe:
+A PC that lists `brains` in `hello-ok.features` lets a paired phone see which of her brains she uses, pick another and send a brain's API key. A phone must not send these to a PC that doesn't list it. Over the wire, the three mode IDs map to the three brain modes (shown in **Change her brain** under **BRAIN** on desktop):
 
-| `id` | Her Mainframe | Takes a key |
+| `id` | Desktop mode | Takes a key |
 |---|---|---|
-| `normal` | NORMAL: free, a model on the PC | no |
-| `medium` | MEDIUM INTELLIGENCE: free keys (NVIDIA, Google AI Studio, OpenRouter) | yes |
-| `max` | MAX INTELLIGENCE: any key she knows, or their own plan | yes |
+| `normal` | Local (`Local` / `+ Custom provider`, a model on the PC or saved endpoint) | no |
+| `medium` | Free tier (`NVIDIA`, or `Google AI Studio` / `OpenRouter` Free tier) | yes |
+| `max` | Paid / Plan (`Paid` full model list, `OpenAI` / `Anthropic` / `DeepSeek` / `xAI`, or own plan) | yes |
 
 | `type` | Sender | Context | Fields |
 |---|---|---|---|
 | `brain.get` | phone | session | none |
-| `brain.state` | PC | session | `use` (the brain she uses), `name` and `note` (her brain and the note under it, as her Mainframe shows them, at most 64 and 200 characters), `brains` (one `{id, key}` for each brain; `key` is true when one is saved) |
+| `brain.state` | PC | session | `use` (mode id: `normal`, `medium` or `max`), `name` and `note` (her brain and the note under it, as her Mainframe shows them, at most 64 and 200 characters), `brains` (one `{id, key}` for each mode id; `key` is true when one is saved), optional `provider` (`local`, `server`, `nvidia`, `google`, `openrouter`, `openai`, `anthropic`, `deepseek`, `xai`, `claude-plan`, `chatgpt-plan`, or `custom:<id>`; omitted when No AI or unset), optional `model` (active model name; omitted when No AI or unset) |
 | `brain.use` | phone | session | `brain` (an `id`) |
 | `brain.key` | phone | session | `id`, `brain` (`medium` or `max`), `key` (as pasted, 1 to 400 characters, no control characters) |
 | `brain.note` | PC | session | `re` (the `brain.key` id), `state` (`checking`, `saved` or `failed`), `text` (her Mainframe's note, at most 200 characters) |
 
-- **Keys are write-only.** The PC never sends a key back, whole or in part (not even its last four characters): `brain.state` says only which brains have one. Notes are her Mainframe's own words, scrubbed like her chat replies.
-- **A phone's key is a key typed in her Mainframe.** The PC runs it through the same checks, saves it the same way (DPAPI) and answers with the notes her Mainframe shows: `checking` at once, then `saved` or `failed`. A paid key sent for `medium` fails with "That's a paid key: it goes under MAX INTELLIGENCE." and nothing is saved, so the phone can send it again for `max`.
+- **Backward compatibility for `provider` and `model`.** Older PC builds omit `provider` and `model` from `brain.state`; phones should treat them as optional hints when present and fall back to `use`, `name` and `brains` when missing.
+- **Keys are write-only.** The PC never sends a key back, whole or in part (not even its last four characters): `brain.state` says only which mode IDs have one. Notes are her Mainframe's own words, scrubbed like her chat replies.
+- **A phone's key goes through the PC's key check.** The PC runs it through the same checks, saves it the same way (DPAPI on Windows / secret file on Mac & Linux) and answers with the same notes: `checking` at once, then `saved` or `failed`. A paid-only key sent for `medium` keeps the wire error `"That's a paid key: it goes under MAX INTELLIGENCE."` and saves nothing, so compatible clients can resend it for `max`.
 - **One key at a time.** A `brain.key` while another is still being checked fails with "Still checking the last key."
-- **Dropped keys.** A key the PC drops because her brain changed there first (a key typed on the PC, a rung clicked) fails with "Her brain changed on your PC before the key was checked."; one with no answer in 90 seconds fails with "Couldn't check the key in time. Try again." Plans (their own Claude or ChatGPT plan) are picked on the PC and fail with "Plans are picked on your PC."
+- **Dropped keys.** A key the PC drops because her brain changed there first (a key typed on the PC, a mode changed) fails with "Her brain changed on your PC before the key was checked."; one with no answer in 90 seconds fails with "Couldn't check the key in time. Try again." Plans (their own Claude or ChatGPT plan) are picked on the PC and fail with "Plans are picked on your PC."
 - **The PC tells its user.** When a phone's key is saved, the PC shows a short notice naming the phone and the brain.
-- **`brain.use`** picks a rung, as clicking it in her Mainframe does, and the phone hears the new `brain.state`.
+- **`brain.use`** picks a mode ID (`normal`, `medium`, `max`), and the phone hears the new `brain.state`.
 - **State.** The PC answers `brain.get` with `brain.state`, and sends it again to that phone whenever her brains change while its session lasts.
 - **Malformed asks** (an unknown `brain`, a missing, empty or too long `key`, a bad `id`) get `error` `bad-message`, with `re` when the id was good.
 - **Phone-only mode** (`site/remote/native.js`, Capri on the phone with no PC) is not part of this protocol: your own key stays on the phone and goes only to the provider you picked, never through the relay. After the first reply that worked on a UTC day, either phone brain sends one POST of `{"first": bool, "paired": bool}` to the reactions worker's `/phone-day`, with no key, chat or id.
