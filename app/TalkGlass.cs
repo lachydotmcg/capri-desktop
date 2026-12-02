@@ -13,7 +13,7 @@ namespace CapriDesktop
                 g.FillPath(fade, shape);
             GlassLook.Stripes(g, shape, Color.FromArgb(20, GlassLook.Red), 2 * s, 7 * s);
             using (Pen rim = new Pen(Color.FromArgb(225, GlassLook.Edge), Math.Max(1, 1.5f * s))) g.DrawPath(rim, shape);
-            using (Pen hot = new Pen(GlassLook.Red, 2.5f * s))
+            using (Pen hot = new Pen(BubbleLook.Red, 3 * s))
             {
                 float inset = 1.2f * s;
                 g.DrawLines(hot, new[] { new PointF(box.Left + inset, box.Top + cut + 18 * s), new PointF(box.Left + inset, box.Top + cut), new PointF(box.Left + cut, box.Top + inset), new PointF(box.Left + cut + 30 * s, box.Top + inset) });
