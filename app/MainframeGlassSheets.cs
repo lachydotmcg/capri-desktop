@@ -394,6 +394,15 @@ namespace CapriDesktop
 
         internal GlassPath PanelShape { get { return Panel(1); } }
 
+        internal GlassPath FrostShape
+        {
+            get
+            {
+                float w = PanelWidth;
+                return GlassPath.Poly(36, 0, 36 + w - 18, 0, 36 + w - 8, 10, 36 + w - 8, 584, 36 + w - 24, 600, 36, 600);
+            }
+        }
+
         internal static GlassPath SpineShape { get { return GlassPath.Poly(0, 10, 10, 0, 30, 0, 30, 600, 0, 600); } }
 
         public void Draw(GlassCanvas g, double now)
@@ -532,7 +541,7 @@ namespace CapriDesktop
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
             Shape(GlassSheetView.SpineShape, view.PanelShape);
-            Backdrop(view.PanelShape, Color.FromArgb(60, 52, 30, 36));
+            Backdrop(view.FrostShape, Color.FromArgb(60, 52, 30, 36));
             view.Waking = delegate { Redraw(); };
             view.Shutting = delegate { if (!IsDisposed) Close(); };
             view.Poster = delegate(Action action)

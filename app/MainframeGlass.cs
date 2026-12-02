@@ -67,6 +67,8 @@ namespace CapriDesktop
         internal bool GlassLegacy { get { return preferences.LegacyMainframe; } }
         internal void GlassSetLegacy(bool legacy) { preferences.LegacyMainframe = legacy; SavePreferences(); }
         internal void GlassOpenState(bool open) { mainframeOpen = open; }
+        internal int GlassScale { get { return Preferences.GlassScale(preferences.MainframeScale); } }
+        internal void GlassSetScale(int percent) { preferences.MainframeScale = Preferences.GlassScale(percent); SavePreferences(); }
     }
 
     internal sealed partial class MainframeGlass : GlassWindow, IGlassScene, IGlassPaced
@@ -101,6 +103,9 @@ namespace CapriDesktop
         private static readonly float[] outline = { .75f, .75f, 461.69f, .75f, 483.25f, 22.31f, 483.25f, 335.69f, 475.25f, 343.69f, 475.25f, 839.69f, 455.69f, 859.25f, .75f, 859.25f };
         private static readonly GlassPath panelPath = GlassPath.Poly(0, 0, 462, 0, 484, 22, 484, 336, 476, 344, 476, 840, 456, 860, 0, 860);
         private static readonly GlassPath spinePath = GlassPath.Poly(0, 10, 10, 0, 30, 0, 30, 860, 0, 860);
+        private static readonly GlassPath frostPath = GlassPath.Poly(0, 0, 462, 0, 476, 14, 476, 840, 456, 860, 0, 860);
+        private static readonly GlassPath gripPath = GlassPath.Poly(510, 1002, 544, 968, 544, 1002);
+        internal const float SmallestScale = .6f, BiggestScale = 2f;
         private static readonly RectangleF headBox = new RectangleF(12, 12, 400, 96);
         private static readonly PointF spineAt = new PointF(12, 130), panelAt = new PointF(48, 130), pageAt = new PointF(68, 270);
 
@@ -148,7 +153,7 @@ namespace CapriDesktop
             Tabs[Mods] = Page("MODS", (object)new GlassMods() as GlassPage);
             Tabs[Settings] = Page("SETTINGS", (object)new GlassSettings() as GlassPage);
             for (int i = 0; i < Tabs.Length; i++) Tabs[i].Window = this;
-            Shape(headPath(), spineShape(), panelShape());
+            Shape(headPath(), spineShape(), panelShape(), gripPath);
         }
 
         private static GlassPage Page(string name, GlassPage page)
@@ -159,6 +164,7 @@ namespace CapriDesktop
         private static GlassPath headPath() { return GlassPath.Rect(headBox); }
         private static GlassPath spineShape() { return spinePath.Placed(1, spineAt.X, spineAt.Y); }
         private static GlassPath panelShape() { return panelPath.Placed(1, panelAt.X, panelAt.Y); }
+        private static GlassPath frostShape() { return frostPath.Placed(1, panelAt.X, panelAt.Y); }
 
         public static bool On
         {
@@ -354,11 +360,66 @@ namespace CapriDesktop
             Location = at;
         }
 
-        private void ApplyZoom()
+        internal void ApplyZoom()
         {
+            int picked = Capri != null ? Capri.GlassScale : 0;
+            if (picked > 0) { Zoom = picked / 100f; return; }
             if (Old == null) return;
-            try { Zoom = Math.Max(0.6f, Math.Min(2f, Old.GlassZoom())); }
+            try { Zoom = Math.Max(SmallestScale, Math.Min(BiggestScale, Old.GlassZoom())); }
             catch (Exception) { }
+        }
+
+        private bool gripping, gripHot;
+        private Point gripFrom;
+        private Size gripSize;
+        private float gripZoom;
+
+        internal static bool InGrip(PointF p)
+        {
+            return p.X <= WindowWidth && p.Y <= WindowHeight && p.X + p.Y >= 1506 && p.X >= 500 && p.Y >= 958;
+        }
+
+        internal void SetScale(float zoom, bool save)
+        {
+            zoom = (float)Math.Round(Math.Max(SmallestScale, Math.Min(BiggestScale, zoom)) * 100) / 100;
+            Zoom = zoom;
+            if (save && Capri != null) Capri.GlassSetScale((int)Math.Round(zoom * 100));
+            Redraw();
+        }
+
+        internal void ScaleStep(int by)
+        {
+            SetScale((float)Math.Round((Zoom + by * .1f) * 10) / 10, true);
+        }
+
+        internal void ResetScale()
+        {
+            if (Capri != null) Capri.GlassSetScale(0);
+            ApplyZoom();
+            Redraw();
+        }
+
+        internal void GripStart(Point screen)
+        {
+            gripping = true;
+            gripFrom = screen;
+            gripSize = Size;
+            gripZoom = Zoom;
+        }
+
+        internal void GripMove(Point screen)
+        {
+            if (!gripping || gripSize.Width <= 0 || gripSize.Height <= 0) return;
+            float across = (gripSize.Width + screen.X - gripFrom.X) / (float)gripSize.Width;
+            float down = (gripSize.Height + screen.Y - gripFrom.Y) / (float)gripSize.Height;
+            SetScale(gripZoom * Math.Max(across, down), false);
+        }
+
+        internal void GripEnd()
+        {
+            if (!gripping) return;
+            gripping = false;
+            SetScale(Zoom, true);
         }
 
         private void StartBoot()
@@ -510,7 +571,11 @@ namespace CapriDesktop
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            Ui.Mouse = ToScene(e.Location);
+            if (gripping) { GripMove(Cursor.Position); return; }
+            PointF at = ToScene(e.Location);
+            bool hot = InGrip(at);
+            if (hot != gripHot) { gripHot = hot; Cursor = hot ? Cursors.SizeNWSE : Ui.WantCursor ?? Cursors.Default; }
+            Ui.Mouse = hot ? new PointF(-10000, -10000) : at;
             Redraw();
         }
 
@@ -518,6 +583,7 @@ namespace CapriDesktop
         {
             base.OnMouseLeave(e);
             Ui.Mouse = new PointF(-10000, -10000);
+            if (!gripping) gripHot = false;
             Redraw();
         }
 
@@ -525,6 +591,12 @@ namespace CapriDesktop
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
+            if (InGrip(ToScene(e.Location)))
+            {
+                GripStart(Cursor.Position);
+                Capture = true;
+                return;
+            }
             Ui.Mouse = ToScene(e.Location);
             Ui.Pressed = true;
             Ui.Down = true;
@@ -535,6 +607,12 @@ namespace CapriDesktop
         {
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
+            if (gripping)
+            {
+                GripEnd();
+                Capture = false;
+                return;
+            }
             Ui.Mouse = ToScene(e.Location);
             Ui.Released = true;
             Ui.Down = false;
@@ -544,6 +622,7 @@ namespace CapriDesktop
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            if ((ModifierKeys & Keys.Control) != 0 && e.Delta != 0) { ScaleStep(e.Delta > 0 ? 1 : -1); return; }
             Ui.Wheel += e.Delta / 120f;
             Redraw();
         }
@@ -576,6 +655,9 @@ namespace CapriDesktop
             if (code == Keys.ControlKey || code == Keys.ShiftKey || code == Keys.Menu) return false;
             if (ctrl && shift && code == Keys.F) { showFps = !showFps; Redraw(); return true; }
             if (ctrl && shift && code == Keys.G) { SetLegacy(Capri, Old, !Legacy); return true; }
+            if (ctrl && !shift && (code == Keys.Oemplus || code == Keys.Add)) { ScaleStep(1); return true; }
+            if (ctrl && !shift && (code == Keys.OemMinus || code == Keys.Subtract)) { ScaleStep(-1); return true; }
+            if (ctrl && !shift && (code == Keys.D0 || code == Keys.NumPad0)) { ResetScale(); return true; }
             if (code == Keys.Escape)
             {
                 if (Ui.Escape()) { Redraw(); return true; }
@@ -690,7 +772,8 @@ namespace CapriDesktop
             Ui.Booting = boot;
             DrawAll(g, now, page);
             Ui.End();
-            if (Ui.WantCursor != Cursor && IsHandleCreated) Cursor = Ui.WantCursor ?? Cursors.Default;
+            Cursor want = gripping || gripHot ? Cursors.SizeNWSE : Ui.WantCursor ?? Cursors.Default;
+            if (want != Cursor && IsHandleCreated) Cursor = want;
             if (closing)
             {
                 float c = Anim.Run("close", 0, CloseMs(), now);
@@ -699,13 +782,13 @@ namespace CapriDesktop
             else if (boot && !backdropAsked && Anim.Run("boot", 0, 700, now) >= 1 && IsHandleCreated && !offscreen)
             {
                 backdropAsked = true;
-                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(panelShape(), Color.FromArgb(40, 52, 30, 36)); })); }
+                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), Color.FromArgb(40, 52, 30, 36)); })); }
                 catch (InvalidOperationException) { }
             }
             else if (!boot && !backdropAsked && IsHandleCreated && !offscreen && Anim.Run("boot", 0, 700, now) >= 1)
             {
                 backdropAsked = true;
-                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(panelShape(), Color.FromArgb(40, 52, 30, 36)); })); }
+                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), Color.FromArgb(40, 52, 30, 36)); })); }
                 catch (InvalidOperationException) { }
             }
         }
@@ -741,6 +824,17 @@ namespace CapriDesktop
             DrawSpine(g, spineT, full);
             float unfold = Presence(now, GlassMoves.UnfoldDelayMs, GlassMoves.UnfoldMs);
             DrawPanel(g, now, page, unfold, full);
+            DrawGrip(g, unfold);
+        }
+
+        private void DrawGrip(GlassCanvas g, float t)
+        {
+            if (t <= 0) return;
+            Color ink = gripping || gripHot ? cyan : ruleInk;
+            g.PushOpacity(Math.Min(1, t) * (gripping || gripHot ? 1 : .7f));
+            foreach (float c in new float[] { 1520, 1528, 1536 })
+                g.Fill(GlassPath.Poly(c - 1000, 1000, 542, c - 542, 542, c + 3 - 542, c + 3 - 1000, 1000), ink);
+            g.Pop();
         }
 
         private void DrawHeader(GlassCanvas g, double now, bool full)
@@ -1074,6 +1168,52 @@ namespace CapriDesktop
                     GlassGpu.Shot(new GlassLiveScene(w), GlassClock.Now, 1, png);
                     if (!File.Exists(png)) throw new Exception("The " + names[i] + " tab drew no picture.");
                 }
+                int scaleWas = w.Capri != null ? w.Capri.GlassScale : 0;
+                try
+                {
+                    w.SetScale(1, true);
+                    SmokePump(200);
+                    Size one = w.Size;
+                    bool roomy = w.Fit >= 1;
+                    w.ScaleStep(1);
+                    SmokePump(200);
+                    roomy = roomy && w.Fit >= 1;
+                    if (Math.Abs(w.Zoom - 1.1f) > .001f || (roomy && w.Size.Width <= one.Width) || (w.Capri != null && w.Capri.GlassScale != 110))
+                        throw new Exception("Ctrl and scroll did not grow the new Mainframe to 110%: " + w.Zoom + ", " + w.Size + ".");
+                    w.Handle2(Keys.Control | Keys.OemMinus);
+                    w.Handle2(Keys.Control | Keys.OemMinus);
+                    SmokePump(200);
+                    if (Math.Abs(w.Zoom - .9f) > .001f || (w.Fit >= 1 && w.Size.Width >= one.Width))
+                        throw new Exception("Ctrl and minus did not shrink the new Mainframe to 90%: " + w.Zoom + ".");
+                    Point corner = new Point(w.Right, w.Bottom);
+                    Point topLeft = w.Location;
+                    Size from = w.Size;
+                    w.GripStart(corner);
+                    w.GripMove(new Point(corner.X + from.Width / 3, corner.Y + 4));
+                    SmokePump(200);
+                    float dragged = w.Zoom;
+                    w.GripEnd();
+                    if (Math.Abs(dragged - .9f * 4 / 3f) > .02f)
+                        throw new Exception("Dragging the corner a third wider sized the new Mainframe to " + dragged + " instead of 1.2.");
+                    if (w.Location != topLeft) throw new Exception("Dragging the corner moved the new Mainframe from " + topLeft + " to " + w.Location + ".");
+                    if (w.Capri != null && w.Capri.GlassScale != (int)Math.Round(w.Zoom * 100))
+                        throw new Exception("Letting go of the corner did not keep the size: " + w.Capri.GlassScale + ".");
+                    w.GripStart(new Point(w.Right, w.Bottom));
+                    w.GripMove(new Point(w.Right - 5000, w.Bottom - 5000));
+                    w.GripEnd();
+                    if (Math.Abs(w.Zoom - SmallestScale) > .001f) throw new Exception("The new Mainframe shrank past its smallest size: " + w.Zoom + ".");
+                    if (!InGrip(new PointF(WindowWidth - 4, WindowHeight - 4)) || InGrip(new PointF(500, 980)) || InGrip(new PointF(WindowWidth - 4, 900)))
+                        throw new Exception("The new Mainframe's corner grip is in the wrong place.");
+                    w.Handle2(Keys.Control | Keys.D0);
+                    SmokePump(200);
+                    if ((w.Capri != null && w.Capri.GlassScale != 0) || Math.Abs(w.Zoom - Math.Max(SmallestScale, Math.Min(BiggestScale, old.GlassZoom()))) > .001f)
+                        throw new Exception("Ctrl and 0 did not put the new Mainframe back to its Mainframe size: " + w.Zoom + ".");
+                }
+                finally
+                {
+                    if (w.Capri != null) w.Capri.GlassSetScale(scaleWas);
+                    w.ApplyZoom();
+                }
                 string[] tools = { "voice", "brain", "games", "you", "mixer", "mods" };
                 foreach (string tool in tools)
                 {
@@ -1103,7 +1243,7 @@ namespace CapriDesktop
                 SmokePump(400);
                 if (!w.Visible || old.Visible) throw new Exception("Turning the new Mainframe back on did not swap back.");
                 w.HideNow();
-                checks.Add("PASS glass live: opens by default, 4 tabs drew, 6 tools and " + sheets + " sheets opened, Legacy UI swaps both ways");
+                checks.Add("PASS glass live: opens by default, 4 tabs drew, Ctrl and scroll, Ctrl and minus, Ctrl and 0 and dragging its corner size it, 6 tools and " + sheets + " sheets opened, Legacy UI swaps both ways");
             }
             finally
             {
