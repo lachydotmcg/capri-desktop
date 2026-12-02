@@ -101,6 +101,7 @@ namespace CapriDesktop
         private static readonly float[] outline = { .75f, .75f, 461.69f, .75f, 483.25f, 22.31f, 483.25f, 335.69f, 475.25f, 343.69f, 475.25f, 839.69f, 455.69f, 859.25f, .75f, 859.25f };
         private static readonly GlassPath panelPath = GlassPath.Poly(0, 0, 462, 0, 484, 22, 484, 336, 476, 344, 476, 840, 456, 860, 0, 860);
         private static readonly GlassPath spinePath = GlassPath.Poly(0, 10, 10, 0, 30, 0, 30, 860, 0, 860);
+        private static readonly GlassPath frostPath = GlassPath.Poly(0, 0, 462, 0, 476, 14, 476, 840, 456, 860, 0, 860);
         private static readonly RectangleF headBox = new RectangleF(12, 12, 400, 96);
         private static readonly PointF spineAt = new PointF(12, 130), panelAt = new PointF(48, 130), pageAt = new PointF(68, 270);
 
@@ -159,6 +160,7 @@ namespace CapriDesktop
         private static GlassPath headPath() { return GlassPath.Rect(headBox); }
         private static GlassPath spineShape() { return spinePath.Placed(1, spineAt.X, spineAt.Y); }
         private static GlassPath panelShape() { return panelPath.Placed(1, panelAt.X, panelAt.Y); }
+        private static GlassPath frostShape() { return frostPath.Placed(1, panelAt.X, panelAt.Y); }
 
         public static bool On
         {
@@ -699,13 +701,13 @@ namespace CapriDesktop
             else if (boot && !backdropAsked && Anim.Run("boot", 0, 700, now) >= 1 && IsHandleCreated && !offscreen)
             {
                 backdropAsked = true;
-                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(panelShape(), Color.FromArgb(40, 52, 30, 36)); })); }
+                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), Color.FromArgb(40, 52, 30, 36)); })); }
                 catch (InvalidOperationException) { }
             }
             else if (!boot && !backdropAsked && IsHandleCreated && !offscreen && Anim.Run("boot", 0, 700, now) >= 1)
             {
                 backdropAsked = true;
-                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(panelShape(), Color.FromArgb(40, 52, 30, 36)); })); }
+                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), Color.FromArgb(40, 52, 30, 36)); })); }
                 catch (InvalidOperationException) { }
             }
         }

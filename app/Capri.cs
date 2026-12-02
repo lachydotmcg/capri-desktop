@@ -53393,6 +53393,13 @@ namespace CapriDesktop
                     IntPtr owner = Native.GetWindow(window.Handle, 4);
                     if (acrylic && (owner == IntPtr.Zero || owner == previous || !Native.IsWindowVisible(owner)))
                         throw new Exception("The glass backdrop did not own the window.");
+                    GlassPath frostShape;
+                    Rectangle frost = window.BackdropArea(out frostShape), glassAt = window.Bounds;
+                    if (Math.Abs(frost.X - (glassAt.X + edge)) > 1 || Math.Abs(frost.Y - (glassAt.Y + edge)) > 1 || frost.Width > (int)Math.Ceiling(16 * scale) + 1
+                        || frost.Height > (int)Math.Ceiling(16 * scale) + 1 || Math.Abs(frostShape.Bounds().X) > 1 || Math.Abs(frostShape.Bounds().Y) > 1)
+                        throw new Exception("The glass backdrop covered " + frost + " instead of only its shape's box in " + glassAt + ".");
+                    if (acrylic && !Native.WindowBounds(owner).Equals(frost))
+                        throw new Exception("The glass backdrop window sits at " + Native.WindowBounds(owner) + " instead of " + frost + ".");
                     window.Hide();
                     if (acrylic && Native.IsWindowVisible(owner)) throw new Exception("The glass backdrop stayed up after hiding.");
                     window.Show();
@@ -53402,7 +53409,7 @@ namespace CapriDesktop
                     GlassGpu.Rebuild();
                     if (!GlassPump(3000, delegate { return window.Clock.Frames > frames; }))
                         throw new Exception("A live glass window did not present after a rebuild.");
-                    checks.Add("PASS glass scene resizing, hit tests, region outsets and live device recovery. Acrylic " + (acrylic ? "followed the window." : "was unavailable."));
+                    checks.Add("PASS glass scene resizing, hit tests, region outsets and live device recovery. Acrylic " + (acrylic ? "followed the window and covered only its shape's box." : "was unavailable."));
 
                     Screen current = Screen.FromHandle(window.Handle), other = null;
                     int hz = int.MaxValue;
@@ -68264,6 +68271,11 @@ namespace CapriDesktop
         [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc, ref Dib info, int usage, out IntPtr bits, IntPtr section, int offset);
         [StructLayout(LayoutKind.Sequential)] private struct WindowBox { internal int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out WindowBox bounds);
+        internal static Rectangle WindowBounds(IntPtr window)
+        {
+            WindowBox box;
+            return GetWindowRect(window, out box) ? Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom) : Rectangle.Empty;
+        }
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
         [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
         [DllImport("user32.dll")] private static extern IntPtr RegisterPowerSettingNotification(IntPtr window, ref Guid setting, int flags);
