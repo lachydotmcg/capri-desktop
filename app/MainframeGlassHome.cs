@@ -416,7 +416,7 @@ namespace CapriDesktop
         private static string Percent(double value)
         {
             if (value <= 0) return "0%";
-            return value < 10 ? value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%" : Math.Round(value) + "%";
+            return value < 10 ? value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%" : Math.Round(value) + "%";
         }
 
         internal static void Numbers(UseView view, string[] text, float[] her, float[] rest)
