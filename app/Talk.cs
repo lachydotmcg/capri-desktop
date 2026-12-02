@@ -1006,6 +1006,10 @@ namespace CapriDesktop
         private int level;
         private int tear;
         private int seed;
+        private double tearAt;
+        private Rectangle work;
+        private GlassCallEscape callEscape;
+        internal GlassCallRow Calls;
         internal bool Motion = true;
 
         internal TalkPill() : base("Talk to Capri")
@@ -1014,6 +1018,7 @@ namespace CapriDesktop
             ticks.Interval = 45;
             ticks.Tick += delegate
             {
+                if (Calls != null) { if (Visible) Redraw(); else ticks.Stop(); return; }
                 if (tear > 0) tear--;
                 if (tear == 0) ticks.Stop();
                 if (Visible) Redraw();
@@ -1043,6 +1048,26 @@ namespace CapriDesktop
             Redraw();
         }
 
+        internal void PlaceCalls(Point topCentre, float value, Rectangle area, int active)
+        {
+            bool changed = Calls.SetLive(active);
+            if (Calls.Open && callEscape != null && !callEscape.Listening && (Native.GetAsyncKeyState((int)Keys.Escape) & 0x8001) != 0)
+            {
+                changed = Calls.Close() || changed;
+                WatchEscape();
+            }
+            if (Visible && !changed && topCentre == centre && value == scale && area == work) return;
+            centre = topCentre;
+            scale = value;
+            work = area;
+            Redraw();
+        }
+
+        internal bool Holds(Point screen)
+        {
+            return Calls == null ? Bounds.Contains(screen) : Calls.Holds(new Point(screen.X - Left, screen.Y - Top), scale, chatting);
+        }
+
         internal void SetChat(bool on, bool micMuted)
         {
             if (on == chatting && micMuted == muted) return;
@@ -1065,6 +1090,7 @@ namespace CapriDesktop
 
         private void Redraw()
         {
+            if (Calls != null) { RedrawCalls(); return; }
             // Only showing it glitches: a hover, the mic level or her walking redraws it clean.
             if (!Visible && Motion)
             {
@@ -1074,6 +1100,25 @@ namespace CapriDesktop
                 ticks.Start();
             }
             Present(Render(scale, hover, chatting, muted, level, tear, seed, listenForName), new Point(centre.X - Measure(scale).Width / 2, centre.Y));
+        }
+
+        private void RedrawCalls()
+        {
+            double now = GlassCallRow.Now;
+            bool glitch = Motion && GlassMotion.Effective == GlassMotionMode.Full;
+            if (!Visible && glitch) { tearAt = now; tear = TearFrames; seed = random.Next(1, int.MaxValue); }
+            if (tear > 0) tear = glitch ? Math.Max(0, TearFrames - (int)((now - tearAt) / 45)) : 0;
+            using (Bitmap basePill = Render(scale, hover, chatting, muted, level, tear, seed, listenForName))
+            {
+                Bitmap image = Calls.Render(scale, basePill, now);
+                int x = centre.X - Measure(scale).Width / 2 - Calls.Gutter(scale), y = centre.Y;
+                x = Math.Max(work.Left, Math.Min(x, work.Right - image.Width));
+                y = Math.Max(work.Top, Math.Min(y, work.Bottom - image.Height - 2));
+                try { Present(image, new Point(x, y)); }
+                catch { image.Dispose(); throw; }
+            }
+            ticks.Interval = 16;
+            ticks.Enabled = tear > 0 || Calls.Moving(now);
         }
 
         // For the smoke test: it glitches in when it shows, and a redraw while it's up stays clean.
@@ -1227,7 +1272,7 @@ namespace CapriDesktop
 
         // A plate with cut corners: a soft glow, the black fill with faint scan lines, a cyan wash where it's hovered, and a neon
         // edge from one colour to the other, inside the box so its straight edges land on whole pixels.
-        internal static void Plate(Graphics graphics, Rectangle box, float s, Rectangle lit, Color from, Color to)
+        internal static void Plate(Graphics graphics, Rectangle box, float s, Rectangle lit, Color from, Color to, Action<Graphics> inside = null)
         {
             int cut = Cut(s);
             int edge = EdgeWidth(s);
@@ -1246,6 +1291,7 @@ namespace CapriDesktop
                 using (Pen scan = new Pen(Color.FromArgb(9, 255, 255, 255), line))
                     for (int row = box.Top; row < box.Bottom; row += Math.Max(3, (int)Math.Round(3 * s))) graphics.DrawLine(scan, box.Left, row + line / 2f, box.Right, row + line / 2f);
                 if (!lit.IsEmpty) using (Brush wash = new SolidBrush(Color.FromArgb(WashAlpha, BubbleLook.Cyan))) graphics.FillRectangle(wash, lit);
+                if (inside != null) inside(graphics);
                 graphics.ResetClip();
             }
             float inset = edge / 2f;
@@ -1376,6 +1422,7 @@ namespace CapriDesktop
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (Calls != null) { HoverCalls(Calls.Hit(e.Location, scale, chatting)); return; }
             int part = PartAt(e.X);
             if (part != hover) { hover = part; Redraw(); }
         }
@@ -1383,13 +1430,69 @@ namespace CapriDesktop
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            if (Calls != null) { HoverCalls(0); return; }
             if (hover != 0) { hover = 0; Redraw(); }
+        }
+
+        private void HoverCalls(int part)
+        {
+            int was = hover;
+            hover = part < GlassCallRow.Call ? part : 0;
+            if ((Calls.Hover(part) || hover != was) && Visible) Redraw();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (Calls == null || e.Button != MouseButtons.Left) return;
+            int part = Calls.Hit(e.Location, scale, chatting);
+            if (part >= GlassCallRow.Call) { Calls.Press(part); Redraw(); }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (Calls != null && e.Button == MouseButtons.Left)
+            {
+                int part = Calls.Hit(e.Location, scale, chatting);
+                if (Calls.Release(part, GlassCallRow.Now))
+                {
+                    WatchEscape();
+                    if (Visible) Redraw();
+                }
+                else if (part > 0 && part < GlassCallRow.Call) Press(part);
+                return;
+            }
             if (e.Button == MouseButtons.Left) Press(PartAt(e.X));
+        }
+
+        private void WatchEscape()
+        {
+            if (Calls.Open)
+            {
+                if (callEscape == null && IsHandleCreated) callEscape = new GlassCallEscape(Handle);
+            }
+            else if (callEscape != null) { callEscape.Dispose(); callEscape = null; }
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == GlassCallEscape.Message && Calls != null)
+            {
+                if (Calls.Close()) { WatchEscape(); if (Visible) Redraw(); }
+                return;
+            }
+            base.WndProc(ref message);
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Calls == null || Visible) return;
+            Calls.Hide();
+            WatchEscape();
+            ticks.Stop();
+            hover = tear = 0;
         }
 
         internal void Press(int part)
@@ -1401,7 +1504,11 @@ namespace CapriDesktop
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) ticks.Dispose();
+            if (disposing)
+            {
+                if (callEscape != null) { callEscape.Dispose(); callEscape = null; }
+                ticks.Dispose();
+            }
             base.Dispose(disposing);
         }
 
