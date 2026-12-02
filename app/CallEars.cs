@@ -576,23 +576,33 @@ namespace CapriDesktop
             catch (ArgumentException) { return true; }
             catch (Exception) { return false; }
         }
+        // A quiet app is brought up to a talking level before her ears hear it: ChatGPT in Chrome came in around -45 dB, under
+        // what starts a line, so its every word was dropped (Lachy, 2 Dec). Its loudest recent stretch sets the gain, up to 8
+        // times (18 dB), falling back over about ten seconds. Only Windows' own capture goes through this, in its own buffer.
+        private void Boost(short[] samples, int length)
+        {
+            if (length == 0) return;
+            double packet = 0;
+            for (int i = 0; i < length; i++) packet += (double)samples[i] * samples[i];
+            packet = Math.Sqrt(packet / length) / 32768.0;
+            double gain;
+            lock (gate)
+            {
+                loudest = Math.Max(Math.Max(packet, loudest * Math.Pow(0.5, length / (double)(Ears.Rate * 10))), LoudFloor);
+                gain = Math.Max(1, Math.Min(MaxGain, LoudTarget / loudest));
+            }
+            if (gain <= 1) return;
+            for (int i = 0; i < length; i++) samples[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, samples[i] * gain));
+        }
+
         // What Discord played, onto the end of her ring, with its loudness kept every tenth of a second.
         internal void Add(short[] samples, int length, int? mine = null)
         {
             lock (gate)
             {
                 if (mine.HasValue && !Live(mine.Value)) return;
-                // A quiet app is brought up to a talking level before anything else hears it: ChatGPT in Chrome came in around
-                // -45 dB, under what starts a line, so its every word was dropped (Lachy, 2 Dec). Its loudest recent stretch sets
-                // the gain, up to 8 times (18 dB), falling back over about ten seconds.
-                double packet = 0;
-                for (int i = 0; i < length; i++) packet += (double)samples[i] * samples[i];
-                packet = length == 0 ? 0 : Math.Sqrt(packet / length) / 32768.0;
-                loudest = Math.Max(Math.Max(packet, loudest * Math.Pow(0.5, length / (double)(Ears.Rate * 10))), LoudFloor);
-                double gain = Math.Max(1, Math.Min(MaxGain, LoudTarget / loudest));
                 for (int i = 0; i < length; i++)
                 {
-                    if (gain > 1) samples[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, samples[i] * gain));
                     ring[(start + count) % ring.Length] = samples[i];
                     if (count < ring.Length) count++;
                     else start = (start + 1) % ring.Length;
@@ -760,7 +770,7 @@ namespace CapriDesktop
                     {
                         if (samples.Length < frames) samples = new short[frames];
                         if ((flags & 2) != 0 || data == IntPtr.Zero) Array.Clear(samples, 0, frames);
-                        else Marshal.Copy(data, samples, 0, frames);
+                        else { Marshal.Copy(data, samples, 0, frames); into.Boost(samples, frames); }
                         into.Add(samples, frames, mine);
                     }
                     finally { capture.ReleaseBuffer(frames); }
