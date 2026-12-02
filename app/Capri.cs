@@ -9245,7 +9245,7 @@ namespace CapriDesktop
             Cloud remote = brain.Remote;
             if (remote == null && installed != null && Array.IndexOf(installed, name) < 0 && Array.IndexOf(installed, name + ":latest") < 0) return "Ollama doesn't have it. Run: ollama pull " + name;
             if (remote != null && remote.Kind != "local" && !Brain.ModelFits(remote.Kind, name)) return "That isn't a model for " + remote.Company + ".";
-            if (preferences.Tier == 1 && remote != null && remote.Kind == "openrouter" && !name.EndsWith(":free", StringComparison.Ordinal)) return "MEDIUM INTELLIGENCE needs a :free model. Paid models go under MAX INTELLIGENCE.";
+            if (preferences.Tier == 1 && remote != null && remote.Kind == "openrouter" && !name.EndsWith(":free", StringComparison.Ordinal)) return "Free tier needs a :free model. Switch to Paid for this model.";
             ChooseModel(name);
             if (remote == null) { mainframe.ShowOllama(installed ?? new[] { name }, name); return "Using " + name + "."; }
             if (remote.Kind == "local") { mainframe.ShowCloud(remote, null); return "Using " + name + " on " + remote.Name + "."; }
@@ -11127,13 +11127,13 @@ namespace CapriDesktop
                 return;
             }
             localWarned = true;
-            mainframe.ShowProblem("Slow? Press Free key for a free NVIDIA key.");
+            mainframe.ShowProblem("Slow? Open Change -> NVIDIA for a free key.");
             UpdateTalk(now);
             if (testing) return;
             balloonPage = FreeKeyPage;
             balloonUpdate = false;
             balloonMainframe = false;
-            tray.ShowBalloonTip(15000, "Capri is replying slowly", "Her brain runs on your PC, and open games share that power. For fast replies, click here, make a free NVIDIA key, then paste it under Mainframe > BRAIN and press Connect.", ToolTipIcon.Info);
+            tray.ShowBalloonTip(15000, "Capri is replying slowly", "Her brain runs on your PC, and open games share that power. For fast replies, click here, make a free NVIDIA key, then open Mainframe > BRAIN > Change > NVIDIA and press Connect.", ToolTipIcon.Info);
         }
 
         internal int GlanceGap { get { return preferences.GlanceGap > 0 ? preferences.GlanceGap : 120; } }
@@ -11176,7 +11176,7 @@ namespace CapriDesktop
             Pick pick = brain.LocalPick;
             if (remote == null && local != null && pick != null && !preferences.Lite)
             {
-                if (pick.EyesFile == null) mainframe.ShowProblem("This brain can't see. Press Free key to fix.");
+                if (pick.EyesFile == null) mainframe.ShowProblem("This brain can't see. Open Change for a seeing key.");
                 else if (!local.HasEyes(pick)) FetchEyes(local, pick);
             }
         }
@@ -11212,7 +11212,7 @@ namespace CapriDesktop
             Pick pick = brain.LocalPick;
             if (local == null && !Brain.LocalSees(brain.Model) && Brain.LocalEyes() == null) return Brain.NoEyes;
             if (local == null || pick == null) return null;
-            if (pick.EyesFile == null) return "This brain can't see your screen. Pick a brain with eyes under Mainframe > BRAIN, or press Free key and connect an NVIDIA vision model.";
+            if (pick.EyesFile == null) return "This brain can't see your screen. Pick a brain with eyes under Mainframe > BRAIN, or open Change and connect an NVIDIA vision model.";
             if (local.HasEyes(pick)) return null;
             FetchEyes(local, pick);
             return "My eyes are still downloading. I'll be able to see your screen when they're ready.";
@@ -11815,7 +11815,7 @@ namespace CapriDesktop
             SavePreferences();
             bool local = brain.Remote == null || brain.Remote.Kind == "local";
             if (!testing && local) FindBrain();
-            return port == 0 ? "Local server address cleared." : local ? "Local server address saved. Pick its model under BRAIN." : "Local server address saved. Pick NORMAL to use it.";
+            return port == 0 ? "Local server address cleared." : local ? "Local server address saved. Pick its model under BRAIN." : "Local server address saved. Pick Local under Change to use it.";
         }
 
         internal void ChooseLocalBrain(Cloud server, string model, Pick local)
@@ -25676,9 +25676,9 @@ namespace CapriDesktop
                 if (!selfSteps[selfStep].StartsWith((selfStep + 1) + ". ", StringComparison.Ordinal)) throw new Exception("Her tutorial lost its step order.");
             checks.Add("PASS self knowledge: sample asks find the right topic, every named topic is reachable, a tutorial has six steps, only the three best topics fit, and ordinary chat and game questions find nothing");
             string selfGamingHelp = SelfKnow.Matching("how do I activate game mode?");
-            foreach (string selfGamingFact in new[] { "Hey Capri, activate gaming mode", "Mainframe > Settings > GAMES", "no switch of its own", "default key is Ctrl + Alt + G", "Off stays off", "asking her to turn game comments on brings them back", "MAX INTELLIGENCE", "weaker on other brains" })
+            foreach (string selfGamingFact in new[] { "Hey Capri, activate gaming mode", "Mainframe > Settings > GAMES", "no switch of its own", "default key is Ctrl + Alt + G", "Off stays off", "asking her to turn game comments on brings them back", "stronger cloud brain", "smaller local brains" })
                 if (selfGamingHelp == null || !selfGamingHelp.Contains(selfGamingFact)) throw new Exception("Gaming Mode help missed: " + selfGamingFact);
-            checks.Add("PASS self knowledge: Gaming Mode explains asking her, that Comments in Settings is its only setting, the default key, that Comments Off stays off until Comments itself turns it back on, and the difference between MAX INTELLIGENCE and other brains");
+            checks.Add("PASS self knowledge: Gaming Mode explains asking her, that Comments in Settings is its only setting, the default key, that Comments Off stays off until Comments itself turns it back on, and the difference between a stronger cloud brain and smaller local brains");
 
             string selfFreeKeyHelp = SelfKnow.Matching("how do I get a free key");
             foreach (string provider in new[] { "NVIDIA", "Google AI Studio (Gemini)", "OpenRouter", "free models", "rate limited" })
@@ -27096,10 +27096,10 @@ namespace CapriDesktop
                 if (!logged.Contains("llama-server couldn't start: Windows error 4551 (packaged, Smart App Control on)") || !logged.Contains("with exit code 0xC0000428 (packaged, Smart App Control on)"))
                     throw new Exception("A blocked engine's log line lost its Windows error or Windows' app guards.");
                 string brief = Brain.Brief(Engine.Refused);
-                if (brief == null || brief.Length > 60 || brief.IndexOf("Free key", StringComparison.Ordinal) < 0 || Engine.Refused.IndexOf(Brain.FreeKeyHow, StringComparison.Ordinal) < 0
+                if (brief == null || brief.Length > 60 || brief.IndexOf("Open Change", StringComparison.Ordinal) < 0 || Engine.Refused.IndexOf(Brain.FreeKeyHow, StringComparison.Ordinal) < 0
                     || Engine.Barred(unchecked((int)0xC0000005)) || Engine.Barred(unchecked((int)0xC0000135)) || Engine.Barred(2) || !Engine.Barred(unchecked((int)0xC0000361)))
                     throw new Exception("A blocked engine's BRAIN note lost its fix, or a crash or missing file read as blocked: " + brief);
-                checks.Add("PASS blocked engine: when Windows won't run llama-server.exe, at start or as it loads its files, she says so with the Free key fix instead of a spark or a graphics card crash, logs the Windows error with whether she's packaged and Windows' app guards, and an antivirus block says to allow it");
+                checks.Add("PASS blocked engine: when Windows won't run llama-server.exe, at start or as it loads its files, she says so with the Open Change fix instead of a spark or a graphics card crash, logs the Windows error with whether she's packaged and Windows' app guards, and an antivirus block says to allow it");
             }
             finally
             {
@@ -42812,23 +42812,23 @@ namespace CapriDesktop
                 if (Cloud.KindOf(Plans.ClaudeKey) != "claudecode" || Cloud.KindOf(Plans.CodexKey) != "codex") throw new Exception("Her plans aren't their own kinds of brain.");
                 Cloud claudePlan = new Cloud(Plans.ClaudeKey, "haiku"), codexPlan = new Cloud(Plans.CodexKey, "default");
                 if (!claudePlan.Plan || claudePlan.Name != "Claude Code" || claudePlan.Company != "Anthropic" || codexPlan.Name != "Codex" || codexPlan.Company != "OpenAI") throw new Exception("Her plans have the wrong names.");
-                SelfKnow.Topic topic = SelfKnow.Setting("Mainframe.cs", "API key, Claude plan or ChatGPT plan");
+                SelfKnow.Topic topic = SelfKnow.Setting("Mainframe.cs", "Use plan");
                 if (topic == null) throw new Exception("Her My plan topic is missing.");
                 foreach (string fact in new[] {
-                    "API key, Claude plan and ChatGPT plan; switching keeps your saved key and plan.",
+                    "Claude plan and ChatGPT plan as separate providers; switching keeps your saved keys and plans.",
                     "The plan choices run her brain on your own Claude or ChatGPT plan, with no API key.",
                     "Claude plan runs Claude Code on this PC, and ChatGPT plan runs Codex.",
                     "Install the app and sign in to it with your own account first:",
                     "for Claude Code, install it from claude.com/claude-code, run claude and sign in;",
                     "for Codex, run npm install -g @openai/codex, then codex login and sign in with ChatGPT.",
-                    "Then pick your plan here.", "Choose a model in BRAIN's model menu where the key box was:",
+                    "Then pick your plan in Change her brain and press Use plan, and choose a model in BRAIN's model menu:",
                     "for Claude, Haiku is fastest and Opus uses your plan fastest; for Codex, she uses the model Codex is set to.",
                     "She runs the app hidden with none of its own tools and saves nothing in it, and she never touches its sign-in.",
                     "Her own tools, like opening apps and using your PC, still work.",
                     "Replies take a few seconds longer than with a key and count toward your plan's limits.",
-                    "To stop, pick API key to use your saved key, or paste one and press Connect, or pick another tier." })
+                    "To stop, pick Local or another provider in Change her brain." })
                     if (!topic.Facts.Contains(fact)) throw new Exception("Her My plan topic lost: " + fact);
-                checks.Add("PASS My plan keeps all 0.9.1 setup, model, tool and limit guidance with the MAX source picker");
+                checks.Add("PASS My plan keeps all 0.9.1 setup, model, tool and limit guidance in Change her brain");
                 mainframe.OpenBrain("claude-plan");
                 if (Array.IndexOf(mainframe.SheetRowIds, "claude-plan") < 0 || Array.IndexOf(mainframe.SheetRowIds, "chatgpt-plan") < 0 || mainframe.SheetBadge != "Plan") throw new Exception("Change her brain missed separate Claude plan / ChatGPT plan rows.");
                 checks.Add("PASS Change her brain offers separate Claude plan and ChatGPT plan rows with Plan badge");

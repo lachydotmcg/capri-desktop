@@ -113,8 +113,8 @@ namespace CapriDesktop
             Explain(advancedKey, "Advanced Settings", "Mainframe.cs", null, "Simple / Advanced Settings");
             Explain(models, "Brain model", "Mainframe.cs", null, "Brain model");
             Explain(refresh, "Refresh");
-            Explain(changeBrain, "Provider", "Mainframe.cs", null, "Change her brain");
-            Explain(brainKind, "Provider", "Mainframe.cs", null, "Brain tier");
+            Explain(changeBrain, "Change her brain", "Mainframe.cs", null, "Change her brain");
+            Explain(brainKind, "Change her brain", "Mainframe.cs", null, "Brain tier");
             Explain(setup, "Set up her brain", "Mainframe.cs", hint, "Set up her brain");
             for (int i = 0; i < voiceRungs.Length; i++) Explain(voiceRungs[i], i == 0 ? "OFF" : i == 1 ? "PREBUILT LOCAL" : i == 2 ? "CUSTOM LOCAL" : "Cloud voice service");
             Explain(setUpModel, "CUSTOM LOCAL", "Mainframe.cs", null, "Set up your voice model");

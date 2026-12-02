@@ -45,9 +45,7 @@ internal static class SettingsSearch
         new[] { "Listen for Hey Capri", "listen", "wake word", "hey capri" },
         new[] { "Start at login", "startup", "start up", "start with windows", "login" },
         new[] { "Lite mode", "lite mode", "slow", "lag", "laggy" },
-        new[] { "Brain API key", "api key", "key" },
-        new[] { "Free key", "api key", "key" },
-        new[] { "ChatGPT plan", "api key", "key" },
+        new[] { "Change", "change brain", "provider", "api key", "key", "no ai", "plan" },
         new[] { "Plug-ins", "email", "plug-ins", "plugins", "plug-in", "plugin" }
     };
 
@@ -57,9 +55,7 @@ internal static class SettingsSearch
     private static readonly Contract[] Contracts =
     {
         new Contract { App = "mics", Setting = "Mic: default", Cross = null },
-        new Contract { App = "textEntry", Setting = "Brain API key", Cross = "Brain API key" },
-        new Contract { App = "freeKey", Setting = "Free key", Cross = "Free key" },
-        new Contract { App = "planKey", Setting = "API key, Claude plan or ChatGPT plan", Cross = "ChatGPT plan" },
+        new Contract { App = "changeBrain", Setting = "Change her brain", Cross = "Change" },
         new Contract { App = "comments", Setting = "Comments", Cross = null },
         new Contract { App = "listenCapri", Setting = "Listen for Capri", Cross = "Listen for Hey Capri" },
         new Contract { App = "volume", Setting = "Volume", Cross = "Volume" },

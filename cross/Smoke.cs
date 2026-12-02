@@ -2375,8 +2375,8 @@ namespace CapriDesktop
 
         private void OfflineChecks()
         {
-            if (Pet.Offline.Contains(Pet.Starter) || Pet.Offline.Contains("gemma") || Pet.Offline.Contains("e4b") || !Pet.Offline.Contains("open the Mainframe and press Set up her brain") || !Pet.Offline.Contains("press Free key")) throw new Exception("The offline line missed Mainframe's buttons or named a model.");
-            checks.Add("PASS offline help: she names Set up her brain and Free key in the Mainframe without a model name");
+            if (Pet.Offline.Contains(Pet.Starter) || Pet.Offline.Contains("gemma") || Pet.Offline.Contains("e4b") || !Pet.Offline.Contains("open the Mainframe and press Set up her brain") || !Pet.Offline.Contains("Change")) throw new Exception("The offline line missed Mainframe's buttons or named a model.");
+            checks.Add("PASS offline help: she names Set up her brain and Change in the Mainframe without a model name");
         }
 
         // Her own lines in their language, like Windows: her fixed lines and labels are registered, English stays exactly as it was,
@@ -3963,7 +3963,13 @@ namespace CapriDesktop
                 string crowded = frame.Overlap() ?? frame.TextFits() ?? frame.SearchFits();
                 if (!opened || !listed || !landed || !none || !cleared || crowded != null)
                     throw new Exception("Her settings search went wrong on Mac and Linux: Ctrl + F " + opened + ", volume listed " + listed + " (" + string.Join(", ", frame.SearchListed) + "), landed " + landed + ", nothing " + none + ", Esc cleared " + cleared + ", crowded " + crowded);
-                checks.Add("PASS Mainframe search on Mac and Linux: Ctrl + F opens Settings in the search box, \"volume\" lists Volume · VOICE first and Enter lands on it with her cyan outline, a nonsense word lists nothing, Esc clears the box, and the box and its rows fit");
+                foreach (string word in new[] { "api key", "change brain" })
+                {
+                    frame.SearchBox.Box.Text = word;
+                    if (!frame.SearchOpen || !frame.SearchListed.Contains("Change · BRAIN"))
+                        throw new Exception("Searching \"" + word + "\" didn't list Change under BRAIN: " + string.Join(", ", frame.SearchListed.ToArray()));
+                }
+                checks.Add("PASS Mainframe search on Mac and Linux: Ctrl + F opens Settings in the search box, \"volume\" lists Volume · VOICE first and Enter lands on it with her cyan outline, brain terms find Change · BRAIN, a nonsense word lists nothing, Esc clears the box, and the box and its rows fit");
             }
             finally
             {
@@ -4116,14 +4122,14 @@ namespace CapriDesktop
                 SlowSigns unreadable = new SlowSigns { Kind = "built-in", Read = false, Running = true, Threads = 16 };
                 string[] wanted = {
                     "I checked your PC and nothing is slowing me down right now.",
-                    "My brain is set to run on your processor, so it's slower than on a graphics card. Turn on Lite mode to stop my brain on your PC, or press Free key under BRAIN for a free cloud brain.",
-                    "My brain on your PC rests after 15 minutes unused, so my next reply waits while it loads again. Only that first reply is slow. Press Free key under Mainframe > BRAIN for a free cloud brain.",
-                    "Your processor, Intel Core i3-2100, has only 4 threads, which is small for running a brain. Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.",
+                    "My brain is set to run on your processor, so it's slower than on a graphics card. Turn on Lite mode to stop my brain on your PC, or open Change under BRAIN for a free cloud brain.",
+                    "My brain on your PC rests after 15 minutes unused, so my next reply waits while it loads again. Only that first reply is slow. Open Change under Mainframe > BRAIN for a free cloud brain.",
+                    "Your processor, Intel Core i3-2100, has only 4 threads, which is small for running a brain. Open Change under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.",
                     "Your processor has only 2 threads, which is small for everything I do. Close apps you're not using to give me room.",
                     "Only 900 MB of your 8.0 GB of RAM is free. Close apps or browser tabs you're not using, or turn on Lite mode.",
                     "Your processor is 96% busy. Close what you're not using to give me room.",
                     "Watch my screen is on, and it keeps working in the background. Turn on Lite mode to pause it, or turn it off under WATCH.",
-                    "Lite mode is on, so my brain on your PC is switched off. Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off.",
+                    "Lite mode is on, so my brain on your PC is switched off. Open Change under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off.",
                     "Lite mode is on, and my brain on your PC is still winding down, so it's using your PC's power for a moment. It stops as soon as it finishes what it's doing.",
                     "Lite mode is on, but my brain on your PC is still busy, so it's using your PC's power. Turn Lite mode off and on once it's free to stop it.",
                     "Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help.",
@@ -4137,14 +4143,14 @@ namespace CapriDesktop
                 }
                 if (Pet.SlowLine(new SlowSigns { Kind = "off" }) != "Nothing on your PC is slowing me down right now. No AI is on, so I'm not thinking at all."
                     || Pet.SlowLine(new SlowSigns { Kind = "server" }) != "Nothing in Capri is slowing me down right now. Your own server does my thinking, so its speed is up to that server."
-                    || Pet.SlowLine(new SlowSigns { Kind = "none" }) != "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or Free key under Mainframe > BRAIN.")
+                    || Pet.SlowLine(new SlowSigns { Kind = "none" }) != "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or open Change under Mainframe > BRAIN.")
                     throw new Exception("Why slow lost its off, server or no-brain words.");
                 SlowSigns macFew = new SlowSigns { Kind = "ollama", Read = false, Threads = 3, Processor = null, RamFree = -1, Busy = -1 };
                 SlowSigns macUnread = new SlowSigns { Kind = "ollama", Read = false, Threads = 8, Processor = null, RamFree = -1, Busy = -1 };
                 if (Pet.SlowLine(macFew) != MacSlowLine(3) || Pet.SlowFound(macFew) != MacSlowFound(3) || Pet.SlowLine(macUnread) != MacSlowLine(8) || Pet.SlowFound(macUnread) != MacSlowFound(8))
                     throw new Exception("Why slow's Mac-shaped words are wrong: " + Pet.SlowLine(macFew) + " / " + Pet.SlowFound(macFew) + " / " + Pet.SlowLine(macUnread) + " / " + Pet.SlowFound(macUnread));
                 string foundOff = "From a check of your PC just now: Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help. Lite mode is off.";
-                string foundOn = "From a check of your PC just now: Lite mode is on, so my brain on your PC is switched off. What helps: Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off. Lite mode is on.";
+                string foundOn = "From a check of your PC just now: Lite mode is on, so my brain on your PC is switched off. What helps: Open Change under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off. Lite mode is on.";
                 if (Pet.SlowFound(cloud) != foundOff || Pet.SlowFound(liteOn) != foundOn)
                     throw new Exception("Why slow's found line lost its Lite mode note: " + Pet.SlowFound(cloud) + " / " + Pet.SlowFound(liteOn));
                 if (OperatingSystem.IsMacOS())
@@ -4229,14 +4235,14 @@ namespace CapriDesktop
 
         private static string MacSlowLine(int threads)
         {
-            if (threads > 0 && threads <= 4) return MacSlowFew(threads) + " Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.";
+            if (threads > 0 && threads <= 4) return MacSlowFew(threads) + " Open Change under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.";
             return "I can't read your memory or processor use here yet, so I only checked my brain and Watch my screen. Nothing in those is slowing me down right now.";
         }
 
         private static string MacSlowFound(int threads)
         {
             if (threads > 0 && threads <= 4)
-                return "From a check of your PC just now: " + MacSlowFew(threads) + " What helps: Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too. Lite mode is off.";
+                return "From a check of your PC just now: " + MacSlowFew(threads) + " What helps: Open Change under Mainframe > BRAIN for a free cloud brain. Lite mode helps too. Lite mode is off.";
             return "From a check of your PC just now: " + MacSlowLine(threads) + " Lite mode is off.";
         }
 
@@ -4959,7 +4965,13 @@ namespace CapriDesktop
             for (int i = 0; i < untrueTips.GetLength(0); i++)
                 if (shownTip(untrueTips[i, 0]).Length == 0 || shownTip(untrueTips[i, 0]).Contains(untrueTips[i, 1])) throw new Exception("A Mainframe tip says what Mac and Linux don't do: " + untrueTips[i, 0] + " / " + shownTip(untrueTips[i, 0]));
             if (shownTip("Music app").Contains("Apple Music") != !OperatingSystem.IsLinux()) throw new Exception("The Music app tip offers the wrong apps here: " + shownTip("Music app"));
-            checks.Add("PASS Mainframe tips: Setup guide, Robot, Glitch, Layers, Sleep, Glitch in at startup, Bring here, Her personality and Music app say only what this build does");
+            foreach (string brainTip in new[] { "Change", "No AI", "Gaming Mode" })
+            {
+                string gotTip = shownTip(brainTip);
+                if (gotTip.Length == 0 || gotTip.Contains("MEDIUM INTELLIGENCE") || gotTip.Contains("MAX INTELLIGENCE") || gotTip.Contains("Move to MAX"))
+                    throw new Exception("A brain Mainframe tip still has legacy tier names: " + brainTip + " / " + gotTip);
+            }
+            checks.Add("PASS Mainframe tips: Setup guide, Robot, Glitch, Layers, Sleep, Glitch in at startup, Bring here, Her personality, Music app, Change, No AI and Gaming Mode say only what this build does");
             for (int look = 3; look >= 0; look--)
             {
                 pet.SetMainframeColours(look);

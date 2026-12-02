@@ -575,7 +575,7 @@ namespace CapriDesktop
         internal static readonly string[] SoundNames = { "Off", "Quiet", "Normal", "Loud" };
         internal static readonly int[] SoundLevels = { 0, 30, 60, 100 };
         // What to press, as on Windows: a model's name like gemma4:e4b means nothing to most people.
-        internal const string Offline = "My brain's offline. Right-click me, open the Mainframe and press Set up her brain, or press Free key there for a free NVIDIA key.";
+        internal const string Offline = "My brain's offline. Right-click me, open the Mainframe and press Set up her brain, or press Change there for a free cloud key.";
         // The brain she downloads for herself through Ollama when it has none yet, so no terminal is needed.
         internal const string Starter = "gemma4:e4b";
         internal const string PullChoice = "Download " + Starter + ", her brain (a few GB)";
@@ -583,7 +583,7 @@ namespace CapriDesktop
         private const string FreeKeyPage = "https://build.nvidia.com/settings/api-keys";
         internal const string KeyChoice = "Use an API key...";
         internal const string NotAKey = "That doesn't look like a brain key. Try NVIDIA, Google AI Studio, OpenRouter, OpenAI, Claude, DeepSeek or xAI.";
-        internal const string FreeKeySteps = "Make a key on NVIDIA's page and copy it. Paste it under Mainframe > BRAIN.";
+        internal const string FreeKeySteps = "Make a key on NVIDIA's page and copy it. Open Mainframe > BRAIN > Change > NVIDIA and paste it.";
         internal const string DiscordPage = "https://discord.gg/capridesktop";
         internal const string HelpPage = "https://capriai.app/help/";
         private const string IssuesPage = "https://github.com/lachydotmcg/capri-desktop/issues";
@@ -950,7 +950,7 @@ namespace CapriDesktop
             }
             StartMods();
             Brain.BrainMenu = "under Mainframe > BRAIN";
-            Brain.FreeKeyHow = "Mainframe > BRAIN > Free key";
+            Brain.FreeKeyHow = "Mainframe > BRAIN > Change";
             Brain.Bin = OperatingSystem.IsMacOS() ? "Trash" : "trash";
             Brain.MemoryPath = Path.Combine(Program.Smoke ?? folder, "me.md");
             Favourites.Kept = Path.Combine(Program.Smoke ?? folder, Favourites.FileName);

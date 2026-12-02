@@ -712,12 +712,12 @@ namespace CapriDesktop
         internal const string DailyStart = "Your Gemini key has used up today's requests.";
         internal static string DailyGone { get { return DailyStart + " They reset tomorrow, or add another key " + BrainMenu + "."; } }
         internal const string NewKey = "Key rejected. Make a new Google AI Studio key and paste it.";
-        internal const string Unserved = "Google doesn't serve Gemini where you are. Press Free key for a free NVIDIA key.";
-        internal const string NoCredits = "No credits on this key. Add credits on the service's site, or press Free key for a free NVIDIA key.";
+        internal const string Unserved = "Google doesn't serve Gemini where you are. Open Change -> NVIDIA for a free key.";
+        internal const string NoCredits = "No credits on this key. Add credits on the service's site, or open Change -> NVIDIA for a free key.";
         internal const string PlusRejected = "Key rejected. ChatGPT Plus doesn't include API use, so make a key with credits at platform.openai.com.";
         // OpenAI sends 429 for walls as well as for going too fast: no credits, a spend or usage limit, one request bigger than
         // the key's per-minute limit, or a day's requests used up. Waiting gets past none of them.
-        internal const string OpenAiNoCredits = "No credits on your OpenAI key. ChatGPT Plus doesn't include API use, so add a payment method and credits under Billing at platform.openai.com, or press Free key for a free NVIDIA key.";
+        internal const string OpenAiNoCredits = "No credits on your OpenAI key. ChatGPT Plus doesn't include API use, so add a payment method and credits under Billing at platform.openai.com, or open Change -> NVIDIA for a free key.";
         internal const string OpenAiCapped = "Your OpenAI key hit a monthly spend or usage limit. Raise it under Limits at platform.openai.com, or wait for it to reset next month.";
         internal const string TooLargeStart = "My requests are too big for your OpenAI key's per-minute limit";
         internal const string DailyLimitStart = "Your OpenAI key hit its daily limit";
@@ -747,7 +747,7 @@ namespace CapriDesktop
         internal const string OffLine = "My brain's switched off, so that one's beyond me. Turn one on under Mainframe > BRAIN.";
         internal static volatile bool Lite;
         internal const string LiteLine = "Lite mode keeps my brain on your PC switched off, so I can't think right now. A free key lets me think in the cloud instead. Want me to open the free key page?";
-        internal const string LiteNote = "Lite mode is on. Press Free key for a cloud brain.";
+        internal const string LiteNote = "Lite mode is on. Open Change for a cloud brain.";
         private static readonly List<string> ollamaLoaded = new List<string>();
         // The smoke test's stand-in: told about anything No AI turned away, which means something still tried to ask.
         internal static Action<string> TurnedAway;
@@ -760,10 +760,10 @@ namespace CapriDesktop
         }
 
         internal const string NotAKey = "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek or xAI key.";
-        internal const string NoFreeModels = "OpenRouter has no free chat models on this key. Try Refresh or MAX INTELLIGENCE.";
+        internal const string NoFreeModels = "OpenRouter has no free chat models on this key. Try Refresh or switch to Paid.";
         // HTTP 451, or a block page where the API's answer should be: the service turns away their country or network, so every key
         // fails the same way (ticket 84, coshac1 on NVIDIA; ticket 88, Void on OpenRouter; both in Russia).
-        internal const string Blocked = "The service is blocked where you are, so a new key won't help. Pick another service under Free key, or Built-in under BRAIN, which runs on your PC.";
+        internal const string Blocked = "The service is blocked where you are, so a new key won't help. Open Change her brain to pick another provider or Local.";
         private static readonly Regex BlockPage = new Regex(@"security policy|access restricted|unsupported[_ ]country|country, region,? or territory|(not available|not supported|unavailable) in your (country|region|location)", RegexOptions.IgnoreCase);
         internal const string NoEyes = "I can't see your screen with this brain, and no seeing Ollama model is installed. Pick a model with vision under Mainframe > BRAIN, or install one with ollama pull gemma4:e4b so I can borrow its eyes.";
 
@@ -772,7 +772,7 @@ namespace CapriDesktop
         private const string Turned = "@capri-turn@";
         internal const string Declined = "[SIGNAL CORRUPTED] Lost that one in the static. Ask me something else?";
         internal const string Stuck = " If you're stuck, just join the Discord. It's under Help in my right-click menu.";
-        internal const string Offline = "My brain's offline. Right-click me, choose Open Mainframe and press Set up her brain, or press Free key there for a free NVIDIA key." + Stuck;
+        internal const string Offline = "My brain's offline. Right-click me, choose Open Mainframe and press Set up her brain, or press Change there for a free cloud key." + Stuck;
         private static readonly string[] Favourites = { "gemma4:e4b", "gemma4:e2b", "qwen3:4b-instruct-2507", "qwen3.5:4b", "qwen3:4b", "llama3.2:3b", "qwen3:1.7b", "llama3.2:1b", "gemma3:1b" };
         private readonly List<ChatMessage> history = new List<ChatMessage>();
         private readonly object gate = new object();
@@ -5000,7 +5000,7 @@ namespace CapriDesktop
         }
 
         internal static string BrainMenu = "under Mainframe > BRAIN";
-        internal static string FreeKeyHow = "right-click me, open the Mainframe and press Free key";
+        internal static string FreeKeyHow = "right-click me, open the Mainframe and press Change";
         internal static string Bin = "Recycle Bin";
         private static readonly Regex Needs = new Regex(@"requires (more system memory \()?(?<need>[\d.]+) ?GiB\)?.*?(but only |than is available \()(?<free>[\d.]+) ?GiB", RegexOptions.IgnoreCase | RegexOptions.Singleline);
         private static readonly Regex Spelled = new Regex(@"needs (?<need>[\d.]+) GB and only (?<free>[\d.]+) GB");
@@ -5048,22 +5048,22 @@ namespace CapriDesktop
             if (error == Blocked) return "Blocked where you are. Try another service or Built-in.";
             if (error == LiteLine) return LiteNote;
             // Key and credit lines keep their fix inside the note's 60 characters.
-            if (error.StartsWith("No credits on this key.", StringComparison.Ordinal)) return "No credits on this key. Add credits, or press Free key.";
+            if (error.StartsWith("No credits on this key.", StringComparison.Ordinal)) return "No credits. Add credits, or open Change for Free key.";
             if (error == PlusRejected) return "Key rejected. Make one with credits at platform.openai.com.";
             if (error == OpenAiNoCredits) return "No API credits. Add them in Billing at platform.openai.com.";
             if (error == OpenAiCapped) return "OpenAI's monthly limit hit. Raise it at platform.openai.com.";
             if (error.StartsWith(TooLargeStart, StringComparison.Ordinal)) return "Too big for the key's per-minute limit. Try a smaller model.";
             if (error.StartsWith(DailyLimitStart, StringComparison.Ordinal)) return "OpenAI's daily limit is used. Try later or add credits.";
-            if (error.EndsWith(". Press Forget " + BrainMenu + ", then paste it again.", StringComparison.Ordinal)) return "Key rejected. Press Forget, then paste it again.";
+            if (error.EndsWith(". Open Change her brain and press Forget, then paste it again.", StringComparison.Ordinal)) return "Key rejected. Press Forget, then paste it again.";
             if (error == NotAKey) return "Not a key she knows. Copy the whole key again and paste it.";
-            if (error == Unserved) return "Gemini isn't offered where you are. Press Free key instead.";
-            if (error == NoFreeModels) return "No free OpenRouter models. Try Refresh or MAX INTELLIGENCE.";
+            if (error == Unserved) return "Gemini isn't offered here. Open Change for Free key.";
+            if (error == NoFreeModels) return "No free OpenRouter models. Try Refresh or Paid.";
             if (error == BusyWatching) return "Too many requests. Wait, or glance less often.";
             if (error == TooBig) return "Too big for this key's per-minute limit. Wait a minute.";
             if (error.StartsWith(DailyStart, StringComparison.Ordinal)) return "Gemini's daily limit is used. Try tomorrow or another key.";
             if (error == Wordless) return "Empty reply. Try again or pick another model.";
             if (error.StartsWith("The download of ", StringComparison.Ordinal) && error.EndsWith(" keeps stopping. Check your connection and try again.", StringComparison.Ordinal)) return "Download keeps stopping. Check your connection and retry.";
-            if (error == Engine.Refused) return "Windows blocked llama-server.exe. Press Free key.";
+            if (error == Engine.Refused) return "Windows blocked llama-server.exe. Open Change for cloud.";
             return null;
         }
 
@@ -5666,7 +5666,7 @@ namespace CapriDesktop
         internal static string Rejected(string company)
         {
             bool named = company != null && company != "That provider";
-            return (named ? company + " rejected the key for my brain" : "The key for my brain was rejected") + ". Press Forget " + BrainMenu + ", then paste it again.";
+            return (named ? company + " rejected the key for my brain" : "The key for my brain was rejected") + ". Open Change her brain and press Forget, then paste it again.";
         }
 
         internal static string Meaning(int status, string body, bool google = false, bool openai = false, string company = null)

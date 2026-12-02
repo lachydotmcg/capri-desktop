@@ -196,7 +196,7 @@ namespace CapriDesktop
                     {
                         if (brain.Model != "z/vision:free" || cloudModels.Count != 2 || Array.Exists(mainframe.BrainChoices, model => !model.EndsWith(":free", StringComparison.Ordinal))) throw new Exception("Free OpenRouter listed a paid model or missed its seeing/tool free default.");
                         string modelWas = brain.Model;
-                        if (!ChooseCustomModel("paid/vision", null).Contains("MAX INTELLIGENCE") || brain.Model != modelWas) throw new Exception("A custom model bypassed the Free tier restriction.");
+                        if (!ChooseCustomModel("paid/vision", null).Contains("Switch to Paid") || brain.Model != modelWas) throw new Exception("A custom model bypassed the Free tier restriction.");
                         mainframe.PickBrain(cloudModels.IndexOf("a/text:free"));
                         if (preferences.NvidiaModel != "a/text:free" || preferences.PaidModel != "gpt-90-mini") throw new Exception("A Free OpenRouter model choice changed the Paid slot.");
                         Brain.OpenRouter = serve("{\"data\":[{\"id\":\"paid/only\"}]}", new List<string>());

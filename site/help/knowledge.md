@@ -22,7 +22,7 @@ A desktop companion. She sits on your windows and taskbar, chats with you, talks
 - Capri: free.
 - Her built-in brain: free, runs on your PC.
 - Her free voice: free, runs on your PC.
-- MEDIUM INTELLIGENCE: free with NVIDIA, Google AI Studio (Gemini) or OpenRouter keys. Free keys can be rate limited and slow.
+- Free tier (Change her brain): free with NVIDIA, Google AI Studio (Gemini Free tier) or OpenRouter (Free tier) keys. Free keys can be rate limited and slow.
 - ElevenLabs (her best voice): has a free plan with monthly credits. Paid plans give more credits and voice cloning.
 - OpenAI, Claude or DeepSeek keys: these need paid credits on their sites.
 
@@ -36,7 +36,7 @@ Capri is free. To support the people who make her, tip them on Ko-fi. The links 
 No. On Windows the installer has everything. You don't need Claude Code, Python, Ollama or anything else. Ollama is optional.
 
 ### What PC do I need?
-| | NORMAL: brain on your PC | MEDIUM INTELLIGENCE or MAX INTELLIGENCE: brain from a key |
+| | Local brain on your PC | Cloud brain from a key |
 | --- | --- | --- |
 | Memory (RAM) | 8 GB, 16 GB is better | 4 GB |
 | Graphics card | Optional, 4 GB or more makes her faster | Not needed |
@@ -367,31 +367,29 @@ To find a setting, type what you want to change in the search box at the top of 
   - "Best fit for this PC: <name>"
 - Set up her brain: starts the download. It changes to Cancel while it runs, and Try again if it fails.
 - "Have Ollama? Open it, then press Refresh."
-- "Pick one. Only one brain runs at a time." with NORMAL. MEDIUM INTELLIGENCE lists "NVIDIA, Gemini, OpenRouter", or says "Most NVIDIA models can't see your screen." with NVIDIA on that row. Four rows:
-  - OFF (0.9.0): "No AI · no brain at all". She stays on your desktop with no brain: nothing is downloaded for it and nothing is sent to any model or service. She still walks, sits on windows, dances to your music, reacts to clicks, naps and does what she knows by phrase, like volume, music and her moves. A question gets one short line saying her brain is off, and not again for a while. Picking any other row switches a brain back on; your keys and downloaded brain stay. Her first launch card offers it as NO AI.
-  - NORMAL: "Free · local model", marked "Start with this!". Use her built-in brain, Ollama, LM Studio, Jan, KoboldCpp or llama.cpp on your PC. New installs start here.
-  - MEDIUM INTELLIGENCE: "Free". Accepts NVIDIA, Google AI Studio (Gemini) or OpenRouter keys. OpenRouter only lists models ending :free.
-  - MAX INTELLIGENCE: "Key or plan". Accepts Gemini, OpenRouter, NVIDIA, OpenAI, Claude or DeepSeek keys, or your own Claude or ChatGPT plan through My plan. Full model list, including paid models.
-- The key box shows when MEDIUM INTELLIGENCE or MAX INTELLIGENCE is picked. Paste a key and press Connect. Once saved it shows "Key saved, ends XXXX".
-  - MEDIUM INTELLIGENCE: "NVIDIA / Google AI Studio / OpenRouter".
-  - MAX INTELLIGENCE: "Paste a brain API key".
-- MEDIUM INTELLIGENCE warning (yellow): "Free keys can be rate limited and slow."
-- Each row keeps its own key. Picking another row doesn't delete a key.
-- Move to MAX: an OpenAI, Claude or DeepSeek key pasted under MEDIUM INTELLIGENCE shows "That's a paid key: it goes under MAX INTELLIGENCE." Press Move to MAX to connect it there. Your current key keeps running until the new key connects successfully.
-- A row with no key yet runs her NORMAL brain until you connect one.
-- Forget: shows in red when the box is empty and a key is saved. It removes that row's key and moves her back to NORMAL.
-- Used HIGHER? It's now MEDIUM INTELLIGENCE; your key and model are kept. Existing MAX INTELLIGENCE setups stay on MAX.
-- My plan (the button on the MAX INTELLIGENCE row, 0.8.5) runs her brain on your own Claude or ChatGPT plan, with no API key:
+- "Pick one. Only one brain runs at a time." inside **Change her brain**, opened by the **Change** button on the BRAIN card. The BRAIN card itself shows her capability label (Local, Free, Paid, Plan, Your server or No AI), her current brain, status note, Brain model menu, Refresh and (when Local has no brain yet) Set up her brain.
+- Providers inside Change her brain (each provider keeps its own saved key and last model):
+  - **Local**: free, on your PC — her built-in brain, Ollama, LM Studio, Jan, KoboldCpp or llama.cpp. New installs start here.
+  - **NVIDIA**: Free · free key from build.nvidia.com (rate limited and often slow; most models can't see your screen).
+  - **Google AI Studio** and **OpenRouter**: each has an inline **Free tier** / **Paid** toggle right on its screen. On OpenRouter **Free tier**, only models ending `:free` are listed; **Paid** lists all models including paid ones.
+  - **OpenAI**, **Anthropic** (Claude), **DeepSeek**, **xAI**: paste a key and press Connect directly (with no Move to MAX step).
+  - **+ Custom provider**: any OpenAI-compatible server or service with a Name, Address and optional Key.
+  - **Plans**: **Claude plan** (Claude Code on Windows) and **ChatGPT plan** (Codex on Windows, Mac and Linux) run her brain on your own subscription with no API key.
+  - **No AI**: "No AI · no brain at all". She stays on your desktop with no brain: nothing is downloaded for it and nothing is sent to any model or service. Your keys and downloaded brain stay saved; pick Local, a cloud provider or a plan in Change her brain to switch a brain back on.
+- Key box on any cloud provider: paste a key and press Connect. Once saved it shows "Key saved, ends XXXX".
+- Get key on NVIDIA, Google AI Studio and OpenRouter opens its key page in your browser.
+- Free key warning: "Free keys can be rate limited and slow."
+- Forget removes that provider's saved key.
+- Used HIGHER, MEDIUM INTELLIGENCE or MAX INTELLIGENCE? Saved keys and models stay preserved automatically across updates.
+- Claude plan / ChatGPT plan:
   - Claude plan runs Claude Code on this PC, and ChatGPT plan runs Codex.
   - Install the app and sign in to it with your own account first. For Claude Code, install it from claude.com/claude-code, then run claude and sign in. For Codex, run npm install -g @openai/codex, then codex login.
   - When you pick it, she checks the app is there and signed in. If not, BRAIN says "Install Claude Code and sign in to it first." or "Claude Code isn't signed in. Run claude and sign in."
   - The model menu then lists Haiku (fastest), Sonnet and Opus (smartest, uses your plan fastest) for Claude, or Codex's own model for Codex.
   - She runs the app hidden with none of its own tools, no add-ons and nothing saved, and never touches its sign-in. Her own tools, like opening apps and using your PC, still work.
   - Replies take a few seconds longer than with a key and count toward your plan's limits. When the plan runs out for now she says "Your Claude plan is out of messages for now."
-  - The Claude plan is Windows only for now; the ChatGPT plan works on Mac and Linux too. To stop, empty the box and press Forget, paste a key, or pick another row.
-- Provider (0.8.3): opens Brain provider for an OpenAI-compatible Address and Key. A connected provider shows as My provider in BRAIN. See "How do I set up OpenRouter or LM Studio?" in section 9.
-
-With NORMAL selected, Refresh also looks for local servers. Start your server with a model loaded, then pick it in the model menu. Its name appears on the BRAIN status line.
+  - The Claude plan is Windows only for now; the ChatGPT plan works on Mac and Linux too. To stop, pick Local or another provider in Change her brain.
+- With Local selected, Refresh also looks for local servers. Start your server with a model loaded, then pick it in the model menu. Its name appears on the BRAIN status line.
 
 ### VOICE section
 - "Ctrl + Alt + V to talk" at the top right: click it to change the key (it opens Settings with Talk ready to change). Since 0.7.1 it shows for everyone, free voice chat too (in 0.7.0 it only showed once an ElevenLabs key was saved).
@@ -879,18 +877,17 @@ Mainframe > Settings > BRAIN > Thinking, under Advanced Settings, sets how hard 
 Extra request JSON, beside it, adds one JSON object to every request that brain sends, for anything Thinking doesn't cover. It isn't checked against the model, so a wrong one shows the provider's error.
 
 ### Gemini and OpenRouter keys
-- Free use: pick MEDIUM INTELLIGENCE. Free keys can be rate limited and slow.
+- Free use: in Change her brain, toggle **Free tier** on Google AI Studio (Gemini) or OpenRouter. Free keys can be rate limited and slow.
 - Gemini: keys from Google AI Studio start with AQ. or AIza, and both work (AQ. keys need Capri 0.7.9 or newer). She starts on an available stable Flash model when there is one; the other models stay listed. Gemini can see your screen.
-- OpenRouter: MEDIUM INTELLIGENCE only lists models ending :free and prefers one that can see and use tools.
-- MAX INTELLIGENCE: the full model list, including paid models.
-- Connect: paste your key into the brain key box and press Connect.
+- OpenRouter: **Free tier** only lists models ending :free and prefers one that can see and use tools; **Paid** lists all models including paid models.
+- Connect: paste your key into the provider's key box in Change her brain and press Connect.
 
 ---
 
 ## 10. RAM and storage problems
 
 ### "Your PC doesn't have enough free RAM for this brain: it needs X GB and only Y GB is free right now."
-Other apps are using your memory. Close some apps, browser tabs or games and try again. In the Mainframe this shows as "Not enough free RAM: it needs X GB, only Y GB is free." If it keeps happening, use the free NVIDIA key (Free key under BRAIN). It needs almost no RAM.
+Other apps are using your memory. Close some apps, browser tabs or games and try again. In the Mainframe this shows as "Not enough free RAM: it needs X GB, only Y GB is free." If it keeps happening, open Change -> NVIDIA under Mainframe > BRAIN for a free key. It needs almost no RAM.
 
 ### "Your PC ran out of free RAM for my brain."
 Same fix: close apps, browser tabs or games, then try again. Or use the free NVIDIA key.
@@ -907,7 +904,7 @@ Keep Power saver (Mainframe > Settings > HABITS) on In games, the default, or Al
 On a weak PC, turn on Lite mode (Mainframe > Settings > HABITS) too, and press Why slow? beside it to see what's slowing her down right now.
 
 ### "Lite mode keeps my brain on your PC switched off, so I can't think right now. A free key lets me think in the cloud instead. Want me to open the free key page?"
-Lite mode (Mainframe > Settings > HABITS) is on and her brain runs on your PC, so she can't think. Say yes and she opens NVIDIA's free key page; make a key, paste it under BRAIN and press Connect. Or turn Lite mode off and her brain on your PC wakes up again. In the Mainframe this shows as "Lite mode is on. Press Free key for a cloud brain."
+Lite mode (Mainframe > Settings > HABITS) is on and her brain runs on your PC, so she can't think. Say yes and she opens NVIDIA's free key page; make a key, paste it under Mainframe > BRAIN > Change > NVIDIA and press Connect. Or turn Lite mode off and her brain on your PC wakes up again. In the Mainframe this shows as "Lite mode is on. Open Change for a cloud brain."
 
 ---
 
@@ -1522,7 +1519,7 @@ For Discord she brings Discord to the front, presses the keys, then switches you
 - Cookie banners get Reject all or Only necessary unless your job says to accept cookies. Newsletter and app popups get No thanks or Close. She never clicks Add to cart unless your job says to.
 - She can remember a code or order number partway through a job and type it later, and wait for words to show up on screen, like an emailed code.
 - When she finishes with a plain "done", she says what she typed and where: 'Done. Typed "7731-QX" into "Order number".'
-- Bigger brain models handle jobs better. If she gets lost, pick a bigger model under BRAIN, or a Claude key under MAX INTELLIGENCE.
+- Bigger brain models handle jobs better. If she gets lost, pick a bigger model under BRAIN, or connect a Claude key under Change her brain > Anthropic.
 
 ### Look things up
 "Google the weather in Sydney", "look up Silksong", or questions about weather, news, scores, prices or times: she opens a Google search in your browser ("Pulled up "X" on Google for you, choom.").
@@ -1766,7 +1763,7 @@ What it costs: each glance writes about 25 more words, and each chat message car
 
 ### Which brains can see?
 - Built-in Gemma brains: yes, after her eyes download (about 560 MB, automatic).
-- Built-in Qwen3 4B: no. "This brain can't see. Press Free key to fix."
+- Built-in Qwen3 4B: no. "This brain can't see. Open Change for a seeing key."
 - NVIDIA: most models can't. nvidia/nemotron-3.5-super-vl-120b-a12b (her first pick) and meta/llama-3.2-11b-vision-instruct can. nemotron-3.5-bolt-e4b and gpt-oss-20b can't.
 - DeepSeek: deepseek-flash can, from 0.7.9.
 - Ollama, OpenAI, Claude: depends on the model.
@@ -1843,7 +1840,7 @@ If the phone is already paired with another PC, it asks "Pair a new PC?" first: 
 - Jobs on a CALL: ask her out loud for something on your PC, like checking if anything needs an update. She says she's on it and does it with her hands on the PC while the call stays up. The call says Working with her latest step, her face keeps moving, and Stop (or saying stop) ends the job like Esc does. When it's done she tells you what she found. If her hands ask first (SECURITY > Use your mouse and keyboard for jobs is off), she asks on the call, says where that toggle is (Mainframe > Settings > HABITS > Security), and only your yes runs it. Your PC shows JOB FROM and your phone's name while she does it, and Esc still stops her there.
 - SCREEN: numbered monitor buttons pick a monitor; AUTO follows the one she's looking at. Pick Saver, Balanced or Sharp for quality. Your PC shows PHONE IS WATCHING while a phone watches, or PHONE WATCHING AND ON A CALL while both are active. Closing the view or putting the page in the background stops its screen feed.
 - JOBS: start a job by asking in CHAT or CALL, then follow her steps here. Stop ends the current job like Esc on the PC. When she asks first, use Allow or Deny. Any paired phone can follow, stop or answer the current PC job, whoever started it; only the first answer counts. Recent shows up to ten jobs, kept in PC memory, so they don't survive a Capri restart.
-- SETTINGS > Your PC: switch her brain between NORMAL, MEDIUM INTELLIGENCE and MAX INTELLIGENCE, like Mainframe > BRAIN. Pick MEDIUM or MAX, paste a key and press Send to your PC. The key goes to the PC end-to-end encrypted; she checks and saves it there and never sends it back. Plans are picked on your PC. SETTINGS also has the home screen app guide.
+- SETTINGS > Your PC: see which provider and model she uses and switch her brain mode (Local, Free tier or Paid, matching Mainframe > BRAIN), paste a key and press Send to your PC. The key goes to the PC end-to-end encrypted; she checks and saves it there and never sends it back. Plans are picked on your PC. SETTINGS also has the home screen app guide.
 
 ### How do I add her to my home screen?
 On iPhone, the home screen app keeps its own pairing, separate from Safari.
@@ -2305,21 +2302,21 @@ If her settings file itself can't be read, like a damaged settings.json, she sta
 - Wayland: she can only sit on the bottom of the screen, except on Hyprland. That's a Wayland limit.
 
 ### Brain
-- "My brain's offline.": Mainframe > Set up her brain, or Free key for a free NVIDIA key.
+- "My brain's offline.": Mainframe > Set up her brain, or Change > NVIDIA -> Get key.
 - Built-in and Ollama are different brains. "Built-in · Gemma 4 E4B" is her built-in brain, "Ollama · gemma4:e4b" is Ollama. Check the BRAIN line before trying Ollama fixes.
 - Ollama is installed but she says her brain is offline: the model needs downloading too. Run ollama pull gemma4:e4b, check it answers in Ollama, then press Refresh under BRAIN.
 - "Brain not downloaded. Press Set up her brain.": press Set up her brain.
 - Download keeps failing ("The download of <name> keeps stopping."): check your internet and press Try again. It picks up where it stopped. Or use the free NVIDIA key.
 - "The download of <name> came out the wrong size." or "The download of <name> didn't match its checksum.": press Try again.
 - "Brain crashed loading. Close games, press Refresh." or "Brain loaded too slowly. Close games, press Refresh.": close games and heavy apps, press Refresh. Or use the free NVIDIA key.
-- Replies are very slow, "Still thinking. My brain runs on your PC, so this is slow.", or "Took too long to think": games share your PC's power. Close one, or use the free NVIDIA key (Free key under BRAIN).
+- Replies are very slow, "Still thinking. My brain runs on your PC, so this is slow.", or "Took too long to think": games share your PC's power. Close one, or open Change > NVIDIA under BRAIN for a free key.
 - "Waiting for NVIDIA. You can pick another model.": try again or pick another model in the Model menu. Free keys can be rate limited and slow. Most NVIDIA models can't see your screen.
 - "NVIDIA didn't answer in time.": try again or pick another model.
 - She changed NVIDIA models by herself: the model she was using didn't answer, so she used another one for that reply. Your pick stays.
-- "NVIDIA rejected the key for my brain. Press Forget under Mainframe > BRAIN, then paste it again." (or OpenRouter, Anthropic or DeepSeek; the BRAIN note says "Key rejected. Press Forget, then paste it again."): her brain's key is wrong or was deleted. Copy it again from that company's site. Her voice keys (Fish Audio, ElevenLabs) are separate and name themselves in their own errors, so a new voice key won't fix this one.
+- "NVIDIA rejected the key for my brain. Open Change her brain and press Forget, then paste it again." (or OpenRouter, Anthropic or DeepSeek; the BRAIN note says "Key rejected. Press Forget, then paste it again."): her brain's key is wrong or was deleted. Copy it again from that company's site. Her voice keys (Fish Audio, ElevenLabs) are separate and name themselves in their own errors, so a new voice key won't fix this one.
 - "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek or xAI key.": you pasted something else, or only part of the key. NVIDIA keys start with nvapi-. The BRAIN note says "Not a key she knows. Copy the whole key again and paste it."
-- "No credits on this key. Add credits on the service's site, or press Free key for a free NVIDIA key.": OpenAI, Claude and DeepSeek need paid credits. Add credits, or press Free key for a free NVIDIA key.
-- "No credits on your OpenAI key. ChatGPT Plus doesn't include API use, so add a payment method and credits under Billing at platform.openai.com, or press Free key for a free NVIDIA key.": OpenAI bills its API apart from ChatGPT, so a Plus subscription doesn't pay for her brain. Add a payment method and buy credits under Billing at platform.openai.com, or press Free key for a free NVIDIA key. The BRAIN note says "No API credits. Add them in Billing at platform.openai.com."
+- "No credits on this key. Add credits on the service's site, or open Change -> NVIDIA for a free key.": OpenAI, Claude and DeepSeek need paid credits. Add credits, or open Change -> NVIDIA for a free key.
+- "No credits on your OpenAI key. ChatGPT Plus doesn't include API use, so add a payment method and credits under Billing at platform.openai.com, or open Change -> NVIDIA for a free key.": OpenAI bills its API apart from ChatGPT, so a Plus subscription doesn't pay for her brain. Add a payment method and buy credits under Billing at platform.openai.com, or open Change -> NVIDIA for a free key. The BRAIN note says "No API credits. Add them in Billing at platform.openai.com."
 - "My requests are too big for your OpenAI key's per-minute limit on <model>, so waiting won't help.": each request carries her tools, and a key with no payment method or credits is on OpenAI's free tier, where one request can be bigger than a model's whole per-minute limit. Pick a smaller model, or add a payment method and credits under Billing at platform.openai.com, which moves the key up a tier. ChatGPT Plus doesn't include API use. The Limits page at platform.openai.com shows the key's tier. The BRAIN note says "Too big for the key's per-minute limit. Try a smaller model."
 - "Your OpenAI key hit its daily limit on <model>.": the key's tier allows only so many requests a day on that model, and Watch my screen uses some too. It resets within a day, or add a payment method and credits under Billing at platform.openai.com to raise it. The BRAIN note says "OpenAI's daily limit is used. Try later or add credits."
 - "Your OpenAI key hit a monthly spend or usage limit. Raise it under Limits at platform.openai.com, or wait for it to reset next month.": a spend limit set on the OpenAI organization, project or key, or the monthly usage limit OpenAI gives the key's tier, was reached. Raise it under Limits at platform.openai.com, or wait for next month.
@@ -2328,7 +2325,7 @@ If her settings file itself can't be read, like a damaged settings.json, she sta
 - "Too many requests. Wait a minute, then try again.": wait a minute.
 - "Too big for this key's per-minute limit. Wait a minute, or use a bigger plan or another provider.": a free key, like Groq's, only takes so many words a minute, and her ask needed more than was left. Wait a minute, or use a paid plan or another provider. The BRAIN note says "Too big for this key's per-minute limit. Wait a minute."
 - "Too many requests. Wait a minute, or set Watch my screen to glance less often." (Watch my screen on): wait, or set Glance every under Watch my screen to longer.
-- "Your Gemini key has used up today's requests. They reset tomorrow, or add another key under Mainframe > BRAIN.": Gemini's daily limit is used up. Wait until tomorrow, paste another Gemini key, or press Free key for a free NVIDIA key.
+- "Your Gemini key has used up today's requests. They reset tomorrow, or add another key under Mainframe > BRAIN.": Gemini's daily limit is used up. Wait until tomorrow, paste another Gemini key, or open Change -> NVIDIA for a free key.
 - "The service failed on its end. Pick another model or retry.": the brain's service had a problem. Pick another model, or try again in a minute.
 - "Can't reach NVIDIA. Check your internet, then try me again." (or another company): check your internet.
 - "My brain sent gibberish." or replies full of <unused49>: she moves her brain to your processor (CPU) by herself and asks again. If it keeps happening, use the free NVIDIA key. To let the built-in brain try your graphics card again later, delete the file cpu-only.txt in %LOCALAPPDATA%\Capri\brain\engine-b11669.
@@ -2343,7 +2340,7 @@ If her settings file itself can't be read, like a damaged settings.json, she sta
 - Whole PC freezes: quit Capri and see if it stops. Try the free NVIDIA key instead of the built-in brain, and tell us in the Discord with Copy error details, your graphics card, RAM and which brain. (One PC that froze also froze without Capri.)
 - NVIDIA asks for a phone number: that's NVIDIA's sign-up check. It's needed to make the free key.
 
-- Local server missing from the model menu: start it with a model loaded, select NORMAL, then press Refresh. Check Mainframe > Settings > BRAIN > Local server address if you use a different port. This address must be on this PC. For an OpenAI-compatible provider elsewhere, use Brain > Use my own provider with a key (OpenAI API)....
+- Local server missing from the model menu: start it with a model loaded, pick Local in Change her brain, then press Refresh. Check Mainframe > Settings > BRAIN > Local server address if you use a different port. This address must be on this PC. For an OpenAI-compatible provider elsewhere, use Mainframe > BRAIN > Change > + Custom provider.
 - Her context size is Auto for Ollama and her built-in brain only. Change the other server's context size in that server.
 - Replies is on No limit but answers are still short: ask for more detail. No limit gives her room; it doesn't ask her to use all of it.
 
@@ -2435,7 +2432,7 @@ If her settings file itself can't be read, like a damaged settings.json, she sta
 - She won't play a song: some song names have words she blocks (drinking, smoking, drugs and so on). Search it yourself.
 - "Mute my mic" doesn't work in Discord: she uses Discord's default keys (Ctrl + Shift + M). If you changed them in Discord, set them back.
 - "Discord isn't open, so I couldn't press its shortcut.": open Discord first.
-- Mouse and keyboard jobs don't work well: bigger models do these better. Pick a bigger model under BRAIN, or a Claude key under MAX INTELLIGENCE. Your mouse doesn't stop her; press Esc to stop.
+- Mouse and keyboard jobs don't work well: bigger models do these better. Pick a bigger model under BRAIN, or connect a Claude key under Change her brain > Anthropic. Your mouse doesn't stop her; press Esc to stop.
 - A job worked once and failed later: post the exact words you asked, the BRAIN model, the app, whether you said yes when she asked, and her reply, in the Discord.
 - Steam game updates or bringing back a minimized game don't work: these are hit and miss right now. Do them yourself.
 - "I haven't done that yet, choom.": tell her exactly what to open or click.

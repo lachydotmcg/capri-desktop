@@ -755,7 +755,7 @@ namespace CapriDesktop
                     Brain.Google = serve(new[] { "{\"data\":[{\"id\":\"gemini-90-flash\"},{\"id\":\"gemini-90-pro\"}]}" });
                     card.Next();
                     wait(delegate { return card.Screen == FirstRun.Online && reply == online; }, "The free key didn't connect and bring her first reply: " + card.Screen + " / " + card.Told + " / " + reply);
-                    if (brain.Remote == null || brain.Remote.Kind != "google" || preferences.Tier != 1 || card.Count != "3 OF 7") throw new Exception("The free key didn't go under MEDIUM INTELLIGENCE.");
+                    if (brain.Remote == null || brain.Remote.Kind != "google" || preferences.Tier != 1 || card.Count != "3 OF 7") throw new Exception("The free key didn't go under Free tier.");
                     if (rejected == offline || string.IsNullOrEmpty(rejected)) throw new Exception("A rejected key and no internet said the same thing: " + rejected);
                     picture(card, "3-online-free");
                     card.Next();
@@ -822,7 +822,7 @@ namespace CapriDesktop
                     wait(delegate { return reply == "144."; }, "Do it with her brain in didn't do their own job: " + reply);
                     Think = delegate { return online; };
                     if (FirstRunShowing || preferences.FirstRunStep != FirstRun.None || FirstJobWaiting != null) throw new Exception("Do it on FIRST JOB didn't finish the card.");
-                    passed("PASS FREE KEY opens Google AI Studio's page first and each tab its own, Paste reads the clipboard (a stand-in) only when pressed, something that isn't a key and a rejected key stay on the screen saying why, and a free key connects under MEDIUM INTELLIGENCE with her first reply, then MAKE ME YOURS, her voice with its four styles, the mic test and EXTRAS, all four off and each switch working, and FIRST JOB last, where their own typed job goes to her brain the moment they press Do it");
+                    passed("PASS FREE KEY opens Google AI Studio's page first and each tab its own, Paste reads the clipboard (a stand-in) only when pressed, something that isn't a key and a rejected key stay on the screen saying why, and a free key connects as Free tier with her first reply, then MAKE ME YOURS, her voice with its four styles, the mic test and EXTRAS, all four off and each switch working, and FIRST JOB last, where their own typed job goes to her brain the moment they press Do it");
 
                     // MY PLAN OR KEY: a plan goes through her own UsePlan, and a paid key goes under MAX by itself.
                     reset();
@@ -838,7 +838,7 @@ namespace CapriDesktop
                     Brain.OpenAi = serve(new[] { "{\"data\":[{\"id\":\"gpt-90-mini\"},{\"id\":\"gpt-90\"}]}" });
                     card.Next();
                     wait(delegate { return card.Screen == FirstRun.Online && reply == online; }, "A paid key didn't connect: " + card.Screen + " / " + card.Told);
-                    if (brain.Remote == null || brain.Remote.Kind != "openai" || preferences.Tier != 2) throw new Exception("A paid key didn't go under MAX INTELLIGENCE by itself.");
+                    if (brain.Remote == null || brain.Remote.Kind != "openai" || preferences.Tier != 2) throw new Exception("A paid key didn't connect as Paid by itself.");
                     picture(card, "3-online-plan");
                     card.Skip();
                     pump();
@@ -847,7 +847,7 @@ namespace CapriDesktop
                     pump();
                     if (FirstRunShowing || preferences.FirstRunStep != FirstRun.None || mainframe.Visible && mainframe.WindowState == FormWindowState.Normal || mainframe.ExtrasShown != null) throw new Exception("Skip all with a brain didn't just end the card: " + mainframe.ExtrasShown);
                     putBack();
-                    passed("PASS MY PLAN OR KEY asks for a Claude or ChatGPT plan through her own plan hookup (a stand-in) and a paid key goes under MAX INTELLIGENCE with no Move to MAX step; Skip on BRAIN ONLINE moves on and Skip all with a brain ends the card with no Mainframe and no EXTRAS");
+                    passed("PASS MY PLAN OR KEY asks for a Claude or ChatGPT plan through her own plan hookup (a stand-in) and a paid key connects as Paid by itself; Skip on BRAIN ONLINE moves on and Skip all with a brain ends the card with no Mainframe and no EXTRAS");
                 });
 
                 // A click or key still on its way to the card when it changes under it: her brain coming online, the screen built
