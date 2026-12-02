@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Media;
 using System.Reflection;
@@ -24,6 +25,9 @@ namespace CapriDesktop
 
         // The checks see the notice here, shown or not as they like, instead of waiting on it.
         internal static Action<Notice> Showing;
+
+        internal static float Unit;
+        private readonly float scale;
 
         // Shows a notice and waits for OK. If her own window can't show, Windows' box says it instead.
         internal static void Tell(IWin32Window owner, string message, string caption, bool error, params KeyValuePair<string, Action<Button>>[] keys)
@@ -67,12 +71,14 @@ namespace CapriDesktop
             BackColor = Neon.Ground;
             ForeColor = Neon.White;
             DoubleBuffered = true;
-            float s = DeviceDpi / 96f;
-            Font = Neon.Type(10.5f);
+            float s = Unit > 0 ? Unit : DeviceDpi / 96f;
+            scale = s;
+            bool glass = GlassLook.On;
+            Font = glass ? GlassLook.Mono(13f * s) : Neon.Type(10.5f);
             using (Stream source = Assembly.GetExecutingAssembly().GetManifestResourceStream("Capri.Chip.ico")) if (source != null) Icon = new Icon(source);
             int inset = Px(26, s);
             int gap = Px(10, s);
-            Font keyFont = Neon.Type(10f, true);
+            Font keyFont = glass ? GlassLook.Label(14f * s) : Neon.Type(10f, true);
             extras = new Plate[keys == null ? 0 : keys.Length];
             int row = Px(96, s);
             for (int i = 0; i < extras.Length; i++)
@@ -85,23 +91,24 @@ namespace CapriDesktop
                 key.TabIndex = i;
                 Action<Button> pressed = keys[i].Value;
                 key.Click += delegate { if (pressed != null) pressed(key); ok.Focus(); };
-                int ink = TextRenderer.MeasureText(key.Text, keyFont, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
-                key.Size = new Size(Math.Max(Px(96, s), ink + Px(28, s)), Px(30, s));
+                int ink = TextRenderer.MeasureText(glass ? key.Text.ToUpperInvariant() : key.Text, keyFont, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+                key.Size = new Size(Math.Max(Px(96, s), ink + Px(28, s) + (glass ? Px(1.4f * key.Text.Length, s) : 0)), Px(30, s));
+                if (glass) Glassy(key, false, null, s);
                 extras[i] = key;
                 row += key.Width + gap;
             }
             int wide = Math.Max(Px(Wide, s), row + 2 * inset);
             title = new Neon.Caption();
             title.Text = caption.ToUpperInvariant();
-            title.Font = Neon.Display(15f);
-            title.ForeColor = error ? Neon.Hot : Neon.Rose;
+            title.Font = glass ? GlassLook.Title(19f * s) : Neon.Display(15f);
+            title.ForeColor = glass ? (error ? GlassLook.Red : GlassLook.Ink) : error ? Neon.Hot : Neon.Rose;
             title.AutoSize = true;
             title.Location = new Point(inset, Px(18, s));
             Controls.Add(title);
             body = new Neon.Caption();
             body.Text = message;
             body.Font = Font;
-            body.ForeColor = Neon.White;
+            body.ForeColor = glass ? GlassLook.White : Neon.White;
             body.MaximumSize = new Size(wide - 2 * inset, 0);
             body.AutoSize = true;
             body.Location = new Point(inset, title.Bottom + Px(12, s));
@@ -111,6 +118,7 @@ namespace CapriDesktop
             ok.Accent = Neon.Cyan;
             ok.Font = keyFont;
             ok.Size = new Size(Px(96, s), Px(30, s));
+            if (glass) Glassy(ok, true, null, s);
             ok.Location = new Point(wide - inset - ok.Width, body.Bottom + Px(22, s));
             ok.DialogResult = DialogResult.OK;
             ok.TabIndex = extras.Length;
@@ -125,10 +133,24 @@ namespace CapriDesktop
             AcceptButton = ok;
             CancelButton = ok;
             ClientSize = new Size(wide, ok.Bottom + Px(22, s));
-            Neon.Clip(this, 16 * s, 6 * s);
+            if (glass) GlassLook.Clip(this, s); else Neon.Clip(this, 16 * s, 6 * s);
         }
 
         private static int Px(float value, float s) { return (int)Math.Round(value * s); }
+
+        internal static void Glassy(Plate key, bool primary, Color? tint, float s)
+        {
+            key.Skin = delegate(Graphics g, Plate plate)
+            {
+                GlassLook.Quality(g);
+                GlassLook.Behind(g, plate, s);
+                bool lit = plate.Over;
+                RectangleF box = new RectangleF(0, 0, plate.Width - 1, plate.Height - 1);
+                if (primary) GlassLook.Cta(g, box, Lingo.Of(plate.Text).ToUpperInvariant(), plate.Font, s, lit, tint);
+                else GlassLook.Chip(g, box, Lingo.Of(plate.Text).ToUpperInvariant(), plate.Font, s, lit, tint);
+                if (plate.Focused) GlassLook.Brackets(g, new RectangleF(1, 1, plate.Width - 3, plate.Height - 3), primary ? (tint ?? GlassLook.Cyan) : (tint ?? GlassLook.Coral), s * 0.7f);
+            };
+        }
 
         internal string Said { get { return title.Text + "\n" + body.Text; } }
 
@@ -144,7 +166,7 @@ namespace CapriDesktop
                 foreach (Plate key in extras)
                 {
                     Size ink = TextRenderer.MeasureText(key.Text, key.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-                    if (!ClientRectangle.Contains(key.Bounds) || key.Top < body.Bottom || key.Left < right || ink.Width > key.Width - Px(12, DeviceDpi / 96f)) return false;
+                    if (!ClientRectangle.Contains(key.Bounds) || key.Top < body.Bottom || key.Left < right || ink.Width > key.Width - Px(12, scale)) return false;
                     right = key.Right;
                 }
                 return right < ok.Left;
@@ -174,12 +196,17 @@ namespace CapriDesktop
             if (message.Msg == 0x0084 && message.Result == new IntPtr(1)) message.Result = new IntPtr(2);
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e) { Neon.Backdrop(e.Graphics, ClientSize, 210 * DeviceDpi / 96f); }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (GlassLook.On) { GlassLook.Quality(e.Graphics); GlassLook.Ground(e.Graphics, ClientSize, scale); return; }
+            Neon.Backdrop(e.Graphics, ClientSize, 210 * scale);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            float s = DeviceDpi / 96f;
+            float s = scale;
+            if (GlassLook.On) { GlassLook.Rim(e.Graphics, ClientSize, s); return; }
             Neon.Frame(e.Graphics, ClientSize, s, 16 * s, 6 * s, 52 * s, 26 * s);
         }
     }
@@ -251,6 +278,7 @@ namespace CapriDesktop
         private readonly string caption;
         private readonly string message;
         private readonly float s;
+        private readonly bool glass;
         private readonly Font words;
         private readonly Font heading;
         private readonly Font keys;
@@ -304,24 +332,27 @@ namespace CapriDesktop
             ForeColor = Neon.White;
             DoubleBuffered = true;
             s = scale > 0 ? scale : DeviceDpi / 96f;
-            words = Sized(Neon.Type(10.5f));
-            heading = Sized(Neon.Display(15f));
-            keys = Sized(Neon.Type(10f, true));
+            glass = GlassLook.On;
+            words = glass ? (Font)GlassLook.Mono(13f * s).Clone() : Sized(Neon.Type(10.5f));
+            heading = glass ? (Font)GlassLook.Title(19f * s).Clone() : Sized(Neon.Display(15f));
+            keys = glass ? (Font)GlassLook.Label(14f * s).Clone() : Sized(Neon.Type(10f, true));
             Font = words;
             using (Stream source = Assembly.GetExecutingAssembly().GetManifestResourceStream("Capri.Chip.ico")) if (source != null) Icon = new Icon(source);
             title = new Neon.Caption();
             title.Text = caption.ToUpperInvariant();
             title.AccessibleName = caption;
             title.Font = heading;
-            title.ForeColor = Neon.Hot;
+            title.ForeColor = glass ? GlassLook.Red : Neon.Hot;
             title.AutoSize = true;
             Controls.Add(title);
             body = new Lines(message, words, s);
             Controls.Add(body);
             yes = Key("Yes", Neon.Hot, DialogResult.Yes);
             no = Key("No", Neon.Cyan, DialogResult.No);
+            if (glass) { Notice.Glassy(yes, false, GlassLook.Red, s); Notice.Glassy(no, true, null, s); }
             close = new Plate();
             close.Glyph = 2;
+            if (glass) CloseMark(close);
             close.AccessibleName = "Close";
             close.TabStop = false;
             close.DialogResult = DialogResult.No;
@@ -380,8 +411,25 @@ namespace CapriDesktop
             ClientSize = new Size(wide, no.Bottom + Px(22));
             Rectangle centre = over.IsEmpty ? area : over;
             Location = new Point(Math.Max(area.Left, Math.Min(area.Right - Width, centre.Left + (centre.Width - Width) / 2)), Math.Max(area.Top, Math.Min(area.Bottom - Height, centre.Top + (centre.Height - Height) / 2)));
-            Neon.Clip(this, 16 * s, 6 * s);
+            if (glass) GlassLook.Clip(this, s); else Neon.Clip(this, 16 * s, 6 * s);
             Invalidate(true);
+        }
+
+        private void CloseMark(Plate mark)
+        {
+            mark.Skin = delegate(Graphics g, Plate self)
+            {
+                GlassLook.Quality(g);
+                GlassLook.Behind(g, mark, s);
+                bool lit = mark.Over;
+                float x = mark.Width / 2f, y = mark.Height / 2f;
+                if (lit) using (GraphicsPath slab = GlassLook.Cut(new RectangleF(0, 0, mark.Width - 1, mark.Height - 1), 0, 0, 4 * s, 0)) using (Brush fill = new SolidBrush(Color.FromArgb(70, GlassLook.Edge))) g.FillPath(fill, slab);
+                using (Pen pen = new Pen(lit ? GlassLook.Red : GlassLook.Dim, 1.5f * s))
+                {
+                    g.DrawLine(pen, x - 4.5f * s, y - 4.5f * s, x + 4.5f * s, y + 4.5f * s);
+                    g.DrawLine(pen, x - 4.5f * s, y + 4.5f * s, x + 4.5f * s, y - 4.5f * s);
+                }
+            };
         }
 
         // On the screen her owner is on, centred on it, and top-most when it is. With no owner, on the screen under the mouse.
@@ -499,24 +547,30 @@ namespace CapriDesktop
             if (message.Msg == 0x0084 && message.Result == new IntPtr(1)) message.Result = new IntPtr(2);
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e) { Neon.Backdrop(e.Graphics, ClientSize, 210 * s); }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (glass) { GlassLook.Quality(e.Graphics); GlassLook.Ground(e.Graphics, ClientSize, s); return; }
+            Neon.Backdrop(e.Graphics, ClientSize, 210 * s);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             Graphics graphics = e.Graphics;
-            Neon.Frame(graphics, ClientSize, s, 16 * s, 6 * s, 52 * s, 26 * s);
+            if (glass) GlassLook.Rim(graphics, ClientSize, s);
+            else Neon.Frame(graphics, ClientSize, s, 16 * s, 6 * s, 52 * s, 26 * s);
             // The warning mark: a hot red triangle with a stroke and dot in it, level with the title's capitals.
             System.Drawing.Drawing2D.SmoothingMode was = graphics.SmoothingMode;
             graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            Color alarm = glass ? GlassLook.Red : Neon.Hot;
             float x = Px(26), y = title.Top + title.Height / 2f, half = 8 * s;
-            using (Pen pen = new Pen(Neon.Hot, 1.6f * s))
+            using (Pen pen = new Pen(alarm, 1.6f * s))
             {
                 pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Miter;
                 graphics.DrawPolygon(pen, new[] { new PointF(x + half, y - half), new PointF(x + 2 * half, y + 0.8f * half), new PointF(x, y + 0.8f * half) });
                 graphics.DrawLine(pen, x + half, y - 0.25f * half, x + half, y + 0.25f * half);
             }
-            using (Brush dot = new SolidBrush(Neon.Hot)) graphics.FillEllipse(dot, x + half - 1.1f * s, y + 0.42f * half, 2.2f * s, 2.2f * s);
+            using (Brush dot = new SolidBrush(alarm)) graphics.FillEllipse(dot, x + half - 1.1f * s, y + 0.42f * half, 2.2f * s, 2.2f * s);
             graphics.SmoothingMode = was;
         }
 
@@ -572,8 +626,8 @@ namespace CapriDesktop
 
             protected override void OnPaint(PaintEventArgs e)
             {
-                Neon.Behind(e.Graphics, this, 210 * s);
-                TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(0, -Offset, Wrap, Content), Neon.White, Flow);
+                if (GlassLook.On) GlassLook.Behind(e.Graphics, this, s); else Neon.Behind(e.Graphics, this, 210 * s);
+                TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(0, -Offset, Wrap, Content), GlassLook.On ? GlassLook.White : Neon.White, Flow);
                 if (Content > Height) WorkPaint.Rail(e.Graphics, new RectangleF(Width - 2 * s, 0, 2 * s, Height), Height, Content, Offset);
             }
 
