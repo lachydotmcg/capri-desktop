@@ -31,6 +31,7 @@ jobs:
           name: windows
           path: |
             out/windows/Capri.exe
+            out/windows/CapriCore.dll
             out/windows/Capri-Setup.exe
           if-no-files-found: error
 
@@ -87,21 +88,28 @@ jobs:
           $out = [IO.Path]::GetFullPath('out/windows')
           $app = Join-Path $out 'Capri.exe'
           $package = Join-Path $out 'smoke\package'
-          $verify = Start-Process -FilePath (Join-Path $out 'Capri-Setup.exe') -ArgumentList @('--verify', ('"' + $package + '"')) -PassThru -WindowStyle Hidden
+          # Capri-Setup.exe only downloads her files, so the check runs her own installer: the starter with her core beside it.
+          $verify = Start-Process -FilePath $app -ArgumentList @('--verify', ('"' + $package + '"')) -PassThru -WindowStyle Hidden
           if (-not $verify.WaitForExit(2100 * 1000)) { $verify.Kill(); throw 'Installer check timed out.' }
           if ($verify.ExitCode -ne 0) {
               if (Test-Path -LiteralPath (Join-Path $package 'failure.txt')) { Get-Content -LiteralPath (Join-Path $package 'failure.txt') }
               throw 'Installer check failed.'
           }
           if ((Get-FileHash -LiteralPath (Join-Path $package 'Capri.exe')).Hash -ne (Get-FileHash -LiteralPath $app).Hash) { throw 'Installer payload differs from the app executable.' }
+          if ((Get-FileHash -LiteralPath (Join-Path $package 'CapriCore.dll')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $out 'CapriCore.dll')).Hash) { throw 'Installer payload differs from her core.' }
           Get-Content -LiteralPath (Join-Path $package 'packaging-test.txt')
-          Write-Output 'PASS installer payload matches the app'
+          Write-Output 'PASS installer payload matches the starter and her core'
       - name: Package marker
         if: always() && matrix.part == 'sections-0'
         shell: pwsh
         run: |
           $env:CAPRI_DISPOSABLE_USER = '1'
-          ./ci/test-package-marker.ps1 -Setup out/windows/Capri-Setup.exe
+          # As in windows-setup: the installer Capri-Setup.exe hands over to, the starter with her core beside it.
+          $staged = Join-Path $env:RUNNER_TEMP 'capri-setup'
+          New-Item -ItemType Directory -Force $staged | Out-Null
+          Copy-Item out/windows/Capri.exe (Join-Path $staged 'Capri-Setup.exe')
+          Copy-Item out/windows/CapriCore.dll $staged
+          ./ci/test-package-marker.ps1 -Setup (Join-Path $staged 'Capri-Setup.exe')
       - name: Slowest smoke sections
         if: always()
         shell: pwsh
