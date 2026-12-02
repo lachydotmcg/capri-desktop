@@ -9,9 +9,9 @@ namespace CapriDesktop
         internal static void Body(Graphics g, GraphicsPath shape, RectangleF box, float s, float cut)
         {
             using (Pen glow = new Pen(Color.FromArgb(38, GlassLook.Red), 7 * s)) g.DrawPath(glow, shape);
-            using (LinearGradientBrush fade = new LinearGradientBrush(new RectangleF(box.Left, box.Top - 1, box.Width, box.Height + 2), Color.FromArgb(244, 46, 16, 24), Color.FromArgb(246, 22, 10, 14), LinearGradientMode.Vertical))
+            using (LinearGradientBrush fade = new LinearGradientBrush(new RectangleF(box.Left, box.Top - 1, box.Width, box.Height + 2), Color.FromArgb(244, 34, 14, 20), Color.FromArgb(246, 22, 10, 14), LinearGradientMode.Vertical))
                 g.FillPath(fade, shape);
-            GlassLook.Stripes(g, shape, Color.FromArgb(24, GlassLook.Red), 2 * s, 7 * s);
+            GlassLook.Stripes(g, shape, Color.FromArgb(20, GlassLook.Red), 2 * s, 7 * s);
             using (Pen rim = new Pen(Color.FromArgb(225, GlassLook.Edge), Math.Max(1, 1.5f * s))) g.DrawPath(rim, shape);
             using (Pen hot = new Pen(GlassLook.Red, 2.5f * s))
             {

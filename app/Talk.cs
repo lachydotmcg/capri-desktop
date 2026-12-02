@@ -3607,13 +3607,18 @@ namespace CapriDesktop
                     while (end < rows.Count && rows[end].StartsWith("  ", StringComparison.Ordinal) && !rows[end].StartsWith("  +", StringComparison.Ordinal)) end++;
                     bool lit = inks[at] == BubbleLook.Blue, failed = inks[at] == BubbleLook.Red;
                     bool earlier = rows[at].StartsWith("  +", StringComparison.Ordinal);
-                    if (!earlier) GlassLook.Plate(graphics, new RectangleF(panel.Left + 8 * s, y + 0.5f * s, panel.Width - 16 * s, line * (end - at) - 1.5f * s), s, failed, lit, 5);
-                    Color colour = lit ? GlassLook.Cyan : failed ? GlassLook.Red : GlassLook.Dim;
+                    RectangleF plate = new RectangleF(panel.Left + 10 * s, y + 0.5f * s, panel.Width - 18 * s, line * (end - at) - 1.5f * s);
+                    if (!earlier && lit) GlassLook.Cta(graphics, plate, null, text, s, false);
+                    else if (!earlier) GlassLook.Plate(graphics, plate, s, failed, false, 5);
+                    if (!earlier && failed)
+                        using (GraphicsPath edge = GlassLook.Cut(plate, 5 * s, 0, 0, 0))
+                        using (Pen rim = new Pen(GlassLook.Edge, 2 * s)) graphics.DrawPath(rim, edge);
+                    Color colour = lit && !earlier ? GlassLook.Dark : lit ? GlassLook.Cyan : failed ? GlassLook.Edge : GlassLook.Dim;
                     for (int i = at; i < end; i++)
                     {
                         using (Brush ink = new SolidBrush(colour)) Look.Draw(graphics, rows[i], text, ink, x + (earlier ? 0 : 3 * s), y + 1.5f * s);
                         if (thinking && caret && i == rows.Count - 1)
-                            using (Brush block = new SolidBrush(GlassLook.Cyan)) graphics.FillRectangle(block, x + 3 * s + Look.Cells(rows[i]) * cw + 2 * s, y + 2.5f * s, cw * 0.85f, line - 6 * s);
+                            using (Brush block = new SolidBrush(colour == GlassLook.Dark ? GlassLook.Dark : GlassLook.Cyan)) graphics.FillRectangle(block, x + 3 * s + Look.Cells(rows[i]) * cw + 2 * s, y + 2.5f * s, cw * 0.85f, line - 6 * s);
                         y += line;
                     }
                     at = end;

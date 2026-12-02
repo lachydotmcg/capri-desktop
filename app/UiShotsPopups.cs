@@ -112,8 +112,11 @@ namespace CapriDesktop
                 ToolStripMenuItem row = (ToolStripMenuItem)item;
                 int pad = item.Height / 4;
                 if (row.Checked) look.DrawItemCheck(new ToolStripItemImageRenderEventArgs(g, item, new Rectangle(pad / 2, 0, item.Height, item.Height)));
-                look.DrawItemText(new ToolStripItemTextRenderEventArgs(g, item, item.Text, new Rectangle(item.Height + pad, 0, item.Width - item.Height * 2, item.Height), item.Enabled ? strip.ForeColor : Color.Gray, item.Font, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix));
                 if (row.HasDropDownItems) look.DrawArrow(new ToolStripArrowRenderEventArgs(g, item, new Rectangle(item.Width - item.Height, 0, item.Height, item.Height), item.Enabled ? strip.ForeColor : Color.Gray, ArrowDirection.Right));
+                g.Restore(saved);
+                saved = g.Save();
+                g.SetClip(item.Bounds);
+                look.DrawItemText(new ToolStripItemTextRenderEventArgs(g, item, item.Text, new Rectangle(item.Bounds.X + item.Height + pad, item.Bounds.Y, item.Width - item.Height * 2, item.Height), item.Enabled ? strip.ForeColor : Color.Gray, item.Font, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix));
                 g.Restore(saved);
             }
             look.DrawToolStripBorder(new ToolStripRenderEventArgs(g, strip));
