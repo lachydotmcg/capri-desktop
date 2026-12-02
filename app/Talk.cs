@@ -1006,7 +1006,6 @@ namespace CapriDesktop
         private int level;
         private int tear;
         private int seed;
-        private double tearAt;
         private Rectangle work;
         private GlassCallEscape callEscape;
         internal GlassCallRow Calls;
@@ -1105,20 +1104,16 @@ namespace CapriDesktop
         private void RedrawCalls()
         {
             double now = GlassCallRow.Now;
-            bool glitch = Motion && GlassMotion.Effective == GlassMotionMode.Full;
-            if (!Visible && glitch) { tearAt = now; tear = TearFrames; seed = random.Next(1, int.MaxValue); }
-            if (tear > 0) tear = glitch ? Math.Max(0, TearFrames - (int)((now - tearAt) / 45)) : 0;
-            using (Bitmap basePill = Render(scale, hover, chatting, muted, level, tear, seed, listenForName))
-            {
-                Bitmap image = Calls.Render(scale, basePill, now);
-                int x = centre.X - Measure(scale).Width / 2 - Calls.Gutter(scale), y = centre.Y;
-                x = Math.Max(work.Left, Math.Min(x, work.Right - image.Width));
-                y = Math.Max(work.Top, Math.Min(y, work.Bottom - image.Height - 2));
-                try { Present(image, new Point(x, y)); }
-                catch { image.Dispose(); throw; }
-            }
+            tear = 0;
+            Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName));
+            Bitmap image = Calls.Render(scale, null, now);
+            int x = centre.X - Measure(scale).Width / 2 - Calls.Gutter(scale), y = centre.Y;
+            x = Math.Max(work.Left, Math.Min(x, work.Right - image.Width));
+            y = Math.Max(work.Top, Math.Min(y, work.Bottom - image.Height - 2));
+            try { Present(image, new Point(x, y)); }
+            catch { image.Dispose(); throw; }
             ticks.Interval = 16;
-            ticks.Enabled = tear > 0 || Calls.Moving(now);
+            ticks.Enabled = Calls.Moving(now);
         }
 
         // For the smoke test: it glitches in when it shows, and a redraw while it's up stays clean.
@@ -1446,7 +1441,7 @@ namespace CapriDesktop
             base.OnMouseDown(e);
             if (Calls == null || e.Button != MouseButtons.Left) return;
             int part = Calls.Hit(e.Location, scale, chatting);
-            if (part >= GlassCallRow.Call) { Calls.Press(part); Redraw(); }
+            if (part > 0) { Calls.Press(part); Redraw(); }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
