@@ -49165,6 +49165,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGlassCapri", delegate { GlassCapri.Smoke(checks); });
             Section(checks, "SmokeGlassFrame", delegate { MainframeGlass.Smoke(checks); });
             Section(checks, "SmokeGlassHome", delegate { GlassHome.Smoke(checks); });
+            Section(checks, "SmokeUseGlide", delegate { GlassHome.SmokeUseGlide(checks); });
             Section(checks, "SmokeGlassCalls", delegate { GlassCalls.Smoke(checks); });
             Section(checks, "SmokeGlassMods", delegate { GlassMods.Smoke(checks); });
             Section(checks, "SmokeGlassSettings", delegate { GlassSettings.Smoke(checks); });

@@ -97,7 +97,7 @@ namespace CapriDesktop
                 "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",
                 "SmokeWorkspaceFolders", "SmokeWorkspaceWindow", "SmokeWorkspaceLook", "SmokeWorkspacePickers",
                 "SmokeWorkspaceWords", "SmokeSetupFiles", "SmokeSetupWindow", "SmokePackageMarker", "SmokePackaged",
-                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeGlassIcons", "SmokeGlassLive", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassQuick", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
+                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeUseGlide", "SmokeGlassIcons", "SmokeGlassLive", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassQuick", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
             }),
             new KeyValuePair<string, string[]>("Animations", new[]
             {

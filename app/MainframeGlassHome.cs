@@ -349,7 +349,7 @@ namespace CapriDesktop
         private float wantScroll = -1;
         private int lastCount = -1;
         private int sampling;
-        private bool sampled;
+        private bool sampled, snapBars;
         private System.Windows.Forms.Timer clock;
         private string[] useNum = { "-", "-", "-" };
         private float[] useHer = new float[3], useRest = new float[3];
@@ -464,6 +464,7 @@ namespace CapriDesktop
             Start(Type, now);
             Start(Pop, now);
             Start(Count, now);
+            snapBars = true;
             if (sampled) Start(UseKey, now);
             if (clockAllowed && Host != null) StartClock();
         }
@@ -502,12 +503,16 @@ namespace CapriDesktop
             });
         }
 
-        internal void Take(UseView view)
+        internal void Take(UseView view) { Take(view, GlassClock.Now); }
+
+        // Only the first sample plays the USING scan in; later ones glide the bars and swap the numbers in place.
+        internal void Take(UseView view, double now)
         {
             string[] text = new string[3];
             float[] her = new float[3], rest = new float[3];
             Numbers(view, text, her, rest);
-            bool changed = !sampled;
+            bool first = !sampled;
+            bool changed = first;
             for (int i = 0; i < 3 && !changed; i++)
                 changed = text[i] != useNum[i] || BarPixels(her[i]) != BarPixels(useHer[i]) || BarPixels(rest[i]) != BarPixels(useRest[i]);
             sampled = true;
@@ -515,11 +520,33 @@ namespace CapriDesktop
             useNum = text;
             useHer = her;
             useRest = rest;
-            Start(UseKey, GlassClock.Now);
+            if (first || (anim != null && anim.Playing(UseKey, now))) snapBars = true;
+            if (first) Start(UseKey, now);
             if (host != null) host.Changed();
         }
 
         private static int BarPixels(float percent) { return (int)Math.Round(percent * 36 / 100); }
+
+        // One frame of the USING bars, Capri's and the rest's share for CPU, RAM and GPU in turn.
+        internal float[] UseBars(double now)
+        {
+            float ms = Full ? GlassMoves.MeterGlideMs : 0;
+            float[] shown = new float[6];
+            for (int i = 0; i < 3; i++)
+            {
+                shown[i * 2] = Glide(UseKey + ".her" + i, useHer[i], ms, now);
+                shown[i * 2 + 1] = Glide(UseKey + ".rest" + i, useRest[i], ms, now);
+            }
+            snapBars = false;
+            return shown;
+        }
+
+        private float Glide(string key, float target, float ms, double now)
+        {
+            if (anim == null) return target;
+            if (snapBars) anim.Forget(key);
+            return anim.Value(key, target, ms, GlassEase.Out, GlassKind.Move, now);
+        }
 
         internal string[] UseText { get { return useNum; } }
 
@@ -694,6 +721,7 @@ namespace CapriDesktop
             string[] names = { "CPU", "RAM", "GPU" };
             float x = 63;
             Color num = hover ? Color.FromArgb(255, 179, 172) : valInk;
+            float[] bars = UseBars(now);
             for (int i = 0; i < 3; i++)
             {
                 float lw = g.Measure(names[i], lblFont, 200, 1).Width;
@@ -709,7 +737,7 @@ namespace CapriDesktop
                     roll = r < 0 ? 1 : r;
                 }
                 g.PushClip(new RectangleF(meter.X, meter.Y, meter.Width * wipe, meter.Height));
-                ui.Mini(meter, useHer[i], useRest[i], meterRed);
+                ui.Mini(meter, bars[i * 2], bars[i * 2 + 1], meterRed);
                 g.Pop();
                 float nw = g.Measure(useNum[i], numFont, 200, 1).Width;
                 RectangleF numBox = new RectangleF(mx + 42, 139.9f, nw + 4, 12.5f);
@@ -948,6 +976,95 @@ namespace CapriDesktop
             page.Entered(1, 1000);
             if (page.Moving(1000 + 60000)) throw new Exception("HOME kept moving after its scan in.");
             checks.Add("PASS HOME's chips, sorts, tools, footer and USING numbers");
+        }
+
+        private static UseView UseSample(double capriCpu)
+        {
+            UseView view = new UseView { Cpu = 95, RamUsed = 8L << 30, RamTotal = 16L << 30, Gpu = 30 };
+            view.CapriTotal.Cpu = capriCpu;
+            view.CapriTotal.Ram = 500L << 20;
+            view.CapriTotal.Gpu = 2;
+            return view;
+        }
+
+        private static void Between(float value, float from, float to, string what)
+        {
+            if (!(value > Math.Min(from, to) + .01f && value < Math.Max(from, to) - .01f)) throw new Exception("HOME's CPU bar " + what + " was " + value + ", not between " + from + " and " + to + ".");
+        }
+
+        private static void Lands(float value, float target, string what)
+        {
+            if (Math.Abs(value - target) > .01f) throw new Exception("HOME's CPU bar " + what + " was " + value + ", not " + target + ".");
+        }
+
+        internal static void SmokeUseGlide(List<string> checks)
+        {
+            GlassMotionMode was = GlassMotion.Setting;
+            try
+            {
+                GlassMotion.Setting = GlassMotionMode.Full;
+                GlassAnim bound = new GlassAnim();
+                GlassHome page = new GlassHome();
+                page.Use(new GlassHomeFake(), bound, false);
+                page.Entered(1, 1000);
+                Lands(page.UseBars(1000)[0], 0, "before any sample");
+                page.Take(UseSample(10), 1100);
+                if (!bound.Playing(UseKey, 1100)) throw new Exception("HOME's first USING sample after entering did not play the scan in.");
+                Lands(page.UseBars(1100)[0], 10, "on the first sample");
+                Lands(page.UseBars(1200)[0], 10, "while the scan in plays");
+
+                double later = 8000;
+                page.UseBars(later);
+                if (bound.Playing(UseKey, later)) throw new Exception("HOME's USING scan in never ended.");
+                page.Take(UseSample(40), later);
+                if (bound.Playing(UseKey, later)) throw new Exception("HOME's second USING sample replayed the scan in.");
+                for (int i = 0; i < 3; i++)
+                {
+                    if (bound.Run(UseKey, GlassMoves.MeterDelay(i), GlassMoves.WipeMs, later) != 1) throw new Exception("HOME's second USING sample restarted meter " + i + "'s wipe.");
+                    if (bound.Run(UseKey, GlassMoves.MeterDelay(i), GlassMoves.RollMs, later) != 1) throw new Exception("HOME's second USING sample restarted number " + i + "'s roll.");
+                }
+                if (page.UseText[0] != "40%") throw new Exception("HOME's USING number did not change in place: " + page.UseText[0]);
+                Lands(page.UseBars(later)[0], 10, "as the glide starts");
+                if (!page.Moving(later + 1)) throw new Exception("HOME stopped drawing while a USING bar glides.");
+                float half = page.UseBars(later + GlassMoves.MeterGlideMs / 2)[0];
+                Between(half, 10, 40, "halfway through a glide");
+                Lands(page.UseBars(later + GlassMoves.MeterGlideMs + 50)[0], 40, "after a glide");
+                if (page.Moving(later + 60000)) throw new Exception("HOME kept moving after a USING glide.");
+
+                double again = 20000;
+                page.Take(UseSample(70), again);
+                page.UseBars(again);
+                double cut = again + GlassMoves.MeterGlideMs / 3;
+                float caught = page.UseBars(cut)[0];
+                Between(caught, 40, 70, "a third of the way to 70");
+                page.Take(UseSample(20), cut);
+                Lands(page.UseBars(cut)[0], caught, "when a sample lands mid-glide");
+                Between(page.UseBars(cut + GlassMoves.MeterGlideMs / 2)[0], caught, 20, "gliding on from where it was");
+                Lands(page.UseBars(cut + GlassMoves.MeterGlideMs + 50)[0], 20, "after the mid-glide sample");
+
+                double away = 30000;
+                page.Take(UseSample(80), away);
+                page.UseBars(away);
+                Between(page.UseBars(away + 100)[0], 20, 80, "just before leaving HOME");
+                page.Left();
+                double back = away + 150;
+                page.Entered(1, back);
+                bound.Run(UseKey, GlassMoves.MeterDelay(2), GlassMoves.WipeMs, back);
+                Lands(page.UseBars(back)[0], 80, "when HOME is entered mid-glide");
+                page.Take(UseSample(30), back + 100);
+                if (page.UseText[0] != "30%") throw new Exception("HOME's USING number did not change during the scan in: " + page.UseText[0]);
+                Lands(page.UseBars(back + 100)[0], 30, "when a sample lands during the scan in");
+
+                GlassMotion.Setting = GlassMotionMode.Reduced;
+                double reduced = 40000;
+                page.Take(UseSample(50), reduced);
+                Lands(page.UseBars(reduced)[0], 50, "with reduced motion");
+                GlassMotion.Setting = GlassMotionMode.Off;
+                page.Take(UseSample(5), reduced + 100);
+                Lands(page.UseBars(reduced + 100)[0], 5, "with motion off");
+            }
+            finally { GlassMotion.Setting = was; }
+            checks.Add("PASS HOME's USING bars glide to new samples, from where they are, and snap with less motion; the scan in plays once");
         }
     }
 

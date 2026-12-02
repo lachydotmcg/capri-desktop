@@ -751,7 +751,7 @@ namespace CapriDesktop
         public const float SheenLeft = -.5f, SheenWidth = .45f, SheenAngle = 100, SheenMiddle = .5f, SheenAlpha = .3f;
 
         public const float TypeMs = 300, CountMs = 300, WipeMs = 560, RollMs = 380;
-        public const float MeterLeadMs = 140, MeterStepMs = 80, ClipSide = .5f;
+        public const float MeterLeadMs = 140, MeterStepMs = 80, MeterGlideMs = WipeMs, ClipSide = .5f;
         public const int TypeSteps = 12;
         public const float FlickFirstAt = .2f, FlickDimAt = .32f, FlickOnAt = .48f, FlickFirst = .85f, FlickDim = .3f;
 
