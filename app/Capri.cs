@@ -3714,7 +3714,7 @@ namespace CapriDesktop
             bool card = !testing && WantsFirstRun();
             if (testing || preferences.Welcomed || card)
             {
-                if (!MainframeGlass.On)
+                if (!MainframeGlass.Dock(mainframe))
                 {
                     mainframe.WindowState = FormWindowState.Minimized;
                     mainframe.Show();

@@ -123,7 +123,7 @@ namespace CapriDesktop
         private int tab;
         private GlassPage outside;
         private int returnTab, pendingDir, enteredTab = -1;
-        private bool boot, bootStarted, closing, closeDone, showFps, shotRest, backdropAsked, offscreen, hiding, sizeApplied;
+        private bool boot, bootStarted, closing, closeDone, docked, showFps, shotRest, backdropAsked, offscreen, hiding, sizeApplied;
         private double bootAt = double.NaN;
         private int pendingBoot;
         private float[] lengths;
@@ -204,6 +204,23 @@ namespace CapriDesktop
             return true;
         }
 
+        internal static bool Dock(Mainframe old)
+        {
+            if (Bypass || Legacy || ForceOff || old == null || !On) return false;
+            MainframeGlass window = Find(old);
+            if (old.Visible) old.Hide();
+            if (window.Visible) return true;
+            if (!window.IsHandleCreated) { IntPtr h = window.Handle; }
+            window.ApplyZoom();
+            window.PlaceFirst();
+            window.docked = true;
+            window.closing = false;
+            window.closeDone = false;
+            window.WindowState = FormWindowState.Minimized;
+            window.Show();
+            return true;
+        }
+
         private static MainframeGlass Find(Mainframe old)
         {
             if (instance == null || instance.IsDisposed)
@@ -240,10 +257,11 @@ namespace CapriDesktop
             if (legacy)
             {
                 Point at = old != null ? old.Location : Point.Empty;
-                bool wasShown = window != null && !window.IsDisposed && window.Visible;
-                if (wasShown)
+                bool present = window != null && !window.IsDisposed && window.Visible;
+                bool wasShown = present && window.WindowState != FormWindowState.Minimized;
+                if (present)
                 {
-                    at = window.Location;
+                    if (wasShown) at = window.Location;
                     window.HideNow();
                 }
                 if (old != null)
@@ -263,6 +281,7 @@ namespace CapriDesktop
                     lastLocation = at;
                     w.Present(null);
                 }
+                else Dock(old);
             }
         }
 
@@ -275,17 +294,12 @@ namespace CapriDesktop
             ApplyZoom();
             if (fresh)
             {
-                TopMost = Old != null && Old.TopMost;
                 PlaceFirst();
-                StartBoot();
-                closing = false;
-                closeDone = false;
+                docked = false;
+                Wake();
                 Show();
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-                GlassPage first = FirstRun != null ? FirstRun(this) : null;
-                if (first != null) Show(first);
-                else tab = Home;
-                if (outside == null && first == null) outside = null;
+                FirstPage();
             }
             else
             {
@@ -295,6 +309,33 @@ namespace CapriDesktop
             if (page != null) Route(page);
             Activate();
             Redraw();
+        }
+
+        private void Wake()
+        {
+            TopMost = Old != null && Old.TopMost;
+            StartBoot();
+            closing = false;
+            closeDone = false;
+        }
+
+        private void FirstPage()
+        {
+            GlassPage first = FirstRun != null ? FirstRun(this) : null;
+            if (first != null) Show(first);
+            else tab = Home;
+        }
+
+        private void Stow()
+        {
+            closing = false;
+            closeDone = false;
+            if (IsDisposed || !Visible) return;
+            if (Old != null && Old.Quitting) { HideNow(); return; }
+            ClearBackdrop();
+            Ui.Forget();
+            docked = true;
+            WindowState = FormWindowState.Minimized;
         }
 
         private void Route(string page)
@@ -499,7 +540,8 @@ namespace CapriDesktop
         internal void Dismiss()
         {
             if (!Visible || closing) return;
-            if (!GlassUi.Full && GlassMotion.Effective == GlassMotionMode.Off) { HideNow(); return; }
+            if (WindowState == FormWindowState.Minimized) { Stow(); return; }
+            if (!GlassUi.Full && GlassMotion.Effective == GlassMotionMode.Off) { Stow(); return; }
             closing = true;
             closeDone = false;
             Anim.Play("close", GlassClock.Now);
@@ -522,7 +564,7 @@ namespace CapriDesktop
         {
             if (closeDone) return;
             closeDone = true;
-            try { BeginInvoke(new Action(HideNow)); } catch (InvalidOperationException) { }
+            try { BeginInvoke(new Action(Stow)); } catch (InvalidOperationException) { }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -545,6 +587,12 @@ namespace CapriDesktop
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            if (docked && Visible && WindowState == FormWindowState.Normal)
+            {
+                docked = false;
+                Wake();
+                FirstPage();
+            }
             Announce();
         }
 
@@ -1151,10 +1199,16 @@ namespace CapriDesktop
                     checks.Add("PASS glass live: skipped, the new Mainframe can't start here (" + (GlassGpu.Problem ?? "no reason given") + ")");
                     return;
                 }
+                if (!Dock(old)) throw new Exception("The new Mainframe did not take its taskbar spot.");
+                SmokePump(300);
+                MainframeGlass parked = instance;
+                if (parked == null || parked.IsDisposed || !parked.Visible || !parked.ShowInTaskbar || parked.WindowState != FormWindowState.Minimized || old.Visible)
+                    throw new Exception("The new Mainframe did not start minimized in the taskbar.");
                 old.Restore();
                 SmokePump(300);
                 MainframeGlass w = instance;
                 if (w == null || w.IsDisposed || !w.Visible) throw new Exception("Opening Mainframe did not show the new Mainframe.");
+                if (w != parked || w.WindowState != FormWindowState.Normal) throw new Exception("Opening Mainframe from the taskbar left it minimized.");
                 if (old.Visible) throw new Exception("The old Mainframe showed next to the new one.");
                 SmokePump(1500);
                 Directory.CreateDirectory(output);
@@ -1235,6 +1289,12 @@ namespace CapriDesktop
                     SmokePump(150);
                     sheets++;
                 }
+                w.Dismiss();
+                for (int i = 0; i < 40 && w.WindowState != FormWindowState.Minimized; i++) SmokePump(100);
+                if (!w.Visible || !w.ShowInTaskbar || w.WindowState != FormWindowState.Minimized) throw new Exception("Closing the new Mainframe took it out of the taskbar.");
+                old.Restore();
+                SmokePump(400);
+                if (w.WindowState != FormWindowState.Normal || !w.Visible) throw new Exception("Opening Mainframe again from the taskbar did not bring it back.");
                 w.UseLegacy();
                 SmokePump(400);
                 if (w.Visible) throw new Exception("Legacy UI left the new Mainframe showing.");
@@ -1243,7 +1303,7 @@ namespace CapriDesktop
                 SmokePump(400);
                 if (!w.Visible || old.Visible) throw new Exception("Turning the new Mainframe back on did not swap back.");
                 w.HideNow();
-                checks.Add("PASS glass live: opens by default, 4 tabs drew, Ctrl and scroll, Ctrl and minus, Ctrl and 0 and dragging its corner size it, 6 tools and " + sheets + " sheets opened, Legacy UI swaps both ways");
+                checks.Add("PASS glass live: starts minimized in the taskbar, opens from it and closes back to it, opens by default, 4 tabs drew, Ctrl and scroll, Ctrl and minus, Ctrl and 0 and dragging its corner size it, 6 tools and " + sheets + " sheets opened, Legacy UI swaps both ways");
             }
             finally
             {
