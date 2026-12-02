@@ -397,7 +397,8 @@ namespace CapriDesktop
         private readonly CallEcho echo = new CallEcho();
         private int start, count;
         private long dropped;
-        private double heard, level;
+        private double heard, level, loudest = LoudFloor;
+        private const double LoudTarget = 0.1, LoudFloor = 0.003, MaxGain = 8;
         private int heardCount, levelAt = Environment.TickCount - 100000;
         private volatile bool running;
         private volatile string problem = NotOpen;
@@ -428,7 +429,7 @@ namespace CapriDesktop
                 running = true;
                 problem = CallApps.Current.NotOpen;
                 int mine = Interlocked.Increment(ref generation);
-                try { new Thread(delegate() { Listen(mine, stop); }) { IsBackground = true, Name = "Capri call ears" }.Start(); }
+                try { new Thread(delegate() { Listen(mine, stop); }) { IsBackground = true, Name = "Capri call ears", Priority = ThreadPriority.Highest }.Start(); }
                 catch { running = false; stopped = null; stop.Dispose(); throw; }
             }
         }
@@ -441,7 +442,7 @@ namespace CapriDesktop
                 running = false;
                 Interlocked.Increment(ref generation);
                 if (stopped != null) stopped.Set();
-                start = count = 0; heard = 0; heardCount = 0; level = 0; echo.Clear();
+                start = count = 0; heard = 0; heardCount = 0; level = 0; loudest = LoudFloor; echo.Clear();
             }
         }
 
@@ -466,7 +467,7 @@ namespace CapriDesktop
             while (Live(mine))
             {
                 int pid = 0;
-                try { pid = Find(); }
+                try { pid = FindOnce(); }
                 catch (Exception) { }
                 if (!Live(mine)) break;
                 if (pid == 0) { Say(mine, CallApps.Current.NotOpen); Rest(mine, 500, stop); continue; }
@@ -489,19 +490,36 @@ namespace CapriDesktop
                     Say(mine, null);
                     Brain.Log("call ears", -1, "Hearing " + app.Name + ": process " + pid + " and the ones it started, as 16000 Hz mono 16-bit PCM.");
                     int lookedAt = Environment.TickCount;
+                    AppLook look = null;
                     while (Live(mine))
                     {
                         if (!tap.Wait(stop) || !Live(mine)) break;
+                        Polled = Environment.TickCount;
                         if (!tap.Read(this, mine)) { Brain.Log("call ears", -1, app.Name + "'s sound stopped coming. Opening it again."); break; }
-                        if (Environment.TickCount - lookedAt < 1000) continue;
-                        lookedAt = Environment.TickCount;
-                        if (Gone(pid)) break;
-                        int next = Find();
-                        if (next != 0 && (next != pid || CallApps.Current != app))
+                        // Her once-a-second look at which app the call is in runs beside this thread, never on it: looking through
+                        // every process and Windows' volume mixer took seconds on a busy PC, and the capture lost all it played
+                        // meanwhile (Lachy, 2 Dec: she read Chrome every 0.3 to 8 s at 100% CPU and never heard ChatGPT).
+                        if (look != null && look.Done)
                         {
-                            lock (gate) { start = count = 0; heard = 0; heardCount = 0; level = 0; echo.Clear(); }
-                            break;
+                            AppLook seen = look;
+                            look = null;
+                            if (seen.Gone) break;
+                            if (seen.Next != 0 && (seen.Next != pid || CallApps.Current != app))
+                            {
+                                lock (gate) { start = count = 0; heard = 0; heardCount = 0; level = 0; echo.Clear(); }
+                                break;
+                            }
                         }
+                        if (look != null || Environment.TickCount - lookedAt < 1000) continue;
+                        lookedAt = Environment.TickCount;
+                        AppLook started = look = new AppLook();
+                        int watched = pid;
+                        ThreadPool.QueueUserWorkItem(delegate
+                        {
+                            try { started.Gone = Gone(watched); if (!started.Gone) started.Next = FindOnce(); }
+                            catch (Exception) { }
+                            started.Done = true;
+                        });
                     }
                 }
                 catch (Exception error)
@@ -513,6 +531,20 @@ namespace CapriDesktop
                 finally { if (tap != null) { tap.Dispose(); CallApps.Left(pid, owner); } }
             }
         }
+
+        // For her call trace: when her capture thread last read Windows' buffer.
+        internal volatile int Polled;
+
+        private sealed class AppLook
+        {
+            internal volatile bool Done;
+            internal bool Gone;
+            internal int Next;
+        }
+
+        // One look at a time: a slow one still running when her capture reopens finishes before the next starts.
+        private readonly object finding = new object();
+        private int FindOnce() { lock (finding) return Find(); }
 
         private void Say(int mine, string why) { if (Live(mine)) problem = why; }
 
@@ -533,8 +565,17 @@ namespace CapriDesktop
             lock (gate)
             {
                 if (mine.HasValue && !Live(mine.Value)) return;
+                // A quiet app is brought up to a talking level before anything else hears it: ChatGPT in Chrome came in around
+                // -45 dB, under what starts a line, so its every word was dropped (Lachy, 2 Dec). Its loudest recent stretch sets
+                // the gain, up to 8 times (18 dB), falling back over about ten seconds.
+                double packet = 0;
+                for (int i = 0; i < length; i++) packet += (double)samples[i] * samples[i];
+                packet = length == 0 ? 0 : Math.Sqrt(packet / length) / 32768.0;
+                loudest = Math.Max(Math.Max(packet, loudest * Math.Pow(0.5, length / (double)(Ears.Rate * 10))), LoudFloor);
+                double gain = Math.Max(1, Math.Min(MaxGain, LoudTarget / loudest));
                 for (int i = 0; i < length; i++)
                 {
+                    if (gain > 1) samples[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, samples[i] * gain));
                     ring[(start + count) % ring.Length] = samples[i];
                     if (count < ring.Length) count++;
                     else start = (start + 1) % ring.Length;
@@ -598,6 +639,10 @@ namespace CapriDesktop
             internal AutoResetEvent ready;
             private WaitHandle[] waiting;
 
+            // Two seconds of the app's sound wait in Windows for her, so a busy PC that keeps her thread from reading for a while
+            // loses none of it. It was 0.1 s.
+            internal const long Buffered = 20000000;
+
             internal static Tap Open(int pid, string app, out string failed)
             {
                 failed = null;
@@ -630,7 +675,7 @@ namespace CapriDesktop
                     client = (ISoundClient)found;
                     Marshal.StructureToPtr(WaveFormat.Mono(Ears.Rate), format, false);
                     // Loopback, with Windows converting to her rate and one channel at its default quality.
-                    result = client.Initialize(0, 0x00020000 | unchecked((int)0x80000000) | 0x08000000, 1000000, 0, format, IntPtr.Zero);
+                    result = client.Initialize(0, 0x00020000 | unchecked((int)0x80000000) | 0x08000000, Buffered, 0, format, IntPtr.Zero);
                     if (result != 0) { failed = Refused(result, app); return null; }
                     Guid captureId = typeof(ISoundCapture).GUID;
                     object service;
