@@ -35,6 +35,8 @@ namespace CapriDesktop
         private static readonly float[] Sizes = { .5f, .8f, 1, 1 };
         private readonly Action<int> pick;
         internal Action<int> Act;
+        internal Action<Cue> Sound;
+        private double heard = double.NegativeInfinity;
         private GlassAnim row = new GlassAnim();
         private int live, last = -1, glance, other, hover, view, was;
         private bool fresh = true, chatting, muted, talkLit;
@@ -115,7 +117,12 @@ namespace CapriDesktop
             hover = part;
             if (part >= First && part < First + Names.Length) glance = part - First;
             if (part >= ExtraFirst && part < ExtraFirst + Extras.Length) other = part - ExtraFirst;
-            if (part == Glyph && view == Fold) Change(Stacked, now);
+            if (part == Glyph && view == Fold)
+            {
+                Change(Stacked, now);
+                Ping(Cue.Open, now, 0);
+            }
+            else if (view != Fold && part >= Call && part != Glyph) Ping(Cue.Glitch, now, 45);
             return true;
         }
 
@@ -127,6 +134,7 @@ namespace CapriDesktop
             Down = 0;
             if (down < Call) return false;
             if (down != part) return true;
+            Ping(Cue.Pop, now, 0);
             if (part == More) Change(view == Extra ? Stacked : Extra, now);
             else if (part == Glyph) Change(view == Stacked ? Fold : Stacked, now);
             else if (part >= ExtraFirst)
@@ -162,9 +170,17 @@ namespace CapriDesktop
         {
             if (view == Fold) return false;
             Change(view == Moded || view == Extra ? Stacked : Fold, now);
+            Ping(Cue.Shut, now, 0);
             if (hover >= First && hover != Glyph) hover = 0;
             Down = 0;
             return true;
+        }
+
+        private void Ping(Cue cue, double now, double gap)
+        {
+            if (Sound == null || now - heard < gap) return;
+            heard = now;
+            Sound(cue);
         }
 
         internal void Hide()
@@ -522,6 +538,37 @@ namespace CapriDesktop
             return root;
         }
 
+        private static void SmokeSounds()
+        {
+            List<Cue> heard = new List<Cue>();
+            GlassCallRow row = new GlassCallRow(delegate { });
+            row.Sound = delegate(Cue cue) { heard.Add(cue); };
+            row.Hover(Glyph, 0);
+            row.Hover(Glyph, 5);
+            row.Hover(Call, 20);
+            row.Hover(More, 60);
+            row.Hover(Call, 80);
+            row.Hover(More, 150);
+            row.Hover(Glyph, 200);
+            row.Press(Call);
+            row.Release(Call, 300);
+            row.Close(400);
+            row.Close(500);
+            row.Hover(0, 600);
+            row.Hover(Call, 700);
+            string order = string.Join(" ", heard.ConvertAll(delegate(Cue cue) { return cue.ToString(); }).ToArray());
+            if (order != "Open Glitch Glitch Pop Shut Shut") throw new Exception("The sigil's sounds came out as " + order + ".");
+            foreach (Cue cue in new[] { Cue.Glitch, Cue.Pop, Cue.Open, Cue.Shut })
+            {
+                short[] sound = Sfx.Make(cue, 60), none = Sfx.Make(cue, 0);
+                int peak = 0;
+                foreach (short one in sound) peak = Math.Max(peak, Math.Abs((int)one));
+                foreach (short one in none) if (one != 0) throw new Exception("The " + cue + " sound played with sounds Off.");
+                if (sound.Length < Sfx.Rate / 50 || sound.Length > Sfx.Rate / 5 || peak < 400 || peak > 0.2 * 0.6 * 32767 || Math.Abs((int)sound[0]) > 50 || Math.Abs((int)sound[sound.Length - 1]) > 50)
+                    throw new Exception("The " + cue + " sound is too long, too quiet, too loud or clicks: " + sound.Length + " / " + peak);
+            }
+        }
+
         internal static void Smoke(List<string> checks)
         {
             foreach (float s in new[] { 1f, 1.5f, 2f })
@@ -653,6 +700,8 @@ namespace CapriDesktop
                 checks.Add("PASS the sigil rests as a glyph, opens TYPE / TALK / CALL / MORE on the cursor, swaps in the five modes (sharing the menu's toggles) or her other five, and steps back on pick, Esc, a click on it and hide");
                 SmokeMotion();
                 checks.Add("PASS the sigil's swaps follow Full, Reduced and Off and stop when settled");
+                SmokeSounds();
+                checks.Add("PASS the sigil whooshes its plates out, ticks between them no faster than every 45 ms, pops on a pick and whooshes back on Esc; each sound is short, under a fifth of full scale at 60% and starts and ends silent");
             }
             finally { GlassMotion.Setting = was; }
         }

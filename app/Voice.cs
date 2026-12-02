@@ -674,7 +674,7 @@ namespace CapriDesktop
     }
 
     // Bonk is her thud when she's thrown into an edge of her screen or the taskbar.
-    internal enum Cue { Arrive, Leave, Hop, Click, Bonk, Clap }
+    internal enum Cue { Arrive, Leave, Hop, Click, Bonk, Clap, Glitch, Pop, Open, Shut }
 
     internal static class Sfx
     {
@@ -749,8 +749,89 @@ namespace CapriDesktop
                 case Cue.Hop: return Sweep(0.16, 520, 1240, 0.008, level);
                 case Cue.Bonk: return Sweep(0.13, 420, 120, 0.002, level * 4 / 5);
                 case Cue.Clap: return Clap(level);
+                case Cue.Glitch: return Glitch(level);
+                case Cue.Pop: return Pop(level);
+                case Cue.Open: return Rush(0.17, true, level);
+                case Cue.Shut: return Rush(0.14, false, level);
                 default: return Sweep(0.05, 1600, 1350, 0.003, level * 3 / 4);
             }
+        }
+
+        private static double Crush(double value, int steps) { return Math.Round(value * steps) / steps; }
+
+        private static short[] Finish(double[] wave, double peak)
+        {
+            short[] samples = new short[wave.Length];
+            int edge = Math.Min(wave.Length / 2, Rate / 1000);
+            for (int i = 0; i < wave.Length; i++)
+            {
+                double fade = Math.Min(1, Math.Min(i, wave.Length - 1 - i) / (double)Math.Max(1, edge));
+                samples[i] = (short)(Math.Max(-1, Math.Min(1, wave[i])) * fade * peak * 32767);
+            }
+            return samples;
+        }
+
+        private static short[] Glitch(int level)
+        {
+            double[] wave = new double[(int)(0.05 * Rate)];
+            Random noise = new Random(11);
+            double[] starts = { 0, 0.017 }, pitches = { 2350, 3150 };
+            double held = 0;
+            for (int i = 0; i < wave.Length; i++)
+            {
+                double t = (double)i / Rate, value = 0;
+                for (int b = 0; b < starts.Length; b++)
+                {
+                    double since = t - starts[b];
+                    if (since < 0) continue;
+                    double envelope = Math.Min(1, since / 0.0012) * Math.Exp(-since / (b == 0 ? 0.005 : 0.008));
+                    value += Math.Sign(Math.Sin(2 * Math.PI * pitches[b] * since)) * 0.55 * envelope + (noise.NextDouble() * 2 - 1) * 0.25 * envelope;
+                }
+                if (i % 3 == 0) held = Crush(value, 5);
+                wave[i] = held;
+            }
+            return Finish(wave, 0.11 * Math.Max(0, Math.Min(100, level)) / 100.0);
+        }
+
+        private static short[] Pop(int level)
+        {
+            double[] wave = new double[(int)(0.1 * Rate)];
+            Random noise = new Random(17);
+            double phase = 0, held = 0;
+            int repeat = (int)(0.024 * Rate), slice = (int)(0.009 * Rate);
+            for (int i = 0; i < wave.Length; i++)
+            {
+                int at = i >= repeat && i < repeat + slice ? i - repeat : i;
+                double t = (double)at / Rate, along = (double)i / wave.Length;
+                phase = 2 * Math.PI * (420 * t + 560 * 0.012 * (1 - Math.Exp(-t / 0.012)));
+                double envelope = Math.Min(1, t / 0.0015) * Math.Exp(-t / 0.03) * (i >= repeat && i < repeat + slice ? 0.6 : 1) * (1 - along);
+                double value = (Math.Sin(phase) * envelope + (noise.NextDouble() * 2 - 1) * 0.3 * Math.Exp(-t / 0.003)) * 0.75;
+                if (i % 2 == 0) held = Crush(value, 9);
+                wave[i] = held;
+            }
+            return Finish(wave, 0.2 * Math.Max(0, Math.Min(100, level)) / 100.0);
+        }
+
+        private static short[] Rush(double seconds, bool rising, int level)
+        {
+            double[] wave = new double[(int)(seconds * Rate)];
+            Random noise = new Random(rising ? 23 : 29);
+            double low = 0, band = 0, phase = 0, held = 0;
+            for (int i = 0; i < wave.Length; i++)
+            {
+                double along = (double)i / wave.Length, sweep = rising ? along : 1 - along;
+                double cut = 0.04 + 0.5 * sweep * sweep;
+                double white = noise.NextDouble() * 2 - 1;
+                low += (white - low) * cut;
+                band += ((white - low) - band) * 0.5;
+                phase += 2 * Math.PI * (520 + 1100 * sweep) / Rate;
+                double envelope = rising ? Math.Min(1, along / 0.6) * Math.Min(1, (1 - along) / 0.15) : Math.Min(1, along / 0.05) * Math.Pow(1 - along, 1.6);
+                bool gap = (int)(along * 11) % 4 == 3 && along > 0.2 && along < 0.85;
+                double value = (low * 0.9 + band * 0.5 + Math.Sin(phase) * 0.18) * envelope * (gap ? 0.35 : 1);
+                if (i % 4 == 0) held = Crush(value, 12);
+                wave[i] = held;
+            }
+            return Finish(wave, 0.12 * Math.Max(0, Math.Min(100, level)) / 100.0);
         }
 
         private static short[] Clap(int level)

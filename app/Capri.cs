@@ -3344,6 +3344,7 @@ namespace CapriDesktop
             if (callItem != null)
             {
                 pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); });
+                pill.Calls.Sound = Sfx.Play;
                 pill.Calls.Act = delegate(int what)
                 {
                     if (what == GlassCallRow.OpenMainframe) mainframe.Restore();
