@@ -16,15 +16,15 @@ namespace CapriDesktop
 {
     internal static class Intros
     {
-        internal const string Classic = "classic", Peek = "peek", Door = "door", Holocall = "holocall", FromMods = "mods";
-        private static readonly string[,] Art = { { Peek, "Peek" }, { "up-close", "Up close" }, { Holocall, "Holocall" } };
-        internal static readonly string[] Built = { Classic, Peek, "up-close", Door, Holocall };
-        internal static string Default { get { return Offered(Peek) ? Peek : Classic; } }
+        internal const string Classic = "classic", Plug = "plug", Peek = "peek", Door = "door", Holocall = "holocall", FromMods = "mods";
+        private static readonly string[,] Art = { { Plug, "Plug in" }, { Peek, "Peek" }, { "up-close", "Up close" }, { Holocall, "Holocall" } };
+        internal static readonly string[] Built = { Classic, Plug, Peek, "up-close", Door, Holocall };
+        internal static string Default { get { return Offered(Plug) ? Plug : Offered(Peek) ? Peek : Classic; } }
 
         // The drawn intros are her, so while a companion is worn only Classic and Door, which play its own strips, are offered.
         internal static bool Offered(string id) { return !IsArt(id) || CompanionArt.Hers && ArtIntro.Frames(id) > 0; }
 
-        internal static string AtStartup(string pick, bool doorDue) { return doorDue && pick != Peek && pick != Holocall ? Door : pick; }
+        internal static string AtStartup(string pick, bool doorDue) { return doorDue && pick != Plug && pick != Peek && pick != Holocall ? Door : pick; }
 
         internal static bool IsArt(string id)
         {
@@ -48,7 +48,7 @@ namespace CapriDesktop
             if (id == Classic) return "Her own glitch in";
             if (id == Door) return "YunoTheAlien \u00b7 " + DoorIntro.Length.ToString("0.0") + " s";
             if (id == Holocall) return "Call opening \u00b7 " + (ArtIntro.Frames(id) / ArtIntro.Fps(id)).ToString("0.0") + " s";
-            if (IsArt(id)) return (id == Peek ? "Qewiw" : "Hand-drawn") + " \u00b7 " + (ArtIntro.Frames(id) / ArtIntro.Fps(id)).ToString("0.0") + " s";
+            if (IsArt(id)) return (id == Peek || id == Plug ? "Qewiw" : "Hand-drawn") + " \u00b7 " + (ArtIntro.Frames(id) / ArtIntro.Fps(id)).ToString("0.0") + " s";
             return "";
         }
     }
@@ -79,7 +79,7 @@ namespace CapriDesktop
             fps = Fps(id);
         }
 
-        internal static double Fps(string id) { return id == Intros.Holocall ? HoloArt.Fps : id == Intros.Peek ? 30 : 12; }
+        internal static double Fps(string id) { return id == Intros.Holocall ? HoloArt.Fps : id == Intros.Peek || id == Intros.Plug ? 30 : 12; }
 
         internal static ArtIntro Make(string id)
         {
