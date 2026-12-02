@@ -230,9 +230,7 @@ namespace CapriDesktop
                     foreach (string word in new[] { "email", "plug-ins", "plugins", "plug-in", "plugin" }) found.Also.Add(new KeyValuePair<string, int>(Plainly(word), 0));
             }
             Also(index, mics, 0, "mic", "microphone");
-            Also(index, textEntry, 0, "api key", "key");
-            Also(index, freeKey, 1, "api key", "key");
-            Also(index, planKey, 2, "api key", "key");
+            Also(index, changeBrain, 0, "change brain", "provider", "api key", "key", "no ai", "plan");
             Also(index, comments, 0, "chatty", "commentary", "game comments");
             Also(index, listenCapri, 0, "listen", "wake word", "hey capri");
             Also(index, volume, 0, "volume", "loud", "quiet", "louder", "quieter");

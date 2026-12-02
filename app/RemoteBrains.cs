@@ -411,6 +411,6 @@ namespace CapriDesktop
     {
         internal string BrainShown { get { return brainName.Text; } }
         internal string BrainNoted { get { return brainNote.Text; } }
-        internal string PaidWords { get { return paidNote.Text; } }
+        internal string PaidWords { get { return RemoteBrainKeys.PaidNote; } }
     }
 }

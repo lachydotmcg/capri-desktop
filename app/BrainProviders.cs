@@ -31,6 +31,30 @@ namespace CapriDesktop
         [DataMember] public string Key;
     }
 
+    internal sealed class BrainProviderSpec
+    {
+        internal readonly string Id;
+        internal readonly string Label;
+        internal readonly string Badge;
+        internal readonly string Summary;
+        internal readonly bool DualMode;
+        internal readonly bool CloudApi;
+        internal readonly bool Plan;
+        internal readonly string SignupUrl;
+
+        internal BrainProviderSpec(string id, string label, string badge, string summary, bool dualMode, bool cloudApi, bool plan, string signupUrl)
+        {
+            Id = id;
+            Label = label;
+            Badge = badge;
+            Summary = summary;
+            DualMode = dualMode;
+            CloudApi = cloudApi;
+            Plan = plan;
+            SignupUrl = signupUrl;
+        }
+    }
+
     internal sealed partial class Preferences
     {
         [DataMember(EmitDefaultValue = false)] public ProviderEndpointEntry[] ProviderEndpoints;
@@ -547,6 +571,34 @@ namespace CapriDesktop
             return "Local";
         }
 
+        internal static string GlassHomeBrainLabel(Preferences prefs, Cloud remote, string serverAddress)
+        {
+            return CapabilityLabel(prefs, remote, serverAddress).ToUpperInvariant();
+        }
+
+        internal static string GlassSetupBrainSummary(string brainCapability, string voiceMode)
+        {
+            if (string.IsNullOrEmpty(brainCapability) && string.IsNullOrEmpty(voiceMode)) return "Pick her brain and her voice";
+            string brainText = string.IsNullOrEmpty(brainCapability) ? "No" : brainCapability.ToUpperInvariant();
+            string voiceText = string.IsNullOrEmpty(voiceMode) ? "No" : voiceMode.ToUpperInvariant();
+            return brainText + " brain · " + voiceText + " voice";
+        }
+
+        internal static string GlassSetupCardTitle(string capability, string brainNameText)
+        {
+            if (string.IsNullOrEmpty(capability)) return "LOCAL";
+            return capability.ToUpperInvariant();
+        }
+
+        internal static string GlassSetupCardAbout(string capability, string brainNameText, string brainNoteText)
+        {
+            if (string.Equals(capability, "No AI", StringComparison.OrdinalIgnoreCase)) return "No AI · no brain at all";
+            string name = (brainNameText ?? "").Trim();
+            string note = (brainNoteText ?? "").Trim();
+            if (name.Length > 0 && note.Length > 0) return name + " · " + note;
+            return name.Length > 0 ? name : note;
+        }
+
         internal static void KeepKeys(Preferences oldPrefs, Preferences freshPrefs)
         {
             if (oldPrefs == null || freshPrefs == null) return;
@@ -617,6 +669,79 @@ namespace CapriDesktop
         private static void AddSecret(List<string> secrets, string plain)
         {
             if (!string.IsNullOrEmpty(plain) && !secrets.Contains(plain)) secrets.Add(plain);
+        }
+
+        internal static readonly BrainProviderSpec[] Catalog =
+        {
+            new BrainProviderSpec("local", "Local", "Local", "Run models on your computer through Ollama.", false, false, false, null),
+            new BrainProviderSpec("nvidia", "NVIDIA", "Free", "Free NVIDIA API key. Rate limited; good to try.", false, true, false, "https://build.nvidia.com/settings/api-keys"),
+            new BrainProviderSpec("google", "Google AI Studio", "Free / Paid", "Google Gemini models on Free tier or Paid credits.", true, true, false, "https://aistudio.google.com/apikey"),
+            new BrainProviderSpec("openrouter", "OpenRouter", "Free / Paid", "OpenRouter models on Free (:free) or Paid credits.", true, true, false, "https://openrouter.ai/keys"),
+            new BrainProviderSpec("openai", "OpenAI", "Paid", "OpenAI API key with paid credits.", false, true, false, null),
+            new BrainProviderSpec("anthropic", "Anthropic", "Paid", "Anthropic Claude API key with paid credits.", false, true, false, null),
+            new BrainProviderSpec("deepseek", "DeepSeek", "Paid", "DeepSeek API key with paid credits.", false, true, false, null),
+            new BrainProviderSpec("xai", "xAI", "Paid", "xAI Grok API key with paid credits.", false, true, false, null),
+            new BrainProviderSpec("claude-plan", "Claude plan", "Plan", "Use your retained Claude plan sign-in.", false, false, true, null),
+            new BrainProviderSpec("chatgpt-plan", "ChatGPT plan", "Plan", "Use your retained ChatGPT plan sign-in.", false, false, true, null),
+            new BrainProviderSpec("no-ai", "No AI", "No AI", "No brain runs, and nothing is sent anywhere.", false, false, false, null)
+        };
+
+        internal static BrainProviderSpec FindSpec(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            for (int i = 0; i < Catalog.Length; i++)
+            {
+                if (Catalog[i].Id == id) return Catalog[i];
+            }
+            return null;
+        }
+
+        internal static int DualTier(Preferences prefs, Cloud remote, string kind, int? pickedOverride)
+        {
+            if (pickedOverride.HasValue) return pickedOverride.Value == 2 ? 2 : 1;
+            bool matchActive = (remote != null && remote.Kind == kind) || (prefs != null && prefs.BrainProviderKind == kind);
+            if (matchActive && prefs != null && prefs.Tier == 2) return 2;
+            return 1;
+        }
+
+        internal static string[] FilterCloudModels(string kind, int tier, string[] listed)
+        {
+            if (listed == null) return new string[0];
+            if (kind == "openrouter" && tier == 1)
+            {
+                List<string> free = new List<string>();
+                for (int i = 0; i < listed.Length; i++)
+                {
+                    if (!string.IsNullOrEmpty(listed[i]) && listed[i].EndsWith(":free", StringComparison.Ordinal)) free.Add(listed[i]);
+                }
+                return free.ToArray();
+            }
+            string[] copy = new string[listed.Length];
+            Array.Copy(listed, copy, listed.Length);
+            return copy;
+        }
+
+        internal static string ResolveSheetSelection(string currentSelectedId, string activeProviderId, string pendingCloudKind, bool customPending, Preferences prefs)
+        {
+            if (!string.IsNullOrEmpty(pendingCloudKind)) return pendingCloudKind;
+            if (customPending || currentSelectedId == "new-custom") return "new-custom";
+            string customId = EndpointIdOf(currentSelectedId);
+            if (customId != null && EndpointFor(prefs, customId) == null) return string.IsNullOrEmpty(activeProviderId) ? "local" : activeProviderId;
+            if (!string.IsNullOrEmpty(currentSelectedId)) return currentSelectedId;
+            return string.IsNullOrEmpty(activeProviderId) ? "local" : activeProviderId;
+        }
+
+        internal static string CloudDetailStatus(Preferences prefs, string kind, int tier, bool connecting, string problem, Func<string, string> unprotect)
+        {
+            if (connecting) return "Checking key...";
+            if (!string.IsNullOrEmpty(problem)) return problem;
+            string key = KeyFor(prefs, kind, unprotect);
+            if (!string.IsNullOrEmpty(key))
+            {
+                string tail = key.Length >= 4 ? key.Substring(key.Length - 4) : key;
+                return "Key saved, ends " + tail;
+            }
+            return "Paste a brain API key and press Connect.";
         }
     }
 }

@@ -17,7 +17,7 @@ namespace CapriDesktop
     {
         internal string GlassHomeBrain()
         {
-            return preferences.NoAi ? "OFF" : preferences.Tier == 1 ? "MEDIUM" : preferences.Tier == 2 ? "MAX" : "NORMAL";
+            return BrainProviders.GlassHomeBrainLabel(preferences, brain.Remote, brain.Server);
         }
 
         internal string GlassHomeVoice()

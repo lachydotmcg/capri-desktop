@@ -402,12 +402,12 @@ namespace CapriDesktop
                 return -1;
             };
             row.Value = delegate { int at = row.Index(); return at < 0 ? "" : labels[at]; };
-            row.OptionEnabled = delegate(int at) { return at >= 0 && at < keys.Length && GlassEnabled(keys[at]) && (keys[at] != offRung || NoAiRowShown); };
+            row.OptionEnabled = delegate(int at) { return at >= 0 && at < keys.Length && GlassEnabled(keys[at]); };
             row.Pick = delegate(int at) { if (row.OptionEnabled(at)) keys[at].Press(); };
             row.Step = delegate(int by)
             {
                 int at = row.Index() + Math.Sign(by);
-                if (by != 0) row.Pick(at == 0 && keys[0] == offRung && !NoAiRowShown && by > 0 ? 1 : at);
+                if (by != 0) row.Pick(at);
             };
             return row;
         }
@@ -475,21 +475,18 @@ namespace CapriDesktop
             mic.Note = GlassText(voiceNote);
             GlassMenu(section, "speaker", "Her speaker", "pick", false, "Her speaker: Default follows Windows.", speakers, speakerMenu, "Her speaker", "VOICE", true, delegate(ToolStripMenuItem item) { return item.Text != CheckingSpeakers; });
             if (discordBotKey != null) GlassAction(section, "bot", "Discord bot", "act", false, "Bring her into your server as your own bot. Opens the Discord Bot sheet.", discordBotKey, "Discord Bot", "CAPRI");
-            GlassRungs(section, "brain", "Brain", new[] { offRung, rungs[0], rungs[1], rungs[2] }, "BRAIN").Note = GlassText(brainNote);
             GlassRungs(section, "voice_mode", "Voice", (Rung[])voiceRungs.Clone(), "VOICE");
+            GlassRow brainChange = GlassAction(section, "brain_change", "Change her brain", "act", false, "", changeBrain, "Change her brain", "BRAIN");
+            brainChange.Value = GlassText(brainKind);
+            brainChange.Text = GlassText(brainName);
+            brainChange.Note = GlassText(brainNote);
             GlassRow brainSetup = GlassAction(section, "brain_setup", "Set up her brain", "act", false, "", setup, oldSection: "BRAIN");
             brainSetup.Busy = delegate { return capri.SettingUp; };
             brainSetup.Note = GlassText(brainNote);
             GlassAction(section, "brain_refresh", "Built-in", "act", false, "", refresh, "Refresh", "BRAIN").Value = GlassText(brainNote);
             ShowSpendLine();
             GlassAction(section, "spend", "Spend", "act", false, "", spendKey, oldSection: "CAPRI").Value = GlassText(spendLine);
-            GlassAction(section, "provider", "Provider", "act", false, "", provider, oldSection: "BRAIN");
             GlassAction(section, "model", "Brain model", "act", false, "", models, oldSection: "BRAIN");
-            GlassAction(section, "free_key", "Free key", "act", false, "", freeKey, "Free key providers", "BRAIN");
-            GlassAction(section, "plan", "API key or plan", "act", false, "", planKey, "API key, Claude plan or ChatGPT plan", "BRAIN");
-            GlassField(section, "brain_key", "Brain API key", "field", false, "", textEntry, ConnectText, textConnect, oldSection: "BRAIN");
-            GlassAction(section, "forget_plan", "Forget plan", "act", false, "", textConnect, "Connect / Forget brain key", "BRAIN").Shown = delegate { return textConnect.VisibleHere && !textEntry.VisibleHere; };
-            GlassAction(section, "move_paid", "Move to MAX", "act", false, "", movePaid, oldSection: "BRAIN");
             GlassAction(section, "custom_voice_setup", "Set up your voice model", "act", false, "", setUpModel, oldSection: "VOICE");
             GlassAction(section, "voice_guide", "Setup guide", "act", false, "", keyHelp, oldSection: "VOICE");
             GlassAction(section, "voice_model", "Voice model", "act", false, "", customVoice, "Your voice model", "VOICE");
@@ -748,7 +745,7 @@ namespace CapriDesktop
                 }
             }
             GlassSmokeRow(sections, "callme");
-            if (rows < (discordBotKey == null ? 106 : 107)) throw new Exception("Glass Settings lost a board row.");
+            if (rows < (discordBotKey == null ? 100 : 101)) throw new Exception("Glass Settings lost a board row.");
             if (sections.Find(section => section.Id == "you").Band.Count != 3 || sections.Find(section => section.Id == "habits").Band.Count != 3)
                 throw new Exception("Glass Settings lost a band button.");
             checks.Add("PASS Glass Settings reads every section and row and keeps its choices");

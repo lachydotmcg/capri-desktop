@@ -32,6 +32,7 @@ internal static class WindowsBrainProviderChecks
         TestPerProviderKeysMirrorForgetKeepAndScrub();
         TestCapabilityLabels();
         TestRemoteBrainStateAndNoAi();
+        TestSheetStateAndCatalogHelpers();
         return failures;
     }
 
@@ -306,5 +307,78 @@ internal static class WindowsBrainProviderChecks
         Check("windows RemoteBrainState omits provider and model when No AI is active",
             !noAiState.Contains("\"provider\"") && !noAiState.Contains("\"model\"") && !noAiState.Contains("nvapi-secret"),
             noAiState);
+    }
+
+    private static void TestSheetStateAndCatalogHelpers()
+    {
+        Check("windows provider catalog includes dual-mode, separate Claude/ChatGPT plans, and No AI",
+            BrainProviders.FindSpec("local") != null
+            && BrainProviders.FindSpec("google") != null && BrainProviders.FindSpec("google").DualMode
+            && BrainProviders.FindSpec("openrouter") != null && BrainProviders.FindSpec("openrouter").DualMode
+            && BrainProviders.FindSpec("claude-plan") != null && BrainProviders.FindSpec("claude-plan").Plan
+            && BrainProviders.FindSpec("chatgpt-plan") != null && BrainProviders.FindSpec("chatgpt-plan").Plan
+            && BrainProviders.FindSpec("no-ai") != null && BrainProviders.FindSpec("no-ai").Badge == "No AI",
+            "count=" + BrainProviders.Catalog.Length);
+
+        Preferences googlePaid = new Preferences { Tier = 2, BrainProviderKind = "google" };
+        Cloud googlePaidCloud = new Cloud("AIza-paid", "gemini-2.5-pro");
+        Preferences nvidiaFree = new Preferences { Tier = 1, BrainProviderKind = "nvidia" };
+        Check("windows DualTier defaults to Free (1) unless Google/OpenRouter Paid is active or overridden",
+            BrainProviders.DualTier(nvidiaFree, null, "google", null) == 1
+            && BrainProviders.DualTier(googlePaid, googlePaidCloud, "google", null) == 2
+            && BrainProviders.DualTier(googlePaid, googlePaidCloud, "openrouter", null) == 1
+            && BrainProviders.DualTier(nvidiaFree, null, "openrouter", 2) == 2,
+            "default=" + BrainProviders.DualTier(nvidiaFree, null, "google", null));
+
+        string[] filtered = BrainProviders.FilterCloudModels("openrouter", 1, new[] { "openai/gpt-4o", "meta/llama:free", "qwen/qwen3:free" });
+        string[] paidList = BrainProviders.FilterCloudModels("openrouter", 2, new[] { "openai/gpt-4o", "meta/llama:free" });
+        Check("windows FilterCloudModels keeps only :free models in OpenRouter Free mode",
+            filtered.Length == 2 && filtered[0] == "meta/llama:free" && filtered[1] == "qwen/qwen3:free" && paidList.Length == 2,
+            "free=" + filtered.Length + " paid=" + paidList.Length);
+
+        Preferences customPrefs = new Preferences
+        {
+            ProviderEndpoints = new[] { new ProviderEndpointEntry { Id = "home-gpu", Name = "Home", Address = "https://home.example" } }
+        };
+        Check("windows ResolveSheetSelection retains failed pendingCloudKind and falls back when custom endpoint removed",
+            BrainProviders.ResolveSheetSelection("nvidia", "nvidia", "openai", false, customPrefs) == "openai"
+            && BrainProviders.ResolveSheetSelection("custom:deleted", "local", null, false, customPrefs) == "local"
+            && BrainProviders.ResolveSheetSelection("custom:home-gpu", "nvidia", null, false, customPrefs) == "custom:home-gpu"
+            && BrainProviders.ResolveSheetSelection("local", "nvidia", null, true, customPrefs) == "new-custom",
+            "pending=" + BrainProviders.ResolveSheetSelection("nvidia", "nvidia", "openai", false, customPrefs));
+
+        Preferences keyPrefs = new Preferences();
+        BrainProviders.SetKey(keyPrefs, "google", "AIza-123456-abcd", 1, Seal, Unseal);
+        Check("windows CloudDetailStatus shows Checking, error problem, or saved key tail",
+            BrainProviders.CloudDetailStatus(keyPrefs, "google", 1, true, "bad", Unseal) == "Checking key..."
+            && BrainProviders.CloudDetailStatus(keyPrefs, "google", 1, false, "Rejected key", Unseal) == "Rejected key"
+            && BrainProviders.CloudDetailStatus(keyPrefs, "google", 1, false, null, Unseal) == "Key saved, ends abcd"
+            && BrainProviders.CloudDetailStatus(keyPrefs, "openai", 2, false, null, Unseal) == "Paste a brain API key and press Connect.",
+            BrainProviders.CloudDetailStatus(keyPrefs, "google", 1, false, null, Unseal));
+
+        Check("windows GlassHomeBrainLabel maps all 6 provider-first capability states",
+            BrainProviders.GlassHomeBrainLabel(new Preferences(), null, null) == "LOCAL"
+            && BrainProviders.GlassHomeBrainLabel(new Preferences { Tier = 1 }, new Cloud("nvapi-secret", "m"), null) == "FREE"
+            && BrainProviders.GlassHomeBrainLabel(new Preferences { Tier = 2 }, new Cloud("AIza-secret", "m"), null) == "PAID"
+            && BrainProviders.GlassHomeBrainLabel(new Preferences { Tier = 2, PlanPicked = true }, new Cloud(Plans.ClaudeKey, "haiku"), null) == "PLAN"
+            && BrainProviders.GlassHomeBrainLabel(new Preferences { Tier = 0 }, null, "http://127.0.0.1:1234/v1") == "YOUR SERVER"
+            && BrainProviders.GlassHomeBrainLabel(new Preferences { NoAi = true, Tier = 1 }, new Cloud("nvapi-secret", "m"), null) == "NO AI",
+            BrainProviders.GlassHomeBrainLabel(new Preferences(), null, null));
+
+        Check("windows GlassSetupBrainSummary handles provider-first capability and voice labels",
+            BrainProviders.GlassSetupBrainSummary("", "") == "Pick her brain and her voice"
+            && BrainProviders.GlassSetupBrainSummary("Free", "Off") == "FREE brain · OFF voice"
+            && BrainProviders.GlassSetupBrainSummary("Paid", "Cloud voice") == "PAID brain · CLOUD VOICE voice"
+            && BrainProviders.GlassSetupBrainSummary("Your server", "Prebuilt local") == "YOUR SERVER brain · PREBUILT LOCAL voice"
+            && BrainProviders.GlassSetupBrainSummary("No AI", "Off") == "NO AI brain · OFF voice",
+            BrainProviders.GlassSetupBrainSummary("Free", "Off"));
+
+        Check("windows GlassSetupCardTitle and GlassSetupCardAbout keep active provider+model or note cleanly",
+            BrainProviders.GlassSetupCardTitle("Free", "NVIDIA · nemotron") == "FREE"
+            && BrainProviders.GlassSetupCardTitle("No AI", "No AI") == "NO AI"
+            && BrainProviders.GlassSetupCardAbout("Free", "NVIDIA · nemotron", "Key saved, ends 1234") == "NVIDIA · nemotron · Key saved, ends 1234"
+            && BrainProviders.GlassSetupCardAbout("No AI", "No AI", "") == "No AI · no brain at all"
+            && BrainProviders.GlassSetupCardAbout("Local", "", "Looking for a brain...") == "Looking for a brain...",
+            BrainProviders.GlassSetupCardAbout("Free", "NVIDIA · nemotron", "Key saved, ends 1234"));
     }
 }

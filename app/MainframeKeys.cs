@@ -493,7 +493,7 @@ namespace CapriDesktop
             CheckMarkPicture(frameSize, "steps", true);
             CheckMarkPicture(nickname, "entry", true);
             ShowSettings(false);
-            CheckMarkPicture(rungs[0], "row", true);
+            CheckMarkPicture(changeBrain, "row", true);
             CheckMarkPicture(close, "title", true);
             checks.Add("PASS Mainframe mark pictures: seven kinds and an unmarked switch page saved at 100%. Saved pixels show white on all four sides, and none around the unmarked switch.");
         }
@@ -601,19 +601,17 @@ namespace CapriDesktop
             Strike(Keys.Tab);
             Strike(Keys.Tab);
             Control voiceFirst = Held();
-            bool[] tiers = Array.ConvertAll(rungs, rung => rung.Checked);
             int voiceWas = voiceRow;
             Strike(Keys.Up);
             string before = HeldSection();
             Control brainLast = Held();
             Strike(Keys.Down);
             bool edge = before == "BRAIN" && Held() == voiceFirst && HeldMarked();
-            Hold(rungs[0]);
+            Hold(changeBrain);
             for (int i = 0; i < 12; i++) Strike(Keys.Down);
             bool rows = HeldSection() != "BRAIN";
             for (int i = 0; i < 12; i++) Strike(Keys.Up);
             bool unpicked = voiceRow == voiceWas;
-            for (int i = 0; i < rungs.Length; i++) unpicked = unpicked && rungs[i].Checked == tiers[i];
             List<Stop> stops = Stops();
             Hold(stops[stops.Count - 1].Control);
             Strike(Keys.Down);
