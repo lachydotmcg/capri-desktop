@@ -365,10 +365,13 @@ namespace CapriDesktop
         internal bool Solid;
         internal int Glyph;
         internal float Unit;
+        internal Action<Graphics, Plate> Skin;
         private bool hot;
         private bool down;
 
         public void Recolour(Func<Color, Color> swap) { Accent = swap(Accent); }
+
+        internal bool Over { get { return hot; } }
 
         internal Plate()
         {
@@ -390,6 +393,7 @@ namespace CapriDesktop
         {
             float s = Unit > 0 ? Unit : DeviceDpi / 96f;
             Graphics graphics = e.Graphics;
+            if (Skin != null && GlassLook.On) { Skin(graphics, this); return; }
             Neon.Behind(graphics, this, 210 * s);
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             float line = Math.Max(1f, s);
