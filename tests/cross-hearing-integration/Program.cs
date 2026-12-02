@@ -290,6 +290,133 @@ static class E7Probe
         Wait(()=>Pids().All(Gone), "all recorders reaped after Stop",true);
         Check("all owned PIDs reaped after Stop",Pids().All(Gone),string.Join(',',Pids()));
     }
+    static void Ownership()
+    {
+        Set(TypeOf("Program"), "Smoke", state);
+        Call(TypeOf("NativeFontBootstrap"), "Initialize");
+        ((Task)Call(TypeOf("NativePassive"), "Initialize")).GetAwaiter().GetResult();
+        AppBuilder.Configure<Application>(() => (Application)Create("CapriApp")).UsePlatformDetect().SetupWithoutStarting();
+        object pet = Create("Pet", new ClassicDesktopStyleApplicationLifetime());
+        Call(pet, "OpenMainframe");
+        var frame = (Window)Get(pet, "mainframe");
+        frame.Activate(); Dispatcher.UIThread.RunJobs();
+        Set(pet, "HearingInstalled", (Func<bool>)(() => true));
+        object hearing = Get(pet, "hearing");
+        Call(hearing, "Listening", true);
+        Call(hearing, "Level", 0.0087);
+        Call(hearing, "Listening", false);
+        Call(hearing, "Missed");
+        Call(frame, "Sync");
+        var realTap = (Func<Action<double>, CancellationToken, Task>)GetDelegate(TypeOf("HearingTap"), "Run", typeof(Func<Action<double>, CancellationToken, Task>));
+        object talk = Get(pet, "Talk"), pill = Get(talk, "Pill");
+        bool Listening() => (bool)Get(pet, "Listening");
+        bool Testing() => (bool)Get(pet, "HearingTesting");
+        string Line() => (string)Get(frame, "HearingText");
+        void Pump(int ms) { var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < ms) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(4); } }
+        var taps = new List<Task>();
+        var tapTokens = new List<CancellationToken>();
+        ManualResetEventSlim arrived = null, release = null;
+        int gateTapIndex = -1;
+        Set(pet, "HearingTapRun", (Func<Action<double>, CancellationToken, Task>)((level, token) =>
+        {
+            int index = taps.Count;
+            int held = 0;
+            var task = realTap(value =>
+            {
+                level(value);
+                if (index == gateTapIndex && Interlocked.Exchange(ref held, 1) == 0)
+                {
+                    arrived.Set();
+                    if (!release.Wait(7000)) throw new TimeoutException("gated tap release timed out");
+                }
+            }, token);
+            taps.Add(task);
+            tapTokens.Add(token);
+            return task;
+        }));
+        TaskCompletionSource<string> listenTcs = null;
+        int listenCalls = 0;
+        Set(pet, "Listen", (Func<Action, CancellationToken, Task<string>>)((_, _) =>
+        {
+            Interlocked.Increment(ref listenCalls);
+            return listenTcs != null ? listenTcs.Task : Task.FromResult("");
+        }));
+
+        try
+        {
+            Mode("zero");
+            arrived = new ManualResetEventSlim(false);
+            release = new ManualResetEventSlim(false);
+            gateTapIndex = 0;
+            listenTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Call(frame, "PressHearing", 0);
+            Wait(() => { Dispatcher.UIThread.RunJobs(); Call(frame, "Sync"); return Pids().Length == 1 && arrived.IsSet && Testing() && Line() == Working; }, "first gated Test mic recorder", true);
+            int testPid = Pids().Single();
+            Call(pill, "Press", 0);
+            Pump(350);
+            Eq("pending TALK waits to cancel Test mic without opening new tap", taps.Count, 1);
+            Eq("pending TALK does not enter Listen while Test mic drains", listenCalls, 0);
+            Check("Test mic tap task remains active until drain finishes", !taps[0].IsCompleted, taps[0].Status);
+            Call(pill, "Press", 0);
+            Eq("second TALK press cancels pending TALK", Listening(), false);
+            release.Set();
+            listenTcs.TrySetResult("");
+            Wait(() => taps[0].IsCompleted && Pids().All(Gone), "drained Test mic cleanup", true);
+            Pump(150);
+            Eq("cancelled pending TALK never spawns a tap after Test mic drains", taps.Count, 1);
+            Eq("cancelled pending TALK never calls Listen after Test mic drains", listenCalls, 0);
+
+            Mode("zero");
+            arrived = new ManualResetEventSlim(false);
+            release = new ManualResetEventSlim(false);
+            gateTapIndex = taps.Count;
+            int listenBase2 = listenCalls;
+            listenTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Call(frame, "PressHearing", 0);
+            Wait(() => Pids().Length == 1 && arrived.IsSet && Testing(), "second gated Test mic recorder", true);
+            int testPid2 = Pids().Single();
+            Call(pill, "Press", 0);
+            Pump(350);
+            Eq("Test-to-TALK keeps single tap while draining", taps.Count, gateTapIndex + 1);
+            Eq("Test-to-TALK holds Listen while draining", listenCalls, listenBase2);
+            release.Set();
+            Wait(() => Gone(testPid2) && taps[gateTapIndex].IsCompleted && taps.Count == gateTapIndex + 2 && listenCalls == listenBase2 + 1, "TALK recorder starts after Test mic exits", true);
+            var talkOnly = Pids().Where(p => !Gone(p)).ToArray();
+            Eq("only TALK recorder lives after Test-to-TALK handoff", talkOnly.Length, 1);
+            Call(pet, "StopListening");
+            listenTcs.SetResult("");
+            Wait(() => Pids().All(Gone), "TALK cleanup after Test-to-TALK", true);
+
+            Mode("zero");
+            arrived = new ManualResetEventSlim(false);
+            release = new ManualResetEventSlim(false);
+            gateTapIndex = taps.Count;
+            int listenBase3 = listenCalls;
+            listenTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Call(pill, "Press", 0);
+            Wait(() => Pids().Length == 1 && arrived.IsSet && listenCalls == listenBase3 + 1, "gated TALK recorder", true);
+            int talkPid = Pids().Single();
+            Call(frame, "PressHearing", 0);
+            Eq("TALK-to-Test clears TALK listening immediately", Listening(), false);
+            Eq("TALK-to-Test enters testing state immediately", Testing(), true);
+            Pump(350);
+            Eq("TALK-to-Test waits before opening Test mic tap", taps.Count, gateTapIndex + 1);
+            Check("TALK tap task remains active while Test mic waits", !taps[gateTapIndex].IsCompleted, taps[gateTapIndex].Status);
+            release.Set();
+            listenTcs.SetResult("");
+            Wait(() => Gone(talkPid) && taps[gateTapIndex].IsCompleted && taps.Count == gateTapIndex + 2, "Test mic starts after TALK tap drains", true);
+            var testOnly = Pids().Where(p => !Gone(p)).ToArray();
+            Eq("only Test mic recorder lives after TALK-to-Test handoff", testOnly.Length, 1);
+            Call(frame, "PressHearing", 0);
+            Wait(() => Pids().All(Gone), "final Test mic cleanup", true);
+        }
+        finally
+        {
+            release?.Set();
+            listenTcs?.TrySetResult("");
+            Call(pet, "StopHearing");
+        }
+    }
     static Delegate GetDelegate(object obj, string method, Type sig) => obj is Type ? Target(obj).GetMethod(method,All).CreateDelegate(sig) : Target(obj).GetMethod(method,All).CreateDelegate(sig,obj);
     static void KeyOrder(Window frame, Control name, Control test, Control type)
     {
@@ -320,6 +447,7 @@ static class E7Probe
         {
             if (args[3]=="core") { Section("state-machine and help",MainCore); Section("tap framing and cancellation",Raw); }
             else if (args[3].EndsWith("-lifecycle")) Section(args[3],()=>RealLifecycle(args[3]=="candidate-lifecycle"));
+            else if (args[3]=="ownership") Section("ownership handoff", Ownership);
             else Section(args[3]+" UI",()=>Ui(args[3]=="candidate"));
         }
         finally { foreach (string dir in Directory.GetDirectories(state,"pids-*")) foreach (string f in Directory.GetFiles(dir)) if(int.TryParse(Path.GetFileName(f),out int pid) && !Gone(pid)) try { Process.GetProcessById(pid).Kill(); } catch (ArgumentException) { } }

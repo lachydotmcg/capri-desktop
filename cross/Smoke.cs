@@ -6976,14 +6976,81 @@ namespace CapriDesktop
                 pet.StopListening();
                 secondTurn.SetResult("");
                 MainframeWait(() => newTalk.IsCompleted, "the restarted TALK's cleanup");
-                pet.Listen = (_, _) => Task.FromResult("");
                 void QuietMic()
                 {
+                    pet.Listen = (_, _) => Task.FromResult("");
                     pet.HearingReset();
                     pet.HearingTapRun = (level, _) => { level(16.0 / 32768); return Task.CompletedTask; };
                     pet.VoiceTurn();
                     MainframeWait(() => pet.HearingNow.Text == HearingStatus.Quiet, "restoring the quiet mic fixture");
                 }
+                QuietMic();
+
+                void Pump(int ms)
+                {
+                    var watch = Stopwatch.StartNew();
+                    while (watch.ElapsedMilliseconds < ms) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(4); }
+                }
+                int tapCalls = 0, listenCalls = 0;
+                TaskCompletionSource drainTap = null;
+                TaskCompletionSource<string> holdListen = null;
+                CancellationToken latestTapToken = default;
+                pet.HearingTapRun = (_, token) =>
+                {
+                    Interlocked.Increment(ref tapCalls);
+                    latestTapToken = token;
+                    return drainTap != null ? drainTap.Task : Task.CompletedTask;
+                };
+                pet.Listen = (_, _) =>
+                {
+                    Interlocked.Increment(ref listenCalls);
+                    return holdListen != null ? holdListen.Task : Task.FromResult("");
+                };
+
+                drainTap = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                frame.PressHearing(0);
+                if (!pet.HearingTesting) throw new Exception("The gated handoff fixture did not start Test mic.");
+                MainframeWait(() => tapCalls == 1, "the gated handoff fixture tap");
+                Task cancelledPendingTalk = pet.RunVoiceTurn();
+                if (pet.HearingTesting || !pet.Listening || !latestTapToken.IsCancellationRequested)
+                    throw new Exception("TALK did not begin closing Test mic while gated.");
+                Pump(40);
+                if (tapCalls != 1 || listenCalls != 0)
+                    throw new Exception("TALK opened a replacement recorder before the closing Test mic tap drained.");
+                pet.VoiceTurn();
+                if (pet.Listening) throw new Exception("Cancelling a pending TALK did not clear listening before drain finished.");
+                drainTap.SetResult();
+                MainframeWait(() => cancelledPendingTalk.IsCompleted, "cancelled pending TALK after tap drain");
+                Pump(30);
+                if (tapCalls != 1 || listenCalls != 0)
+                    throw new Exception("A cancelled pending TALK still started a recorder after Test mic drained.");
+
+                drainTap = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                holdListen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                frame.PressHearing(0);
+                if (!pet.HearingTesting) throw new Exception("The second gated handoff fixture did not start Test mic.");
+                MainframeWait(() => tapCalls == 2, "the second gated handoff fixture tap");
+                Task gatedTalk = pet.RunVoiceTurn();
+                Pump(40);
+                if (tapCalls != 2 || listenCalls != 0 || !latestTapToken.IsCancellationRequested)
+                    throw new Exception("Gated TALK did not wait for Test mic to finish draining.");
+                TaskCompletionSource nextTapDrain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                drainTap.SetResult();
+                drainTap = nextTapDrain;
+                MainframeWait(() => tapCalls == 3 && listenCalls == 1 && pet.Listening, "TALK starting after Test mic drained");
+                frame.PressHearing(0);
+                if (pet.Listening || !pet.HearingTesting || !latestTapToken.IsCancellationRequested)
+                    throw new Exception("Test mic did not cancel TALK before waiting for its tap.");
+                Pump(40);
+                if (tapCalls != 3)
+                    throw new Exception("Test mic started its tap before the closing TALK tap drained.");
+                nextTapDrain.SetResult();
+                drainTap = null;
+                MainframeWait(() => tapCalls == 4 && !latestTapToken.IsCancellationRequested && pet.HearingTesting, "Test mic starting after TALK drained");
+                pet.StopHearingTest();
+                holdListen.SetResult("");
+                MainframeWait(() => gatedTalk.IsCompleted, "gated TALK completion after handoff");
+
                 QuietMic();
                 pet.HearingTapRun = (_, token) => HearingTap.RunRecorder(null, _ => { }, token);
                 frame.PressHearing(0);
