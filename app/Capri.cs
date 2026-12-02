@@ -11127,7 +11127,7 @@ namespace CapriDesktop
                 return;
             }
             localWarned = true;
-            mainframe.ShowProblem("Slow? Open Change -> NVIDIA for a free key.");
+            mainframe.ShowProblem(Brain.SlowLocalHint);
             UpdateTalk(now);
             if (testing) return;
             balloonPage = FreeKeyPage;
@@ -61062,7 +61062,7 @@ namespace CapriDesktop
                                     if (slowWarned) throw new Exception("The slow-brain hint came too early.");
                                     thinkingSince = clock.Elapsed.TotalSeconds - 30;
                                     CheckSlow(clock.Elapsed.TotalSeconds);
-                                    if (!slowWarned || mainframe.Status.IndexOf("free NVIDIA key", StringComparison.Ordinal) < 0) throw new Exception("A slow brain did not point to the free NVIDIA key: " + mainframe.Status);
+                                    if (!slowWarned || mainframe.Status.IndexOf(Brain.SlowLocalHint, StringComparison.Ordinal) < 0) throw new Exception("A slow brain did not point to the free NVIDIA key: " + mainframe.Status);
                                     if (box.Reply != SlowLocal) throw new Exception("A slow local brain left her bubble blank: " + box.Reply);
                                     slowWarned = false;
                                     CheckSlow(clock.Elapsed.TotalSeconds);

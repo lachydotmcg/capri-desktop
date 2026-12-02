@@ -748,6 +748,7 @@ namespace CapriDesktop
         internal static volatile bool Lite;
         internal const string LiteLine = "Lite mode keeps my brain on your PC switched off, so I can't think right now. A free key lets me think in the cloud instead. Want me to open the free key page?";
         internal const string LiteNote = "Lite mode is on. Open Change for a cloud brain.";
+        internal const string SlowLocalHint = "Slow? Open Change -> NVIDIA for a free key.";
         private static readonly List<string> ollamaLoaded = new List<string>();
         // The smoke test's stand-in: told about anything No AI turned away, which means something still tried to ask.
         internal static Action<string> TurnedAway;

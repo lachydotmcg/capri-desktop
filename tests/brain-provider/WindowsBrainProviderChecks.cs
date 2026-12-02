@@ -392,5 +392,13 @@ internal static class WindowsBrainProviderChecks
             reloadPrefs.ProviderModel == "vendor/beta"
             && BrainProviders.ModelFor(reloadPrefs, epProviderId, 0) == "vendor/beta",
             "model=" + reloadPrefs.ProviderModel + " mem=" + BrainProviders.ModelFor(reloadPrefs, epProviderId, 0));
+
+        Check("windows ShouldSwitchDualTier avoids redundant probe when same active tier or pending key",
+            !BrainProviders.ShouldSwitchDualTier(false, false, 1, 1, false)
+            && !BrainProviders.ShouldSwitchDualTier(true, true, 1, 1, false)
+            && !BrainProviders.ShouldSwitchDualTier(true, false, 1, 2, true)
+            && BrainProviders.ShouldSwitchDualTier(true, true, 1, 2, false)
+            && BrainProviders.ShouldSwitchDualTier(true, false, 1, 1, false),
+            "sameActive=" + BrainProviders.ShouldSwitchDualTier(true, true, 1, 1, false));
     }
 }

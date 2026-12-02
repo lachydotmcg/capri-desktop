@@ -6723,8 +6723,12 @@ namespace CapriDesktop
 
             private void SetDualTier(int tier)
             {
+                bool activeMatch = owner.capri.ActiveBrainProviderMatch(selectedId);
+                int currentTier = CurrentDualTier(selectedId);
+                bool hasPendingKey = !string.IsNullOrWhiteSpace(cloudKeyBox.Box.Text);
                 dualModes[selectedId] = tier;
-                if (owner.capri.HasSavedCloudKey(selectedId)) owner.capri.SelectCloudProvider(selectedId, tier);
+                if (BrainProviders.ShouldSwitchDualTier(owner.capri.HasSavedCloudKey(selectedId), activeMatch, currentTier, tier, hasPendingKey))
+                    owner.capri.SelectCloudProvider(selectedId, tier);
                 Sync();
             }
 

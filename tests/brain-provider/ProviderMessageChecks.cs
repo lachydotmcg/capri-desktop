@@ -42,6 +42,7 @@ internal static class ProviderMessageChecks
         Check("NotAKey names the real services", Brain.NotAKey, "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek or xAI key.");
         Check("NoFreeModels points at Refresh or Paid", Brain.NoFreeModels, "OpenRouter has no free chat models on this key. Try Refresh or switch to Paid.");
         Check("Brief NoFreeModels points at Refresh or Paid", Brain.Brief(Brain.NoFreeModels), "No free OpenRouter models. Try Refresh or Paid.");
+        Check("SlowLocalHint points to Change -> NVIDIA", Brain.SlowLocalHint, "Slow? Open Change -> NVIDIA for a free key.");
 
         string helpPath = FindKnowledgeDoc();
         Check("help knowledge doc found", helpPath != null ? "found" : "missing", "found");

@@ -752,5 +752,11 @@ namespace CapriDesktop
             }
             return "Paste a brain API key and press Connect.";
         }
+
+        internal static bool ShouldSwitchDualTier(bool hasSavedKey, bool activeProviderMatch, int currentDualTier, int targetTier, bool hasPendingKey)
+        {
+            if (!hasSavedKey || hasPendingKey) return false;
+            return !activeProviderMatch || currentDualTier != targetTier;
+        }
     }
 }
