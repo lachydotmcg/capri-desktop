@@ -230,10 +230,19 @@ namespace CapriDesktop
             return instance;
         }
 
+        internal static MainframeGlass VisibleWindow
+        {
+            get
+            {
+                MainframeGlass window = instance;
+                return window != null && !window.IsDisposed && window.Visible && window.WindowState != FormWindowState.Minimized ? window : null;
+            }
+        }
+
         internal static void Poke(Mainframe old)
         {
-            MainframeGlass window = instance;
-            if (window != null && !window.IsDisposed && window.Visible) window.Changed();
+            MainframeGlass window = VisibleWindow;
+            if (window != null) window.Changed();
         }
 
         internal static void Resized(Mainframe old)

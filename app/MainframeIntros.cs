@@ -16,10 +16,11 @@ namespace CapriDesktop
 
         internal void OpenIntroPicker()
         {
-            if (introSheet != null && !introSheet.IsDisposed && introSheet.Zoom != zoom) introSheet.Close();
+            Form window = MainframeGlass.VisibleWindow ?? (Form)this;
+            if (introSheet != null && !introSheet.IsDisposed && (introSheet.Zoom != zoom || introSheet.Owner != window)) introSheet.Close();
             if (introSheet == null || introSheet.IsDisposed) introSheet = new IntroSheet(this, zoom);
             introSheet.Fill();
-            if (!introSheet.Visible) introSheet.Show(this);
+            if (!introSheet.Visible) introSheet.Show(window);
             else introSheet.Activate();
         }
 
@@ -310,7 +311,7 @@ namespace CapriDesktop
             {
                 IntroCard card = Find(id);
                 if (card == null) return;
-                owner.ChooseIntroCard(id);
+                owner.capri.SetIntroPick(id, Owner is MainframeGlass);
                 card.Start = clock.Elapsed.TotalSeconds;
                 Fill();
             }
@@ -436,9 +437,15 @@ namespace CapriDesktop
             protected override void OnLoad(EventArgs e)
             {
                 base.OnLoad(e);
-                float s = ScaleOf(this);
-                Rectangle area = Screen.FromControl(owner).WorkingArea;
-                int x = owner.Left + (owner.Width - Width) / 2, y = owner.Top + (int)(48 * s);
+                Form window = Owner ?? owner;
+                Rectangle area = Screen.FromControl(window).WorkingArea;
+                if (window is MainframeGlass && (Width > area.Width || Height > area.Height))
+                {
+                    AutoScroll = true;
+                    Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+                }
+                int x = window.Left + (window.Width - Width) / 2;
+                int y = window.Top + (window is MainframeGlass ? (window.Height - Height) / 2 : (int)(48 * ScaleOf(this)));
                 Location = new Point(Math.Max(area.Left, Math.Min(area.Right - Width, x)), Math.Max(area.Top, Math.Min(area.Bottom - Height, y)));
             }
 
