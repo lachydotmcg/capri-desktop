@@ -932,13 +932,25 @@ namespace CapriDesktop
             { "capri", delegate { return new GlassCapriSheet(); } },
         };
 
+        private static Func<IGlassScene> Find(string name)
+        {
+            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot };
+            foreach (Func<string, IGlassScene> page in pages)
+            {
+                IGlassScene scene = page(name);
+                if (scene != null) return delegate { return scene; };
+            }
+            return null;
+        }
+
         internal static int Run(string[] args)
         {
             try
             {
                 if (args.Length < 3 || args.Length > 5) throw new ArgumentException("Use --glass-shot scene file.png [now-ms] [scale].");
                 Func<IGlassScene> make;
-                if (!Scenes.TryGetValue(args[1], out make)) throw new ArgumentException("No glass scene named '" + args[1] + "'.");
+                if (!Scenes.TryGetValue(args[1], out make)) make = Find(args[1]);
+                if (make == null) throw new ArgumentException("No glass scene named '" + args[1] + "'.");
                 double now = 0;
                 float scale = 1;
                 if (args.Length > 3 && (!double.TryParse(args[3], System.Globalization.NumberStyles.Float,

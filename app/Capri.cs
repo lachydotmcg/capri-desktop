@@ -48489,6 +48489,13 @@ namespace CapriDesktop
             Section(checks, "SmokeMainframeColours", delegate { SmokeMainframeColours(checks, Path.Combine(output, "colours")); });
             Section(checks, "SmokeGlassCallRow", delegate { GlassCallRow.SmokeLegacyMenu(menu, CapriCamera.Bundled); GlassCallRow.Smoke(checks); });
             Section(checks, "SmokeGlassCapri", delegate { GlassCapri.Smoke(checks); });
+            Section(checks, "SmokeGlassFrame", delegate { MainframeGlass.Smoke(checks); });
+            Section(checks, "SmokeGlassHome", delegate { GlassHome.Smoke(checks); });
+            Section(checks, "SmokeGlassCalls", delegate { GlassCalls.Smoke(checks); });
+            Section(checks, "SmokeGlassMods", delegate { GlassMods.Smoke(checks); });
+            Section(checks, "SmokeGlassSettings", delegate { GlassSettings.Smoke(checks); });
+            Section(checks, "SmokeGlassSheets", delegate { GlassSheet.Smoke(checks); });
+            Section(checks, "SmokeGlassQuick", delegate { GlassQuick.Smoke(checks); });
             Section(checks, "SmokeGlassIcons", delegate { GlassIcons.Smoke(checks); });
             Section(checks, "SmokeGlassMotion", delegate { GlassMotion.Smoke(checks); });
             Section(checks, "SmokeGlassRows", delegate { mainframe.SmokeGlassRows(checks); });

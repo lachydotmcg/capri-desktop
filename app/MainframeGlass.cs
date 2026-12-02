@@ -31,5 +31,8 @@ namespace CapriDesktop
         internal void OpenSheet(string name) { throw new NotImplementedException(); }
         internal void Say(string line) { throw new NotImplementedException(); }
         internal void FocusSearch() { throw new NotImplementedException(); }
+
+        internal static IGlassScene Shot(string name) { return null; }
+        internal static void Smoke(List<string> checks) { }
     }
 }
