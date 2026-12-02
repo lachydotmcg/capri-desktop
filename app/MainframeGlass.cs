@@ -193,6 +193,7 @@ namespace CapriDesktop
                 return false;
             }
             MainframeGlass window = Find(old);
+            if (old.Visible) old.Hide();
             window.Present(page);
             return true;
         }

@@ -47,6 +47,7 @@ namespace CapriDesktop
         private static readonly string[] GlassSwitchNames = { "Off", "On" };
         private List<GlassSection> glassSections;
         private Control glassPressed;
+        private readonly HashSet<Control> glassControls = new HashSet<Control>();
         private bool glassPicking;
         private string glassMixInput, glassMixOutput;
 
@@ -83,6 +84,7 @@ namespace CapriDesktop
             SettingHint hint;
             GlassRow row = new GlassRow { Id = id, Label = name, Kind = kind, Advanced = advanced, Hint = fallback };
             if (hints.TryGetValue(control, out hint)) row.Hint = hint.Exact ?? hint.Text;
+            glassControls.Add(control);
             row.Shown = delegate { return GlassShown(control); };
             row.Dimmed = delegate { return GlassDimmed(control); };
             section.Rows.Add(row);
@@ -751,6 +753,19 @@ namespace CapriDesktop
             if (sections.Find(section => section.Id == "you").Band.Count != 3 || sections.Find(section => section.Id == "habits").Band.Count != 3)
                 throw new Exception("Glass Settings lost a band button.");
             checks.Add("PASS Glass Settings reads every section and row and keeps its choices");
+            List<string> left = new List<string>();
+            int all = 0;
+            foreach (Control control in Controls)
+            {
+                bool setting = control is Key || control is Toggle || control is Slider || control is Rung || control is Entry;
+                if (!setting) continue;
+                all++;
+                if (glassControls.Contains(control)) continue;
+                SettingHint tip;
+                string name = hints.TryGetValue(control, out tip) && !string.IsNullOrEmpty(tip.Title) ? tip.Title : (control.AccessibleName ?? control.Text);
+                left.Add(control.GetType().Name + " " + (name ?? "").Replace("\r", " ").Replace("\n", " "));
+            }
+            checks.Add("PASS glass coverage: " + (all - left.Count) + " of " + all + " old Mainframe controls have a new Settings row; not there: " + (left.Count == 0 ? "none" : string.Join(" | ", left.ToArray())));
 
             bool shown = Visible, enabled = Enabled;
             Hide();
