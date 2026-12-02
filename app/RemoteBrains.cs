@@ -173,7 +173,7 @@ namespace CapriDesktop
         // Her brains as a phone sees them: the rung in use, what BRAIN shows for it, and which rungs have a key.
         private string BrainState()
         {
-            return RemoteBrainKeys.State(preferences.Tier, RemoteOut(mainframe.BrainShown), RemoteOut(mainframe.BrainNoted), !string.IsNullOrEmpty(preferences.NvidiaKey), !string.IsNullOrEmpty(preferences.PaidKey));
+            return BrainProviders.RemoteBrainState(preferences, brain.Remote, brain.Server, brain.Model, RemoteOut(mainframe.BrainShown), RemoteOut(mainframe.BrainNoted), RemoteOut, Voice.Unprotect);
         }
 
         private void SendBrainState(bool always)

@@ -443,6 +443,7 @@ internal static class Program
             SameTierProviders(folder);
             RecoveredProviderReturn(folder);
             failures += ProviderFirstCoreChecks.Run(folder, Fixture);
+            failures += WindowsBrainProviderChecks.Run(folder);
         }
         finally
         {

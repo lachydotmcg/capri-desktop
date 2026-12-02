@@ -221,6 +221,7 @@ namespace CapriDesktop
             fresh.AsideUrl = old.AsideUrl; fresh.AsideApi = old.AsideApi; fresh.AsideModel = old.AsideModel; fresh.AsideSpeaker = old.AsideSpeaker; fresh.AsideKey = old.AsideKey;
             // Their provider too, so a fresh start never sends their chats to a brain they moved away from.
             fresh.BrainProvider = old.BrainProvider; fresh.ProviderModel = old.ProviderModel; fresh.ProviderOn = old.ProviderOn;
+            BrainProviders.KeepKeys(old, fresh);
             fresh.CloudVoice = old.CloudVoice;
             fresh.TalkMods = old.TalkMods; fresh.TalkVk = old.TalkVk; fresh.MuteMods = old.MuteMods; fresh.MuteVk = old.MuteVk;
             fresh.TypeMods = old.TypeMods; fresh.TypeVk = old.TypeVk; fresh.HideMods = old.HideMods; fresh.HideVk = old.HideVk;
@@ -11845,35 +11846,60 @@ namespace CapriDesktop
 
         private bool SavedProvider(out string address, out string key)
         {
-            address = key = null;
-            string pair = Voice.Unprotect(preferences.BrainProvider);
-            if (pair == null) return false;
-            int split = pair.IndexOf('\n');
-            if (split < 0) return false;
-            address = Brain.ServerAddress(pair.Substring(0, split));
-            key = pair.Substring(split + 1);
-            if (key.Length == 0) key = null;
-            if (address == null || key != null && (Regex.IsMatch(key, @"\s|[\x00-\x1f\x7f]") || !Brain.ServerKeySafe(address))) { address = key = null; return false; }
-            return true;
+            return BrainProviders.ParseLegacyProvider(preferences.BrainProvider, Voice.Unprotect, out address, out key);
         }
 
         // Every key she has saved or is using, for Brain.Scrubbed to keep out of errors.txt. It can run on any thread.
         private string[] SavedKeys()
         {
-            string address, provider;
-            SavedProvider(out address, out provider);
             Cloud remote = brain.Remote;
-            return new[] { provider, brain.ServerKey, remote == null ? null : remote.Key, voice.Key, server.Key, Voice.Unprotect(preferences.VoiceKey), Voice.Unprotect(preferences.TextKey), Voice.Unprotect(preferences.NvidiaKey), Voice.Unprotect(preferences.PaidKey), Voice.Unprotect(preferences.ServerKey), Voice.Unprotect(preferences.AsideKey) };
+            List<string> all = new List<string>(BrainProviders.CollectSecrets(preferences, Voice.Unprotect));
+            all.Add(brain.ServerKey);
+            all.Add(remote == null ? null : remote.Key);
+            all.Add(voice.Key);
+            all.Add(server.Key);
+            return all.ToArray();
         }
 
-        internal string ProviderAddress { get { string address, key; return SavedProvider(out address, out key) ? address : ""; } }
+        internal string ProviderAddress
+        {
+            get
+            {
+                string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+                ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+                if (ep != null && !string.IsNullOrEmpty(ep.Address)) return ep.Address;
+                string address, key;
+                return SavedProvider(out address, out key) ? address : "";
+            }
+        }
 
-        internal bool ProviderKeySaved { get { string address, key; return SavedProvider(out address, out key) && key != null; } }
+        internal bool ProviderKeySaved
+        {
+            get
+            {
+                string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+                ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+                if (ep != null) return !string.IsNullOrEmpty(ep.Key);
+                string address, key;
+                return SavedProvider(out address, out key) && key != null;
+            }
+        }
 
         private void LoadProvider()
         {
             brain.SetServer(null, null);
             if (preferences.Tier != 0 || !preferences.ProviderOn) return;
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+            if (ep != null)
+            {
+                string epAddress = Brain.ServerAddress(ep.Address);
+                if (epAddress == null) { preferences.ProviderOn = false; return; }
+                string epKey = BrainProviders.EndpointKey(ep, Voice.Unprotect);
+                brain.SetServer(epAddress, epKey != null && Brain.ServerKeySafe(epAddress) ? epKey : null);
+                brain.Model = BrainProviders.ModelFor(preferences, BrainProviders.EndpointProviderId(ep.Id), 0) ?? preferences.ProviderModel;
+                return;
+            }
             string address, key;
             if (!SavedProvider(out address, out key)) { preferences.ProviderOn = false; return; }
             brain.SetServer(address, key);
@@ -11882,6 +11908,9 @@ namespace CapriDesktop
 
         internal void UseSavedProvider()
         {
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+            if (ep != null) { UseProvider(ep.Address, BrainProviders.EndpointKey(ep, Voice.Unprotect)); return; }
             string address, key;
             if (SavedProvider(out address, out key)) UseProvider(address, key);
         }
@@ -11915,21 +11944,37 @@ namespace CapriDesktop
                     string pair;
                     try { pair = Voice.Protect(address + "\n" + (key ?? "")); }
                     catch (System.Security.Cryptography.CryptographicException) { mainframe.ProviderProblem("Couldn't save the provider address and key."); return; }
-                    string previous = preferences.BrainProvider, previousModel = preferences.ProviderModel;
+                    string previous = preferences.BrainProvider, previousModel = preferences.ProviderModel, previousKind = preferences.BrainProviderKind;
+                    ProviderEndpointEntry[] prevEndpoints = preferences.ProviderEndpoints;
+                    ProviderModelEntry[] prevModels = preferences.ProviderModels;
                     bool previousOn = preferences.ProviderOn;
                     int previousTier = preferences.Tier;
                     string model = found[0];
+                    ProviderEndpointEntry existingEp = BrainProviders.EndpointByAddress(preferences, address);
                     string savedAddress, savedKey;
-                    if (SavedProvider(out savedAddress, out savedKey) && savedAddress == address && Array.IndexOf(found, previousModel) >= 0) model = previousModel;
+                    string epProviderId = existingEp == null ? null : BrainProviders.EndpointProviderId(existingEp.Id);
+                    string rememberedModel = epProviderId == null ? null : BrainProviders.ModelFor(preferences, epProviderId, 0);
+                    if (rememberedModel != null && Array.IndexOf(found, rememberedModel) >= 0) model = rememberedModel;
+                    else if (SavedProvider(out savedAddress, out savedKey) && savedAddress == address && Array.IndexOf(found, previousModel) >= 0) model = previousModel;
+                    string epProblem;
+                    string savedEpId = BrainProviders.SaveEndpoint(preferences, existingEp == null ? null : existingEp.Id, existingEp == null ? BrainProviders.DefaultEndpointName(address) : existingEp.Name, address, key, Voice.Protect, out epProblem);
                     preferences.BrainProvider = pair;
                     preferences.ProviderModel = model;
                     preferences.ProviderOn = true;
                     preferences.Tier = 0;
+                    if (savedEpId != null)
+                    {
+                        preferences.BrainProviderKind = BrainProviders.EndpointProviderId(savedEpId);
+                        BrainProviders.RememberModel(preferences, preferences.BrainProviderKind, model, 0);
+                    }
                     Mirror();
                     if (!SavePreferences())
                     {
                         preferences.BrainProvider = previous;
                         preferences.ProviderModel = previousModel;
+                        preferences.BrainProviderKind = previousKind;
+                        preferences.ProviderEndpoints = prevEndpoints;
+                        preferences.ProviderModels = prevModels;
                         preferences.ProviderOn = previousOn;
                         preferences.Tier = previousTier;
                         Mirror();
@@ -12000,6 +12045,9 @@ namespace CapriDesktop
             ++providerListing;
             ++cloudListing;
             bool active = brain.Server != null && brain.Remote == null;
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            if (epId != null) BrainProviders.RemoveEndpoint(preferences, epId, Voice.Unprotect);
+            else preferences.BrainProviderKind = null;
             preferences.BrainProvider = null;
             preferences.ProviderModel = null;
             preferences.ProviderOn = false;
@@ -13004,6 +13052,8 @@ namespace CapriDesktop
             else if (preferences.ProviderOn && brain.Server != null)
             {
                 preferences.ProviderModel = name;
+                string endpointProvider = BrainProviders.EndpointIdOf(preferences.BrainProviderKind) != null ? preferences.BrainProviderKind : "server";
+                BrainProviders.RememberModel(preferences, endpointProvider, name, 0);
                 SavePreferences();
             }
             else
@@ -13051,6 +13101,8 @@ namespace CapriDesktop
             if (preferences.Tiered)
             {
                 if (SplitPlan() && !testing) SavePreferences();
+                BrainProviders.MigrateLegacyProvider(preferences, Voice.Protect, Voice.Unprotect);
+                BrainProviders.AdoptLegacyKeys(preferences, Voice.Unprotect);
                 return;
             }
             string textKey = Voice.Unprotect(preferences.TextKey);
@@ -13068,6 +13120,8 @@ namespace CapriDesktop
             preferences.Tier = textKey == null ? 0 : nvidia ? 1 : 2;
             preferences.Tiered = true;
             SplitPlan();
+            BrainProviders.MigrateLegacyProvider(preferences, Voice.Protect, Voice.Unprotect);
+            BrainProviders.AdoptLegacyKeys(preferences, Voice.Unprotect);
             if (!testing) SavePreferences();
         }
 
@@ -13087,9 +13141,9 @@ namespace CapriDesktop
             if (preferences.Tier == 0 && preferences.ProviderOn && brain.Server != null) return null;
             if (preferences.Tier == 0 && preferences.BrainPort > 0 && preferences.BrainPort <= 65535 && !string.IsNullOrEmpty(preferences.LocalModel)) return new Cloud(preferences.BrainPort, preferences.LocalModel, preferences.BrainAddress);
             string key = Voice.Unprotect(preferences.Tier == 1 ? preferences.NvidiaKey : preferences.Tier == 2 ? preferences.PlanPicked ? preferences.PaidPlan : preferences.PaidKey : null);
-            string model = preferences.Tier == 1 ? preferences.NvidiaModel : preferences.PlanPicked ? preferences.PlanModel : preferences.PaidModel;
             string kind = Cloud.KindOf(key);
             if (kind == null || preferences.Tier == 1 && !Cloud.MediumKind(kind)) return null;
+            string model = preferences.Tier == 1 ? (!string.IsNullOrEmpty(preferences.NvidiaModel) ? preferences.NvidiaModel : BrainProviders.CloudModelFor(preferences, kind, 1)) : preferences.PlanPicked ? preferences.PlanModel : (!string.IsNullOrEmpty(preferences.PaidModel) ? preferences.PaidModel : BrainProviders.CloudModelFor(preferences, kind, 2));
             bool fits = Brain.ModelFits(kind, model) && (preferences.Tier != 1 || kind != "openrouter" || model.EndsWith(":free", StringComparison.Ordinal));
             return new Cloud(key, fits ? model : null);
         }
@@ -13114,6 +13168,12 @@ namespace CapriDesktop
             else if (preferences.Tier == 1) preferences.NvidiaModel = remote.Model;
             else if (remote.Plan) preferences.PlanModel = remote.Model;
             else preferences.PaidModel = remote.Model;
+            string providerId = remote.Plan ? BrainProviders.PlanProviderId(remote.Kind) : remote.Kind;
+            if (!string.IsNullOrEmpty(providerId))
+            {
+                if (remote.Kind != "local" || BrainProviders.EndpointIdOf(preferences.BrainProviderKind) == null) preferences.BrainProviderKind = providerId;
+                BrainProviders.RememberModel(preferences, providerId, remote.Model, remote.Kind == "local" ? 0 : preferences.Tier);
+            }
             Mirror();
             SavePreferences();
         }
@@ -13252,17 +13312,23 @@ namespace CapriDesktop
             cloudModels = null;
             if (preferences.Tier == 1)
             {
+                string kind = Cloud.KindOf(Voice.Unprotect(preferences.NvidiaKey));
+                if (!string.IsNullOrEmpty(kind)) BrainProviders.ForgetProviderKey(preferences, kind, 1, Voice.Unprotect);
                 preferences.NvidiaKey = null;
                 preferences.NvidiaModel = null;
             }
             else if (preferences.PlanPicked)
             {
+                string planKind = Plans.KindOf(Voice.Unprotect(preferences.PaidPlan));
+                if (!string.IsNullOrEmpty(planKind)) BrainProviders.ForgetProviderKey(preferences, BrainProviders.PlanProviderId(planKind) ?? planKind, 2, Voice.Unprotect);
                 preferences.PaidPlan = null;
                 preferences.PlanModel = null;
                 preferences.PlanPicked = false;
             }
             else
             {
+                string kind = Cloud.KindOf(Voice.Unprotect(preferences.PaidKey));
+                if (!string.IsNullOrEmpty(kind)) BrainProviders.ForgetProviderKey(preferences, kind, 2, Voice.Unprotect);
                 preferences.PaidKey = null;
                 preferences.PaidModel = null;
                 preferences.PlanPicked = Plans.KindOf(Voice.Unprotect(preferences.PaidPlan)) != null;
@@ -13302,16 +13368,15 @@ namespace CapriDesktop
                     if (problem != null) { if (look < 0 && (connecting || brain.Remote != null && brain.Remote.Key == key)) TextProblem(problem, connecting); return; }
                     if (connecting)
                     {
-                        Cloud remote = new Cloud(key, Brain.DefaultCloudModel(probe.Kind, found));
+                        string preferredModel = BrainProviders.CloudModelFor(preferences, probe.Kind, pickedTier);
+                        Cloud remote = new Cloud(key, (preferredModel != null && found.Contains(preferredModel)) ? preferredModel : Brain.DefaultCloudModel(probe.Kind, found));
                         if (remote.Model == null) { TextProblem("That key can't use any chat models.", true); return; }
                         brain.Cancel();
                         brain.SetServer(null, null);
                         brain.Remote = remote;
                         DropLocalBrain(true);
                         UseSpare();
-                        if (pickedTier == 1) preferences.NvidiaKey = Voice.Protect(key);
-                        else if (probe.Plan) { preferences.PaidPlan = Voice.Protect(key); preferences.PlanPicked = true; }
-                        else { preferences.PaidKey = Voice.Protect(key); preferences.PlanPicked = false; }
+                        BrainProviders.SetKey(preferences, probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind, key, pickedTier, Voice.Protect, Voice.Unprotect);
                         preferences.Tier = pickedTier;
                         Keep(remote);
                         ShowTiers();
@@ -13329,6 +13394,179 @@ namespace CapriDesktop
                     if (connecting) Greet();
                 });
             });
+        }
+
+        internal string BrainKindLabel()
+        {
+            return BrainProviders.CapabilityLabel(preferences, brain.Remote, brain.Server);
+        }
+
+        internal string BrainProviderId()
+        {
+            return BrainProviders.ActiveProviderId(preferences, brain.Remote, brain.Server, Voice.Unprotect);
+        }
+
+        internal void SelectLocalBrain()
+        {
+            ++brainLook;
+            if (AfterLine(SelectLocalBrain)) return;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            preferences.ProviderOn = false;
+            preferences.BrainProviderKind = "local";
+            brain.SetServer(null, null);
+            ChooseTier(0, true);
+        }
+
+        internal void SelectCloudProvider(string kind, int tier)
+        {
+            if (!BrainProviders.ValidCloudKind(kind)) return;
+            ++brainLook;
+            int resolvedTier = Cloud.MediumKind(kind) ? (tier == 2 ? 2 : 1) : 2;
+            if (kind == "nvidia") resolvedTier = 1;
+            if (AfterLine(delegate { SelectCloudProvider(kind, resolvedTier); })) return;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            ++cloudListing;
+            ++providerListing;
+            brain.Cancel();
+            ++asking;
+            CloseTalk();
+            brain.SetServer(null, null);
+            preferences.ProviderOn = false;
+            preferences.Tier = resolvedTier;
+            preferences.PlanPicked = false;
+            preferences.BrainProviderKind = kind;
+            string savedKey = BrainProviders.KeyFor(preferences, kind, Voice.Unprotect);
+            if (!string.IsNullOrEmpty(savedKey))
+            {
+                string remembered = BrainProviders.CloudModelFor(preferences, kind, resolvedTier);
+                BrainProviders.SetKey(preferences, kind, savedKey, resolvedTier, Voice.Protect, Voice.Unprotect);
+                if (resolvedTier == 1) preferences.NvidiaModel = remembered;
+                else preferences.PaidModel = remembered;
+                Mirror();
+                SavePreferences();
+                brain.Remote = TierCloud();
+                brain.Model = brain.Remote == null ? null : brain.Remote.Model;
+                cloudModels = null;
+                ShowTiers();
+                if (brain.Remote != null) ListCloud(savedKey, false, resolvedTier);
+                return;
+            }
+            Mirror();
+            SavePreferences();
+            brain.Remote = null;
+            brain.Model = null;
+            cloudModels = null;
+            ShowTiers();
+        }
+
+        internal void SelectPlan(string kind)
+        {
+            UsePlan(kind);
+        }
+
+        internal void UseEndpoint(string id)
+        {
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, id);
+            if (ep == null) return;
+            ++brainLook;
+            if (AfterLine(delegate { UseEndpoint(id); })) return;
+            string address = Brain.ServerAddress(ep.Address);
+            if (address == null) { mainframe.ProviderProblem("That address doesn't work. Try https://... or http://localhost:1234."); return; }
+            string key = BrainProviders.EndpointKey(ep, Voice.Unprotect);
+            if (key != null && !Brain.ServerKeySafe(address)) key = null;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            ++cloudListing;
+            ++providerListing;
+            brain.Cancel();
+            ++asking;
+            CloseTalk();
+            brain.Remote = null;
+            DropLocalBrain(true);
+            UseSpare();
+            preferences.Tier = 0;
+            preferences.ProviderOn = true;
+            string providerId = BrainProviders.EndpointProviderId(ep.Id);
+            preferences.BrainProviderKind = providerId;
+            string model = BrainProviders.ModelFor(preferences, providerId, 0);
+            preferences.ProviderModel = model;
+            Mirror();
+            SavePreferences();
+            brain.SetServer(address, key);
+            brain.Model = model;
+            cloudModels = null;
+            ShowTiers();
+            RefreshProvider();
+        }
+
+        internal string SaveNamedEndpoint(string id, string name, string typedAddress, string plainKey, out string problem)
+        {
+            ProviderEndpointEntry[] prevEndpoints = preferences.ProviderEndpoints;
+            ProviderModelEntry[] prevModels = preferences.ProviderModels;
+            string savedId = BrainProviders.SaveEndpoint(preferences, id, name, typedAddress, plainKey, Voice.Protect, out problem);
+            if (savedId == null) return null;
+            if (!SavePreferences())
+            {
+                preferences.ProviderEndpoints = prevEndpoints;
+                preferences.ProviderModels = prevModels;
+                problem = "Couldn't save the provider address and key.";
+                return null;
+            }
+            return savedId;
+        }
+
+        internal bool RemoveNamedEndpoint(string id)
+        {
+            ++brainLook;
+            ++providerListing;
+            ++cloudListing;
+            string providerId = BrainProviders.EndpointProviderId(id);
+            bool active = providerId != null && preferences.BrainProviderKind == providerId && brain.Server != null && brain.Remote == null;
+            if (!BrainProviders.RemoveEndpoint(preferences, id, Voice.Unprotect)) return false;
+            if (active)
+            {
+                brain.Cancel();
+                ++asking;
+                CloseTalk();
+                brain.SetServer(null, null);
+                brain.Model = null;
+                providerModels = null;
+            }
+            SavePreferences();
+            ShowTiers();
+            if (active && !testing) FindBrain();
+            return true;
+        }
+
+        internal void ForgetCloudProvider(string kind)
+        {
+            if (string.IsNullOrEmpty(kind)) return;
+            ++brainLook;
+            if (AfterLine(delegate { ForgetCloudProvider(kind); })) return;
+            bool wasActive = brain.Remote != null && !brain.Remote.Plan && brain.Remote.Kind == kind;
+            BrainProviders.ForgetProviderKey(preferences, kind, preferences.Tier, Voice.Unprotect);
+            if (wasActive)
+            {
+                ++cloudListing;
+                brain.Cancel();
+                ++asking;
+                CloseTalk();
+                brain.Remote = null;
+                brain.Model = null;
+                cloudModels = null;
+                preferences.Tier = preferences.Tier == 2 && !string.IsNullOrEmpty(preferences.PaidKey) ? 2 : preferences.Tier == 1 && !string.IsNullOrEmpty(preferences.NvidiaKey) ? 1 : 0;
+            }
+            Mirror();
+            SavePreferences();
+            if (wasActive)
+            {
+                brain.Remote = TierCloud();
+                brain.Model = brain.Remote == null ? null : brain.Remote.Model;
+            }
+            ShowTiers();
+            if (wasActive && brain.Remote == null && !testing) FindBrain();
         }
 
         internal void ConnectVoice(string key)
