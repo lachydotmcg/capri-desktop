@@ -943,7 +943,7 @@ namespace CapriDesktop
             int at = SelectedIndex;
             string id = endpoint.Id;
             Problem = null;
-            if (!pet.RemoveEndpoint(id)) { Problem = "Couldn't remove that provider."; return false; }
+            if (!pet.RemoveEndpoint(id, out string problem)) { Problem = problem ?? "Couldn't remove that provider."; return false; }
             List<ProviderEndpoint> left = Live();
             SelectedId = left.Count == 0 ? null : left[Math.Min(at, left.Count - 1)].Id;
             return true;
@@ -1060,6 +1060,7 @@ namespace CapriDesktop
             };
             Action<bool, bool> named = (add, connect) =>
             {
+                if (pet.ProviderBusy) { say(Pet.BusyProviderNote); return; }
                 apply(connect || list.SelectedActive ? "Checking the provider..." : "", done =>
                     list.Save(name.Box.Text, address.Box.Text, key.Box.Text, add, connect, problem =>
                     {
@@ -1074,6 +1075,7 @@ namespace CapriDesktop
             var save = Button("Save", 112, 256, 76, 28, () => named(false, false));
             Action connectAction = () =>
             {
+                if (pet.ProviderBusy) { say(Pet.BusyProviderNote); return; }
                 if (list.Selected == null) apply("Checking the provider...", done =>
                 {
                     string secret = key.Box.Text;
@@ -1087,6 +1089,7 @@ namespace CapriDesktop
             var forget = Button("Forget", 280, 256, 76, 28, () =>
             {
                 if (pending) return;
+                if (pet.ProviderBusy) { say(Pet.BusyProviderNote); return; }
                 key.Box.Text = "";
                 if (list.Selected == null) { pet.LeaveServer(say); return; }
                 string removed = list.Selected.Name;
