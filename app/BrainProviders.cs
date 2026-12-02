@@ -352,6 +352,15 @@ namespace CapriDesktop
             prefs.ProviderModels = picks.ToArray();
         }
 
+        internal static void RememberActiveEndpointModel(Preferences prefs, string model)
+        {
+            if (prefs == null) return;
+            prefs.ProviderModel = model;
+            if (string.IsNullOrEmpty(model)) return;
+            string endpointProvider = EndpointIdOf(prefs.BrainProviderKind) != null ? prefs.BrainProviderKind : "server";
+            RememberModel(prefs, endpointProvider, model, 0);
+        }
+
         internal static void ClearModels(Preferences prefs, string provider, int? tier)
         {
             if (prefs == null || prefs.ProviderModels == null || string.IsNullOrEmpty(provider)) return;

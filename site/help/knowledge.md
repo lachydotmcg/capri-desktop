@@ -369,7 +369,7 @@ To find a setting, type what you want to change in the search box at the top of 
 - "Have Ollama? Open it, then press Refresh."
 - "Pick one. Only one brain runs at a time." inside **Change her brain**, opened by the **Change** button on the BRAIN card. The BRAIN card itself shows her capability label (Local, Free, Paid, Plan, Your server or No AI), her current brain, status note, Brain model menu, Refresh and (when Local has no brain yet) Set up her brain.
 - Providers inside Change her brain (each provider keeps its own saved key and last model):
-  - **Local**: free, on your PC — her built-in brain, Ollama, LM Studio, Jan, KoboldCpp or llama.cpp. New installs start here.
+  - **Local**: free, on your PC: her built-in brain, Ollama, LM Studio, Jan, KoboldCpp or llama.cpp. New installs start here.
   - **NVIDIA**: Free · free key from build.nvidia.com (rate limited and often slow; most models can't see your screen).
   - **Google AI Studio** and **OpenRouter**: each has an inline **Free tier** / **Paid** toggle right on its screen. On OpenRouter **Free tier**, only models ending `:free` are listed; **Paid** lists all models including paid ones.
   - **OpenAI**, **Anthropic** (Claude), **DeepSeek**, **xAI**: paste a key and press Connect directly (with no Move to MAX step).

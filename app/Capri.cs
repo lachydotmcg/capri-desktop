@@ -12021,7 +12021,7 @@ namespace CapriDesktop
                     if (Array.IndexOf(found, brain.Model) < 0)
                     {
                         if (look < 0) { ChooseProviderModel(address, found[0], found); if (Array.IndexOf(found, brain.Model) < 0) return; }
-                        else { brain.Model = found[0]; preferences.ProviderModel = brain.Model; SavePreferences(); }
+                        else { brain.Model = found[0]; BrainProviders.RememberActiveEndpointModel(preferences, brain.Model); SavePreferences(); }
                     }
                     mainframe.ShowProvider(address, key != null, brain.Model, found);
                 });
@@ -12034,7 +12034,7 @@ namespace CapriDesktop
             if (!preferences.ProviderOn || preferences.Tier != 0 || brain.Remote != null || brain.Server != address || providerModels != listed || Array.IndexOf(listed, model) < 0) return;
             if (AfterLine(delegate { ChooseProviderModel(address, model, listed); })) return;
             ChooseModel(model, false);
-            preferences.ProviderModel = model;
+            BrainProviders.RememberActiveEndpointModel(preferences, model);
             SavePreferences();
             mainframe.ShowProvider(address, brain.ServerKey != null, brain.Model, listed);
         }
@@ -13051,9 +13051,7 @@ namespace CapriDesktop
             if (remote != null) Keep(remote);
             else if (preferences.ProviderOn && brain.Server != null)
             {
-                preferences.ProviderModel = name;
-                string endpointProvider = BrainProviders.EndpointIdOf(preferences.BrainProviderKind) != null ? preferences.BrainProviderKind : "server";
-                BrainProviders.RememberModel(preferences, endpointProvider, name, 0);
+                BrainProviders.RememberActiveEndpointModel(preferences, name);
                 SavePreferences();
             }
             else
@@ -60202,12 +60200,12 @@ namespace CapriDesktop
                                     if (ramLine != "Not enough free RAM: it needs 8.8 GB, only 4.8 GB is free." || diskLine != "Your storage is full. Free up space, then try again." || Brain.Brief("There is not enough space on the disk.") != diskLine || Brain.Brief("model 'gemma' not found") != null || ramLine.Length > 60 || diskLine.Length > 60) throw new Exception("The short Mainframe lines for memory and storage went wrong: " + ramLine + " / " + diskLine);
                                     checks.Add("PASS plain errors: not enough RAM says how much the brain needs and how much is free and to close apps or pick a smaller brain, a full drive says your storage is full and to free up space, both have short Mainframe lines, and other errors pass through");
                                     if (!Engine.Lost("got exception: vk::Queue::submit: ErrorDeviceLost") || Engine.Lost("model not found")) throw new Exception("A lost graphics card was not spotted.");
-                                    const string broke = "No credits on this key. Add credits on the service's site, or press Free key for a free NVIDIA key.";
+                                    const string broke = Brain.NoCredits;
                                     if (Brain.Meaning(429, "{\"error\":{\"message\":\"You have no credits remaining. Add credits to continue using the API.\",\"type\":\"insufficient_quota\"}}") != broke || Brain.Meaning(402, "{\"error\":{\"message\":\"Insufficient Balance\"}}") != broke
                                         || Brain.Meaning(400, "{\"type\":\"error\",\"error\":{\"message\":\"Your credit balance is too low to access the Anthropic API.\"}}") != broke || Brain.Meaning(429, "{\"status\":429,\"title\":\"Too Many Requests\"}") != "Too many requests. Wait a minute, then try again."
                                         || Brain.Meaning(401, "{\"error\":\"bad key\"}") != Brain.Rejected(null) || Brain.Meaning(400, "{\"error\":\"bad request\"}") != null
-                                        || Brain.Meaning(401, "{\"error\":\"bad key\"}", false, false, "NVIDIA") != "NVIDIA rejected the key for my brain. Press Forget under Mainframe > BRAIN, then paste it again."
-                                        || Brain.Meaning(403, "{\"error\":\"bad key\"}", false, false, Cloud.CompanyOf("custom")) != "The key for my brain was rejected. Press Forget under Mainframe > BRAIN, then paste it again."
+                                        || Brain.Meaning(401, "{\"error\":\"bad key\"}", false, false, "NVIDIA") != Brain.Rejected("NVIDIA")
+                                        || Brain.Meaning(403, "{\"error\":\"bad key\"}", false, false, Cloud.CompanyOf("custom")) != Brain.Rejected(null)
                                         || Brain.Meaning(403, "{\"error\":{\"message\":\"Method doesn't allow unregistered callers\",\"status\":\"PERMISSION_DENIED\"}}", true) != Brain.NewKey || Brain.Meaning(400, "{\"error\":{\"message\":\"API key not valid.\"}}") != null
                                         || Brain.Meaning(400, "{\"error\":{\"message\":\"Gemini API free tier is not available in your country. Please enable billing on your project in Google AI Studio.\",\"status\":\"FAILED_PRECONDITION\"}}", true) != Brain.Unserved
                                         || Brain.Meaning(400, "{\"error\":{\"message\":\"Billing is disabled for this project.\",\"status\":\"FAILED_PRECONDITION\"}}", true) != broke || Brain.Meaning(400, "{\"error\":{\"message\":\"contents is not specified\",\"status\":\"INVALID_ARGUMENT\"}}", true) != null

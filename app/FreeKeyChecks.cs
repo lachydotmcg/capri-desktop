@@ -76,6 +76,7 @@ namespace CapriDesktop
         {
             foreach (int message in new[] { 0x0100, 0x0101 })
             {
+                if (control.IsDisposed) break;
                 Message press = Message.Create(control.Handle, message, new IntPtr((int)key), IntPtr.Zero);
                 if (!control.PreProcessMessage(ref press)) Native.SendMessage(control.Handle, message, press.WParam, press.LParam);
             }

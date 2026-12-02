@@ -380,5 +380,17 @@ internal static class WindowsBrainProviderChecks
             && BrainProviders.GlassSetupCardAbout("No AI", "No AI", "") == "No AI · no brain at all"
             && BrainProviders.GlassSetupCardAbout("Local", "", "Looking for a brain...") == "Looking for a brain...",
             BrainProviders.GlassSetupCardAbout("Free", "NVIDIA · nemotron", "Key saved, ends 1234"));
+
+        Preferences reloadPrefs = new Preferences { ProviderOn = true, Tier = 0 };
+        string epErr;
+        string savedEp = BrainProviders.SaveEndpoint(reloadPrefs, null, "Provider A", "https://provider-a.example/v1", "sk-provider-a", Seal, out epErr);
+        string epProviderId = BrainProviders.EndpointProviderId(savedEp);
+        reloadPrefs.BrainProviderKind = epProviderId;
+        BrainProviders.RememberActiveEndpointModel(reloadPrefs, "vendor/alpha");
+        BrainProviders.RememberActiveEndpointModel(reloadPrefs, "vendor/beta");
+        Check("windows RememberActiveEndpointModel updates both ProviderModel and custom endpoint model memory",
+            reloadPrefs.ProviderModel == "vendor/beta"
+            && BrainProviders.ModelFor(reloadPrefs, epProviderId, 0) == "vendor/beta",
+            "model=" + reloadPrefs.ProviderModel + " mem=" + BrainProviders.ModelFor(reloadPrefs, epProviderId, 0));
     }
 }

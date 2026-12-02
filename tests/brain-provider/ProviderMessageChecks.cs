@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using CapriDesktop;
 
 internal static class ProviderMessageChecks
@@ -24,6 +25,11 @@ internal static class ProviderMessageChecks
         Check("brain 404 -> Gone", Brain.Meaning(404, ""), "That model isn't on your key. Pick another one.");
         Check("brain 500 -> Down", Brain.Meaning(500, ""), "The service failed on its end. Pick another model or retry.");
         Check("brain 401 NVIDIA -> Rejected names it", Brain.Meaning(401, "", company: "NVIDIA"), "NVIDIA rejected the key for my brain. Open Change her brain and press Forget, then paste it again.");
+        Check("brain 403 NVIDIA -> Rejected names it", Brain.Meaning(403, "", company: "NVIDIA"), Brain.Rejected("NVIDIA"));
+        Check("brain 401 custom -> Rejected unnamed", Brain.Meaning(401, "", company: Cloud.CompanyOf("custom")), Brain.Rejected(null));
+        Check("brain 403 custom -> Rejected unnamed", Brain.Meaning(403, "", company: Cloud.CompanyOf("custom")), Brain.Rejected(null));
+        Check("brain 429 insufficient_quota -> NoCredits", Brain.Meaning(429, "{\"error\":{\"message\":\"You have no credits remaining. Add credits to continue using the API.\",\"type\":\"insufficient_quota\"}}"), Brain.NoCredits);
+        Check("brain 400 Google billing disabled -> NoCredits", Brain.Meaning(400, "{\"error\":{\"message\":\"Billing is disabled for this project.\",\"status\":\"FAILED_PRECONDITION\"}}", google: true), Brain.NoCredits);
         Check("brain 401 openai -> PlusRejected", Brain.Meaning(401, "", openai: true), "Key rejected. ChatGPT Plus doesn't include API use, so make a key with credits at platform.openai.com.");
         Check("brain 403 openai -> PlusRejected", Brain.Meaning(403, "", openai: true), "Key rejected. ChatGPT Plus doesn't include API use, so make a key with credits at platform.openai.com.");
         Check("brain google 400 location -> Unserved", Brain.Meaning(400, "location is not supported", google: true), "Google doesn't serve Gemini where you are. Open Change -> NVIDIA for a free key.");
@@ -36,6 +42,32 @@ internal static class ProviderMessageChecks
         Check("NotAKey names the real services", Brain.NotAKey, "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek or xAI key.");
         Check("NoFreeModels points at Refresh or Paid", Brain.NoFreeModels, "OpenRouter has no free chat models on this key. Try Refresh or switch to Paid.");
         Check("Brief NoFreeModels points at Refresh or Paid", Brain.Brief(Brain.NoFreeModels), "No free OpenRouter models. Try Refresh or Paid.");
+
+        string helpPath = FindKnowledgeDoc();
+        Check("help knowledge doc found", helpPath != null ? "found" : "missing", "found");
+        if (helpPath != null)
+        {
+            string help = File.ReadAllText(helpPath);
+            Check("help knowledge doc has no em-dash", help.IndexOf('—') < 0 ? "clean" : "has-em-dash", "clean");
+            string[] expected = { Brain.NotAKey, Brain.Busy, Brain.BusyWatching, Brain.TooBig, Brain.Down, Brain.DailyStart, Brain.NoCredits, Brain.OpenAiNoCredits, Brain.OpenAiCapped, Brain.TooLargeStart, Brain.DailyLimitStart, Brain.LiteLine, Brain.LiteNote };
+            foreach (string line in expected)
+            {
+                Check("help knowledge quotes: " + line, help.IndexOf(line, StringComparison.Ordinal) >= 0 ? "present" : "missing", "present");
+            }
+        }
         return failures;
+    }
+
+    private static string FindKnowledgeDoc()
+    {
+        foreach (string start in new[] { AppDomain.CurrentDomain.BaseDirectory, Environment.CurrentDirectory })
+        {
+            for (DirectoryInfo folder = new DirectoryInfo(start); folder != null; folder = folder.Parent)
+            {
+                string candidate = Path.Combine(folder.FullName, "site", "help", "knowledge.md");
+                if (File.Exists(candidate)) return candidate;
+            }
+        }
+        return null;
     }
 }

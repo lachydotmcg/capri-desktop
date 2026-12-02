@@ -175,7 +175,7 @@ namespace CapriDesktop
                     if (kind == "nvidia") Brain.Nvidia = address;
                     else if (kind == "google") Brain.Google = address;
                     else Brain.OpenRouter = address;
-                    mainframe.SelectSheetProvider(kind);
+                    mainframe.OpenBrain(kind);
                     if (kind == "google" || kind == "openrouter") mainframe.PressSheetButton("Free tier");
                     mainframe.TypeSheetKey(key);
                     mainframe.PressSheetButton("Connect");
