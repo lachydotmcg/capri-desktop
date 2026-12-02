@@ -303,8 +303,29 @@ namespace CapriDesktop
                 case "settings": Go(Settings); return;
                 case "security":
                 case "layers": OpenSheet(key); return;
+                case "brain": Section("setup"); return;
+                case "personality":
+                case "memories": Section("brainx"); return;
+                case "mixer": Section("voice"); return;
+                case "extras": if (Old != null) { Old.ShowExtras(); return; } break;
+                case "voice":
+                case "you":
+                case "moves":
+                case "keys":
+                case "capri":
+                case "watch":
+                case "habits":
+                case "games":
+                case "clips": Section(key); return;
             }
             Fallback(key);
+        }
+
+        private void Section(string id)
+        {
+            Go(Settings);
+            GlassSettings settings = Tabs[Settings] as GlassSettings;
+            if (settings != null) settings.OpenSection(id);
         }
 
         private void Fallback(string key)
@@ -1024,6 +1045,7 @@ namespace CapriDesktop
         internal static void SmokeLive(List<string> checks, Mainframe old, string output)
         {
             bool force = ForceOff, legacy = Legacy, oldShown = old.Visible;
+            FormWindowState oldState = old.WindowState;
             Func<MainframeGlass, GlassPage> first = FirstRun;
             ForceOff = false;
             Legacy = false;
@@ -1052,12 +1074,13 @@ namespace CapriDesktop
                     GlassGpu.Shot(new GlassLiveScene(w), GlassClock.Now, 1, png);
                     if (!File.Exists(png)) throw new Exception("The " + names[i] + " tab drew no picture.");
                 }
-                string[] tools = { "voice", "brain", "games", "security", "mods" };
+                string[] tools = { "voice", "brain", "games", "you", "mixer", "mods" };
                 foreach (string tool in tools)
                 {
                     if (!old.OpenTool(tool)) throw new Exception("Her mainframe tool refused " + tool + ".");
                     SmokePump(200);
                     if (!w.Visible || old.Visible) throw new Exception("Opening " + tool + " did not stay on the new Mainframe.");
+                    if (tool != "mods" && w.Current != w.Tabs[Settings]) throw new Exception("Opening " + tool + " did not land on the new Settings.");
                 }
                 int sheets = 0;
                 foreach (string sheet in new string[] { "resources", "spend", "remote", "security", "discord", "layers" })
@@ -1080,7 +1103,7 @@ namespace CapriDesktop
                 SmokePump(400);
                 if (!w.Visible || old.Visible) throw new Exception("Turning the new Mainframe back on did not swap back.");
                 w.HideNow();
-                checks.Add("PASS glass live: opens by default, 4 tabs drew, 5 tools and " + sheets + " sheets opened, Legacy UI swaps both ways");
+                checks.Add("PASS glass live: opens by default, 4 tabs drew, 6 tools and " + sheets + " sheets opened, Legacy UI swaps both ways");
             }
             finally
             {
@@ -1089,7 +1112,12 @@ namespace CapriDesktop
                 Legacy = legacy;
                 FirstRun = first;
                 if (instance != null && !instance.IsDisposed) instance.HideNow();
-                if (old.Visible && !oldShown) old.Hide();
+                if (!oldShown) { if (old.Visible) old.Hide(); }
+                else
+                {
+                    if (!old.Visible) old.Show();
+                    if (old.WindowState != oldState) old.WindowState = oldState;
+                }
             }
         }
 

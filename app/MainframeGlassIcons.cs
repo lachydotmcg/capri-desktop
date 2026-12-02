@@ -141,6 +141,8 @@ namespace CapriDesktop
                 new GlassPart("M12 2.5c5.2 0 9.5 3.7 9.5 8.3 0 2.9-2.4 4.4-4.6 4.4h-1.8c-1 0-1.6.9-1.2 1.8.4.8.6 1.4.6 2 0 1.6-1.2 2.5-2.5 2.5-5.2 0-9.5-4.3-9.5-9.5S6.8 2.5 12 2.5zM7.5 9.2a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM11 5.7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM15.6 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", true)),
             Symbol("spark", GlassHue.Gold, .7f,
                 new GlassPart("M12 2l2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z")),
+            Symbol("face", GlassHue.Rose, .7f,
+                new GlassPart("M4 2.5l4.2 4.3h7.6L20 2.5V13a8 8 0 0 1-16 0zM9 11.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8zM15 11.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8z", true)),
             Symbol("you", GlassHue.Pink, .7f,
                 new GlassPart("M12 3.2a4.1 4.1 0 1 1 0 8.2 4.1 4.1 0 0 1 0-8.2zM3.8 20.8c0-4.3 3.7-7.2 8.2-7.2s8.2 2.9 8.2 7.2z")),
             Symbol("wave", GlassHue.Cyan, .7f,
