@@ -52828,7 +52828,7 @@ namespace CapriDesktop
                 CallView view = CallViewNow();
                 if (user != "Capri, stay here" || other != "join another call" || view.App.Caption != "ZOOM" || view.Who != "ZOOM" || view.Said != other) throw new Exception("Zoom's caption or separate mic words were lost.");
                 if (!callSession.Keep(callSession.Generation, line.Text, "Heard it.", 8) || !callSession.Context(callSession.Generation).Contains("ZOOM: \"join another call\"")
-                    || CallSession.Instruction != discordInstruction.Replace("Discord:", "ZOOM:") || !CallSession.Tools.Contains("hear Zoom")) throw new Exception("Zoom's call context changed the mic authority rules or lost its source.");
+                    || CallSession.Instruction != discordInstruction.Replace("Discord:", "ZOOM:") + CallSession.Who(CallApps.Current, CallApps.Window) || !CallSession.Tools.Contains("hear Zoom")) throw new Exception("Zoom's call context changed the mic authority rules or lost its source.");
                 CallApps.Choose("Microsoft Teams");
                 if (line.Text != "You: Capri, stay here\nZOOM: join another call" || !CallSession.Labels(line.Text).Contains("ZOOM: \"join another call\"")) throw new Exception("An app change renamed an older transcript.");
                 CallApps.Choose("Zoom");
@@ -52960,7 +52960,7 @@ namespace CapriDesktop
                 otherLine.Parts.Add(new CallPart { Words = "Capri, stay here" });
                 otherLine.Parts.Add(new CallPart { FromCall = true, Words = "hello" });
                 if (CallSession.Labels(otherLine.Text) != "You: \"Capri, stay here\"\nROBLOX: \"hello\"" || Mainframe.MixAppName("RobloxPlayerBeta") != "Roblox"
-                    || !CallSession.Tools.Contains("hear Roblox") || CallSession.Instruction != discordInstruction.Replace("Discord:", "ROBLOX:")) throw new Exception("Roblox lost its transcript label, mic name or call instructions.");
+                    || !CallSession.Tools.Contains("hear Roblox") || CallSession.Instruction != discordInstruction.Replace("Discord:", "ROBLOX:") + CallSession.Who(CallApps.Current, CallApps.Window)) throw new Exception("Roblox lost its transcript label, mic name or call instructions.");
                 CallApps.Choose("Microsoft Teams");
                 if (!CallSession.Labels(otherLine.Text).Contains("ROBLOX: \"hello\"")) throw new Exception("An app change renamed Roblox's earlier transcript.");
                 CallApps.Choose(saved.CallApp, saved.CallAppName);

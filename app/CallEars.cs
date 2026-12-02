@@ -264,6 +264,27 @@ namespace CapriDesktop
 
         // Her call ears say which process tree they opened, and let go of it when they close.
         internal static void Heard(int pid, object who) { lock (gate) { hearing = pid; owner = who; drift = 0; } }
+
+        // The title of the window her call ears are hearing, like a browser's page, so she can tell who's talking on it. Null
+        // when she isn't hearing one or it has no title.
+        internal static string Window
+        {
+            get
+            {
+                int pid;
+                lock (gate) pid = hearing;
+                if (pid == 0) return null;
+                try
+                {
+                    using (Process process = Process.GetProcessById(pid))
+                    {
+                        string title = process.MainWindowTitle;
+                        return string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+                    }
+                }
+                catch (Exception) { return null; }
+            }
+        }
         internal static void Left(int pid, object who) { lock (gate) if (hearing == pid && object.ReferenceEquals(owner, who)) { hearing = 0; owner = null; drift = 0; } }
 
         internal static CallPick Pick(string selected, List<CallProcess> processes, List<AppSound> sounds)
@@ -494,7 +515,6 @@ namespace CapriDesktop
                     while (Live(mine))
                     {
                         if (!tap.Wait(stop) || !Live(mine)) break;
-                        Polled = Environment.TickCount;
                         if (!tap.Read(this, mine)) { Brain.Log("call ears", -1, app.Name + "'s sound stopped coming. Opening it again."); break; }
                         // Her once-a-second look at which app the call is in runs beside this thread, never on it: looking through
                         // every process and Windows' volume mixer took seconds on a busy PC, and the capture lost all it played
@@ -531,9 +551,6 @@ namespace CapriDesktop
                 finally { if (tap != null) { tap.Dispose(); CallApps.Left(pid, owner); } }
             }
         }
-
-        // For her call trace: when her capture thread last read Windows' buffer.
-        internal volatile int Polled;
 
         private sealed class AppLook
         {

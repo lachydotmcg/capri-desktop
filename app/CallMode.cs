@@ -41,7 +41,23 @@ namespace CapriDesktop
         internal static string JoinAsk { get { return "Join the " + CallApps.Current.Name + " call with my friends in it"; } }
         private const string DiscordJoinTask = "\nIn Discord: if a Join button for a voice channel is already on screen, like Join Voice or Join with the channel's name, click it. Otherwise, in the open server's channel list, click the voice channel with people in it (their names and pictures show under it). 'My friends' means the people in that call: never open Discord's Friends page or Direct Messages for this. Only if no server voice channel has people in it, use a DM call's Join button. Stop once connected. Capri handles spoken messages and the call's choice after this job; do not type them, wait for replies or open their choice in this job.";
         private readonly object gate = new object();
-        internal static string Instruction { get { return DiscordInstruction.Replace("Discord:", CallApps.Current.Label + ":"); } }
+        internal static string Instruction
+        {
+            get
+            {
+                CallApp app = CallApps.Current;
+                string rules = DiscordInstruction.Replace("Discord:", app.Label + ":");
+                return app.Name == "Discord" ? rules : rules + Who(app, CallApps.Window);
+            }
+        }
+
+        // Outside Discord the call's lines can be anyone or anything: on a browser call with ChatGPT she called it "the other
+        // voice" all through (Lachy, 2 Dec). Its window's title and what's been said tell her who it is.
+        internal static string Who(CallApp app, string window)
+        {
+            return app.Label + " lines are whoever is talking through " + app.Said + (window == null ? "" : ", whose window is titled " + Voice.Quote(window))
+                + ": a person, a video, a game or an AI voice like ChatGPT. Once the user, the line itself or the window says who it is, talk to them by that name as the other side of the call, never as \"the other voice\".\n";
+        }
         internal static string Tools
         {
             get
