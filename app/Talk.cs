@@ -4283,7 +4283,7 @@ namespace CapriDesktop
             callMode.SetBounds((int)(24 * s), (int)(44 * s), Width - (int)(48 * s), (int)(26 * s));
             callNote.SetBounds((int)(24 * s), (int)((jobEdit ? 48 : 76) * s), Width - (int)(48 * s), (int)((jobEdit ? 20 : 38) * s));
             callMode.Font = label;
-            callNote.Font = glass ? GlassLook.Semi(13 * s) : label;
+            callNote.Font = glass ? GlassLook.Semi(11.5f * s) : label;
             if (glass) GlassLook.Clip(this, s); else Neon.Clip(this, 10 * s, 4 * s);
             Invalidate();
         }
