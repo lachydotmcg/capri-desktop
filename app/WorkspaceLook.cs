@@ -2366,7 +2366,18 @@ namespace CapriDesktop
                 WorkPaint.DrawTip(graphics, new Rectangle(x, y, size.Width, size.Height), text, window.TipFont);
                 using (Bitmap sheet = new Bitmap(shot.Width + 56, shot.Height + 56))
                 {
-                    using (Graphics paper = Graphics.FromImage(sheet)) { paper.Clear(LookShots.Paper); paper.DrawImage(shot, 28, 28); }
+                    using (Graphics paper = Graphics.FromImage(sheet))
+                    {
+                        paper.Clear(LookShots.Paper);
+                        if (GlassLook.On)
+                            using (Region outline = LookShots.Outline(window))
+                            {
+                                outline.Translate(LookShots.Margin, LookShots.Margin);
+                                paper.SetClip(outline, CombineMode.Replace);
+                                paper.DrawImageUnscaled(shot, LookShots.Margin, LookShots.Margin);
+                            }
+                        else paper.DrawImage(shot, 28, 28);
+                    }
                     sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                 }
             }

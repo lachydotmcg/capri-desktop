@@ -6131,6 +6131,23 @@ namespace CapriDesktop
 
             private static float Unit(ToolStrip strip) { return strip.DeviceDpi / 96f; }
 
+            private static GraphicsPath Slab(RectangleF box, float cut) { return GlassLook.Cut(box, 0, 0, cut, 0); }
+
+            private static void GlassRim(Graphics graphics, Size size, float s)
+            {
+                SmoothingMode was = graphics.SmoothingMode;
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                RectangleF box = new RectangleF(0, 0, size.Width, size.Height);
+                using (GraphicsPath shape = Slab(box, 9 * s))
+                using (Brush line = new SolidBrush(GlassLook.Edge))
+                {
+                    box.Inflate(-s, -s);
+                    using (GraphicsPath inside = Slab(box, 8.4142f * s)) shape.AddPath(inside, false);
+                    graphics.FillPath(line, shape);
+                }
+                graphics.SmoothingMode = was;
+            }
+
             protected override void Initialize(ToolStrip strip)
             {
                 base.Initialize(strip);
@@ -6165,7 +6182,10 @@ namespace CapriDesktop
             {
                 if (drop.Width <= 0 || drop.Height <= 0) return;
                 float s = Unit(drop);
-                Neon.Clip(drop, 10 * s, 4 * s);
+                if (!GlassLook.On) { Neon.Clip(drop, 10 * s, 4 * s); return; }
+                Region old = drop.Region;
+                using (GraphicsPath hull = Slab(new RectangleF(0, 0, drop.Width, drop.Height), 9 * s)) drop.Region = new Region(hull);
+                if (old != null) old.Dispose();
             }
 
             // A menu taller than its screen: WinForms fits it to the screen with scroll buttons, but on .NET Framework they're 9 px
@@ -6262,18 +6282,19 @@ namespace CapriDesktop
                 GraphicsState state = graphics.Save();
                 graphics.TranslateTransform(-arrow.Left, -arrow.Top);
                 Ground(graphics, menu);
-                Neon.Frame(graphics, menu.Size, s, 10 * s, 4 * s, 30 * s, 18 * s);
+                if (GlassLook.On) GlassRim(graphics, menu.Size, s); else Neon.Frame(graphics, menu.Size, s, 10 * s, 4 * s, 30 * s, 18 * s);
                 graphics.Restore(state);
+                Color lit = GlassLook.On ? GlassLook.Coral : Cyan;
                 if (arrow.Enabled && drifting == arrow)
-                    using (Brush band = new SolidBrush(Chosen)) graphics.FillRectangle(band, 4 * s, 1, arrow.Width - 8 * s, arrow.Height - 2);
+                    using (Brush band = new SolidBrush(GlassLook.On ? Color.FromArgb(70, GlassLook.Coral) : Chosen)) graphics.FillRectangle(band, 4 * s, 1, arrow.Width - 8 * s, arrow.Height - 2);
                 float x = arrow.Width / 2f, y = arrow.Height / 2f, half = 6 * s, rise = 3 * s;
                 PointF[] mark = up
                     ? new[] { new PointF(x - half, y + rise), new PointF(x, y - rise), new PointF(x + half, y + rise) }
                     : new[] { new PointF(x - half, y - rise), new PointF(x, y + rise), new PointF(x + half, y - rise) };
                 SmoothingMode was = graphics.SmoothingMode;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                if (arrow.Enabled) using (Brush fill = new SolidBrush(Cyan)) graphics.FillPolygon(fill, mark);
-                using (Pen pen = new Pen(arrow.Enabled ? Cyan : Faint, 1.3f * s)) { pen.LineJoin = LineJoin.Miter; graphics.DrawPolygon(pen, mark); }
+                if (arrow.Enabled) using (Brush fill = new SolidBrush(lit)) graphics.FillPolygon(fill, mark);
+                using (Pen pen = new Pen(arrow.Enabled ? lit : Faint, 1.3f * s)) { pen.LineJoin = LineJoin.Miter; graphics.DrawPolygon(pen, mark); }
                 graphics.SmoothingMode = was;
             }
 
@@ -6359,6 +6380,7 @@ namespace CapriDesktop
             {
                 float s = Unit(strip);
                 Size size = strip.Size;
+                if (GlassLook.On) { using (Brush plain = new SolidBrush(GlassLook.Wine)) graphics.FillRectangle(plain, 0, 0, size.Width, size.Height); return; }
                 using (Brush ground = new SolidBrush(Panel)) graphics.FillRectangle(ground, 0, 0, size.Width, size.Height);
                 float glow = Math.Min(size.Height, 90 * s);
                 using (LinearGradientBrush wine = new LinearGradientBrush(new RectangleF(0, -1, 16, glow + 2), Glow, Panel, LinearGradientMode.Vertical))
@@ -6383,6 +6405,7 @@ namespace CapriDesktop
             {
                 if (!(e.ToolStrip is ToolStripDropDown)) { base.OnRenderToolStripBorder(e); return; }
                 float s = Unit(e.ToolStrip);
+                if (GlassLook.On) { GlassRim(e.Graphics, e.ToolStrip.Size, s); return; }
                 Neon.Frame(e.Graphics, e.ToolStrip.Size, s, 10 * s, 4 * s, 30 * s, 18 * s);
             }
 
@@ -6396,6 +6419,14 @@ namespace CapriDesktop
                 RectangleF band = new RectangleF(4 * s, 1, item.Width - 8 * s, item.Height - 2);
                 SmoothingMode was = graphics.SmoothingMode;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                if (GlassLook.On)
+                {
+                    using (GraphicsPath coral = Slab(band, 5 * s))
+                    using (Brush fill = new SolidBrush(GlassLook.Coral))
+                        graphics.FillPath(fill, coral);
+                    graphics.SmoothingMode = was;
+                    return;
+                }
                 using (GraphicsPath plate = Cut(band, 0, 0, 5 * s, 0))
                 using (Brush fill = new SolidBrush(Chosen))
                     graphics.FillPath(fill, plate);
@@ -6408,6 +6439,15 @@ namespace CapriDesktop
             {
                 ToolStripItem item = e.Item;
                 Color colour = item.Tag == Title ? Rose : !item.Enabled ? Faint : (item.Selected || item.Pressed) && e.ToolStrip is ToolStripDropDown ? Cyan : e.TextColor;
+                if (GlassLook.On && e.ToolStrip is ToolStripDropDown)
+                {
+                    bool lit = item.Enabled && (item.Selected || item.Pressed);
+                    colour = item.Tag == Title ? GlassLook.Coral : !item.Enabled ? GlassLook.Dim : lit ? GlassLook.Dark : GlassLook.Ink;
+                    string shown = Lingo.Of(e.Text);
+                    using (Font mono = (Font)GlassLook.Mono(e.TextFont.Size * (e.TextFont.Unit == GraphicsUnit.Pixel ? 1f : Unit(e.ToolStrip) * 96f / e.Graphics.DpiY) * 0.95f).Clone())
+                        TextRenderer.DrawText(e.Graphics, shown, mono, e.TextRectangle, colour, e.TextFormat);
+                    return;
+                }
                 TextRenderer.DrawText(e.Graphics, Lingo.Of(e.Text), e.TextFont, e.TextRectangle, colour, e.TextFormat);
             }
 
@@ -6417,6 +6457,19 @@ namespace CapriDesktop
                 Graphics graphics = e.Graphics;
                 float s = Unit(e.ToolStrip);
                 Rectangle area = e.ImageRectangle;
+                if (GlassLook.On)
+                {
+                    bool lit = e.Item.Enabled && (e.Item.Selected || e.Item.Pressed);
+                    float size = Math.Max(8 * s, Math.Min(area.Width, area.Height) - 2 * s) / 11f;
+                    float tx = area.Left + (area.Width - 11 * size) / 2f, ty = area.Top + (area.Height - 11 * size) / 2f;
+                    PointF[] tick = { new PointF(1, 6.4f), new PointF(2.4f, 5), new PointF(4.8f, 7.4f), new PointF(9.6f, 2.6f), new PointF(11, 4), new PointF(4.8f, 10.2f) };
+                    for (int i = 0; i < tick.Length; i++) tick[i] = new PointF(tx + tick[i].X * size, ty + tick[i].Y * size);
+                    SmoothingMode before = graphics.SmoothingMode;
+                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (Brush ink = new SolidBrush(!e.Item.Enabled ? GlassLook.Dim : lit ? GlassLook.Dark : GlassLook.Ink)) graphics.FillPolygon(ink, tick);
+                    graphics.SmoothingMode = before;
+                    return;
+                }
                 float side = Math.Max(6 * s, Math.Min(area.Width, area.Height) - 4 * s);
                 RectangleF box = new RectangleF(area.Left + (area.Width - side) / 2f, area.Top + (area.Height - side) / 2f, side, side);
                 SmoothingMode was = graphics.SmoothingMode;
@@ -6447,6 +6500,12 @@ namespace CapriDesktop
                 bool lit = e.Item != null && e.Item.Enabled && (e.Item.Selected || e.Item.Pressed);
                 SmoothingMode was = graphics.SmoothingMode;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                if (GlassLook.On)
+                {
+                    using (Brush ink = new SolidBrush(e.Item != null && !e.Item.Enabled ? GlassLook.Dim : lit ? GlassLook.Dark : GlassLook.Ink)) graphics.FillPolygon(ink, mark);
+                    graphics.SmoothingMode = was;
+                    return;
+                }
                 if (lit) using (Brush fill = new SolidBrush(Cyan)) graphics.FillPolygon(fill, mark);
                 using (Pen pen = new Pen(lit ? Cyan : Faint, 1.3f * s)) { pen.LineJoin = LineJoin.Miter; graphics.DrawPolygon(pen, mark); }
                 graphics.SmoothingMode = was;
@@ -6456,7 +6515,7 @@ namespace CapriDesktop
             {
                 if (!(e.ToolStrip is ToolStripDropDown) || e.Vertical) { base.OnRenderSeparator(e); return; }
                 float s = Unit(e.ToolStrip);
-                using (Brush line = new SolidBrush(Edge)) e.Graphics.FillRectangle(line, 10 * s, e.Item.Height / 2, e.Item.Width - 20 * s, Math.Max(1, (int)s));
+                using (Brush line = new SolidBrush(GlassLook.On ? Color.FromArgb(102, GlassLook.Edge) : Edge)) e.Graphics.FillRectangle(line, 10 * s, e.Item.Height / 2, e.Item.Width - 20 * s, Math.Max(1, (int)s));
             }
         }
 

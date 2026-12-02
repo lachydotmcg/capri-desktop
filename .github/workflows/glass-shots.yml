@@ -40,6 +40,23 @@ jobs:
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
             "GLASS-SHOT-END $($png.Name)"
           }
+      - name: Old windows in glass
+        shell: pwsh
+        run: |
+          $ui = [IO.Path]::GetFullPath('ui-shots')
+          $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--ui-shots', ('"' + $ui + '"')) -Wait -PassThru -NoNewWindow -RedirectStandardOutput ui-out.txt -RedirectStandardError ui-err.txt
+          Get-Content ui-out.txt, ui-err.txt -ErrorAction SilentlyContinue
+          "ui shots exit $($run.ExitCode)"
+          $pngs = Get-ChildItem -Recurse -Path $ui -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/]legacy[\\/]' -and ($_.Name -notmatch '-(100|150)(-|\.)' -or $_.Name -match '^call-panel-150') }
+          New-Item -ItemType Directory -Force shots | Out-Null
+          foreach ($png in $pngs) {
+            $name = 'ui-' + $png.Directory.Name + '-' + $png.Name
+            Copy-Item $png.FullName (Join-Path shots $name)
+            "GLASS-SHOT-BEGIN $name"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
+            "GLASS-SHOT-END $name"
+          }
+          if ($run.ExitCode -ne 0) { throw 'ui shots failed' }
       - name: Call selector
         shell: pwsh
         run: |

@@ -299,6 +299,7 @@ namespace CapriDesktop
         internal static void DrawCompact(Graphics graphics, float scale, HoloScene scene)
         {
             Prepare(graphics);
+            if (GlassLook.On) { DrawCompactGlass(graphics, scale, scene); return; }
             HoloView view = scene.View;
             RectangleF face = Unit(Portrait, scale);
             float reveal = Math.Max(0, Math.Min(1, scene.Reveal));
@@ -358,6 +359,98 @@ namespace CapriDesktop
             }
         }
 
+
+        private static void DrawCompactGlass(Graphics graphics, float scale, HoloScene scene)
+        {
+            HoloView view = scene.View;
+            RectangleF face = Unit(Portrait, scale);
+            float reveal = Math.Max(0, Math.Min(1, scene.Reveal));
+
+            using (SolidBrush tint = new SolidBrush(Color.FromArgb(78, 34, 14, 20))) graphics.FillRectangle(tint, face);
+            DrawFace(graphics, face, scene, scale);
+            Scanlines(graphics, face, scale, scene.Time, view.Motion);
+            if (view.Captions && !string.IsNullOrWhiteSpace(view.Caption)) DrawCaption(graphics, face, view.Caption, 14 * scale, scale);
+
+            float arm = 24 * scale * Ease(reveal);
+            RectangleF frame = RectangleF.Inflate(face, 6 * scale, 6 * scale);
+            float stroke = Math.Max(1.5f, 2 * scale);
+            Bracket(graphics, frame.Left, frame.Top, 1, 1, arm, stroke, GlassLook.Edge);
+            Bracket(graphics, frame.Right, frame.Top, -1, 1, arm, stroke, GlassLook.Edge);
+            Bracket(graphics, frame.Left, frame.Bottom, 1, -1, arm, stroke, GlassLook.Edge);
+            Bracket(graphics, frame.Right, frame.Bottom, -1, -1, arm, stroke, GlassLook.Edge);
+            if (arm > 4 * scale)
+                using (Pen hot = new Pen(view.Speaking ? GlassLook.Cyan : GlassLook.Red, stroke))
+                {
+                    graphics.DrawLine(hot, frame.Left + arm + 4 * scale, frame.Top, frame.Left + arm + 14 * scale, frame.Top);
+                    graphics.DrawLine(hot, frame.Right - arm - 4 * scale, frame.Bottom, frame.Right - arm - 14 * scale, frame.Bottom);
+                }
+
+            Font mono = GlassLook.Mono(12.5f * scale), title = GlassLook.Title(15 * scale), label = GlassLook.Label(12.5f * scale);
+            float track = 1.6f * scale, rowY = 9 * scale, rowH = 18 * scale, right = (Portrait.Right + 1) * scale;
+            RectangleF row = new RectangleF(0, rowY, right, rowH);
+            string clock = view.InCall ? Clock(view.Elapsed) : "";
+            float clockW = view.InCall ? GlassLook.Measure(graphics, clock, mono) : 0;
+            string tag = view.InCall ? "HOLOCALL" : "HOLO";
+            float tagW = GlassLook.Measure(graphics, tag, label, track);
+            float room = right - 14 * scale - tagW - clockW - 38 * scale;
+            string name = CallInk.Name(graphics, title, Math.Max(20 * scale, room));
+            name = Reveal((name ?? "").ToUpperInvariant(), reveal * 1.6f);
+            float x = 14 * scale;
+            float nameW = GlassLook.Measure(graphics, name, title, 1.2f * scale);
+            GlassLook.Text(graphics, name, title, new RectangleF(x, rowY, nameW + 4 * scale, rowH), GlassLook.Ink, StringAlignment.Near, 1.2f * scale);
+            x += nameW + 10 * scale;
+            string shownTag = Reveal(tag, reveal * 1.3f - 0.3f);
+            if (shownTag.Length > 0)
+            {
+                using (Pen bar = new Pen(Color.FromArgb(170, GlassLook.Edge), Math.Max(1, scale)))
+                    graphics.DrawLine(bar, x, rowY + 3 * scale, x, rowY + rowH - 3 * scale);
+                GlassLook.Text(graphics, shownTag, label, new RectangleF(x + 8 * scale, rowY, tagW + 4 * scale, rowH), GlassLook.Dim, StringAlignment.Near, track);
+            }
+            if (view.InCall)
+                GlassLook.Text(graphics, clock, mono, new RectangleF(right - clockW - 4 * scale, rowY, clockW + 6 * scale, rowH), view.Speaking ? GlassLook.Cyan : GlassLook.White, StringAlignment.Near);
+
+            float baseY = (Portrait.Bottom + 12) * scale;
+            string status = StatusOf(view);
+            if (view.InCall && !string.IsNullOrEmpty(view.CallName)) status += "  " + view.CallName.ToUpperInvariant();
+            float statusRight = ActionBox(Keys[0], scale, false, Size.Empty).Left - 10 * scale;
+            Color statusInk = view.Muted ? GlassLook.Red : view.Speaking || view.Listening ? GlassLook.Cyan : GlassLook.Dim;
+            GlassLook.Text(graphics, status, label, new RectangleF(14 * scale, baseY, Math.Max(0, statusRight - 14 * scale), 30 * scale), statusInk, StringAlignment.Near, track);
+
+            foreach (HoloAction key in Keys)
+            {
+                RectangleF box = ActionBox(key, scale, false, Size.Empty);
+                bool available = ActionAvailable(key, view);
+                if (available)
+                    using (SolidBrush hit = new SolidBrush(Color.FromArgb(1, Color.Black))) graphics.FillRectangle(hit, box);
+                bool lit = key == HoloAction.Talk && view.TalkOn || key == HoloAction.Camera && view.CameraOn;
+                bool hover = scene.Hover == key && available;
+                bool muted = key == HoloAction.Mic && view.Muted;
+                Color ink = !available ? Color.FromArgb(130, GlassLook.Faint) : muted ? GlassLook.Red : lit || hover ? GlassLook.Cyan : GlassLook.Ink;
+                Color rim = !available ? Color.FromArgb(70, GlassLook.Edge) : muted ? GlassLook.Red : lit || hover ? GlassLook.Cyan : Color.FromArgb(200, GlassLook.Edge);
+                RectangleF chip = RectangleF.Inflate(box, -1.5f * scale, -1.5f * scale);
+                using (GraphicsPath shape = GlassLook.Cut(chip, 0, 0, 6 * scale, 0))
+                {
+                    using (SolidBrush fill = new SolidBrush(lit ? Color.FromArgb(215, 14, 44, 50) : hover ? Color.FromArgb(225, 22, 36, 42) : Color.FromArgb(215, 30, 12, 17))) graphics.FillPath(fill, shape);
+                    using (Pen line = new Pen(rim, Math.Max(1, scale))) graphics.DrawPath(line, shape);
+                }
+                DrawGlyph(graphics, key, box, ink, view);
+            }
+        }
+
+        private static void GlassExit(Graphics graphics, RectangleF chip, float unit, int alpha, bool hot)
+        {
+            Color rim = hot ? GlassLook.Cyan : GlassLook.Edge;
+            using (GraphicsPath shape = GlassLook.Cut(chip, 0, 0, 10 * unit, 0))
+            {
+                using (SolidBrush fill = new SolidBrush(Color.FromArgb(alpha * (hot ? 235 : 210) / 255, 30, 12, 17))) graphics.FillPath(fill, shape);
+                using (Pen line = new Pen(Color.FromArgb(alpha, rim), Math.Max(1, unit))) graphics.DrawPath(line, shape);
+            }
+            Color corner = Color.FromArgb(alpha, hot ? GlassLook.Cyan : GlassLook.Red);
+            Bracket(graphics, chip.Left - 3 * unit, chip.Top - 3 * unit, 1, 1, 8 * unit, Math.Max(1.5f, 2 * unit), corner);
+            Bracket(graphics, chip.Right + 3 * unit, chip.Bottom + 3 * unit, -1, -1, 8 * unit, Math.Max(1.5f, 2 * unit), corner);
+            GlassLook.Text(graphics, "EXIT FULL SIZE  \u00b7  ESC", GlassLook.Label(15 * unit), chip, Color.FromArgb(alpha, hot ? GlassLook.Cyan : GlassLook.Ink), StringAlignment.Center, 1.6f * unit);
+        }
+
         internal static void DrawFull(Graphics graphics, Size bounds, HoloScene scene)
         {
             Prepare(graphics);
@@ -365,6 +458,7 @@ namespace CapriDesktop
             RectangleF screen = new RectangleF(0, 0, bounds.Width, bounds.Height);
             DrawFace(graphics, screen, scene, unit);
             HoloView view = scene.View;
+            bool glass = GlassLook.On;
             if (view.Captions && !string.IsNullOrWhiteSpace(view.Caption))
             {
                 float width = Math.Min(bounds.Width - 80 * unit, 1200 * unit);
@@ -376,6 +470,7 @@ namespace CapriDesktop
                 RectangleF chip = ActionBox(HoloAction.Exit, unit, true, bounds);
                 int alpha = (int)(255 * Math.Min(1, scene.ChipShare));
                 bool hot = scene.Hover == HoloAction.Exit;
+                if (glass) { GlassExit(graphics, chip, unit, alpha, hot); return; }
                 using (SolidBrush fill = new SolidBrush(Color.FromArgb(alpha * (hot ? 235 : 200) / 255, 8, 9, 16))) graphics.FillRectangle(fill, chip);
                 using (Pen edge = new Pen(Color.FromArgb(alpha, hot ? Rose : Color.FromArgb(70, 80, 100)), Math.Max(1, unit)))
                     graphics.DrawRectangle(edge, chip.X + 0.5f, chip.Y + 0.5f, chip.Width - 1, chip.Height - 1);
@@ -466,7 +561,10 @@ namespace CapriDesktop
 
         private static void DrawCaption(Graphics graphics, RectangleF stage, string text, float pixels, float scale)
         {
-            using (Font words = MakeFont("subtitle", pixels, FontStyle.Regular))
+            bool glass = GlassLook.On;
+            Font made = glass ? null : MakeFont("subtitle", pixels, FontStyle.Regular);
+            Font words = glass ? GlassLook.Semi(pixels * 1.12f) : made;
+            using (made)
             using (StringFormat tight = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap })
             {
                 float space = graphics.MeasureString("a a", words, PointF.Empty, tight).Width - graphics.MeasureString("aa", words, PointF.Empty, tight).Width;
@@ -487,11 +585,11 @@ namespace CapriDesktop
                 float padX = 10 * scale, padY = 3 * scale;
                 float height = rowH * lines.Count + padY * 2;
                 RectangleF well = new RectangleF(stage.Left + (stage.Width - widest) / 2 - padX, stage.Bottom - height - 12 * scale, widest + padX * 2, height);
-                using (SolidBrush fill = new SolidBrush(Color.FromArgb(120, 4, 6, 10))) graphics.FillRectangle(fill, well);
+                using (SolidBrush fill = new SolidBrush(glass ? Color.FromArgb(130, 20, 8, 12) : Color.FromArgb(120, 4, 6, 10))) graphics.FillRectangle(fill, well);
                 float lift = Math.Max(1, pixels / 16);
                 using (SolidBrush shade = new SolidBrush(Color.FromArgb(200, 0, 0, 0)))
-                using (SolidBrush name = new SolidBrush(Speaker))
-                using (SolidBrush said = new SolidBrush(Spoken))
+                using (SolidBrush name = new SolidBrush(glass ? GlassLook.Coral : Speaker))
+                using (SolidBrush said = new SolidBrush(glass ? GlassLook.Cyan : Spoken))
                     for (int row = 0; row < lines.Count; row++)
                     {
                         float x = stage.Left + (stage.Width - LineWidth(graphics, words, tight, space, lines[row])) / 2;
@@ -752,7 +850,8 @@ namespace CapriDesktop
         {
             Prepare(canvas);
             RectangleF all = new RectangleF(0, 0, size.Width, size.Height);
-            using (LinearGradientBrush back = new LinearGradientBrush(all, Color.FromArgb(10, 12, 22), Color.FromArgb(24, 8, 18), LinearGradientMode.ForwardDiagonal))
+            bool glass = GlassLook.On;
+            using (LinearGradientBrush back = new LinearGradientBrush(all, glass ? Color.FromArgb(24, 10, 14) : Color.FromArgb(10, 12, 22), glass ? Color.FromArgb(40, 14, 22) : Color.FromArgb(24, 8, 18), LinearGradientMode.ForwardDiagonal))
                 canvas.FillRectangle(back, all);
             canvas.InterpolationMode = InterpolationMode.HighQualityBicubic;
             canvas.DrawImage(portrait, Fit(portrait.Size, all));
@@ -761,10 +860,26 @@ namespace CapriDesktop
             if (!label) return;
             RectangleF frame = RectangleF.Inflate(all, -14 * scale, -14 * scale);
             float stroke = 2.5f * scale * 0.6f, arm = 22 * scale;
-            Bracket(canvas, frame.Left, frame.Top, 1, 1, arm, stroke, Rose);
-            Bracket(canvas, frame.Right, frame.Top, -1, 1, arm, stroke, Green);
-            Bracket(canvas, frame.Left, frame.Bottom, 1, -1, arm, stroke, Green);
-            Bracket(canvas, frame.Right, frame.Bottom, -1, -1, arm, stroke, Rose);
+            Bracket(canvas, frame.Left, frame.Top, 1, 1, arm, stroke, glass ? GlassLook.Edge : Rose);
+            Bracket(canvas, frame.Right, frame.Top, -1, 1, arm, stroke, glass ? GlassLook.Edge : Green);
+            Bracket(canvas, frame.Left, frame.Bottom, 1, -1, arm, stroke, glass ? GlassLook.Edge : Green);
+            Bracket(canvas, frame.Right, frame.Bottom, -1, -1, arm, stroke, glass ? GlassLook.Edge : Rose);
+            if (glass)
+            {
+                Font gtitle = GlassLook.Title(11.5f * scale), glabel = GlassLook.Label(9.5f * scale);
+                float gx = frame.Left + 10 * scale, gy = frame.Bottom - 24 * scale, grow = 14 * scale, gtrack = 1.4f * scale;
+                string gname = (CallInk.Name(canvas, gtitle, frame.Width / 2) ?? "").ToUpperInvariant();
+                float nw = GlassLook.Measure(canvas, gname, gtitle, scale), tw = GlassLook.Measure(canvas, "HOLOCALL", glabel, gtrack);
+                RectangleF plate = new RectangleF(gx - 6 * scale, gy - 4 * scale, nw + tw + 32 * scale, grow + 8 * scale);
+                using (GraphicsPath shape = GlassLook.Cut(plate, 0, 0, 6 * scale, 0))
+                {
+                    using (SolidBrush fillGlass = new SolidBrush(Color.FromArgb(215, 24, 9, 13))) canvas.FillPath(fillGlass, shape);
+                    using (Pen line = new Pen(Color.FromArgb(180, GlassLook.Edge), Math.Max(1, scale * 0.8f))) canvas.DrawPath(line, shape);
+                }
+                GlassLook.Text(canvas, gname, gtitle, new RectangleF(gx, gy, nw + 4 * scale, grow), GlassLook.Ink, StringAlignment.Near, scale);
+                GlassLook.Text(canvas, "HOLOCALL", glabel, new RectangleF(gx + nw + 14 * scale, gy, tw + 4 * scale, grow), GlassLook.Dim, StringAlignment.Near, gtrack);
+                return;
+            }
             using (Font mono = MakeFont("mono", 9.5f * scale, FontStyle.Regular))
             using (Font title = MakeFont("title", 11.5f * scale, FontStyle.Regular))
             {
