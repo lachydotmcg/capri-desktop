@@ -811,27 +811,52 @@ namespace CapriDesktop
             int[] clean = Read(idle, eye.Box), iris = new int[width * (height + extra)];
             bool[] moving = IrisArea(clean, width, height, band);
             int startY = eye.Bottom[x0];
+            int[] baselines = new int[width];
+            int lowest = height - 1;
             for (int x = 0; x < width; x++)
             {
-                int baseline = Math.Max(0, Math.Min(height - 1, (int)Math.Round(startY + (x - x0) * slope)));
+                baselines[x] = Math.Max(0, Math.Min(height - 1, (int)Math.Round(startY + (x - x0) * slope)));
+                lowest = Math.Min(lowest, baselines[x]);
+            }
+            int middle = 0, widest = -1;
+            for (int y = 0; y < height; y++)
+            {
+                int lo = width, hi = -1;
+                for (int x = 0; x < width; x++)
+                    if (y < baselines[x] && IrisColour(clean[y * width + x])) { lo = Math.Min(lo, x); hi = x; }
+                if (hi - lo > widest) { widest = hi - lo; middle = y; }
+            }
+            middle = Math.Min(middle, lowest);
+            for (int x = 0; x < width; x++)
+            {
+                int baseline = baselines[x];
                 if (left + x >= irisLeft - band && left + x <= irisRight + band) eye.Bottom[x] = Math.Max(eye.Bottom[x], baseline);
                 for (int y = baseline + 1; y <= eye.Bottom[x]; y++)
                     if (cells[(top + y) * w + left + x] == 1) { eye.Bottom[x] = y - 1; break; }
                 eye.Top[x] = Math.Max(0, eye.Top[x] - 1);
                 eye.Lash[x] = baseline;
+                for (int y = baseline + 1; y <= eye.Bottom[x]; y++) clean[y * width + x] = green;
+                eye.Bottom[x] = Math.Max(eye.Top[x], Math.Min(eye.Bottom[x], baseline - 1));
+                int last = eye.Bottom[x];
                 if (left + x < irisLeft - band || left + x > irisRight + band) continue;
-                for (int y = eye.Top[x]; y <= eye.Bottom[x]; y++)
+                for (int y = eye.Top[x]; y <= last; y++)
                 {
                     int i = y * width + x, p = clean[i];
                     if (!moving[i] || (!IrisColour(p) && y <= eye.Top[x] + 1)) continue;
                     iris[i] = p;
                     clean[i] = ink;
                 }
-                for (int y = baseline + 1; y < Math.Min(height + extra, baseline + extra * 2); y++)
+                int under = (last + 1) * width + x;
+                if (last + 1 < height && moving[under] && IrisColour(clean[under])) clean[under] = ink;
+                for (int y = Math.Max(eye.Top[x] + 1, last - 2); y <= last; y++)
                 {
-                    if (y <= eye.Bottom[x] && iris[y * width + x] != 0) continue;
-                    int mirror = 2 * baseline - y;
-                    if (mirror >= eye.Top[x]) iris[y * width + x] = iris[mirror * width + x];
+                    int p = iris[y * width + x], above = iris[(y - 1) * width + x];
+                    if (IsGreen(p) || (p != 0 && !IrisColour(p) && IrisColour(above))) iris[y * width + x] = above;
+                }
+                for (int y = last + 1; y < height + extra; y++)
+                {
+                    int mirror = 2 * middle - y;
+                    if (mirror >= eye.Top[x] && mirror <= last) iris[y * width + x] = iris[mirror * width + x];
                 }
             }
             eye.Clean = Picture(clean, width, height);
