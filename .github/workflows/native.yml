@@ -1,0 +1,42 @@
+name: Native starter and installer
+
+# Capri.exe (the starter) and Capri-Setup.exe are built from native/ here, on GitHub's runner, and the files in
+# assets/starter are these builds, so neither exe in the repo was built on anyone's own PC.
+on:
+  push:
+    paths: ['native/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        shell: cmd
+        run: |
+          mkdir out\native
+          call native\starter\build-starter.cmd "%CD%\out\native" || exit /b 1
+          call native\setup\build-setup.cmd "%CD%\out\native" || exit /b 1
+      - name: Compare with assets/starter
+        shell: pwsh
+        run: |
+          foreach ($name in 'Capri.exe', 'Capri-Setup.exe') {
+            $built = (Get-FileHash "out/native/$name").Hash.ToLowerInvariant()
+            $kept = (Get-FileHash "assets/starter/$name").Hash.ToLowerInvariant()
+            $line = "$name built $built, assets/starter has $kept" + $(if ($built -eq $kept) { ' (same)' } else { ' (different)' })
+            Write-Output $line
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $line
+          }
+          $starter = (Get-FileHash out/native/Capri.exe).Hash.ToLowerInvariant()
+          if ((Get-Content native/setup/setup.cpp -Raw) -notmatch $starter) { Write-Output "::warning::setup.cpp's StarterSha isn't the starter built here ($starter)" }
+          if ((Get-Content app/Setup.cs -Raw) -notmatch $starter) { Write-Output "::warning::Setup.cs's StarterSha isn't the starter built here ($starter)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native
+          path: out/native/*.exe
+          if-no-files-found: error

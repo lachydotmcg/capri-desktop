@@ -33,8 +33,36 @@ namespace CapriDesktop
         internal static bool WatchFrame;
         internal static event Action FirstFrame;
 
+        // A staged update put in place by her core, not her starter, so the starter never writes a file: this one moved
+        // aside (a loaded file can be renamed), the new one in its place, and her starter run again to load it.
+        private static bool TakeStagedCore()
+        {
+            try
+            {
+                string core = typeof(Updater).Assembly.Location, home = Path.GetDirectoryName(core);
+                string next = Path.Combine(home, Updater.NextCore), old = Path.Combine(home, "CapriCore.old.dll");
+                if (!File.Exists(next)) return false;
+                // The last update's old core can still be held by a helper of hers on its way out; then this one goes to temp.
+                bool cleared = true;
+                if (File.Exists(old))
+                    try { File.Delete(old); }
+                    catch (IOException) { cleared = false; }
+                    catch (UnauthorizedAccessException) { cleared = false; }
+                string aside = old;
+                if (cleared) File.Move(core, old); else aside = SetupFiles.SetAside(core);
+                try { File.Move(next, core); }
+                catch (Exception) { SetupFiles.PutBack(aside, core); throw; }
+                string[] given = Environment.GetCommandLineArgs();
+                System.Collections.Generic.List<string> passed = new System.Collections.Generic.List<string>();
+                for (int i = 1; i < given.Length; i++) if (given[i] != "--after-update" && !(i > 1 && given[i - 1] == "--after-update")) passed.Add(given[i].IndexOf(' ') >= 0 ? "\"" + given[i] + "\"" : given[i]);
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath, string.Join(" ", passed.ToArray())) { UseShellExecute = false });
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
         [STAThread]
-        private static int Main(string[] args)
+        internal static int Main(string[] args)
         {
             if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
             if (args.Length == 2 && args[0] == "--call-shot") return GlassCallRow.Shot(args);
@@ -42,6 +70,19 @@ namespace CapriDesktop
             ServicePointManager.UseNagleAlgorithm = false;
             ServicePointManager.Expect100Continue = false;
             Started = Stopwatch.GetTimestamp();
+            // Started by an update: the Capri that staged it goes first, then this one starts as usual.
+            if (args.Length >= 2 && args[0] == "--after-update")
+            {
+                int before;
+                if (int.TryParse(args[1], out before))
+                    try { using (Process going = Process.GetProcessById(before)) going.WaitForExit(30000); }
+                    catch (ArgumentException) { }
+                    catch (InvalidOperationException) { }
+                string[] rest = new string[args.Length - 2];
+                Array.Copy(args, 2, rest, 0, rest.Length);
+                args = rest;
+            }
+            if (Updater.Split && TakeStagedCore()) return 0;
             if (args.Length > 1 && args[0] == "--smoke-child" && args[1] == "game") return FakeGame.Run(args);
             if (args.Length > 0 && args[0] == "--smoke-child") return SmokeRun.Child(args);
             if (args.Length > 0 && args[0] == "--hook") return HuskHook.Run(args.Length > 1 ? args[1] : "");
@@ -83,6 +124,7 @@ namespace CapriDesktop
                 {
                     string data = smoke || bench ? Path.GetFullPath(args[1]) : Packaged.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
                     Brain.LogPath = Path.Combine(data, "errors.txt");
+                    if (smoke) Updater.SplitAs = false;
                     if (smokeOptions != null && smokeOptions.MachineRam > 0)
                     {
                         Machine real = Machine.Read();
@@ -1491,11 +1533,24 @@ namespace CapriDesktop
             catch (Exception) { return "your package manager"; }
         }
 
-        internal static ReleaseAsset Installer(Release release)
+        // Her code is CapriCore.dll beside her starter, so an update is that one file: the starter is never replaced.
+        internal const string Core = "CapriCore.dll", NextCore = "CapriCore.next.dll";
+        internal static bool Split { get { return SplitAs ?? string.Equals(Path.GetFileName(typeof(Updater).Assembly.Location), Core, StringComparison.OrdinalIgnoreCase); } }
+        // Check runs set it, so the update checks test the path they were written for wherever they run.
+        internal static bool? SplitAs;
+
+        internal static ReleaseAsset Installer(Release release) { return Installer(release, Split); }
+
+        internal static ReleaseAsset Installer(Release release, bool split)
         {
             ReleaseAsset first = null;
             ReleaseAsset plain = null;
             if (release == null || release.Assets == null) return null;
+            if (split)
+            {
+                foreach (ReleaseAsset asset in release.Assets) if (asset != null && string.Equals(asset.Name, Core, StringComparison.OrdinalIgnoreCase)) return asset;
+                return null;
+            }
             foreach (ReleaseAsset asset in release.Assets)
             {
                 if (asset == null || asset.Name == null || !asset.Name.StartsWith("Capri-Setup", StringComparison.OrdinalIgnoreCase) || !asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || asset.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
@@ -1511,7 +1566,7 @@ namespace CapriDesktop
             Version version;
             if (release == null || release.Draft || release.Prerelease || !Companion.ReleaseVersion(release.Tag, out version)) throw new BrainException("This release can't be installed.");
             ReleaseAsset asset = Installer(release);
-            if (asset == null) throw new BrainException("This release has no Capri installer.");
+            if (asset == null) throw new BrainException(Split ? "This release has no " + Core + "." : "This release has no Capri installer.");
             if (asset.Size <= 0 || asset.Size > 512L * 1024 * 1024) throw new BrainException("The update size is invalid.");
             Address(asset.Url);
             ReleaseAsset sums = null;
@@ -1532,7 +1587,7 @@ namespace CapriDesktop
                 }
             }
             UpdateFile update = new UpdateFile { Version = version.Revision == 0 ? version.ToString(3) : version.ToString(4), Hash = hash, Size = asset.Size };
-            update.Path = Path.Combine(folder, "Capri-Setup-" + update.Version + "-" + asset.Id + ".exe");
+            update.Path = Path.Combine(folder, (Split ? "CapriCore-" : "Capri-Setup-") + update.Version + "-" + asset.Id + (Split ? ".dll" : ".exe"));
             Directory.CreateDirectory(folder);
             string partial = update.Path + ".partial";
             if (File.Exists(partial)) File.Delete(partial);
@@ -1637,12 +1692,20 @@ namespace CapriDesktop
 
         internal void Install(UpdateFile update, int parent, long started)
         {
-            if (update == null || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(update.Path)), folder, StringComparison.OrdinalIgnoreCase) || !update.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || parent <= 0 || started <= 0) throw new BrainException("The update isn't ready to install.");
+            if (update == null || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(update.Path)), folder, StringComparison.OrdinalIgnoreCase) || !update.Path.EndsWith(Split ? ".dll" : ".exe", StringComparison.OrdinalIgnoreCase) || parent <= 0 || started <= 0) throw new BrainException("The update isn't ready to install.");
             using (FileStream file = new FileStream(update.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 Verify(update.Path, update);
                 string package = Package();
                 if (package != null) throw new BrainException("Update through " + package + ".");
+                if (Split)
+                {
+                    // Staged beside her; she puts it in place herself as she starts again, once this one has gone.
+                    string home = Path.GetDirectoryName(app);
+                    File.Copy(update.Path, Path.Combine(home, NextCore), true);
+                    Run(new ProcessStartInfo(app, "--after-update " + parent.ToString(System.Globalization.CultureInfo.InvariantCulture)) { UseShellExecute = false, WorkingDirectory = home });
+                    return;
+                }
                 Run(new ProcessStartInfo(update.Path, "--update " + parent.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + started.ToString(System.Globalization.CultureInfo.InvariantCulture)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder });
             }
         }
@@ -3068,6 +3131,8 @@ namespace CapriDesktop
 
         internal Companion(string data, EventWaitHandle signal, EventWaitHandle shownSignal, bool smoke, RunMark running)
         {
+            // A Run key entry from before becomes her Startup shortcut.
+            if (!smoke && !Packaged.Is) Startup.Moved(Application.ExecutablePath);
             Clip.ArtChanged += bodyCells.Clear;
             Program.FirstFrame += FirstFrame;
             this.running = running;
@@ -6180,7 +6245,7 @@ namespace CapriDesktop
                     if (!testing) { balloonPage = null; balloonUpdate = false; balloonMainframe = false; tray.ShowBalloonTip(8000, "Capri", refused, ToolTipIcon.Info); }
                 }
             }
-            else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Run entry.");
+            else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Startup shortcut.");
             mainframe.Sync();
         }
 
@@ -31561,6 +31626,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = startupRoot + "\\Run";
                 Startup.ApprovedKey = startupRoot + "\\Approved";
+                Startup.Aside(startupRoot);
                 File.WriteAllText(marker, "installed");
                 File.WriteAllText(file, "current uninstaller");
                 File.WriteAllText(old, "previous uninstaller");
@@ -31617,6 +31683,28 @@ namespace CapriDesktop
                 File.Delete(file);
                 File.Delete(setup);
                 checks.Add("PASS a failed removal puts her uninstaller back under its own name, from its old file or the running setup, so her uninstall entry can run it again");
+                // Under the starter the uninstaller runs from her core, which Windows won't delete while it's mapped.
+                string library = Path.Combine(folder, CapriSetup.Program.CoreName), aside = null;
+                File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), library);
+                IntPtr mapped = SetupFiles.LoadLibraryEx(library, IntPtr.Zero, 0x20);
+                bool denied = false;
+                try
+                {
+                    try { if (mapped != IntPtr.Zero) File.Delete(library); }
+                    catch (UnauthorizedAccessException) { denied = true; }
+                    catch (IOException) { denied = true; }
+                    if (denied)
+                    {
+                        aside = SetupFiles.SetAside(library);
+                        if (File.Exists(library) || !File.Exists(aside)) throw new Exception("Her core in use wasn't moved aside for the uninstall.");
+                        SetupFiles.PutBack(aside, library);
+                        if (!File.Exists(library) || File.Exists(aside)) throw new Exception("A failed removal didn't put her core back.");
+                        aside = SetupFiles.SetAside(library);
+                    }
+                }
+                finally { if (mapped != IntPtr.Zero) SetupFiles.FreeLibrary(mapped); }
+                foreach (string left in new[] { library, aside, library + ".old" }) if (left != null && File.Exists(left)) File.Delete(left);
+                checks.Add(denied ? "PASS her core in use can't be deleted, so the uninstall moves it aside, and back when the removal fails" : "LIMIT a library in use couldn't be held here, so moving her core aside wasn't tried");
                 string app = Path.Combine(folder, "Capri.exe");
                 File.WriteAllText(app, "installed app");
                 if (!Startup.Set(app, true) || !Startup.On(app)) throw new Exception("The uninstall check could not make a test startup entry.");
@@ -31655,6 +31743,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = runWas;
                 Startup.ApprovedKey = approvedWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                 foreach (string each in Directory.GetFiles(folder)) File.Delete(each);
                 Directory.Delete(folder);
@@ -32079,6 +32168,7 @@ namespace CapriDesktop
 
                 Startup.RunKey = startupRoot + "\\Run";
                 Startup.ApprovedKey = startupRoot + "\\StartupApproved";
+                Startup.Aside(startupRoot);
                 bool taskOn = false;
                 string answer = null;
                 int sets = 0;
@@ -32120,6 +32210,7 @@ namespace CapriDesktop
                 cableSetupLine = cableLineWas;
                 Startup.RunKey = runKeyWas;
                 Startup.ApprovedKey = approvedKeyWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                 updater.Latest = latestWas;
                 updater.Signer = signerWas;
@@ -35630,6 +35721,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = testKey + "\\Run";
                 Startup.ApprovedKey = testKey + "\\Approved";
+                Startup.Aside(testKey);
                 Sfx.TypeOut = null;
                 CableSetup.Start = delegate { setups++; return null; };
                 StandInDevices devices = new StandInDevices();
@@ -35840,6 +35932,7 @@ namespace CapriDesktop
                 mainframe.ShowSettings(pageWas);
                 Startup.RunKey = runWas;
                 Startup.ApprovedKey = approvedWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testKey, false);
                 preferences = preferencesWas;
                 Brain.Language = languageWas;
@@ -55734,6 +55827,11 @@ namespace CapriDesktop
                             ReleaseAsset installer = Updater.Installer(release);
                             ReleaseAsset sums = release.Assets[3];
                             if (installer != release.Assets[2] || installer.Size != 10 || installer.Url == null || Updater.Installer(new Release { Assets = new[] { release.Assets[0], release.Assets[1] } }) != release.Assets[1] || Updater.Installer(new Release { Assets = new[] { new ReleaseAsset { Name = "Capri-Setup-other.exe" } } }) == null || Updater.Installer(new Release { Assets = new[] { release.Assets[0], new ReleaseAsset { Name = "Capri-Setup.exe.zip" }, new ReleaseAsset { Name = "Capri-Setup/evil.exe" } } }) != null) throw new Exception("Installer asset picking failed.");
+                            // A split build takes the release's CapriCore.dll and nothing else; an unsplit one still takes the installer.
+                            Release splitRelease = new Release { Tag = "v9.0.0", Assets = new[] { new ReleaseAsset { Name = "Capri-Setup-9.0.0.exe" }, new ReleaseAsset { Name = Updater.Core } } };
+                            if (Updater.Installer(splitRelease, true) != splitRelease.Assets[1] || Updater.Installer(splitRelease, false) != splitRelease.Assets[0]
+                                || Updater.Installer(new Release { Tag = "v9.0.0", Assets = new[] { splitRelease.Assets[0] } }, true) != null)
+                                throw new Exception("A split build's update didn't take CapriCore.dll alone, or an unsplit one stopped taking the installer.");
                             release.Prerelease = true;
                             if (UsableRelease(release)) throw new Exception("A prerelease was accepted.");
                             release.Prerelease = false;
@@ -56278,9 +56376,10 @@ namespace CapriDesktop
                             // new, fresh after a crash or from before 0.8.7, says it's been set, so an older copy never turns it on.
                             string runKeyWas = Startup.RunKey, approvedKeyWas = Startup.ApprovedKey, startupRoot = "Software\\Capri smoke " + Guid.NewGuid().ToString("N");
                             string startupExe = Path.GetFullPath(Application.ExecutablePath), elsewhere = Path.Combine(Path.GetTempPath(), "Capri elsewhere", "Capri.exe"), startupShown, startupOld = "\"" + startupExe + "\"";
-                            bool newOff, settingsSet, oldKept, turnedOff, turnedOn, taskManagerOff, backOn, otherCopy, keptOther, cleared, startupParsed;
+                            bool newOff, settingsSet, oldKept, turnedOff, turnedOn, taskManagerOff, backOn, otherCopy, keptOther, cleared, startupParsed, runMoved;
                             Startup.RunKey = startupRoot + "\\Run";
                             Startup.ApprovedKey = startupRoot + "\\StartupApproved";
+                            Startup.Aside(startupRoot);
                             try
                             {
                                 Func<string> startupEntry = delegate
@@ -56301,8 +56400,9 @@ namespace CapriDesktop
                                 ToggleStartup();
                                 turnedOff = !StartsWithWindows && startupEntry() == null && mainframe.HabitsStatus == "-";
                                 ToggleStartup();
-                                turnedOn = StartsWithWindows && startupEntry() == startupOld && mainframe.HabitsStatus == "startup";
-                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.ApprovedKey)) startupApproved.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                                string startupLink = Path.Combine(Startup.Folder(), Startup.LinkName);
+                                turnedOn = StartsWithWindows && startupEntry() == null && File.Exists(startupLink) && mainframe.HabitsStatus == "startup";
+                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.FolderApprovedKey)) startupApproved.SetValue(Startup.LinkName, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
                                 taskManagerOff = !StartsWithWindows;
                                 ToggleStartup();
                                 backOn = StartsWithWindows;
@@ -56312,6 +56412,16 @@ namespace CapriDesktop
                                 keptOther = Startup.On(elsewhere);
                                 Startup.Clear(elsewhere);
                                 cleared = !Startup.On(elsewhere);
+                                // A Run entry from before becomes the shortcut once, off if Task Manager had it off.
+                                using (Microsoft.Win32.RegistryKey startupRun = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.RunKey)) startupRun.SetValue(Startup.Name, startupOld);
+                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.ApprovedKey)) startupApproved.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                                Startup.Moved(startupExe);
+                                bool movedOff = startupEntry() == null && File.Exists(startupLink) && !StartsWithWindows;
+                                Startup.Set(startupExe, false);
+                                using (Microsoft.Win32.RegistryKey startupRun = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.RunKey)) startupRun.SetValue(Startup.Name, startupOld);
+                                Startup.Moved(startupExe);
+                                runMoved = movedOff && startupEntry() == null && File.Exists(startupLink) && StartsWithWindows;
+                                Startup.Set(startupExe, false);
                                 startupParsed = Startup.Starts("\"C:\\Apps\\Capri.exe\" --quiet", "C:\\Apps\\Capri.exe") && !Startup.Starts("C:\\Apps\\Capri2.exe", "C:\\Apps\\Capri.exe") && !Startup.Starts("", "C:\\Apps\\Capri.exe");
                             }
                             finally
@@ -56319,10 +56429,11 @@ namespace CapriDesktop
                                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                                 Startup.RunKey = runKeyWas;
                                 Startup.ApprovedKey = approvedKeyWas;
+                                Startup.Back();
                                 mainframe.Sync();
                             }
-                            if (!newOff || !settingsSet || !oldKept || startupShown != "startup" || !turnedOff || !turnedOn || !taskManagerOff || !backOn || !otherCopy || !keptOther || !cleared || !startupParsed) throw new Exception("Start with Windows went wrong: new install off " + newOff + ", settings say set " + settingsSet + ", older entry kept " + oldKept + ", shown " + startupShown + ", off " + turnedOff + ", on " + turnedOn + ", Task Manager off " + taskManagerOff + ", back on " + backOn + ", other copy " + otherCopy + ", kept other " + keptOther + ", cleared " + cleared + ", startupParsed " + startupParsed);
-                            checks.Add("PASS start with Windows: off until it's turned on, with nothing in the Run key on a new install and every settings file marked so an older copy leaves it alone; an entry from before 0.8.7 keeps her starting with Windows, the switch turns it off and on, Task Manager's off shows as off and turning it on again clears that, and uninstalling only removes the entry that starts that copy");
+                            if (!newOff || !settingsSet || !oldKept || startupShown != "startup" || !turnedOff || !turnedOn || !taskManagerOff || !backOn || !otherCopy || !keptOther || !cleared || !startupParsed || !runMoved) throw new Exception("Start with Windows went wrong: new install off " + newOff + ", settings say set " + settingsSet + ", older entry kept " + oldKept + ", shown " + startupShown + ", off " + turnedOff + ", on " + turnedOn + ", Task Manager off " + taskManagerOff + ", back on " + backOn + ", other copy " + otherCopy + ", kept other " + keptOther + ", cleared " + cleared + ", startupParsed " + startupParsed + ", Run entry moved to the shortcut " + runMoved);
+                            checks.Add("PASS start with Windows: off until it's turned on, with nothing in the Run key on a new install and every settings file marked so an older copy leaves it alone; an entry from before 0.8.7 keeps her starting with Windows, the switch turns it off and on by her Startup-folder shortcut (never the Run key), a Run entry from before is moved to the shortcut once and stays off if Task Manager had it off, Task Manager's off shows as off and turning it on again clears that, and uninstalling only removes the entry that starts that copy");
                             SavePreferences();
                             if (LoadPreferences().Size != 240) throw new Exception("Settings did not round-trip.");
                             checks.Add("PASS settings round-trip in isolated test directory");

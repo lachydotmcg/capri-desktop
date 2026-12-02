@@ -70,7 +70,7 @@ namespace CapriDesktop
             if (State != "needs-install") return State;
             try
             {
-                using (Process run = Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--camera-install") { UseShellExecute = true, Verb = "runas" }))
+                using (Process run = Process.Start(new ProcessStartInfo(System.Windows.Forms.Application.ExecutablePath, "--camera-install") { UseShellExecute = true, Verb = "runas" }))
                 {
                     if (run == null || !run.WaitForExit(120000)) return State;
                 }
