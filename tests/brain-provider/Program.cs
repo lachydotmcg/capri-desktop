@@ -391,6 +391,7 @@ internal static class Program
         {
             SettingsRoundTrip(folder);
             RetentionChecks.Run(folder);
+            failures += SettingsCopyForwardChecks.Run(folder);
             ProviderNames();
             ProviderMemory();
             DualWrite();
