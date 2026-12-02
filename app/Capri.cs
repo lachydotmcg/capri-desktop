@@ -971,6 +971,7 @@ namespace CapriDesktop
         [DataMember] public int Size = 240;
         public bool Motion = true;
         [DataMember(EmitDefaultValue = false)] public bool LegacyMainframe;
+        [DataMember(EmitDefaultValue = false)] public int MainframeScale;
         [DataMember] public bool OnTop = true;
         [DataMember] public long UpdateCheckedAt;
         [DataMember] public string LastVersion;
@@ -1343,6 +1344,11 @@ namespace CapriDesktop
         internal static int FrameSize(int size)
         {
             return size == 100 || size == 125 || size == 150 || size == 175 || size == 200 ? size : 0;
+        }
+
+        internal static int GlassScale(int percent)
+        {
+            return percent >= 60 && percent <= 200 ? percent : 0;
         }
 
         [OnDeserialized]
@@ -7816,6 +7822,7 @@ namespace CapriDesktop
         internal void SetMainframeSize(int size)
         {
             preferences.MainframeSize = Preferences.FrameSize(size);
+            preferences.MainframeScale = 0;
             SavePreferences();
         }
 
