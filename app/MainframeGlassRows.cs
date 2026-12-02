@@ -524,7 +524,7 @@ namespace CapriDesktop
             GlassSlide(section, "popins", "Pop-ins", "pick", true, "How often she pops in to say hi.", pops);
             GlassAction(section, "poptimes", "Pop-in times", "wide", true, "Set the shortest and longest wait in minutes.", popTimes);
             GlassSwitch(section, "top", "Always on top", false, "She stays above your other windows.", onTop);
-            GlassSlide(section, "mfsize", "Mainframe size", "pick", true, "Auto makes it bigger when Virtual Super Resolution or DSR shrinks a big desktop onto a smaller screen.", frameSize);
+            GlassSlide(section, "mfsize", "Mainframe size", "pick", true, "Auto makes it bigger when Virtual Super Resolution or DSR shrinks a big desktop onto a smaller screen. Drag the Mainframe's bottom-right corner, or hold Ctrl and scroll, to size it freely.", frameSize);
             GlassSlide(section, "colours", "Mainframe colours", "pick", false, "Night City is red and cyan; Black, White and Grey change the Mainframe, her menus, the Type box and her bubble.", frameColours);
             GlassSwitch(section, "pats", "Head pats", false, "Rubbing the cursor over her gets a grin and a line.", headPats);
             GlassSlide(section, "stroke", "Pat stroke", "pick", false, "How long a stroke over her a head pat needs.", patStroke);

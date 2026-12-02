@@ -608,15 +608,32 @@ namespace CapriDesktop
         private void SyncBackdrop(bool reshape)
         {
             if (!IsHandleCreated || closingHandle || backdropShape == null) return;
+            GlassPath local;
+            Rectangle area = BackdropArea(out local);
             if (!CanDraw)
             {
-                if (backdrop != null && !backdrop.Move(Bounds, false)) RemoveBackdrop();
+                if (backdrop != null && !backdrop.Move(area, false)) RemoveBackdrop();
                 return;
             }
             if (backdrop == null)
-                backdrop = GlassBackdrop.TryCreate(Handle, Bounds, backdropShape, backdropTint, scale);
-            else if ((reshape && !backdrop.SetShape(backdropShape, scale)) || !backdrop.Move(Bounds, true))
+                backdrop = GlassBackdrop.TryCreate(Handle, area, local, backdropTint, scale);
+            else if ((reshape && !backdrop.SetShape(local, scale)) || !backdrop.Move(area, true))
                 RemoveBackdrop();
+        }
+
+        internal Rectangle BackdropArea(out GlassPath local)
+        {
+            local = backdropShape;
+            if (backdropShape == null) return Bounds;
+            RectangleF box = backdropShape.Bounds();
+            if (!(box.Width > 0) || !(box.Height > 0)) return Bounds;
+            int left = (int)Math.Floor(box.Left * scale), top = (int)Math.Floor(box.Top * scale);
+            int right = (int)Math.Ceiling(box.Right * scale), bottom = (int)Math.Ceiling(box.Bottom * scale);
+            Rectangle window = Bounds;
+            Rectangle area = Rectangle.Intersect(new Rectangle(window.X + left, window.Y + top, right - left, bottom - top), window);
+            if (area.Width <= 0 || area.Height <= 0) return window;
+            local = backdropShape.Placed(1, -(area.X - window.X) / scale, -(area.Y - window.Y) / scale);
+            return area;
         }
 
         private void RemoveBackdrop()

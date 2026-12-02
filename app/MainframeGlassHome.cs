@@ -111,7 +111,7 @@ namespace CapriDesktop
         internal static readonly string[] Known =
         {
             "computer", "scanner", "weather", "doomscroll", "games", "music", "clips", "workspace", "editor", "maker", "memories", "gifs",
-            "room", "folder", "rules", "commands", "resources", "spend", "remote", "security", "discord", "layers", "mixer", "extras",
+            "room", "folder", "rules", "commands", "resources", "spend", "remote", "callmode", "security", "discord", "layers", "mixer", "extras",
             "move", "size", "report", "errors", "privacy", "join", "modrules",
             "setup", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
         };
@@ -208,6 +208,7 @@ namespace CapriDesktop
                 case "resources": window.OpenSheet("resources"); break;
                 case "spend": window.OpenSheet("spend"); break;
                 case "remote": window.OpenSheet("remote"); break;
+                case "callmode": capri.PressCallMode(); break;
                 case "security": window.OpenSheet("security"); break;
                 case "discord": window.OpenSheet("discord"); break;
                 case "layers": window.OpenSheet("layers"); break;
@@ -285,7 +286,7 @@ namespace CapriDesktop
             new GlassTool("room", "ROOM CAMERA", 0, "room", "She comes into your room through your webcam."),
             new GlassTool("resources", "RESOURCES", 0, "wave", "What Capri and everything else is using on your PC."),
             new GlassTool("spend", "SPEND", 0, "spark", "What her brain cost on your API keys."),
-            new GlassTool("remote", "REMOTE", 0, "phone", "Capri Remote: text her, call her, watch your PC."),
+            new GlassTool("callmode", "CALL MODE", 0, "call", "She joins your voice calls and talks in them. Open it again to end call mode."),
             new GlassTool("security", "SECURITY", 0, "keys", "What she may do without asking you first."),
             new GlassTool("discord", "DISCORD BOT", 0, "call", "Set up Capri's own Discord bot for your server.", "discord"),
             new GlassTool("extras", "EXTRAS", 0, "apps", "Her extras, the ones offered on a new install."),
