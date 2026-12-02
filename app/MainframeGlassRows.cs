@@ -415,6 +415,7 @@ namespace CapriDesktop
         private GlassRow GlassIntro(GlassSection section, string id, string name, bool advanced, string hint)
         {
             GlassRow row = GlassSwitch(section, id, name, advanced, hint, intro);
+            row.Kind = "pickbtn";
             Func<string> chosen = GlassText(introPick);
             string[] ids = null, labels = null;
             string mod = null;
@@ -446,8 +447,8 @@ namespace CapriDesktop
             row.Pick = delegate(int at)
             {
                 if (!row.OptionEnabled(at)) return;
-                if (at != 0) ChooseIntroCard(ids[at]);
-                if ((at != 0) != row.On()) row.Flip();
+                if (at != 0) capri.SetIntroPick(ids[at], true);
+                else if (row.On()) row.Flip();
             };
             row.Step = delegate(int by)
             {
@@ -455,12 +456,10 @@ namespace CapriDesktop
                 int at = row.Index(), count = labels.Length;
                 row.Pick((at + by % count + count) % count);
             };
-            row.Button = chosen;
+            row.Button = delegate { return "Preview"; };
             row.Press = delegate { GlassClick(introPick); };
             return row;
         }
-
-        private void ChooseIntroCard(string id) { capri.SetIntroPick(id); }
 
         internal List<GlassSection> GlassSections()
         {
