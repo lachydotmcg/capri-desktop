@@ -47,7 +47,7 @@ jobs:
           $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--ui-shots', ('"' + $ui + '"')) -Wait -PassThru -NoNewWindow -RedirectStandardOutput ui-out.txt -RedirectStandardError ui-err.txt
           Get-Content ui-out.txt, ui-err.txt -ErrorAction SilentlyContinue
           "ui shots exit $($run.ExitCode)"
-          $pngs = Get-ChildItem -Recurse -Path $ui -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/]legacy[\\/]' -and $_.Name -notmatch '-(100|150)(-|\.)' }
+          $pngs = Get-ChildItem -Recurse -Path $ui -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/]legacy[\\/]' -and ($_.Name -notmatch '-(100|150)(-|\.)' -or $_.Name -match '^call-panel-150') }
           New-Item -ItemType Directory -Force shots | Out-Null
           foreach ($png in $pngs) {
             $name = 'ui-' + $png.Directory.Name + '-' + $png.Name
