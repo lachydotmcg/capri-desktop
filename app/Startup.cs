@@ -98,12 +98,23 @@ namespace CapriDesktop
         }
 
         // Windows moves a library in use but won't delete it: to the temp folder when it's on the same drive, else beside itself.
+        // Across drives Windows copies instead of moving, and a library in use stays where it was with only a copy in temp,
+        // so temp is only tried on the same drive and the move counts only when the file has really gone.
         internal static string SetAside(string file)
         {
-            string aside = Path.Combine(Path.GetTempPath(), "Capri-Uninstall-" + Guid.NewGuid().ToString("N") + ".dll");
-            try { File.Move(file, aside); return aside; }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            string full = Path.GetFullPath(file), temp = Path.GetTempPath();
+            if (string.Equals(Path.GetPathRoot(full), Path.GetPathRoot(Path.GetFullPath(temp)), StringComparison.OrdinalIgnoreCase))
+            {
+                string aside = Path.Combine(temp, "Capri-Uninstall-" + Guid.NewGuid().ToString("N") + ".dll");
+                try
+                {
+                    File.Move(file, aside);
+                    if (!File.Exists(file)) return aside;
+                    File.Delete(aside);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
             ClearOld(file);
             File.Move(file, file + ".old");
             return file + ".old";
