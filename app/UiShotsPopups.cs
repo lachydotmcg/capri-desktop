@@ -73,10 +73,15 @@ namespace CapriDesktop
             using (Bitmap shot = new Bitmap(Math.Max(1, window.Width), Math.Max(1, window.Height)))
             {
                 window.CreateControl();
-                window.DrawToBitmap(shot, new Rectangle(Point.Empty, window.Size));
+                ToolStrip strip = window as ToolStrip;
+                if (strip == null) window.DrawToBitmap(shot, new Rectangle(Point.Empty, window.Size));
                 using (Graphics g = Graphics.FromImage(shot))
                 {
-                    if (window is ToolStrip) Strip(g, (ToolStrip)window);
+                    if (strip != null)
+                    {
+                        strip.Renderer.DrawToolStripBackground(new ToolStripRenderEventArgs(g, strip));
+                        Strip(g, strip);
+                    }
                     else Children(g, window, Point.Empty);
                 }
                 shot.Save(path, ImageFormat.Png);

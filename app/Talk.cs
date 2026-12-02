@@ -3631,13 +3631,21 @@ namespace CapriDesktop
                         RectangleF box = Footer(image.Size, s, 0, 134);
                         GlassLook.Chip(graphics, new RectangleF(box.Left, box.Top, box.Width, box.Height - 2 * s), "EDIT INSTRUCTIONS", small, s, false, GlassLook.Cyan);
                     }
+                    float taken = editor ? Footer(image.Size, s, 0, 134).Right : panel.Left;
                     if (mic.Length > 0)
                     {
                         RectangleF box = Footer(image.Size, s, 144, 86);
-                        GlassLook.Chip(graphics, new RectangleF(box.Left, box.Top, box.Width, box.Height - 2 * s), mic.ToUpperInvariant(), small, s, false, GlassLook.Cyan);
+                        string word = mic.ToUpperInvariant();
+                        Font chip = GlassLook.Label(11 * s);
+                        float wide = Math.Min(box.Width, GlassLook.Measure(graphics, word, chip, 1.2f * s) + 12 * s);
+                        GlassLook.Chip(graphics, new RectangleF(box.Left, box.Top, wide, box.Height - 2 * s), word, chip, s, false, GlassLook.Cyan);
+                        taken = box.Left + wide;
                     }
-                    float stop = 104 * s;
-                    GlassLook.Chip(graphics, new RectangleF(panel.Right - 15 * s - stop, Footer(image.Size, s, 0, 0).Top, stop, 17 * s), "ESC STOPS ME", small, s, false, GlassLook.Red);
+                    float room = panel.Right - 15 * s - taken - 6 * s, size = 11, track = 1.2f;
+                    while (size > 8 && GlassLook.Measure(graphics, "ESC STOPS ME", GlassLook.Label(size * s), track * s) > room) { size -= 0.5f; track = 0.6f; }
+                    Font hint = GlassLook.Label(size * s);
+                    float stop = GlassLook.Measure(graphics, "ESC STOPS ME", hint, track * s) + 2 * s;
+                    GlassLook.Text(graphics, "ESC STOPS ME", hint, new RectangleF(panel.Right - 15 * s - stop, Footer(image.Size, s, 0, 0).Top, stop, 17 * s), GlassLook.Dim, StringAlignment.Far, track * s);
                 }
             }
         }

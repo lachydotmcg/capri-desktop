@@ -102,7 +102,7 @@ namespace CapriDesktop
                 new JobStep { Label = "Typed the shopping list", Finished = true },
                 new JobStep { Label = "Saving the file as list.txt" }
             };
-            using (Bitmap picture = TaskPanel.Frame("write my shopping list in notepad and save it", steps, null, null, "", true, 1, s, true, "MIC: ON"))
+            using (Bitmap picture = TaskPanel.Frame("write my shopping list in notepad and save it", steps, null, null, "", true, 1, s, true, "UNMUTE"))
             { picture.Save(Path.Combine(folder, "task-running-" + size + ".png"), System.Drawing.Imaging.ImageFormat.Png); count++; }
             List<JobStep> snag = new List<JobStep>(steps);
             snag[2] = new JobStep { Label = "Couldn't click or type there. Run Capri as administrator.", Finished = true, Failed = true };
