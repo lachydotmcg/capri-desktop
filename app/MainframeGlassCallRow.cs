@@ -353,7 +353,7 @@ namespace CapriDesktop
         private static string Order(ToolStripItemCollection items)
         {
             List<string> words = new List<string>();
-            foreach (ToolStripItem item in items) if (item.Text != "Mods") words.Add(item.Text);
+            foreach (ToolStripItem item in items) if (item.Text != "Mods" && item.Text != "Clear her drawing") words.Add(item.Text);
             return string.Join("|", words.ToArray());
         }
 
