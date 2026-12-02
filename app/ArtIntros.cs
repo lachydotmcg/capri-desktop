@@ -85,6 +85,8 @@ namespace CapriDesktop
 
         internal static bool Waits(string id) { return id == Intros.Plug; }
 
+        internal static int KeyEvery(string id) { return Math.Max(1, (int)Math.Round(Fps(id) / 30)); }
+
         internal static Rectangle Box(string id) { return id == Intros.Plug ? Rectangle.FromLTRB(PlugLeft, PlugTop, PlugRight, PlugBottom) : new Rectangle(0, 0, ArtWide, ArtHigh); }
 
         internal static Rectangle Cut(string id, Rectangle screen)
@@ -213,6 +215,8 @@ namespace CapriDesktop
             }
             if (waiting) at = Math.Min(at, (hold + 1) / fps - 0.0001);
             if (jumped) next = resume;
+            int every = KeyEvery(id);
+            if (every > 1 && next % every != 0 && next + 1 < count && (!waiting || next + 1 <= hold)) next++;
             if (next >= count) return at;
             return Math.Min(at, (next + 1) / fps - 0.0001);
         }
@@ -322,14 +326,16 @@ namespace CapriDesktop
 
         internal static Bitmap Render(string id, int frame, Size size)
         {
-            using (ArtFrame made = ArtFrame.Load(id, frame, size, new Rectangle(Point.Empty, size)))
+            Rectangle part = Cut(id, new Rectangle(Point.Empty, size));
+            using (ArtFrame made = ArtFrame.Load(id, frame, size, part))
             {
                 if (made == null) return null;
                 Bitmap copy = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
                 using (Graphics paper = Graphics.FromImage(copy))
                 {
+                    paper.Clear(Color.Transparent);
                     paper.CompositingMode = CompositingMode.SourceCopy;
-                    paper.DrawImage(made.Picture, new Rectangle(Point.Empty, size), 0, 0, size.Width, size.Height, GraphicsUnit.Pixel);
+                    paper.DrawImage(made.Picture, part, 0, 0, part.Width, part.Height, GraphicsUnit.Pixel);
                 }
                 return copy;
             }
@@ -419,7 +425,6 @@ namespace CapriDesktop
             if (size.Width <= 0 || size.Height <= 0) return null;
             part = Rectangle.Intersect(part, new Rectangle(Point.Empty, size));
             if (part.Width <= 0 || part.Height <= 0) return null;
-            bool whole = part.Size == size;
             using (Stream resource = id == Intros.Holocall ? HoloOpening.OpenFrame(frame) : Assembly.GetExecutingAssembly().GetManifestResourceStream(ArtIntro.Resource(id, frame)))
             {
                 if (resource == null) return null;
@@ -429,8 +434,15 @@ namespace CapriDesktop
                     using (IRandomAccessStream stream = resource.AsRandomAccessStream())
                     {
                         BitmapDecoder decoder = BitmapDecoder.CreateAsync(stream).AsTask().GetAwaiter().GetResult();
-                        BitmapTransform shape = new BitmapTransform { ScaledWidth = (uint)size.Width, ScaledHeight = (uint)size.Height, InterpolationMode = size.Width < decoder.PixelWidth ? BitmapInterpolationMode.Fant : BitmapInterpolationMode.Linear };
-                        if (!whole) shape.Bounds = new BitmapBounds { X = (uint)part.X, Y = (uint)part.Y, Width = (uint)part.Width, Height = (uint)part.Height };
+                        Rectangle drawn = new Rectangle(Point.Empty, size);
+                        if (decoder.PixelWidth != ArtIntro.ArtWide || decoder.PixelHeight != ArtIntro.ArtHigh)
+                        {
+                            drawn = ArtIntro.Cut(id, new Rectangle(Point.Empty, size));
+                            part = Rectangle.Intersect(part, drawn);
+                            if (part.Width <= 0 || part.Height <= 0) throw new InvalidDataException(id + " frame " + frame + " has nothing in " + part + ".");
+                        }
+                        BitmapTransform shape = new BitmapTransform { ScaledWidth = (uint)drawn.Width, ScaledHeight = (uint)drawn.Height, InterpolationMode = drawn.Width < decoder.PixelWidth ? BitmapInterpolationMode.Fant : BitmapInterpolationMode.Linear };
+                        if (part.Size != drawn.Size) shape.Bounds = new BitmapBounds { X = (uint)(part.X - drawn.X), Y = (uint)(part.Y - drawn.Y), Width = (uint)part.Width, Height = (uint)part.Height };
                         made.pixels = decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, shape, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask().GetAwaiter().GetResult();
                     }
                     bool keyed = id == Intros.Holocall;

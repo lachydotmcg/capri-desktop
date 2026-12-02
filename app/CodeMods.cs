@@ -1042,13 +1042,15 @@ namespace CapriDesktop
             {
                 int frames = ArtIntro.Frames(id), wanted = id == Intros.Plug ? 245 : id == Intros.Peek ? 93 : 22;
                 double fps = ArtIntro.Fps(id);
+                int every = ArtIntro.KeyEvery(id);
+                Size stored = ArtIntro.Box(id).Size;
                 if (frames != wanted) throw new Exception(Intros.NameOf(id) + " has " + frames + " frames inside her, not " + wanted + ".");
                 for (int i = 0; i < frames; i++)
                 {
                     string name = ArtIntro.Resource(id, i);
                     int wide, high;
                     using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
-                        if (!Mods.PngSize(stream, out wide, out high) || wide != ArtIntro.ArtWide || high != ArtIntro.ArtHigh) throw new Exception(name + " isn't a " + ArtIntro.ArtWide + " x " + ArtIntro.ArtHigh + " picture.");
+                        if (!Mods.PngSize(stream, out wide, out high) || wide != stored.Width || high != stored.Height) throw new Exception(name + " isn't a " + stored.Width + " x " + stored.Height + " picture.");
                     foreach (string kind in Chunks(name))
                         if (kind != "IHDR" && kind != "PLTE" && kind != "tRNS" && kind != "IDAT" && kind != "IEND") throw new Exception(name + " carries more than its picture: " + kind);
                 }
@@ -1084,7 +1086,7 @@ namespace CapriDesktop
                             }
                             Thread.Sleep(15);
                         }
-                        foreach (bool one in seen) if (!one) skipped++;
+                        for (int i = 0; i < frames; i += every) if (!seen[i]) skipped++;
                         if (intro.Shown != frames - 1) throw new Exception(Intros.NameOf(id) + " stopped on frame " + intro.Shown + " playing in real time, not its last.");
                     }
                     // A startup so busy that a quarter of a second passes between ticks still shows every drawing, in order,
@@ -1106,7 +1108,8 @@ namespace CapriDesktop
                                 intro.Draw(pen, screen, spot, playhead);
                                 if (intro.Shown >= 0)
                                 {
-                                    if (intro.Shown > last + 1) throw new Exception(Intros.NameOf(id) + " jumped from frame " + last + " to " + intro.Shown + " on a busy startup.");
+                                    bool between = every > 1 && intro.Shown == last + 2 && (last + 1) % every != 0;
+                                    if (intro.Shown > last + 1 && !between) throw new Exception(Intros.NameOf(id) + " jumped from frame " + last + " to " + intro.Shown + " on a busy startup.");
                                     if (intro.Shown > last) last = intro.Shown;
                                     seen[intro.Shown] = true;
                                 }
@@ -1114,7 +1117,7 @@ namespace CapriDesktop
                             Thread.Sleep(2);
                         }
                         int missed = 0;
-                        foreach (bool one in seen) if (!one) missed++;
+                        for (int i = 0; i < frames; i += every) if (!seen[i]) missed++;
                         if (!intro.Finished(playhead) || missed > 0) throw new Exception(Intros.NameOf(id) + " missed " + missed + " of its " + frames + " frames on a busy startup, or never finished (last " + last + ").");
                     }
                     if (ArtIntro.Waits(id))
@@ -1213,10 +1216,10 @@ namespace CapriDesktop
                         }
                 }
                 if (slow > 2) throw new Exception(Intros.NameOf(id) + " drew " + slow + " of its " + draws + " frames slowly, the slowest " + worst.ToString("0") + " ms at " + worstAt.ToString("0.00") + " s.");
-                if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + frames + " frames playing in real time.");
+                if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + (frames + every - 1) / every + " drawn frames playing in real time.");
                 timing.Add(Intros.NameOf(id) + " " + frames + " frames at " + fps + " fps in " + draws + " draws, " + (frames / fps).ToString("0.0") + " s, slowest " + worst.ToString("0") + " ms, " + slow + " over 60 ms, " + skipped + " skipped");
             }
-            checks.Add("PASS hand-drawn intros play in real time at 1920x1080, drawn only when a new frame is ready, with frames made ahead off the drawing thread; they scale cleanly from 768p to 4K and sit on the bottom of wide, tall and 4K screens, and a startup busy enough to tick only every 0.25 s still shows every frame before ending (" + string.Join("; ", timing) + ")");
+            checks.Add("PASS hand-drawn intros play in real time at 1920x1080, drawn only when a new frame is ready, with frames made ahead off the drawing thread; they scale cleanly from 768p to 4K and sit on the bottom of wide, tall and 4K screens, and a startup busy enough to tick only every 0.25 s still shows every drawn frame before ending, dropping only made-up in-betweens of a 60 fps clip (" + string.Join("; ", timing) + ")");
             CheckHolocallStartup(checks, output);
         }
 
