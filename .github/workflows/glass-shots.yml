@@ -1,0 +1,46 @@
+name: Glass shots
+
+on:
+  pull_request:
+    paths: ['app/**', 'ci/build-windows.ps1', '.github/workflows/glass-shots.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: glass-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Pictures of the new Mainframe, drawn offscreen by Capri.exe --glass-shot, so a pull request shows what changed.
+  shots:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        shell: pwsh
+        run: ./ci/build-windows.ps1 -OutputDirectory out/windows
+      - name: Draw
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $scenes = 'card', 'capri', 'frame', 'boot:120', 'boot:300', 'boot:900', 'widgets', 'home', 'home-sort', 'calls', 'calls-live:400', 'mods', 'settings', 'settings-adv', 'settings-setup', 'settings-voice', 'settings-games', 'sheet-resources', 'sheet-spend', 'sheet-remote', 'sheet-security', 'sheet-discord', 'sheet-layers', 'quick', 'quick-use:200', 'quick-toast'
+          foreach ($entry in $scenes) {
+            $name, $at = $entry.Split(':')
+            if (-not $at) { $at = '5000' }
+            $file = Join-Path (Resolve-Path shots) ($name + '-' + $at + '.png')
+            $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--glass-shot', $name, $file, $at, '2') -Wait -PassThru -NoNewWindow
+            if (Test-Path $file) { "drew $name at $at ms" } else { "no picture for $name (exit $($run.ExitCode))" }
+          }
+          foreach ($png in Get-ChildItem shots -Filter *.png) {
+            "GLASS-SHOT-BEGIN $($png.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
+            "GLASS-SHOT-END $($png.Name)"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glass-shots
+          path: shots
+          if-no-files-found: warn
