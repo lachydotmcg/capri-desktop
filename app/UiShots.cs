@@ -24,6 +24,7 @@ namespace CapriDesktop
                 Part("talk", delegate { Talk(Path.Combine(folder, "talk"), face, checks); }, failed);
                 Part("popups", delegate { Popups(Path.Combine(folder, "popups"), checks); }, failed);
                 Part("other", delegate { Other(Path.Combine(folder, "other"), face, checks); }, failed);
+                Part("holo", delegate { Holo(Path.Combine(folder, "holo"), face, checks); }, failed);
                 foreach (string line in checks) Console.WriteLine(line);
                 foreach (string line in failed) Console.Error.WriteLine(line);
                 return failed.Count == 0 ? 0 : 1;
