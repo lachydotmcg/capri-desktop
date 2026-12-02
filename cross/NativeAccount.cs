@@ -246,7 +246,11 @@ namespace CapriDesktop
                 }
                 worker.WaitForExit();
                 if (!current() || timeout.IsCancellationRequested) throw new OperationCanceledException();
-                if (worker.ExitCode != 0 || models == null || models.Length == 0) throw new BrainException("ChatGPT did not finish connecting.");
+                if (worker.ExitCode != 0 || models == null || models.Length == 0)
+                {
+                    if (worker.ExitCode != 0) Bridge.LogError("account", worker);
+                    throw new BrainException("ChatGPT did not finish connecting.");
+                }
                 return models;
             }
             finally { Bridge.Kill(worker); }

@@ -190,7 +190,7 @@ namespace CapriDesktop
         {
             if (Busy) { e.Handled = true; return; }
             if (e.Key == Key.S && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
-            { FinishOpen(); e.Handled = true; if (guarded) await GuardSave(); else await Save(); }
+            { FinishOpen(); e.Handled = true; await Program.GuardAsync(() => guarded ? GuardSave() : Save()); }
             else if (e.Key == Key.Escape) { if (guarded) GuardKeep(); else Ask(); e.Handled = true; }
             else FinishOpen();
         }

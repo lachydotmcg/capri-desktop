@@ -28,9 +28,12 @@ namespace CapriDesktop
             keepingFileDrafts = true;
             try
             {
-                string error = fileEditor == null || fileEditor.Over ? null : await fileEditor.PrepareShutdownAsync();
-                if (error != null) { Brain.Log("file-editor-draft", -1, error); return; }
-                finish();
+                await Program.GuardAsync(async delegate
+                {
+                    string error = fileEditor == null || fileEditor.Over ? null : await fileEditor.PrepareShutdownAsync();
+                    if (error != null) { Brain.Log("file-editor-draft", -1, error); return; }
+                    finish();
+                });
             }
             finally { keepingFileDrafts = false; }
         }

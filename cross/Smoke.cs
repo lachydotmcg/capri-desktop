@@ -2138,6 +2138,12 @@ namespace CapriDesktop
             if (again.Length != 0) throw new Exception("The same bug from the same place was written twice in a minute: " + string.Join(" / ", again));
             string[] other = Caught(delegate { Program.Guard(delegate { throw new ArgumentException("Another guard fault."); }); });
             if (other.Length < 2 || !other[0].EndsWith(" | crash | - | ArgumentException: Another guard fault.", StringComparison.Ordinal)) throw new Exception("A different bug wasn't written after the first: " + string.Join(" / ", other));
+            bool asyncRethrown = false;
+            try { System.Threading.Tasks.Task.Run(() => Program.GuardAsync(async delegate { await System.Threading.Tasks.Task.Yield(); throw new TimeoutException("An async smoke bug."); })).GetAwaiter().GetResult(); }
+            catch (TimeoutException) { asyncRethrown = true; }
+            if (!asyncRethrown) throw new Exception("Program.GuardAsync swallowed a bug in a smoke run.");
+            string[] asyncLogged = Caught(delegate { System.Threading.Tasks.Task.Run(() => Program.GuardAsync(async delegate { await System.Threading.Tasks.Task.Yield(); GuardFault(3); })).GetAwaiter().GetResult(); });
+            if (asyncLogged.Length < 2 || !asyncLogged[0].EndsWith(" | crash | - | FormatException: Guard fault 3", StringComparison.Ordinal)) throw new Exception("Program.GuardAsync didn't write the innermost async bug: " + string.Join(" / ", asyncLogged));
             checks.Add("PASS Program.Guard: a bug in a click or timer goes in errors.txt as its innermost type and message with up to four stack lines, the same one from the same place once a minute, and she carries on; smoke runs still fail on it");
         }
 
