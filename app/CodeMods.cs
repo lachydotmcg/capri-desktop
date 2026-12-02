@@ -1216,7 +1216,7 @@ namespace CapriDesktop
                         }
                 }
                 if (slow > 2) throw new Exception(Intros.NameOf(id) + " drew " + slow + " of its " + draws + " frames slowly, the slowest " + worst.ToString("0") + " ms at " + worstAt.ToString("0.00") + " s.");
-                if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + (frames + every - 1) / every + " drawn frames playing in real time.");
+                if (skipped > 2) throw new Exception(Intros.NameOf(id) + " skipped " + skipped + " of its " + (frames + every - 1) / every + " drawn frames playing in real time, in " + draws + " draws, the slowest " + worst.ToString("0") + " ms.");
                 timing.Add(Intros.NameOf(id) + " " + frames + " frames at " + fps + " fps in " + draws + " draws, " + (frames / fps).ToString("0.0") + " s, slowest " + worst.ToString("0") + " ms, " + slow + " over 60 ms, " + skipped + " skipped");
             }
             checks.Add("PASS hand-drawn intros play in real time at 1920x1080, drawn only when a new frame is ready, with frames made ahead off the drawing thread; they scale cleanly from 768p to 4K and sit on the bottom of wide, tall and 4K screens, and a startup busy enough to tick only every 0.25 s still shows every drawn frame before ending, dropping only made-up in-betweens of a 60 fps clip (" + string.Join("; ", timing) + ")");

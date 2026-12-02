@@ -286,9 +286,15 @@ namespace CapriDesktop
             if (ended || spot.Width <= 0) return;
             int from = keepAll ? 0 : Math.Max(wanted, shownAt + 1), to = keepAll ? count : Math.Min(count, wanted + 1 + lead);
             if (hold >= 0 && !released && !keepAll) to = Math.Min(to, hold + 1);
-            for (int next = from; next < to && making.Count < Workers; next++) Fetch(next);
-            if (hold >= 0 && !released && !keepAll)
-                for (int next = resume; next < Math.Min(count, resume + 1 + lead) && making.Count < Workers; next++) Fetch(next);
+            int every = KeyEvery(id);
+            Fetch(from, to, every);
+            if (hold >= 0 && !released && !keepAll) Fetch(resume, Math.Min(count, resume + 1 + lead), every);
+        }
+
+        private void Fetch(int from, int to, int every)
+        {
+            for (int next = from; next < to && making.Count < Workers; next++) if (next % every == 0 || next + 1 == count) Fetch(next);
+            if (every > 1) for (int next = from; next < to && making.Count < Workers; next++) Fetch(next);
         }
 
         private void Fetch(int next)
