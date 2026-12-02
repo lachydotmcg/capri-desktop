@@ -1071,9 +1071,16 @@ namespace CapriDesktop
                         if (intro.Shown != 0) throw new Exception(Intros.NameOf(id) + " hadn't got its first frame ready when it began.");
                         bool[] seen = new bool[frames];
                         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+                        double paced = 0, wall = 0;
                         while (clock.Elapsed.TotalSeconds < intro.Seconds + 0.25)
                         {
                             double at = clock.Elapsed.TotalSeconds;
+                            if (every > 1)
+                            {
+                                paced = intro.Paced(paced + at - wall);
+                                wall = at;
+                                at = paced;
+                            }
                             if (draws == 0 || intro.Changes(at))
                             {
                                 pen.Clear(Color.Transparent);
