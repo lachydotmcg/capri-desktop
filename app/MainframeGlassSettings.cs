@@ -871,7 +871,9 @@ namespace CapriDesktop
         {
             bool btn = row.Kind == "pickbtn";
             string[] options = row.Options();
-            float pw = btn ? 134 : 180, bw = btn ? 48.8f : 0;
+            string button = btn ? Upper(row.Button()) : "";
+            if (button.Length == 0) button = "TEST";
+            float pw = btn ? 134 : 180, bw = btn ? Math.Max(48.8f, Wide(ui, button, fSmall) + 18) : 0;
             float px = right - (btn ? bw + 8 : 0) - pw;
             if (options.Length == 0)
             {
@@ -883,7 +885,7 @@ namespace CapriDesktop
                 if (by != 0) Step(ui, row, by, now);
                 PickValue(ui, row, new RectangleF(px + 28, y + 11, pw - 56, 14), focused, now);
             }
-            if (btn && ui.Button(id + ".b", new RectangleF(right - bw, y + 6, bw, 24), Upper(row.Button().Length > 0 ? row.Button() : "Test"), GlassButton.KSmall)) PressRow(row, -1);
+            if (btn && ui.Button(id + ".b", new RectangleF(right - bw, y + 6, bw, 24), button, GlassButton.KSmall)) PressRow(row, -1);
         }
 
         private void DrawTimer(GlassUi ui, GlassRow row, string id, float right, float y, bool focused, double now)

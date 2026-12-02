@@ -582,10 +582,11 @@ namespace CapriDesktop
 
         internal string IntroModName { get { return ModList.IntroName; } }
 
-        internal void SetIntroPick(string id)
+        internal void SetIntroPick(string id, bool enable = false)
         {
             if (!Intros.Known(id)) return;
             preferences.IntroPick = id;
+            if (enable) preferences.NoIntro = false;
             SavePreferences();
             mainframe.Sync();
         }
