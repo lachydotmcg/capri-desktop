@@ -37549,6 +37549,134 @@ namespace CapriDesktop
 
         // A job teleports her onto the task panel like "teleport somewhere", and the panel fading teleports her back (Lachy, 5 Nov).
         // The test runs her real animation, which every other check skips, and calls the end of each way out rather than waiting.
+        // Alt+Tab, Ctrl+Alt+Tab and Win+Tab put a monitor-sized untitled window in front. A real window of hers plays it, with its
+        // class read as the switcher's, through the real full-screen check.
+        private void SmokeSwitcherPerch(System.Collections.Generic.List<string> checks)
+        {
+            bool? gamingWas = Native.FakedGaming;
+            Native.FakedGaming = null;
+            if (hidden || !PlayerAllowed || !Environment.UserInteractive || Screen.PrimaryScreen == null || Native.Exclusive() || Native.Gaming())
+            {
+                Native.FakedGaming = gamingWas;
+                checks.Add("LIMIT switcher perch: she's hidden (" + hidden + "), her mini player isn't allowed (" + !PlayerAllowed + "), or there's no interactive monitor free of a full-screen app here (exclusive " + Native.Exclusive() + ", busy " + Native.Gaming() + ")");
+                return;
+            }
+            Point home = anchor;
+            Ledge homeSeat = seat;
+            bool homeLeft = facingLeft;
+            bool sittingWas = preferences.NoSitting, wanderWas = preferences.Wander, hideFullWas = preferences.HideFullScreen, playerFullWas = preferences.PlayerFullScreen;
+            Func<bool> fullWas = FullScreen;
+            Func<IntPtr, string> kindWas = Native.KindOf;
+            Func<Point> mouseWas = MiniPlayer.Mouse;
+            Func<bool?> heartedWas = Tunes.Hearted;
+            double heardWas = tuneHeard;
+            bool closedWas = playerClosed;
+            Form active = Form.ActiveForm;
+            Tune song = new Tune { Title = "Switcher Song", Artist = "Capri", App = "PlayerHarness.exe", Playing = true, Position = 10, Length = 200, ReadAt = Tunes.Now, CanSeek = true };
+            Form window = new Form();
+            try
+            {
+                FullScreen = Native.FillsScreen;
+                MiniPlayer.Mouse = delegate { return new Point(-32000, -32000); };
+                Tunes.Hearted = delegate { return null; };
+                preferences.NoSitting = false;
+                preferences.Wander = true;
+                preferences.PlayerFullScreen = false;
+                preferences.HideFullScreen = true;
+                tuneHeard = -1;
+                playerClosed = false;
+                Rectangle monitor = Screen.PrimaryScreen.Bounds;
+                window.FormBorderStyle = FormBorderStyle.None;
+                window.ShowInTaskbar = false;
+                window.StartPosition = FormStartPosition.Manual;
+                window.Bounds = new Rectangle(monitor.Left + monitor.Width / 2, monitor.Top + 40, 320, 200);
+                window.Show();
+                IntPtr switcher = window.Handle;
+                Hands.Front(switcher);
+                if (Native.GetForegroundWindow() != switcher || FullScreen())
+                {
+                    checks.Add("LIMIT switcher perch: the runner could not put a small plain window of hers in front (in front " + (Native.GetForegroundWindow() == switcher) + ", read as full screen " + FullScreen() + ")");
+                    return;
+                }
+                Tuned(song, clock.Elapsed.TotalSeconds, Tunes.Now);
+                Rectangle plate = player.Plate;
+                int perchX = plate.Left + (int)(plate.Width * MiniPlayer.Perch);
+                Ledge spot = Around().Find(ledge => ledge.Window == player.Handle && ledge.Left <= perchX && perchX <= ledge.Right);
+                if (player.Visible && spot != null && (seat == null || seat.Window != player.Handle)) Hop(spot, perchX);
+                if (!player.Visible || seat == null || seat.Window != player.Handle)
+                    throw new Exception("She didn't get onto the mini player to start with: shown " + player.Visible + ", its edge found " + (spot != null) + ", seat " + (seat == null ? "none" : seat.Window == player.Handle ? "player" : "another"));
+                Native.KindOf = delegate(IntPtr handle) { return handle == switcher ? "XamlExplorerHostIslandWindow" : Native.ClassOf(handle); };
+                window.Bounds = monitor;
+                Hands.Front(switcher);
+                if (Native.GetForegroundWindow() != switcher || !Native.Covers(window.Bounds, Screen.FromHandle(switcher).Bounds) || Native.Titled(switcher) || Native.Exclusive())
+                {
+                    checks.Add("LIMIT switcher perch: the runner could not keep a monitor-sized untitled window of hers in front");
+                    return;
+                }
+                bool switcherFull = FullScreen();
+                CheckFullScreen(switcherFull);
+                double now = clock.Elapsed.TotalSeconds;
+                Tuned(song, now + 1, Tunes.Now);
+                if (seat != null) HoldSeat(now + 1);
+                Tuned(song, now + 2, Tunes.Now);
+                if (seat != null) HoldSeat(now + 2);
+                bool stayed = !switcherFull && player.Visible && seat != null && seat.Window == player.Handle && !falling && !hidden && !fullScreenHidden;
+                bool named = true;
+                foreach (string kind in new[] { "XamlExplorerHostIslandWindow", "ForegroundStaging", "MultitaskingViewFrame", "TaskSwitcherWnd" })
+                {
+                    string shown = kind;
+                    Native.KindOf = delegate(IntPtr handle) { return handle == switcher ? shown : Native.ClassOf(handle); };
+                    named = named && Native.Switcher(switcher);
+                }
+                Native.KindOf = kindWas;
+                named = named && !Native.Switcher(switcher);
+                if (!stayed || !named) throw new Exception("A window switcher in front: counted as full screen " + switcherFull + ", player shown " + player.Visible + ", seat " + (seat == null ? "none" : seat.Window == player.Handle ? "player" : "another") + ", falling " + falling + ", hidden " + hidden + ", every switcher named " + named);
+                checks.Add("PASS switcher perch: with Alt+Tab, Ctrl+Alt+Tab or Win+Tab's monitor-sized window in front, the full-screen check keeps its answer, so the mini player stays up and she stays sitting on it, and Hide in full screen leaves her shown");
+                preferences.HideFullScreen = false;
+                bool gameFull = FullScreen();
+                Native.KindOf = delegate(IntPtr handle) { return handle == switcher ? "XamlExplorerHostIslandWindow" : Native.ClassOf(handle); };
+                bool gameKept = FullScreen();
+                Native.KindOf = kindWas;
+                Tuned(song, now + 3, Tunes.Now);
+                bool putAway = !player.Visible && seat == null && falling;
+                for (int fall = 0; fall < 200 && falling; fall++) Tumble(fallStep + 0.033);
+                if (!gameFull || !gameKept || !putAway) throw new Exception("A real full-screen window in front: counted " + gameFull + ", kept under a switcher " + gameKept + ", player put away and she fell " + putAway + " (shown " + player.Visible + ", seat " + (seat == null ? "none" : "some") + ")");
+                checks.Add("PASS switcher perch: the same window as a plain full-screen game still counts, stays counted while a switcher is over it, and still puts the mini player away so she falls off it");
+            }
+            finally
+            {
+                window.Dispose();
+                Native.KindOf = kindWas;
+                Native.FakedGaming = null;
+                Native.FillsScreen();
+                Native.FakedGaming = gamingWas;
+                HidePlayer();
+                falling = false;
+                fallSpeed = 0;
+                fallTo = null;
+                dropAfter = false;
+                walking = false;
+                anchor = home;
+                seat = homeSeat;
+                facingLeft = homeLeft;
+                Location = anchor;
+                Play(seat != null ? perch : idle);
+                preferences.NoSitting = sittingWas;
+                preferences.Wander = wanderWas;
+                preferences.HideFullScreen = hideFullWas;
+                preferences.PlayerFullScreen = playerFullWas;
+                tuneHeard = heardWas;
+                playerClosed = closedWas;
+                FullScreen = fullWas;
+                CheckFullScreen(false);
+                MiniPlayer.Mouse = mouseWas;
+                for (int heartWait = 0; heartWait < 300 && heartBusy; heartWait++) { Application.DoEvents(); Thread.Sleep(10); }
+                Tunes.Hearted = heartedWas;
+                SavePreferences();
+                if (active != null && !active.IsDisposed) active.Activate();
+            }
+        }
+
         private void SmokePanelTeleport(System.Collections.Generic.List<string> checks)
         {
             if (hidden || !preferences.Motion) { checks.Add("LIMIT panel teleport: she's hidden or Motion is off here, so a job doesn't send her to the panel"); return; }
@@ -48585,6 +48713,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGameNotes", delegate { SmokeGameNotes(checks); });
             Section(checks, "SmokeLongJob", delegate { SmokeLongJob(checks); });
             Section(checks, "SmokePanelTeleport", delegate { SmokePanelTeleport(checks); });
+            Section(checks, "SmokeSwitcherPerch", delegate { SmokeSwitcherPerch(checks); });
             Section(checks, "SmokeLooseCalls", delegate { SmokeLooseCalls(checks); });
             Section(checks, "SmokeFrames", delegate { SmokeFrames(checks); });
             Section(checks, "SmokeGameKeys", delegate { SmokeGameKeys(checks); });
@@ -68472,18 +68601,42 @@ namespace CapriDesktop
         // takes focus. In front, that's an overlay and never a game or video (rubenvr22, #64: she couldn't be clicked beside one).
         internal static bool Overlay(int style) { return (style & 0x80000) != 0 && (style & (0x20 | 0x80 | 0x08000000)) != 0; }
 
+        // Windows' window switchers: Alt+Tab, Ctrl+Alt+Tab and Task View (Win+Tab) on Windows 11, Task View and the classic Alt+Tab
+        // on Windows 10. Each puts an untitled window over the whole monitor in front, so it read as a game and her mini player
+        // went away under her, and she fell. Win+Tab shows an empty ForegroundStaging window first. While one is up, the
+        // answer stays what it was before it came up.
+        private static readonly string[] Switchers = { "XamlExplorerHostIslandWindow", "ForegroundStaging", "MultitaskingViewFrame", "TaskSwitcherWnd" };
+        private static bool filledBefore;
+        // The smoke test points this at its own window to play a switcher.
+        internal static Func<IntPtr, string> KindOf = ClassOf;
+
+        internal static string ClassOf(IntPtr window)
+        {
+            System.Text.StringBuilder kind = new System.Text.StringBuilder(128);
+            GetClassName(window, kind, kind.Capacity);
+            return kind.ToString();
+        }
+
+        internal static bool Switcher(IntPtr window) { return window != IntPtr.Zero && Array.IndexOf(Switchers, KindOf(window)) >= 0; }
+
         internal static bool FillsScreen()
         {
             if (FakedGaming.HasValue) return FakedGaming.Value;
             IntPtr front = GetForegroundWindow();
             if (Companion.IsHoloWindow(front)) return false;
+            if (Switcher(front)) return filledBefore;
+            filledBefore = Fills(front);
+            return filledBefore;
+        }
+
+        private static bool Fills(IntPtr front)
+        {
             if (Exclusive()) return true;
             if (front == IntPtr.Zero || IsZoomed(front) || Titled(front)) return false;
             if (Overlay(GetWindowLong(front, -20))) return false;
             if (Gaming()) return true;
-            System.Text.StringBuilder kind = new System.Text.StringBuilder(128);
-            GetClassName(front, kind, kind.Capacity);
-            if (kind.ToString() == "Progman" || kind.ToString() == "WorkerW" || kind.ToString() == "Shell_TrayWnd") return false;
+            string kind = KindOf(front);
+            if (kind == "Progman" || kind == "WorkerW" || kind == "Shell_TrayWnd") return false;
             WindowBox bounds;
             return GetWindowRect(front, out bounds) && Covers(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom), Screen.FromHandle(front).Bounds);
         }
