@@ -67,10 +67,12 @@ namespace CapriDesktop
         private readonly object gate = new object();
         private readonly Dictionary<int, ArtFrame> ready = new Dictionary<int, ArtFrame>();
         private readonly List<int> making = new List<int>(), failed = new List<int>();
-        private Rectangle spot;
-        private bool keepAll, ended;
+        private const double ChipAt = 0.85, ArmAt = 2.32;
+        private const int PlugLeft = 356, PlugTop = 329, PlugRight = 1480, PlugBottom = 906;
+        private Rectangle spot, cut;
+        private bool keepAll, ended, released;
         private ArtFrame shown;
-        private int shownAt = -1, wanted, round, lead;
+        private int shownAt = -1, wanted, round, lead, hold = -1, resume = -1;
 
         private ArtIntro(string name, int frames)
         {
@@ -79,7 +81,20 @@ namespace CapriDesktop
             fps = Fps(id);
         }
 
-        internal static double Fps(string id) { return id == Intros.Holocall ? HoloArt.Fps : id == Intros.Peek || id == Intros.Plug ? 30 : 12; }
+        internal static double Fps(string id) { return id == Intros.Holocall ? HoloArt.Fps : id == Intros.Plug ? 60 : id == Intros.Peek ? 30 : 12; }
+
+        internal static bool Waits(string id) { return id == Intros.Plug; }
+
+        internal static Rectangle Box(string id) { return id == Intros.Plug ? Rectangle.FromLTRB(PlugLeft, PlugTop, PlugRight, PlugBottom) : new Rectangle(0, 0, ArtWide, ArtHigh); }
+
+        internal static Rectangle Cut(string id, Rectangle screen)
+        {
+            Rectangle fit = Fit(screen), box = Box(id);
+            double across = fit.Width / (double)ArtWide, down = fit.Height / (double)ArtHigh;
+            int left = Math.Max(0, (int)Math.Floor(box.Left * across)), top = Math.Max(0, (int)Math.Floor(box.Top * down));
+            int right = Math.Min(fit.Width, (int)Math.Ceiling(box.Right * across)), bottom = Math.Min(fit.Height, (int)Math.Ceiling(box.Bottom * down));
+            return new Rectangle(fit.X + left, fit.Y + top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+        }
 
         internal static ArtIntro Make(string id)
         {
@@ -107,6 +122,9 @@ namespace CapriDesktop
         internal string Id { get { return id; } }
         internal int Count { get { return count; } }
         internal int Shown { get { return shownAt; } }
+        internal int Chip { get { return hold; } }
+        internal int Arm { get { return resume; } }
+        internal bool Holding { get { return hold >= 0 && !released; } }
         internal bool PreviewReady { get { lock (gate) return keepAll ? ready.Count == count : shown != null || ready.Count > 0; } }
         public double Seconds { get { return count / fps; } }
 
@@ -115,6 +133,29 @@ namespace CapriDesktop
             double scale = Math.Min(screen.Width / (double)ArtWide, screen.Height / (double)ArtHigh);
             int wide = Math.Max(1, (int)Math.Round(ArtWide * scale)), high = Math.Max(1, (int)Math.Round(ArtHigh * scale));
             return new Rectangle(screen.X + (screen.Width - wide) / 2, screen.Bottom - high, wide, high);
+        }
+
+        internal void WaitForClick()
+        {
+            if (!Waits(id)) return;
+            lock (gate)
+            {
+                hold = FrameAt(ChipAt);
+                resume = Math.Max(hold + 1, FrameAt(ArmAt));
+                released = false;
+                Queue();
+            }
+        }
+
+        internal double Release(double at)
+        {
+            lock (gate)
+            {
+                if (hold < 0 || released) return at;
+                released = true;
+                Request(resume);
+            }
+            return Math.Max(at, resume / fps);
         }
 
         public void Begin(Bitmap desktop, Rectangle screen, Rectangle her)
@@ -141,7 +182,7 @@ namespace CapriDesktop
             graphics.CompositingMode = CompositingMode.SourceOver;
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
-            graphics.DrawImage(picture, new Rectangle(spot.X, spot.Y, picture.Width, picture.Height), 0, 0, picture.Width, picture.Height, GraphicsUnit.Pixel);
+            graphics.DrawImage(picture, new Rectangle(cut.X, cut.Y, picture.Width, picture.Height), 0, 0, picture.Width, picture.Height, GraphicsUnit.Pixel);
             graphics.Restore(state);
         }
 
@@ -163,7 +204,15 @@ namespace CapriDesktop
         internal double Paced(double at)
         {
             int next;
-            lock (gate) next = shownAt + 1;
+            bool waiting, jumped;
+            lock (gate)
+            {
+                next = shownAt + 1;
+                waiting = hold >= 0 && !released;
+                jumped = hold >= 0 && released && next < resume;
+            }
+            if (waiting) at = Math.Min(at, (hold + 1) / fps - 0.0001);
+            if (jumped) next = resume;
             if (next >= count) return at;
             return Math.Min(at, (next + 1) / fps - 0.0001);
         }
@@ -173,12 +222,13 @@ namespace CapriDesktop
 
         private void Place(Rectangle screen)
         {
-            Rectangle fit = Fit(screen);
+            Rectangle fit = Fit(screen), part = Cut(id, screen);
             lock (gate)
             {
-                if (fit.Size != spot.Size) Drop();
+                if (fit.Size != spot.Size || part.Size != cut.Size) Drop();
                 spot = fit;
-                long pixels = (long)fit.Width * fit.Height;
+                cut = part;
+                long pixels = (long)part.Width * part.Height;
                 keepAll = pixels <= 960L * 540 && pixels * count <= BufferedPixels;
                 // A faster clip needs more frames queued for the same amount of time.
                 lead = Math.Min((int)Math.Ceiling(fps / 4), Math.Max(MinLead, (int)(BufferedPixels / pixels)));
@@ -231,20 +281,26 @@ namespace CapriDesktop
         {
             if (ended || spot.Width <= 0) return;
             int from = keepAll ? 0 : Math.Max(wanted, shownAt + 1), to = keepAll ? count : Math.Min(count, wanted + 1 + lead);
-            for (int next = from; next < to && making.Count < Workers; next++)
-            {
-                if (ready.ContainsKey(next) || making.Contains(next) || failed.Contains(next)) continue;
-                making.Add(next);
-                int frame = next, made = round;
-                Size size = spot.Size;
-                ThreadPool.QueueUserWorkItem(delegate { Make(frame, size, made); });
-            }
+            if (hold >= 0 && !released && !keepAll) to = Math.Min(to, hold + 1);
+            for (int next = from; next < to && making.Count < Workers; next++) Fetch(next);
+            if (hold >= 0 && !released && !keepAll)
+                for (int next = resume; next < Math.Min(count, resume + 1 + lead) && making.Count < Workers; next++) Fetch(next);
         }
 
-        private void Make(int frame, Size size, int made)
+        private void Fetch(int next)
+        {
+            if (ready.ContainsKey(next) || making.Contains(next) || failed.Contains(next)) return;
+            making.Add(next);
+            int frame = next, made = round;
+            Size size = spot.Size;
+            Rectangle part = new Rectangle(cut.X - spot.X, cut.Y - spot.Y, cut.Width, cut.Height);
+            ThreadPool.QueueUserWorkItem(delegate { Make(frame, size, part, made); });
+        }
+
+        private void Make(int frame, Size size, Rectangle part, int made)
         {
             ArtFrame art = null, toss = null;
-            try { art = ArtFrame.Load(id, frame, size); }
+            try { art = ArtFrame.Load(id, frame, size, part); }
             catch (Exception error) { Brain.Log("art intro", -1, error.ToString()); }
             lock (gate)
             {
@@ -266,7 +322,7 @@ namespace CapriDesktop
 
         internal static Bitmap Render(string id, int frame, Size size)
         {
-            using (ArtFrame made = ArtFrame.Load(id, frame, size))
+            using (ArtFrame made = ArtFrame.Load(id, frame, size, new Rectangle(Point.Empty, size)))
             {
                 if (made == null) return null;
                 Bitmap copy = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
@@ -358,9 +414,12 @@ namespace CapriDesktop
 
         internal Bitmap Picture { get; private set; }
 
-        internal static unsafe ArtFrame Load(string id, int frame, Size size)
+        internal static unsafe ArtFrame Load(string id, int frame, Size size, Rectangle part)
         {
             if (size.Width <= 0 || size.Height <= 0) return null;
+            part = Rectangle.Intersect(part, new Rectangle(Point.Empty, size));
+            if (part.Width <= 0 || part.Height <= 0) return null;
+            bool whole = part.Size == size;
             using (Stream resource = id == Intros.Holocall ? HoloOpening.OpenFrame(frame) : Assembly.GetExecutingAssembly().GetManifestResourceStream(ArtIntro.Resource(id, frame)))
             {
                 if (resource == null) return null;
@@ -371,6 +430,7 @@ namespace CapriDesktop
                     {
                         BitmapDecoder decoder = BitmapDecoder.CreateAsync(stream).AsTask().GetAwaiter().GetResult();
                         BitmapTransform shape = new BitmapTransform { ScaledWidth = (uint)size.Width, ScaledHeight = (uint)size.Height, InterpolationMode = size.Width < decoder.PixelWidth ? BitmapInterpolationMode.Fant : BitmapInterpolationMode.Linear };
+                        if (!whole) shape.Bounds = new BitmapBounds { X = (uint)part.X, Y = (uint)part.Y, Width = (uint)part.Width, Height = (uint)part.Height };
                         made.pixels = decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, shape, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask().GetAwaiter().GetResult();
                     }
                     bool keyed = id == Intros.Holocall;
@@ -380,10 +440,10 @@ namespace CapriDesktop
                     byte* data;
                     uint capacity;
                     ((IMemoryBufferByteAccess)made.reference).GetBuffer(out data, out capacity);
-                    if (data == null || plane.Width != size.Width || plane.Height != size.Height || plane.Stride < size.Width * 4 || plane.StartIndex + (long)plane.Stride * size.Height > capacity)
-                        throw new InvalidDataException(id + " frame " + frame + " didn't decode to " + size.Width + " x " + size.Height + ".");
-                    if (keyed) ClearBlack(data + plane.StartIndex, size.Width, size.Height, plane.Stride);
-                    made.Picture = new Bitmap(size.Width, size.Height, plane.Stride, PixelFormat.Format32bppPArgb, new IntPtr(data + plane.StartIndex));
+                    if (data == null || plane.Width != part.Width || plane.Height != part.Height || plane.Stride < part.Width * 4 || plane.StartIndex + (long)plane.Stride * part.Height > capacity)
+                        throw new InvalidDataException(id + " frame " + frame + " didn't decode to " + part.Width + " x " + part.Height + ".");
+                    if (keyed) ClearBlack(data + plane.StartIndex, part.Width, part.Height, plane.Stride);
+                    made.Picture = new Bitmap(part.Width, part.Height, plane.Stride, PixelFormat.Format32bppPArgb, new IntPtr(data + plane.StartIndex));
                     return made;
                 }
                 catch

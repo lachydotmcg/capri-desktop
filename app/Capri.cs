@@ -5167,6 +5167,7 @@ namespace CapriDesktop
         // Her first line uses the same voice and effects as her replies, including while a local voice loads.
         private void Greet(int ticket, DateTime now)
         {
+            if (introScreen != null && introScreen.Holding && ticket == asking) { GreetSoon(); return; }
             greetTried = true;
             string[] holiday = Brain.Holiday(now);
             string line = holiday != null ? holiday[random.Next(holiday.Length)] : Brain.Greeting(now.Hour);
