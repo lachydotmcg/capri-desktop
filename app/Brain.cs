@@ -15,7 +15,7 @@ namespace CapriDesktop
     internal static class News
     {
 #if CROSS
-        internal const string Version = "0.9.9";
+        internal const string Version = "1.0.0";
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
             + "Lite mode: she rests her local brain and pauses Watch my screen. The Resources panel has a Why slow? check that explains what she can measure.\n"
             + "Custom endpoints: connect an OpenAI-compatible server from the brain picker, with a URL, optional key and a model.\n"
@@ -26,7 +26,7 @@ namespace CapriDesktop
             + (OperatingSystem.IsLinux() ? "\nPlasma: fixed the handoff to computer controls on Wayland when uinput is available." : "");
         internal static readonly string Line = "I just updated to " + Version + ": I have Lite mode, a Spend panel and support for your own chat server. Ask me what's new.";
 #else
-        internal const string Version = "0.9.9";
+        internal const string Version = "1.0.0";
         internal const string Facts = "Capri " + Version + " on Windows.\n"
             + "Holocall: right-click me and pick Size > Holocall for a compact portrait and call controls with art by Qewiw.\n"
             + "Full size: choose it from Size to put my portrait across your current screen.\n"
