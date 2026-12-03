@@ -710,6 +710,32 @@ namespace CapriDesktop
             g.Fill(new RectangleF(x, y + 36.9f, 146, 1), rule);
         }
 
+        internal struct UseColumn { internal float LabelX, LabelWidth, MeterX, NumberX, NumberWidth; }
+
+        private static readonly string[] UseNames = { "CPU", "RAM", "GPU" };
+        private static readonly string[] UseWidest = { "100%", "1024 MB", "100%" };
+        internal const float UseArrowX = 422;
+        internal UseColumn[] UseDrawn;
+
+        // Each number gets a slot as wide as the widest text it can show, so a new sample never shifts the labels or meters after it.
+        internal static UseColumn[] UseColumns(Func<string, GlassFont, float> measure)
+        {
+            UseColumn[] columns = new UseColumn[3];
+            float x = 63;
+            for (int i = 0; i < 3; i++)
+            {
+                UseColumn column = new UseColumn();
+                column.LabelX = x;
+                column.LabelWidth = measure(UseNames[i], lblFont);
+                column.MeterX = x + column.LabelWidth + 6;
+                column.NumberX = column.MeterX + 42;
+                column.NumberWidth = measure(UseWidest[i], numFont);
+                columns[i] = column;
+                x = column.NumberX + column.NumberWidth + 14;
+            }
+            return columns;
+        }
+
         private void DrawUsing(GlassUi ui, GlassCanvas g, GlassHomeHost h, double now)
         {
             ui.BeginRise(In, 1, dir, GlassMoves.RiseX);
@@ -718,16 +744,15 @@ namespace CapriDesktop
             bool open = ui.Hit("home.using", row);
             bool hover = ui.IsHot("home.using");
             g.Text("USING", lblFont, lblRed, new RectangleF(10, 140.4f, 45, 11.4f), GlassAlign.Left, 1, false);
-            string[] names = { "CPU", "RAM", "GPU" };
-            float x = 63;
             Color num = hover ? Color.FromArgb(255, 179, 172) : valInk;
             float[] bars = UseBars(now);
+            UseColumn[] columns = UseColumns(delegate(string text, GlassFont font) { return g.Measure(text, font, 200, 1).Width; });
+            UseDrawn = columns;
             for (int i = 0; i < 3; i++)
             {
-                float lw = g.Measure(names[i], lblFont, 200, 1).Width;
-                g.Text(names[i], lblFont, lblRed, new RectangleF(x, 140.4f, lw + 2, 11.4f), GlassAlign.Left, 1, false);
-                float mx = x + lw + 6;
-                RectangleF meter = new RectangleF(mx, 144.1f, 36, 4);
+                UseColumn column = columns[i];
+                g.Text(UseNames[i], lblFont, lblRed, new RectangleF(column.LabelX, 140.4f, column.LabelWidth + 2, 11.4f), GlassAlign.Left, 1, false);
+                RectangleF meter = new RectangleF(column.MeterX, 144.1f, 36, 4);
                 float wipe = 1, roll = 1;
                 if (Full && anim != null)
                 {
@@ -739,8 +764,7 @@ namespace CapriDesktop
                 g.PushClip(new RectangleF(meter.X, meter.Y, meter.Width * wipe, meter.Height));
                 ui.Mini(meter, bars[i * 2], bars[i * 2 + 1], meterRed);
                 g.Pop();
-                float nw = g.Measure(useNum[i], numFont, 200, 1).Width;
-                RectangleF numBox = new RectangleF(mx + 42, 139.9f, nw + 4, 12.5f);
+                RectangleF numBox = new RectangleF(column.NumberX, 139.9f, column.NumberWidth + 4, 12.5f);
                 g.PushClip(new RectangleF(numBox.X, numBox.Y - 1, numBox.Width, numBox.Height + 2));
                 if (roll < 1)
                 {
@@ -751,10 +775,9 @@ namespace CapriDesktop
                 }
                 else g.Text(useNum[i], numFont, num, numBox, GlassAlign.Left, 1, false);
                 g.Pop();
-                x = numBox.X + nw + 14;
             }
             g.Save();
-            g.Translate(422, 141.6f);
+            g.Translate(UseArrowX, 141.6f);
             g.PushOpacity(.75f);
             g.Fill(arrow, valInk);
             g.Pop();
@@ -995,6 +1018,50 @@ namespace CapriDesktop
         private static void Lands(float value, float target, string what)
         {
             if (Math.Abs(value - target) > .01f) throw new Exception("HOME's CPU bar " + what + " was " + value + ", not " + target + ".");
+        }
+
+        private static UseView UseSample(double capriCpu, double capriGpu, long capriRam)
+        {
+            UseView view = new UseView { Cpu = 100, RamUsed = 12L << 30, RamTotal = 16L << 30, Gpu = 100 };
+            view.CapriTotal.Cpu = capriCpu;
+            view.CapriTotal.Ram = capriRam;
+            view.CapriTotal.Gpu = capriGpu;
+            return view;
+        }
+
+        private static string DrawnUsing(GlassHome page, GlassAnim bound, UseView view, double now)
+        {
+            page.Take(view, now);
+            GlassBlankCanvas blank = new GlassBlankCanvas();
+            GlassUi ui = new GlassUi { Anim = bound, Mouse = new PointF(-1000, -1000), G = blank, Now = now };
+            ui.Begin(blank, bound, now);
+            page.Draw(ui, now);
+            ui.End();
+            return string.Join(",", page.UseDrawn.Select(c => c.LabelX + "/" + c.MeterX + "/" + c.NumberX + "/" + c.NumberWidth).ToArray());
+        }
+
+        internal static void SmokeUseRowStill(List<string> checks)
+        {
+            GlassAnim bound = new GlassAnim();
+            GlassHome page = new GlassHome();
+            page.Use(new GlassHomeFake(), bound, false);
+            page.Entered(1, 0);
+            string first = DrawnUsing(page, bound, UseSample(6.3, 6.3, 500L << 20), 100);
+            if (page.UseText[0] != "6.3%" || page.UseText[2] != "6.3%") throw new Exception("HOME's USING test sample said " + string.Join(" ", page.UseText));
+            foreach (UseView view in new[] { UseSample(2, 2, 8L << 20), UseSample(9, 9, 1023L << 20), UseSample(10, 10, 3L << 30), UseSample(100, 100, 12L << 30) })
+            {
+                string next = DrawnUsing(page, bound, view, 200);
+                if (next != first) throw new Exception("HOME's USING row moved when the numbers became " + string.Join(" ", page.UseText) + ": " + first + " to " + next);
+            }
+            GlassGpu.Start();
+            if (GlassGpu.Type != null)
+            {
+                UseColumn[] real = UseColumns(delegate(string text, GlassFont font) { return GlassGpu.Type.Measure(text, font, 200, 1).Width; });
+                float end = real[2].NumberX + real[2].NumberWidth;
+                if (end > UseArrowX - 2) throw new Exception("HOME's USING numbers run into the arrow: they end at " + end + ".");
+                checks.Add("PASS HOME's USING row keeps its labels and meters still as the numbers change width, and ends at " + end.ToString("0.0") + " before the arrow at " + UseArrowX);
+            }
+            else checks.Add("PASS HOME's USING row keeps its labels and meters still as the numbers change width (no GPU to measure real text)");
         }
 
         internal static void SmokeUseGlide(List<string> checks)
