@@ -24,7 +24,7 @@ namespace CapriDesktop
     {
         private const float Tip = 10, Lean = 5, Lens = 430, Yaw = 17, Pop = 26, Inset = 24, Gap = 8, Reach = 100;
         internal const float TailWide = 42;
-        internal static readonly GlassRing Stack = new GlassRing(4, 20, 86, 24, 158), Modes = new GlassRing(5, 19.5f, 88, 23, 178);
+        internal static readonly GlassRing Stack = new GlassRing(4, 20, 86, 26, 158), Modes = new GlassRing(5, 19.5f, 88, 26, 178);
         internal static readonly Color Wine = Color.FromArgb(34, 14, 20), Rose = Color.FromArgb(240, 96, 90), Ink = Color.FromArgb(245, 128, 120);
         internal static readonly Color Bright = Color.FromArgb(255, 236, 232), Cyan = Color.FromArgb(68, 225, 240), Red = Color.FromArgb(255, 84, 104);
 
@@ -77,16 +77,9 @@ namespace CapriDesktop
             return inside;
         }
 
-        internal static int At(GlassRing ring, float x, float y, float px, float py)
+        internal static bool OnTail(GlassRing ring, PointF[] shape, float px, float py)
         {
-            if (px < x) return -1;
-            for (int i = 0; i < ring.Count; i++) if (Inside(Plate(ring, x, y, i, 0, 1), px, py)) return i;
-            return -1;
-        }
-
-        internal static bool OnTail(GlassRing ring, float x, float y, int index, float px, float py)
-        {
-            using (Matrix plane = Plane(ring, Plate(ring, x, y, index, 0, 1)))
+            using (Matrix plane = Plane(ring, shape))
             {
                 if (!plane.IsInvertible) return false;
                 plane.Invert();
@@ -222,13 +215,12 @@ namespace CapriDesktop
             g.Restore(saved);
         }
 
-        internal static void DrawPlate(Graphics g, float k, GlassRing ring, float x, float y, int index, string name, float light, float slide, float opacity,
+        internal static void DrawPlate(Graphics g, float k, GlassRing ring, float x, float y, PointF[] shape, string name, float light, float slide, float opacity,
             Color tone, bool live, string tail, Color tailTone, float tailLight, Font font, Action<Graphics, RectangleF, Color, float> icon, Action<Graphics, RectangleF, Color> tailIcon = null)
         {
             if (slide <= 0 || opacity <= 0) return;
             opacity *= Math.Min(1, slide * 1.6f);
             light = Math.Max(0, Math.Min(1.3f, light));
-            PointF[] shape = Plate(ring, x, y, index, light, slide);
             PointF[] scaled = new PointF[shape.Length];
             for (int i = 0; i < shape.Length; i++) scaled[i] = new PointF(shape[i].X * k, shape[i].Y * k);
             Color face = Mix(Wine, live ? Mix(Rose, Cyan, .5f) : Rose, light), rim = Mix(live ? Cyan : Rose, Bright, light * .6f);
@@ -261,14 +253,16 @@ namespace CapriDesktop
                 using (StringFormat format = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center })
                 using (Brush brush = new SolidBrush(ink))
                 {
-                    float at = 36 + Inset;
-                    foreach (char letter in name.ToUpperInvariant())
-                    {
-                        string glyph = letter.ToString();
-                        g.DrawString(glyph, font, brush, new PointF(at, ring.High / 2 + .5f), format);
-                        at += (letter == ' ' ? 6 : g.MeasureString(glyph, font, PointF.Empty, StringFormat.GenericTypographic).Width) + .9f;
-                    }
-                    if (tail != null || tailIcon != null)
+                    bool hasTail = tail != null || tailIcon != null;
+                    float labelStart = 36 + Inset, labelWidth = wide - labelStart - (hasTail ? TailWide : 0) - 7;
+                    string label = name.ToUpperInvariant();
+                    float fit = Math.Min(1, labelWidth / g.MeasureString(label, font, PointF.Empty, format).Width);
+                    GraphicsState labelPlane = g.Save();
+                    g.TranslateTransform(labelStart, 0);
+                    g.ScaleTransform(fit, 1);
+                    g.DrawString(label, font, brush, new PointF(0, ring.High / 2 + .5f), format);
+                    g.Restore(labelPlane);
+                    if (hasTail)
                     {
                         float start = wide - TailWide;
                         Color back = Color.FromArgb((int)Math.Round(255 * opacity), Mix(tailTone, Wine, tailLight));

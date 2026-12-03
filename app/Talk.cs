@@ -1064,7 +1064,7 @@ namespace CapriDesktop
 
         internal bool Holds(Point screen)
         {
-            return Calls == null ? Bounds.Contains(screen) : Calls.Holds(new Point(screen.X - Left, screen.Y - Top), scale, chatting);
+            return Calls == null ? Bounds.Contains(screen) : Calls.Down != 0 || Calls.Holds(new Point(screen.X - Left, screen.Y - Top));
         }
 
         internal void SetChat(bool on, bool micMuted)
@@ -1106,12 +1106,12 @@ namespace CapriDesktop
             double now = GlassCallRow.Now;
             tear = 0;
             Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName));
-            Bitmap image = Calls.Render(scale, null, now);
-            int x = centre.X - Measure(scale).Width / 2 - Calls.Gutter(scale), y = centre.Y;
-            x = Math.Max(work.Left, Math.Min(x, work.Right - image.Width));
-            y = Math.Max(work.Top, Math.Min(y, work.Bottom - image.Height - 2));
-            try { Present(image, new Point(x, y)); }
+            float fitted, inset;
+            Point at = GlassCallRow.Place(centre, scale, work, out fitted, out inset);
+            Bitmap image = Calls.Render(fitted, now, inset);
+            try { Present(image, at); }
             catch { image.Dispose(); throw; }
+            WatchEscape();
             ticks.Interval = 16;
             ticks.Enabled = Calls.Moving(now);
         }
@@ -1417,7 +1417,7 @@ namespace CapriDesktop
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (Calls != null) { HoverCalls(Calls.Hit(e.Location, scale, chatting)); return; }
+            if (Calls != null) { HoverCalls(Calls.Hit(e.Location)); return; }
             int part = PartAt(e.X);
             if (part != hover) { hover = part; Redraw(); }
         }
@@ -1440,8 +1440,8 @@ namespace CapriDesktop
         {
             base.OnMouseDown(e);
             if (Calls == null || e.Button != MouseButtons.Left) return;
-            int part = Calls.Hit(e.Location, scale, chatting);
-            if (part > 0) { Calls.Press(part); Redraw(); }
+            int part = Calls.Hit(e.Location);
+            if (part > 0) { Calls.Press(part, PointToScreen(e.Location)); Redraw(); }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -1449,16 +1449,20 @@ namespace CapriDesktop
             base.OnMouseUp(e);
             if (Calls != null && e.Button == MouseButtons.Left)
             {
-                int part = Calls.Hit(e.Location, scale, chatting);
-                if (Calls.Release(part, GlassCallRow.Now))
-                {
-                    WatchEscape();
-                    if (Visible) Redraw();
-                }
-                else if (part > 0 && part < GlassCallRow.Call) Press(part);
+                int part = Calls.ReleasedPart(e.Location, PointToScreen(e.Location));
+                bool wasDown = Calls.Down != 0;
+                bool call = Calls.Release(part, GlassCallRow.Now);
+                if (!call && part > 0) Press(part);
+                if (wasDown && Visible) Redraw();
                 return;
             }
             if (e.Button == MouseButtons.Left) Press(PartAt(e.X));
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture && Calls != null && Calls.CancelPress() && Visible) Redraw();
         }
 
         private void WatchEscape()
