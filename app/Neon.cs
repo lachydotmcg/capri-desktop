@@ -73,6 +73,8 @@ namespace CapriDesktop
 
         internal static bool Mono { get { return shade != 0; } }
 
+        internal static int Shade { get { return shade; } }
+
         internal static Color[] LookColours(int look) { return Looks[ClampLook(look)]; }
 
         internal static void UseLook(int look) { shade = ClampLook(look); now = Looks[shade]; }

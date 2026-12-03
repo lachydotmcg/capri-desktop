@@ -605,6 +605,12 @@ namespace CapriDesktop
             SyncBackdrop(true);
         }
 
+        public void Retint(Color tint)
+        {
+            if (backdropShape == null || tint.ToArgb() == backdropTint.ToArgb()) return;
+            Backdrop(backdropShape, tint);
+        }
+
         private void SyncBackdrop(bool reshape)
         {
             if (!IsHandleCreated || closingHandle || backdropShape == null) return;
@@ -1035,7 +1041,7 @@ namespace CapriDesktop
 
         private static readonly Color Ink = Color.FromArgb(255, 138, 132);
         private static readonly Color Red = Color.FromArgb(255, 95, 88);
-        private static readonly Color Dim = Color.FromArgb(201, 116, 111);
+        private static readonly Color Dim = Color.FromArgb(236, 152, 146);
         private static readonly Color Rim = Color.FromArgb(139, 50, 52);
         private static readonly Color Bed = Color.FromArgb(25, 12, 19);
         private static readonly Color Plate = Color.FromArgb(38, 15, 24);

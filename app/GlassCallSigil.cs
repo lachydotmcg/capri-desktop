@@ -25,8 +25,12 @@ namespace CapriDesktop
         private const float Tip = 10, Lean = 5, Lens = 430, Yaw = 17, Pop = 26, Inset = 24, Gap = 8, Reach = 100;
         internal const float TailWide = 42;
         internal static readonly GlassRing Stack = new GlassRing(4, 20, 86, 24, 158), Modes = new GlassRing(5, 19.5f, 88, 23, 178);
-        internal static readonly Color Wine = Color.FromArgb(34, 14, 20), Rose = Color.FromArgb(240, 96, 90), Ink = Color.FromArgb(245, 128, 120);
-        internal static readonly Color Bright = Color.FromArgb(255, 236, 232), Cyan = Color.FromArgb(68, 225, 240), Red = Color.FromArgb(255, 84, 104);
+        internal static Color Wine { get { return GlassLook.Map(Color.FromArgb(34, 14, 20)); } }
+        internal static Color Rose { get { return GlassLook.Map(Color.FromArgb(240, 96, 90)); } }
+        internal static Color Ink { get { return GlassLook.Map(Color.FromArgb(245, 128, 120)); } }
+        internal static Color Bright { get { return GlassLook.Map(Color.FromArgb(255, 236, 232)); } }
+        internal static Color Cyan { get { return GlassLook.Map(Color.FromArgb(68, 225, 240)); } }
+        internal static Color Red { get { return GlassLook.Map(Color.FromArgb(255, 84, 104)); } }
 
         internal static float Middle(float top, float scale) { return top + 94 * scale; }
 

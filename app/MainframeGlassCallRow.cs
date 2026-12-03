@@ -785,10 +785,13 @@ namespace CapriDesktop
 
     internal sealed class GlassCallMenu : ToolStripRenderer
     {
-        internal static readonly Color Background = Color.FromArgb(34, 14, 20);
-        private static readonly Color Wine = Color.FromArgb(245, Background), Edge = Color.FromArgb(232, 66, 70);
-        private static readonly Color Ink = Color.FromArgb(245, 128, 120), Dim = Color.FromArgb(181, 112, 107);
-        private static readonly Color Coral = Color.FromArgb(240, 96, 90), Dark = Color.FromArgb(30, 12, 16);
+        internal static Color Background { get { return GlassLook.Map(Color.FromArgb(34, 14, 20)); } }
+        private static Color Wine { get { return GlassLook.Map(Color.FromArgb(245, 34, 14, 20)); } }
+        private static Color Edge { get { return GlassLook.Map(Color.FromArgb(240, 84, 88)); } }
+        private static Color Ink { get { return GlassLook.Map(Color.FromArgb(245, 128, 120)); } }
+        private static Color Dim { get { return GlassLook.Map(Color.FromArgb(181, 112, 107)); } }
+        private static Color Coral { get { return GlassLook.Map(Color.FromArgb(240, 96, 90)); } }
+        private static Color Dark { get { return GlassLook.Map(Color.FromArgb(30, 12, 16)); } }
         private ToolStripMenuItem calls;
         internal float Scale = 1;
 
@@ -969,7 +972,7 @@ namespace CapriDesktop
             {
                 FontFamily face = Look.Face("Capri.Font.Title.ttf");
                 using (Font font = face == null ? new Font("Bahnschrift", 9 * Scale, FontStyle.Bold, GraphicsUnit.Pixel) : new Font(face, 9 * Scale, FontStyle.Regular, GraphicsUnit.Pixel))
-                    GlassCallRow.Tracked(g, "NEW", font, hot ? Dark : GlassMoves.Cyan, right - 26 * Scale, y, 1.26f * Scale, true);
+                    GlassCallRow.Tracked(g, "NEW", font, hot ? Dark : GlassLook.Map(GlassMoves.Cyan), right - 26 * Scale, y, 1.26f * Scale, true);
             }
         }
 

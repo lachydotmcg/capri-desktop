@@ -57,11 +57,11 @@ namespace CapriDesktop
     {
         internal static readonly Color Red = Color.FromArgb(255, 95, 88);
         internal static readonly Color Ink = Color.FromArgb(255, 138, 132);
-        internal static readonly Color Dim = Color.FromArgb(201, 116, 111);
+        internal static readonly Color Dim = Color.FromArgb(236, 152, 146);
         internal static readonly Color Val = Color.FromArgb(245, 128, 120);
         internal static readonly Color Cyan = Color.FromArgb(94, 240, 246);
-        internal static readonly Color Lbl = Color.FromArgb(240, 90, 94);
-        internal static readonly Color Edge = Color.FromArgb(232, 66, 70);
+        internal static readonly Color Lbl = Color.FromArgb(255, 122, 120);
+        internal static readonly Color Edge = Color.FromArgb(240, 84, 88);
         internal static readonly Color Dark = Color.FromArgb(22, 10, 14);
 
         internal static GlassFont F(GlassFace face, int weight, float size, float spacing, float line, bool upper)
@@ -213,7 +213,7 @@ namespace CapriDesktop
             bool click = ui.Hit(id, r);
             float hover = ui.HoverT(id, 140);
             if (alpha < 1) g.PushOpacity(alpha);
-            if (hover > 0) g.Fill(GlassPath.CutBottomRight(r, 7), Color.FromArgb((int)Math.Round(46 * hover), 232, 66, 70));
+            if (hover > 0) g.Fill(GlassPath.CutBottomRight(r, 7), Color.FromArgb((int)Math.Round(46 * hover), 240, 84, 88));
             bool ring = ui.Focus == id && ui.KeyboardUsed;
             g.Fill(GlassPath.RimBottomRight(r, 7, 1), ring ? Cyan : rim);
             Color shown = hover > 0 && ink.ToArgb() == Val.ToArgb() ? Color.FromArgb(255, 179, 172) : ink;
@@ -457,7 +457,7 @@ namespace CapriDesktop
             ui.End();
             g.Restore();
             ui.Mouse = Mouse;
-            g.Stroke(GlassPath.Poly(36.75f, .75f, 36 + w - 18.31f, .75f, 36 + w - .75f, 18.31f, 36 + w - .75f, 279.69f, 36 + w - 8.75f, 287.69f, 36 + w - 8.75f, 583.69f, 36 + w - 24.31f, 599.25f, 36.75f, 599.25f), Color.FromArgb(232, 66, 70), 1.5f);
+            g.Stroke(GlassPath.Poly(36.75f, .75f, 36 + w - 18.31f, .75f, 36 + w - .75f, 18.31f, 36 + w - .75f, 279.69f, 36 + w - 8.75f, 287.69f, 36 + w - 8.75f, 583.69f, 36 + w - 24.31f, 599.25f, 36.75f, 599.25f), Color.FromArgb(240, 84, 88), 1.5f);
             g.Pop();
             if (fade && t < 1) g.Pop();
             g.Restore();
@@ -487,7 +487,7 @@ namespace CapriDesktop
             RectangleF shut = GlassSheetKit.R(54 + (w - 44) - 30, 22, 30, 30);
             if (ui.Button("sheet." + Body.Name + ".close", shut, "", GlassButton.KGhost)) Close();
             GlassIcons.Plain(g, "close", GlassSheetKit.R(shut.X + 9, shut.Y + 9, 12, 12), GlassSheetKit.Val);
-            g.Fill(GlassSheetKit.R(54, 58, w - 44, 1), Color.FromArgb(191, 232, 66, 70));
+            g.Fill(GlassSheetKit.R(54, 58, w - 44, 1), Color.FromArgb(191, 240, 84, 88));
         }
 
         internal bool Dragging(PointF p)
@@ -527,6 +527,7 @@ namespace CapriDesktop
 
     internal sealed partial class GlassSheet : GlassWindow, IGlassScene
     {
+        internal static readonly Color Frost = Color.FromArgb(60, 52, 30, 36);
         private static readonly Dictionary<string, GlassSheet> sheets = new Dictionary<string, GlassSheet>();
         private readonly GlassSheetView view;
         private readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer();
@@ -541,7 +542,7 @@ namespace CapriDesktop
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
             Shape(GlassSheetView.SpineShape, view.PanelShape);
-            Backdrop(view.FrostShape, Color.FromArgb(60, 52, 30, 36));
+            Backdrop(view.FrostShape, GlassLook.Map(Frost));
             view.Waking = delegate { Redraw(); };
             view.Shutting = delegate { if (!IsDisposed) Close(); };
             view.Poster = delegate(Action action)
@@ -940,7 +941,7 @@ namespace CapriDesktop
                 g.Blur(glow, GlassSheetKit.A(GlassSheetKit.Cyan, .75f), 4);
                 g.Fill(GlassSheetKit.R(0, bar.Y, c, 8), GlassSheetKit.Cyan);
             }
-            if (o > 0) g.Fill(GlassSheetKit.R(c, bar.Y, o, 8), Color.FromArgb(232, 66, 63));
+            if (o > 0) g.Fill(GlassSheetKit.R(c, bar.Y, o, 8), Color.FromArgb(255, 112, 106));
         }
 
         private static void Values(GlassCanvas g, float y, string[] values, Color colour)
