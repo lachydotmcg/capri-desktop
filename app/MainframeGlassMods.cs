@@ -27,7 +27,7 @@ namespace CapriDesktop
         private static readonly GlassFont title = new GlassFont(GlassFace.Rajdhani, 700, 16, .06f, 21, true);
         private static readonly GlassFont tag = new GlassFont(GlassFace.Rajdhani, 700, 11, .18f, 11, true);
         private static readonly Color red = Color.FromArgb(255, 95, 88), cyan = Color.FromArgb(94, 240, 246), ink = Color.FromArgb(255, 138, 132);
-        private static readonly Color faint = Color.FromArgb(201, 116, 111), rose = Color.FromArgb(255, 93, 102);
+        private static readonly Color faint = Color.FromArgb(236, 152, 146), rose = Color.FromArgb(255, 93, 102);
         private static readonly GlassGradient stripes = GlassGradient.Stripes(135, Color.FromArgb(18, 255, 95, 88), 2, 7);
         private static readonly GlassGradient strip = GlassGradient.Linear(180, new GlassStop(0, Color.FromArgb(140, 44, 10, 16)), new GlassStop(1, Color.FromArgb(184, 14, 5, 8)));
         private static readonly string[] colourNames = { "HAIR", "ACCENTS", "EYES", "EDGES", "BODY" };
@@ -382,7 +382,7 @@ namespace CapriDesktop
                 Color swatch = ColorTranslator.FromHtml(shown);
                 g.Fill(box, Color.FromArgb(140, 30, 6, 10));
                 g.Inset(box, Color.FromArgb((int)(77 + 100 * hover), red), 1);
-                g.Fill(new RectangleF(box.X + 1, box.Bottom - 5, box.Width - 2, 4), swatch);
+                using (GlassLook.Exact()) g.Fill(new RectangleF(box.X + 1, box.Bottom - 5, box.Width - 2, 4), swatch);
                 g.Text(colourNames[i], tile, ink, new RectangleF(box.X, box.Y + 5, box.Width, 10), GlassAlign.Center, 1, true);
                 if (hit) { Host.Colour(i); Done(now); }
             }

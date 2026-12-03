@@ -74,12 +74,15 @@ namespace CapriDesktop
         internal static readonly Color Red = Color.FromArgb(255, 95, 88);
         internal static readonly Color Cyan = Color.FromArgb(94, 240, 246);
         internal static readonly Color White = Color.FromArgb(242, 236, 238);
-        internal static readonly Color Dim = Color.FromArgb(150, 255, 138, 132);
-        internal static readonly Color Panel = Color.FromArgb(199, 52, 30, 36);
+        internal static readonly Color Dim = Color.FromArgb(232, 255, 138, 132);
+        internal static readonly Color Panel = Color.FromArgb(234, 52, 30, 36);
 
-        private static readonly Color Salmon = Color.FromArgb(245, 128, 120), SalmonHot = Color.FromArgb(255, 179, 172);
-        private static readonly Color Soft = Color.FromArgb(201, 116, 111), Deep = Color.FromArgb(22, 10, 14);
-        private static readonly Color Gold = Color.FromArgb(244, 214, 70), Rim = Color.FromArgb(232, 66, 70);
+        internal static readonly Color Salmon = Color.FromArgb(245, 128, 120);
+        private static readonly Color SalmonHot = Color.FromArgb(255, 179, 172);
+        private static readonly Color Soft = Color.FromArgb(236, 152, 146), Deep = Color.FromArgb(22, 10, 14);
+        internal static readonly Color Gold = Color.FromArgb(244, 214, 70);
+        internal static readonly Color ButtonRim = Color.FromArgb(217, 240, 84, 88), CardFill = Color.FromArgb(130, 24, 10, 16), CardRim = Color.FromArgb(235, 240, 84, 88);
+        private static readonly Color Rim = Color.FromArgb(240, 84, 88);
         private static readonly Color Clear = Color.FromArgb(0, 255, 255, 255);
 
         private static readonly GlassFont[] fonts = new GlassFont[]
@@ -530,9 +533,9 @@ namespace CapriDesktop
             bool click = Interact(id, box, true, KindButton);
             bool hot = IsHot(id), ghost = style == GlassButton.KGhost, red = style == GlassButton.KRed;
             float h = box.Height;
-            Color fill = red ? (hot ? Color.FromArgb(255, 106, 98) : Rim) : (hot ? A(.18f, 232, 66, 70) : A(0, 232, 66, 70));
+            Color fill = red ? (hot ? Color.FromArgb(255, 106, 98) : Rim) : (hot ? A(.18f, 240, 84, 88) : A(0, 240, 84, 88));
             Color ink = red ? Deep : (hot ? SalmonHot : Salmon);
-            Color rim = Focus == id && KeyboardUsed ? Cyan : A(.85f, 232, 66, 70);
+            Color rim = Focus == id && KeyboardUsed ? Cyan : ButtonRim;
             fill = Tween(id + ".f", fill, GlassMoves.LightMs);
             ink = Tween(id + ".i", ink, GlassMoves.LightMs);
             rim = Tween(id + ".r", rim, GlassMoves.LightMs);
@@ -1081,7 +1084,7 @@ namespace CapriDesktop
             bool click = Interact(id, box, false, KindButton);
             bool hot = IsHot(id);
             Color fill = Tween(id + ".f", focused ? A(.05f, 94, 240, 246) : (hot ? A(.06f, 255, 95, 88) : A(0, 255, 95, 88)), GlassMoves.RowLightMs);
-            if (dimmed) G.PushOpacity(.45f);
+            if (dimmed) G.PushOpacity(GlassLook.Off);
             G.Fill(box, fill);
             if (focused) G.Inset(box, A(.35f, 94, 240, 246), 1);
             G.Fill(new RectangleF(box.X, box.Bottom - 1, box.Width, 1), A(.16f, 255, 95, 88));
@@ -1158,8 +1161,8 @@ namespace CapriDesktop
         {
             G.Save();
             G.Translate(box.X, box.Y);
-            G.Fill(Shape("cut", box.Width, box.Height, 12), A(.32f, 24, 10, 16));
-            G.Fill(Shape("rim", box.Width, box.Height, 12), A(.6f, 232, 66, 70));
+            G.Fill(Shape("cut", box.Width, box.Height, 12), CardFill);
+            G.Fill(Shape("rim", box.Width, box.Height, 12), CardRim);
             G.Restore();
         }
 
@@ -1279,7 +1282,7 @@ namespace CapriDesktop
                 for (int i = 0; i < 3; i++)
                 {
                     RectangleF k = new RectangleF(cx, box.Y + (box.Height - 20) / 2, w[i], 20);
-                    if (i != 1) G.Inset(k, A(.75f, 201, 116, 111), 1);
+                    if (i != 1) G.Inset(k, A(.75f, 236, 152, 146), 1);
                     Txt(caps[i], fKey, Soft, k, GlassAlign.Center);
                     cx += w[i] + 3;
                 }

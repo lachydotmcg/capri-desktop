@@ -8003,6 +8003,15 @@ namespace CapriDesktop
                     if (Neon.ShownToWindows(typer)) throw new Exception(Neon.LookNames[look] + " made the hidden Type box visible to Windows.");
                     if (playerMenu.BackColor != Mainframe.MenuLook.Panel) throw new Exception(Neon.LookNames[look] + " did not reach the mini player's menu.");
                     CheckBubbleColours(look, liveBubble, livePlayer, livePill, output);
+                    string faint = GlassLook.Unreadable(look);
+                    if (faint != null) throw new Exception(Neon.LookNames[look] + "'s glass Mainframe is hard to read: " + faint + ".");
+                    if (menu.Renderer is GlassCallMenu && menu.BackColor != GlassCallMenu.Background) throw new Exception(Neon.LookNames[look] + " did not reach her glass menu.");
+                    try { MainframeGlass.CheckColours(look, Path.Combine(output, "glass-colours-" + Neon.LookNames[look].Replace(" ", "-") + ".png")); }
+                    catch (InvalidOperationException error)
+                    {
+                        if (GlassGpu.Problem == null) throw;
+                        if (look == 3) checks.Add("LIMIT Mainframe colours: the glass Mainframe can't draw here (" + error.Message + ")");
+                    }
                     Application.DoEvents();
                     if (ForeColor.ToArgb() != herFore || BackColor.ToArgb() != herBack || pill.ForeColor.ToArgb() != pillFore || pill.BackColor.ToArgb() != pillBack) throw new Exception(Neon.LookNames[look] + " changed a window outside the Mainframe look.");
                     mainframe.Settle();
@@ -8040,7 +8049,7 @@ namespace CapriDesktop
             }
             if (Neon.Mono || Neon.Rose.ToArgb() != Color.FromArgb(255, 93, 102).ToArgb()) throw new Exception("Night City did not come back as it was.");
             if (CityLook.Hot.ToArgb() != Color.FromArgb(232, 66, 70).ToArgb()) throw new Exception("Her game windows lost Night City's colours.");
-            checks.Add("PASS Mainframe colours: Night City, Black, White and Grey each read clearly, Blackwall's name included, change the Mainframe, its dropdowns, the Type box, her menus, her bubble, her TYPE | TALK pill and her music player straight away from any look to any other, keep her bubble, pill and player as they were on Night City, leave hidden windows hidden, are saved, and Night City comes back as it was");
+            checks.Add("PASS Mainframe colours: Night City, Black, White and Grey each read clearly, Blackwall's name included, change the Mainframe and her glass Mainframe (every part of Settings > Capri readable over a light or dark desktop), its dropdowns, her glass menu, the Type box, her menus, her bubble, her TYPE | TALK pill and her music player straight away from any look to any other, keep her bubble, pill and player as they were on Night City, leave hidden windows hidden, are saved, and Night City comes back as it was");
         }
 
         private static Tune SmokeColourTune() { return new Tune { Title = "Smoke song", Artist = "Smoke artist", App = "Spotify.exe", Playing = true, Shuffle = true, Repeat = "all" }; }
@@ -8186,6 +8195,16 @@ namespace CapriDesktop
 
         internal int MainframeColours { get { return Neon.ClampLook(preferences.MainframeColours); } }
 
+        private static void GlassMenuBack(ToolStripItemCollection items, ToolStrip strip)
+        {
+            strip.BackColor = GlassCallMenu.Background;
+            foreach (ToolStripItem item in items)
+            {
+                ToolStripMenuItem drop = item as ToolStripMenuItem;
+                if (drop != null && drop.HasDropDownItems) GlassMenuBack(drop.DropDownItems, drop.DropDown);
+            }
+        }
+
         internal void SetMainframeColours(int look)
         {
             preferences.MainframeColours = Neon.ClampLook(look);
@@ -8193,11 +8212,14 @@ namespace CapriDesktop
             List<Control> windows = new List<Control> { mainframe, typer, menu, playerMenu, callPanel, callPill };
             windows.AddRange(mainframe.Dropdowns);
             Neon.Repaint(preferences.MainframeColours, windows.ToArray());
+            MainframeGlass.Recolour();
+            if (menu.Renderer is GlassCallMenu) GlassMenuBack(menu.Items, menu);
             mainframe.ShowColours();
             foreach (Form open in Application.OpenForms)
             {
                 if (open is MiniPlayer) ((MiniPlayer)open).Restyle();
                 else if (open is TalkPill) ((TalkPill)open).Restyle();
+                else if (open is ErrandNote) ((ErrandNote)open).Restyle();
             }
         }
 

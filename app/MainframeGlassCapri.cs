@@ -373,7 +373,7 @@ namespace CapriDesktop
             }
             RectangleF strip = new RectangleF(1, 116.9f, 436, 102.1f);
             g.Fill(strip, shade, strip);
-            g.Text("HOLOCALL", sub, Color.FromArgb(232, 66, 63), 17, 146.9f);
+            g.Text("HOLOCALL", sub, Color.FromArgb(255, 112, 106), 17, 146.9f);
             g.Text(name, title, callRed, new RectangleF(17, 164, 342, 24), GlassAlign.Left, 1, true);
             g.Text(HoloInk.StatusOf(view), status, view.InCall ? GlassMoves.Cyan : Color.FromArgb(255, 93, 102), 17, 194);
             long second = (long)view.Elapsed.TotalSeconds;

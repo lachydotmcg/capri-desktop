@@ -111,8 +111,8 @@ namespace CapriDesktop
         private static readonly Color Red = Color.FromArgb(255, 95, 88);
         private static readonly Color Cyan = Color.FromArgb(94, 240, 246);
         private static readonly Color Gold = Color.FromArgb(244, 214, 70);
-        private static readonly Color Mute = Color.FromArgb(201, 116, 111);
-        private static readonly Color Tag = Color.FromArgb(232, 66, 63);
+        internal static readonly Color Mute = Color.FromArgb(236, 152, 146);
+        internal static readonly Color Tag = Color.FromArgb(255, 112, 106);
         private static readonly Color Face = Color.FromArgb(245, 128, 120);
 
         private static readonly GlassFont fSections = new GlassFont(GlassFace.Rajdhani, 700, 20, 0.08f, 26, true);
@@ -699,7 +699,7 @@ namespace CapriDesktop
                     GlassBandButton one = band[i];
                     float w = Wide(ui, one.Label, fBandKey) + 18 + 2;
                     bool dim = one.Dimmed != null && one.Dimmed();
-                    if (dim) ui.G.PushOpacity(.45f);
+                    if (dim) ui.G.PushOpacity(GlassLook.Off);
                     if (ui.Button("set.band." + i, new RectangleF(x, 40, w, 24), one.Label, GlassButton.ObSmall)) PressBand(section, one);
                     if (dim) ui.G.Pop();
                     x += w + 6;
@@ -790,7 +790,7 @@ namespace CapriDesktop
             string id = "set.r." + row.Id;
             if (ui.SettingRow(id, frame, wide ? "" : row.Label, row.Hint ?? "", focused, dim)) sel = row.Id;
             if (moved && frame.Contains(ui.Mouse)) sel = row.Id;
-            if (dim) ui.G.PushOpacity(.45f);
+            if (dim) ui.G.PushOpacity(GlassLook.Off);
             float right = x + w - 4;
             if (row.Advanced && !wide) ui.G.Text("ADVANCED", fAdv, Color.FromArgb(230, Gold.R, Gold.G, Gold.B), new RectangleF(x + 10 + Wide(ui, row.Label, fLabel) + 8, y + 15, 60, 11), GlassAlign.Left, 1, false);
             if (row.Busy())
@@ -923,8 +923,8 @@ namespace CapriDesktop
             string cid = id + ".c";
             if (ui.Hit(cid, box)) PressRow(row, -1);
             float hover = ui.HoverT(cid, GlassMoves.LightMs);
-            ui.G.Fill(box, Color.FromArgb((int)(46 * hover), 232, 66, 70));
-            ui.G.Inset(box, Color.FromArgb(217, 232, 66, 70), 1);
+            ui.G.Fill(box, Color.FromArgb((int)(46 * hover), 240, 84, 88));
+            ui.G.Inset(box, Color.FromArgb(217, 240, 84, 88), 1);
             ui.G.Text(Upper(row.Label), fWide, Face, new RectangleF(box.X + 10, box.Y + 8, box.Width - 120, 12), GlassAlign.Left, 1, true);
             string value = row.Value();
             if (value.Length > 0 && !string.Equals(value, row.Label, StringComparison.OrdinalIgnoreCase) && !string.Equals(value, row.Button(), StringComparison.OrdinalIgnoreCase))

@@ -24,7 +24,7 @@ namespace CapriDesktop
         private static readonly GlassFont head = new GlassFont(GlassFace.Rajdhani, 700, 22, .08f, 28, true);
         private static readonly GlassFont count = new GlassFont(GlassFace.Rajdhani, 700, 15, 0, 19, true);
         private static readonly GlassFont label = new GlassFont(GlassFace.Rajdhani, 600, 11, .18f, 12.1f, true);
-        private static readonly Color red = Color.FromArgb(255, 95, 88), cyan = Color.FromArgb(94, 240, 246), dim = Color.FromArgb(232, 66, 63);
+        private static readonly Color red = Color.FromArgb(255, 95, 88), cyan = Color.FromArgb(94, 240, 246), dim = Color.FromArgb(255, 112, 106);
         private static readonly RectangleF portraitBox = new RectangleF(0, 0, 438, 220);
         private static readonly RectangleF[] slices = { new RectangleF(0, 38, 438, 14), new RectangleF(0, 104, 438, 8), new RectangleF(0, 150, 438, 18) };
         private static readonly float[] sliceShift = { 10, -14, 7 };

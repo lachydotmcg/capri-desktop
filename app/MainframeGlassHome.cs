@@ -311,11 +311,11 @@ namespace CapriDesktop
         private static readonly Color red = Color.FromArgb(255, 95, 88);
         private static readonly Color ink = Color.FromArgb(255, 138, 132);
         private static readonly Color cyan = Color.FromArgb(94, 240, 246);
-        private static readonly Color lblRed = Color.FromArgb(240, 90, 94);
+        private static readonly Color lblRed = Color.FromArgb(255, 122, 120);
         private static readonly Color valInk = Color.FromArgb(245, 128, 120);
-        private static readonly Color dimInk = Color.FromArgb(201, 116, 111);
-        private static readonly Color rule = Color.FromArgb(128, 232, 66, 70);
-        private static readonly Color meterRed = Color.FromArgb(232, 66, 63);
+        private static readonly Color dimInk = Color.FromArgb(236, 152, 146);
+        private static readonly Color rule = Color.FromArgb(128, 240, 84, 88);
+        private static readonly Color meterRed = Color.FromArgb(255, 112, 106);
         private static readonly Color[] hueColours = { Color.FromArgb(94, 240, 246), Color.FromArgb(244, 214, 70), Color.FromArgb(56, 176, 255), Color.FromArgb(255, 79, 156) };
 
         private static readonly GlassFont lblFont = new GlassFont(GlassFace.Title, 700, 9.5f, .2f, 11.4f, true);
@@ -863,7 +863,7 @@ namespace CapriDesktop
         private void DrawFooter(GlassUi ui, GlassCanvas g, GlassHomeHost h, double now)
         {
             ui.BeginRise(In, 5, dir, GlassMoves.RiseX);
-            g.Fill(new RectangleF(0, 644.6f, 438, 1), Color.FromArgb(178, 232, 66, 70));
+            g.Fill(new RectangleF(0, 644.6f, 438, 1), Color.FromArgb(178, 240, 84, 88));
             g.Text("CAPRI", secFont, lblRed, new RectangleF(0, 662.1f, 50, 11), GlassAlign.Left, 1, false);
             string hide = h.Hidden ? "SHOW CAPRI" : "HIDE CAPRI";
             string[] labels = { hide, "BRING HERE", "RIDE CURSOR", "HOLOGRAM" };
@@ -968,7 +968,7 @@ namespace CapriDesktop
         private void Frame(GlassCanvas g, double now)
         {
             g.Fill(new RectangleF(0, 0, 438, 704), Color.FromArgb(11, 10, 17));
-            g.Fill(new RectangleF(0, 0, 438, 704), Color.FromArgb(199, 52, 30, 36));
+            g.Fill(new RectangleF(0, 0, 438, 704), Color.FromArgb(234, 52, 30, 36));
             ui.G = g;
             ui.Now = now;
             ui.Begin(g, ui.Anim, now);

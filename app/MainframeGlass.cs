@@ -92,7 +92,7 @@ namespace CapriDesktop
         private static readonly GlassFont fTitle = new GlassFont(GlassFace.Title, 700, 26, .05f, 29, true);
         private static readonly GlassFont fSpine = new GlassFont(GlassFace.Title, 700, 15, .1f, 18, false);
         private static readonly GlassFont fFps = new GlassFont(GlassFace.Mono, 400, 11, 0, 14, false);
-        private static readonly Color headInk = Color.FromArgb(240, 90, 94), capriInk = Color.FromArgb(240, 96, 90), ruleInk = Color.FromArgb(232, 66, 70);
+        private static readonly Color headInk = Color.FromArgb(240, 90, 94), capriInk = Color.FromArgb(240, 96, 90), ruleInk = Color.FromArgb(240, 84, 88);
         private static readonly Color titleInk = Color.FromArgb(245, 128, 120), spineInk = Color.FromArgb(238, 90, 82);
         private static readonly Color cyan = Color.FromArgb(94, 240, 246);
         private static readonly GlassGradient grid = GlassGradient.Stripes(0, Color.FromArgb(8, 255, 95, 88), 1, 32);
@@ -236,6 +236,19 @@ namespace CapriDesktop
             {
                 MainframeGlass window = instance;
                 return window != null && !window.IsDisposed && window.Visible && window.WindowState != FormWindowState.Minimized ? window : null;
+            }
+        }
+
+        internal static void Recolour()
+        {
+            List<GlassWindow> glass = new List<GlassWindow>();
+            foreach (Form open in Application.OpenForms)
+                if (open is GlassWindow && !open.IsDisposed && open.IsHandleCreated) glass.Add((GlassWindow)open);
+            foreach (GlassWindow window in glass)
+            {
+                if (window is MainframeGlass) window.Retint(GlassLook.Map(GlassLook.Frost));
+                else if (window is GlassSheet) window.Retint(GlassLook.Map(GlassSheet.Frost));
+                window.Redraw();
             }
         }
 
@@ -839,13 +852,13 @@ namespace CapriDesktop
             else if (boot && !backdropAsked && Anim.Run("boot", 0, 700, now) >= 1 && IsHandleCreated && !offscreen)
             {
                 backdropAsked = true;
-                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), Color.FromArgb(40, 52, 30, 36)); })); }
+                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), GlassLook.Map(GlassLook.Frost)); })); }
                 catch (InvalidOperationException) { }
             }
             else if (!boot && !backdropAsked && IsHandleCreated && !offscreen && Anim.Run("boot", 0, 700, now) >= 1)
             {
                 backdropAsked = true;
-                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), Color.FromArgb(40, 52, 30, 36)); })); }
+                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), GlassLook.Map(GlassLook.Frost)); })); }
                 catch (InvalidOperationException) { }
             }
         }
@@ -972,13 +985,13 @@ namespace CapriDesktop
             RectangleF all = new RectangleF(0, 0, 484, 860);
             bool glass = BackdropWorking;
             Ui.EnterPage(panelAt.X, panelAt.Y, all);
-            g.Fill(shape, glass ? Color.FromArgb(199, 52, 30, 36) : Color.FromArgb(248, 40, 22, 28));
+            g.Fill(shape, glass ? Color.FromArgb(234, 52, 30, 36) : Color.FromArgb(248, 40, 22, 28));
             g.PushClip(shape);
             g.Fill(all, grid, all);
             g.Fill(all, gridX, all);
             g.Fill(all, lines, all);
             DrawTitle(g, now, page);
-            g.Fill(new RectangleF(20, 58, 438, 1), Color.FromArgb(191, 232, 66, 70));
+            g.Fill(new RectangleF(20, 58, 438, 1), Color.FromArgb(191, 240, 84, 88));
             DrawNav(g, now, full);
             g.Fill(new RectangleF(20, 122, 438, 4), ruler, new RectangleF(20, 122, 438, 4));
             g.Fill(new RectangleF(20, 126, 438, 1), Color.FromArgb(115, 255, 95, 88));
@@ -996,7 +1009,7 @@ namespace CapriDesktop
             if (showFps)
             {
                 string line = Clock.Fps + " fps  " + Clock.RefreshHz + " Hz  " + Clock.CpuMs.ToString("0.0") + " ms";
-                g.Text(line, fFps, Color.FromArgb(201, 116, 111), new RectangleF(250, 838, 210, 14), GlassAlign.Right, 1, false);
+                g.Text(line, fFps, Color.FromArgb(236, 152, 146), new RectangleF(250, 838, 210, 14), GlassAlign.Right, 1, false);
             }
             if (full && !closing)
             {
@@ -1167,6 +1180,36 @@ namespace CapriDesktop
         internal static void Smoke(List<string> checks)
         {
             GlassFrameSmoke.Run(checks);
+        }
+
+        // Her glass Mainframe drawn in the look Neon has now, saved to png: Night City's panel stays wine, Black's goes near
+        // black, White's near white and Grey's mid grey, and those three keep no colour anywhere.
+        internal static void CheckColours(int look, string png)
+        {
+            IGlassScene scene = Shot("frame");
+            try { GlassGpu.Shot(scene, 5000, 1, png); }
+            finally { ((IDisposable)scene).Dispose(); }
+            string name = Neon.LookNames[look];
+            using (Bitmap picture = new Bitmap(png))
+            {
+                List<Color> patch = new List<Color>();
+                for (int y = 690; y < 710; y++)
+                    for (int x = 290; x < 310; x++) patch.Add(picture.GetPixel(x, y));
+                patch.Sort(delegate(Color a, Color b) { return (a.R + a.G + a.B).CompareTo(b.R + b.G + b.B); });
+                Color panel = patch[patch.Count / 2];
+                int low = Math.Min(panel.R, Math.Min(panel.G, panel.B)), high = Math.Max(panel.R, Math.Max(panel.G, panel.B));
+                bool right = look == 0 ? panel.R >= panel.G + 8 : look == 1 ? high <= 40 : look == 2 ? low >= 215 : low >= 50 && high <= 110;
+                if (!right) throw new Exception(name + "'s glass Mainframe panel came out " + panel + ".");
+                if (look == 0) return;
+                for (int y = 0; y < picture.Height; y += 2)
+                    for (int x = 0; x < picture.Width; x += 2)
+                    {
+                        Color pixel = picture.GetPixel(x, y);
+                        if (pixel.A < 128) continue;
+                        int spread = Math.Max(pixel.R, Math.Max(pixel.G, pixel.B)) - Math.Min(pixel.R, Math.Min(pixel.G, pixel.B));
+                        if (spread > 10) throw new Exception(name + "'s glass Mainframe kept a colour at " + x + "," + y + ": " + pixel + ".");
+                    }
+            }
         }
 
         internal static IGlassScene Shot(string name)
@@ -1424,7 +1467,7 @@ namespace CapriDesktop
             Add("Setup", 58, 190, "", delegate(GlassUi u, RectangleF r, string id) { u.Setup(id, r, "SET ONCE", "Brain, voice, ears, keys"); });
             Add("Field", 26, 190, "", delegate(GlassUi u, RectangleF r, string id) { bool s; typed = u.Field(id, r, "Key", "Paste key", false, out s); });
             Add("Search", 36, 190, "", delegate(GlassUi u, RectangleF r, string id) { bool s; u.Field(id, r, "", "Search settings", true, out s); });
-            Add("Card", 40, 190, "", delegate(GlassUi u, RectangleF r, string id) { u.Card(r); u.Mini(new RectangleF(r.X + 10, r.Y + 18, 36, 4), 30, 30, Color.FromArgb(232, 66, 70)); });
+            Add("Card", 40, 190, "", delegate(GlassUi u, RectangleF r, string id) { u.Card(r); u.Mini(new RectangleF(r.X + 10, r.Y + 18, 36, 4), 30, 30, Color.FromArgb(240, 84, 88)); });
             Add("Pic", 110, 100, "", delegate(GlassUi u, RectangleF r, string id) { u.Pic(r, "CAPRI"); });
         }
 
@@ -1460,7 +1503,7 @@ namespace CapriDesktop
             float y = 50;
             for (int i = 0; i < rows.Count; i++)
             {
-                g.Text(names[i], label, Color.FromArgb(201, 116, 111), 20, y + (heights[i] - 14) / 2);
+                g.Text(names[i], label, Color.FromArgb(236, 152, 146), 20, y + (heights[i] - 14) / 2);
                 for (int s = 0; s < 4; s++)
                 {
                     string id = "sheet." + i + "." + s;

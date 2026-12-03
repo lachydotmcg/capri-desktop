@@ -7,6 +7,10 @@ using System.Windows.Forms;
 
 namespace CapriDesktop
 {
+    // Her glass look. The old windows (call panel, workspace, notices, her bubble) draw it from the palette and helpers
+    // below while On, and fall back to Neon's look in Black, White and Grey. The glass Mainframe, her glass menu and her
+    // sigil follow every look through Map. GlassD2D.Rgba, GlassCallMenu and GlassCallSigil > Map;
+    // Capri.SetMainframeColours > MainframeGlass.Recolour; SmokeMainframeColours > Unreadable.
     internal static class GlassLook
     {
         internal static bool? Forced;
@@ -263,6 +267,115 @@ namespace CapriDesktop
         internal static void Rule(Graphics g, float x1, float x2, float y, float s, int alpha = 110)
         {
             using (Pen line = new Pen(Color.FromArgb(alpha, Edge), Math.Max(1, s))) g.DrawLine(line, x1, y, x2, y);
+        }
+
+        internal static readonly Color Frost = Color.FromArgb(40, 52, 30, 36);
+        internal const float Off = .62f;
+        [ThreadStatic] private static int exact;
+
+        // The look the glass draws in now: Night City while her own picked colours, like a hair swatch, are drawn.
+        internal static int Shade { get { return exact > 0 ? 0 : Neon.Shade; } }
+
+        internal static Color Map(Color colour) { return Map(colour, Shade); }
+
+        internal static Exactly Exact() { exact++; return new Exactly(); }
+
+        internal struct Exactly : IDisposable { public void Dispose() { exact--; } }
+
+        internal static Color Map(Color colour, int look)
+        {
+            if (look <= 0 || colour.A == 0) return colour;
+            float luma = .299f * colour.R + .587f * colour.G + .114f * colour.B;
+            bool surface = luma < 90;
+            float lift = Math.Min(1, Math.Max(0, (luma - 90) / 116f));
+            bool cyan = IsCyan(colour);
+            float tone;
+            if (look == 1) tone = surface ? luma * .55f : cyan ? 255 : 178 + 62 * lift;
+            else if (look == 2) tone = surface ? 255 - luma * .45f : cyan ? 0 : 92 - 70 * lift;
+            else tone = surface ? 50 + luma * .4f : cyan ? 255 : 190 + 36 * lift;
+            int grey = (int)Math.Round(Math.Max(0, Math.Min(255, tone)));
+            int alpha = look == 2 && surface && colour.A >= 200 ? Math.Max((int)colour.A, 242) : colour.A;
+            return Color.FromArgb(alpha, grey, grey, grey);
+        }
+
+        private static bool IsCyan(Color colour)
+        {
+            return colour.GetSaturation() > .35f && colour.GetHue() >= 160 && colour.GetHue() <= 200 && colour.GetBrightness() > .3f;
+        }
+
+        private sealed class Part
+        {
+            internal string Name;
+            internal double Need;
+            internal Color Ink;
+            internal float Opacity = 1;
+            internal Func<int, Color, Color> Ground;
+        }
+
+        private static Color Over(Color top, Color under, float opacity)
+        {
+            float a = top.A / 255f * opacity;
+            return Color.FromArgb((int)Math.Round(top.R * a + under.R * (1 - a)), (int)Math.Round(top.G * a + under.G * (1 - a)), (int)Math.Round(top.B * a + under.B * (1 - a)));
+        }
+
+        private static double Channel(int value)
+        {
+            double s = value / 255.0;
+            return s <= .04045 ? s / 12.92 : Math.Pow((s + .055) / 1.055, 2.4);
+        }
+
+        internal static double Ratio(Color a, Color b)
+        {
+            double la = .2126 * Channel(a.R) + .7152 * Channel(a.G) + .0722 * Channel(a.B);
+            double lb = .2126 * Channel(b.R) + .7152 * Channel(b.G) + .0722 * Channel(b.B);
+            return (Math.Max(la, lb) + .05) / (Math.Min(la, lb) + .05);
+        }
+
+        private static Color Panel(int look, Color desk) { return Over(Map(GlassUi.Panel, look), Over(Map(Frost, look), desk, 1), 1); }
+
+        private static Color Card(int look, Color desk) { return Over(Map(GlassUi.CardFill, look), Panel(look, desk), 1); }
+
+        private static Color Lit(int look, Color desk) { return Over(Map(Color.FromArgb(13, GlassUi.Cyan), look), Panel(look, desk), 1); }
+
+        // What a part of Settings > Capri sits on, from the desktop up: the acrylic tint, the panel, then a row or the
+        // help card. The words above the glass sit on the bare desktop with no ground to promise, so they aren't checked.
+        private static List<Part> Parts()
+        {
+            Func<int, Color, Color> panel = Panel, card = Card, lit = Lit;
+            return new List<Part>
+            {
+                new Part { Name = "Row label", Need = 4.5, Ink = GlassUi.Ink, Ground = panel },
+                new Part { Name = "Value", Need = 4.5, Ink = GlassUi.Ink, Ground = panel },
+                new Part { Name = "Highlighted value", Need = 4.5, Ink = GlassUi.Cyan, Ground = lit },
+                new Part { Name = "Caption", Need = 4.5, Ink = GlassSettings.Mute, Ground = panel },
+                new Part { Name = "Dim caption", Need = 4.5, Ink = GlassUi.Dim, Ground = panel },
+                new Part { Name = "Section name", Need = 3, Ink = GlassUi.Red, Ground = panel },
+                new Part { Name = "Turned-off row", Need = 3, Ink = GlassUi.Ink, Opacity = Off, Ground = panel },
+                new Part { Name = "Button text", Need = 4.5, Ink = GlassUi.Salmon, Ground = panel },
+                new Part { Name = "Button rim", Need = 3, Ink = GlassUi.ButtonRim, Ground = panel },
+                new Part { Name = "Arrows and checkbox", Need = 3, Ink = GlassUi.Red, Ground = panel },
+                new Part { Name = "Help box title", Need = 4.5, Ink = GlassUi.Red, Ground = card },
+                new Part { Name = "Help box tag", Need = 4.5, Ink = GlassSettings.Tag, Ground = card },
+                new Part { Name = "Help box value", Need = 4.5, Ink = GlassUi.Gold, Ground = card },
+                new Part { Name = "Help box text", Need = 4.5, Ink = GlassUi.Ink, Ground = card },
+                new Part { Name = "Help box rim", Need = 3, Ink = GlassUi.CardRim, Ground = panel },
+            };
+        }
+
+        // The first part of Settings > Capri that's too faint in this look over a white or a near-black desktop: 4.5:1 for
+        // text, 3:1 for large text, edges and turned-off rows. Null when every part reads.
+        internal static string Unreadable(int look)
+        {
+            Color[] desks = { Color.White, Color.FromArgb(10, 10, 14) };
+            foreach (Part part in Parts())
+                foreach (Color desk in desks)
+                {
+                    Color ground = part.Ground(look, desk);
+                    double ratio = Ratio(Over(Map(part.Ink, look), ground, part.Opacity), ground);
+                    if (ratio < part.Need)
+                        return part.Name + " is " + ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ":1 over a " + (desk.R > 128 ? "light" : "dark") + " desktop";
+                }
+            return null;
         }
     }
 }
