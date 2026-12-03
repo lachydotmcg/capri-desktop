@@ -98,7 +98,7 @@ namespace CapriDesktop
             face = still ? new Rectangle((idle.Width - idle.Height) / 2, 0, idle.Height, idle.Height) :
                 new Rectangle(idle.Width * 300 / 1920, idle.Height * 210 / 1080, Math.Max(1, idle.Width / 3), Math.Max(1, idle.Height * 512 / 1080));
             face = Rectangle.Intersect(new Rectangle(Point.Empty, idle.Size), face);
-            eyes = GlassCapriEye.Find(idle, face);
+            eyes = GlassCapriEye.Find(idle, face, !still);
             for (int i = 0; i < aligned.Length; i++)
             {
                 Bitmap pose = art.Pose((HoloPose)i);
@@ -419,6 +419,7 @@ namespace CapriDesktop
                         int w = eye.Box.Width, h = eye.Box.Height;
                         Rectangle closed = new Rectangle(4 * (w + 2) + 1, 4 * (h + 2) + 1, w, h);
                         int[] lid = GlassCapriEye.Read(eye.Lids, closed);
+                        int[] face = GlassCapriEye.Read(eye.Clean, new Rectangle(Point.Empty, eye.Clean.Size));
                         for (int x = 0; x < w; x++)
                             for (int y = 0; y < h; y++)
                             {
@@ -426,10 +427,26 @@ namespace CapriDesktop
                                 bool inside = y >= eye.Top[x] && y <= eye.Bottom[x];
                                 if (inside ? p != eye.Green && p != eye.Ink : p != 0) throw new Exception("Her lid missed the almond.");
                                 if (inside && y == eye.Lash[x] && p != eye.Ink) throw new Exception("Her closed lid lost its lash.");
+                                if (y >= eye.Lash[x] && GlassCapriEye.IrisColour(face[y * w + x]))
+                                    throw new Exception("A second iris stayed below her lash.");
                             }
+                        bool left = eye == capri.eyes[0];
+                        int slit = left ? 44 : 101;
+                        for (int y = eye.Lash[slit] + 2; y <= (left ? 107 : 113); y++)
+                        {
+                            Color pixel = Color.FromArgb(face[y * w + slit]);
+                            if (pixel.G > 18) throw new Exception("Her lower slit broke away from her eyelid.");
+                        }
+                        int[] moving = GlassCapriEye.Read(eye.Iris, new Rectangle(Point.Empty, eye.Iris.Size));
+                        foreach (int value in moving)
+                        {
+                            Color pixel = Color.FromArgb(value);
+                            if (pixel.A > 32 && pixel.G > pixel.R + 20 && pixel.G > pixel.B + 20)
+                                throw new Exception("A piece of her face moved with her iris.");
+                        }
                     }
                     if (Lid(0) != 0 || Lid(Down) != 1 || Lid(Down + Up) != 0) throw new Exception("Her blink timing changed.");
-                    checks.Add("PASS Glass Capri closes both lids to the lash and opens them again.");
+                    checks.Add("PASS Glass Capri blinks at both lashes, keeps the lower slits connected, and has clean moving irises.");
                     foreach (GlassCapriPlate.GlassCapriLayers eye in plate.Eyes)
                     {
                         g.Watch = eye.Iris;
@@ -617,11 +634,13 @@ namespace CapriDesktop
     internal sealed class GlassCapriEye : IDisposable
     {
         internal const int Steps = 24, Across = 5;
+        private static readonly Rectangle LeftEye = new Rectangle(429, 391, 129, 119), RightEye = new Rectangle(651, 407, 148, 109);
         internal Rectangle Box;
         internal int[] Top, Bottom, Lash, IrisTop, IrisBottom;
         internal int Green, Ink;
         internal Bitmap Clean, Iris, Lids;
         internal GlassPath Shape;
+        internal float VerticalTravel = .12f;
 
         internal static int[] Read(Bitmap image, Rectangle box)
         {
@@ -662,7 +681,7 @@ namespace CapriDesktop
                 (((p >> 8) & 255) * a + 10 * rest + 127) / 255, ((p & 255) * a + 16 * rest + 127) / 255).ToArgb();
         }
 
-        private static bool IrisColour(int p)
+        internal static bool IrisColour(int p)
         {
             int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
             return b > 155 && ((r + 70 < b && g + 40 < b) || Math.Min(r, g) > 150);
@@ -710,7 +729,7 @@ namespace CapriDesktop
             return end;
         }
 
-        internal static GlassCapriEye[] Find(Bitmap idle, Rectangle face)
+        internal static GlassCapriEye[] Find(Bitmap idle, Rectangle face, bool stock)
         {
             int[] pixels = Read(idle, face), queue = new int[pixels.Length];
             byte[] cells = new byte[pixels.Length];
@@ -730,7 +749,7 @@ namespace CapriDesktop
                 }
                 Rectangle patch = Rectangle.FromLTRB(left + face.X, top + face.Y, right + face.X + 1, bottom + face.Y + 1);
                 if (patch.Width > face.Width / 2 || patch.Height > face.Height * .65f) continue;
-                GlassCapriEye eye = Inside(idle, patch);
+                GlassCapriEye eye = Inside(idle, patch, stock);
                 if (eye != null) eyes.Add(eye);
             }
             float cx = face.X + face.Width * .5f, cy = face.Y + face.Height * .5f;
@@ -747,7 +766,7 @@ namespace CapriDesktop
             return x * x + y * y;
         }
 
-        private static GlassCapriEye Inside(Bitmap idle, Rectangle patch)
+        private static GlassCapriEye Inside(Bitmap idle, Rectangle patch, bool stock)
         {
             int[] pixels = Read(idle, patch), queue = new int[pixels.Length];
             int w = patch.Width, h = patch.Height, green = HoloInk.Green.ToArgb(), ink = Color.Black.ToArgb();
@@ -832,6 +851,13 @@ namespace CapriDesktop
                     if (cells[(top + y) * w + left + x] == 1) { eye.Bottom[x] = y - 1; break; }
                 eye.Top[x] = Math.Max(0, eye.Top[x] - 1);
                 eye.Lash[x] = baseline;
+                for (int y = baseline; y < height; y++)
+                {
+                    int i = y * width + x;
+                    if (!moving[i]) continue;
+                    int p = clean[i], r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+                    if (IrisColour(p) || (b > 55 && b > r + 16 && b > g + 16)) clean[i] = green;
+                }
                 int first = -1, last = -1;
                 for (int y = 0; y < height; y++)
                     if (socket[y * width + x]) { if (first < 0) first = y; last = y; }
@@ -850,10 +876,43 @@ namespace CapriDesktop
                     if (mirror >= first && mirror <= last) iris[y * width + x] = iris[mirror * width + x];
                 }
             }
-            eye.Clean = Picture(clean, width, height);
-            eye.Iris = Picture(iris, width, height + extra);
+            if (stock && (eye.Box == LeftEye || eye.Box == RightEye)) eye.JoinSlit(idle, clean, ink, eye.Box == LeftEye);
+            else
+            {
+                eye.Clean = Picture(clean, width, height);
+                eye.Iris = Picture(iris, width, height + extra);
+            }
             eye.MakeLids();
             return eye;
+        }
+
+        private void JoinSlit(Bitmap idle, int[] clean, int ink, bool left)
+        {
+            PointF[] slit = left ? new[] { new PointF(39, 85), new PointF(65, 86), new PointF(41, 119) } :
+                new[] { new PointF(75, 84), new PointF(102, 86), new PointF(111, 126) };
+            Rectangle cheek = Box;
+            cheek.Height = Math.Min(idle.Height - Box.Y, left ? Box.Height : 126);
+            int[] face = Read(idle, cheek);
+            Array.Copy(clean, face, clean.Length);
+            Clean = Picture(face, cheek.Width, cheek.Height);
+            using (Graphics draw = Graphics.FromImage(Clean))
+            using (Brush black = new SolidBrush(Color.FromArgb(ink)))
+            {
+                draw.SmoothingMode = SmoothingMode.AntiAlias;
+                draw.FillPolygon(black, slit);
+            }
+
+            float x = left ? 59 : 78, y = left ? 66 : 62, wide = left ? 41 : 47, high = left ? 40 : 42;
+            Iris = new Bitmap(Box.Width, Box.Height, PixelFormat.Format32bppArgb);
+            using (Graphics draw = Graphics.FromImage(Iris))
+            using (Brush blue = new SolidBrush(Color.FromArgb(250, 5, 100, 249)))
+            using (Brush white = new SolidBrush(Color.FromArgb(250, 255, 255, 255)))
+            {
+                draw.SmoothingMode = SmoothingMode.AntiAlias;
+                draw.FillEllipse(blue, x - wide / 2, y - high / 2, wide, high);
+                draw.FillEllipse(white, x - wide * .30f, y - high * .32f, wide * .60f, high * .64f);
+            }
+            VerticalTravel = .05f;
         }
 
         private static bool[] Socket(int[] pixels, byte[] cells, int stride, int left, int top, int width, int height, int[] baselines, bool[] moving)
@@ -965,12 +1024,12 @@ namespace CapriDesktop
             internal GlassImage Iris, Lids;
             internal RectangleF Box, IrisBox;
             internal GlassPath Clip;
-            internal float TileW, TileH, GapX, GapY;
+            internal float TileW, TileH, GapX, GapY, VerticalTravel;
 
             internal RectangleF Shift(PointF gaze)
             {
                 RectangleF at = IrisBox;
-                at.Offset(gaze.X * Box.Width * .12f, gaze.Y * Box.Width * .12f);
+                at.Offset(gaze.X * Box.Width * .12f, gaze.Y * Box.Width * VerticalTravel);
                 return at;
             }
 
@@ -1040,11 +1099,6 @@ namespace CapriDesktop
                     {
                         if (aligned[i])
                         {
-                            using (GlassImage whole = Resize(area, ImageBox.Width * densityX, ImageBox.Height * densityY))
-                            {
-                                if (wave) AddHand(whole.Bitmap, hand, crop);
-                                Split[i] = Channels(whole.Bitmap, offset);
-                            }
                             using (Graphics clean = Graphics.FromImage(area))
                             {
                                 clean.CompositingMode = CompositingMode.SourceCopy;
@@ -1054,7 +1108,7 @@ namespace CapriDesktop
                         Face[i] = Resize(area, ImageBox.Width * densityX, ImageBox.Height * densityY);
                     }
                     if (wave) AddHand(Face[i].Bitmap, hand, crop);
-                    if (Split[i] == null) Split[i] = Channels(Face[i].Bitmap, offset);
+                    Split[i] = Channels(Face[i].Bitmap, offset);
                 }
             }
             catch { Dispose(); throw; }
@@ -1070,6 +1124,7 @@ namespace CapriDesktop
             GlassCapriLayers layers = new GlassCapriLayers();
             layers.Box = Map(eye.Box);
             layers.IrisBox = Map(new Rectangle(eye.Box.Location, eye.Iris.Size));
+            layers.VerticalTravel = eye.VerticalTravel;
             layers.Clip = eye.Shape.Placed(zoom, dx, dy);
             float sx = densityX * zoom, sy = densityY * zoom;
             layers.Iris = Resize(eye.Iris, eye.Iris.Width * sx, eye.Iris.Height * sy);
