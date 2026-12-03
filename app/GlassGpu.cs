@@ -40,6 +40,7 @@ namespace CapriDesktop
         internal static ID2D1DeviceContext Context;
         internal static GlassType Type;
         private static GlassD2D canvas;
+        private static IntPtr keptDevice;
         private static int thread;
         private static bool started;
 
@@ -107,6 +108,9 @@ namespace CapriDesktop
                     hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 5, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
                 }
                 Check(hr, "Start Direct3D");
+                // Windows.Data.Pdf touches Direct3D as the process ends. If every device she made is gone by then,
+                // DXGI throws and she crashes on close after reading a PDF, so her first device is never released, on purpose.
+                if (keptDevice == IntPtr.Zero) { Marshal.AddRef(native); keptDevice = native; }
                 Guid iid = typeof(IDXGIDevice).GUID;
                 Check(Marshal.QueryInterface(native, ref iid, out dxgi), "Get the DXGI device");
                 Dxgi = (IDXGIDevice)Marshal.GetObjectForIUnknown(dxgi);
