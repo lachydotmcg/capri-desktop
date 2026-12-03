@@ -52,10 +52,11 @@ namespace CapriDesktop
         internal static Func<bool> Free = delegate { return false; };
         // A brain that can't see still gets what a game's log said, but a flash with no picture is nothing to go on.
         internal static Func<bool> Sees = delegate { return true; };
+        internal static Func<int> WatchRevision = delegate { return 0; };
         internal static Func<string, string, byte[][], string> See;
         internal static Func<string, string> Avoid = delegate { return ""; };
         internal static Func<string, string, bool> Guard = delegate { return true; };
-        internal static Action<string, string, GameMood> Speak;
+        internal static Action<string, string, GameMood, int?> Speak;
         internal static Func<byte[]> Shot = delegate { return null; };
         internal static Func<bool> Moments = delegate { return false; };
         // GAMES > Game sounds: whether a big burst of the game's sound counts as a moment (#234).
@@ -103,27 +104,29 @@ namespace CapriDesktop
         // A moment her game watching noticed, or the game's own log told her about (F67): her live reactions get it first, with her
         // brain's quick line, then her brain gets its look at the pictures. While they're on, the look's line has to land as fast
         // as a reaction does, and it goes up in the feed even while she can't talk.
-        internal static bool Moment(string kind, string detail, byte[] frameBefore, byte[] frameAfter)
+        internal static bool Moment(string kind, string detail, byte[] frameBefore, byte[] frameAfter, int? revision = null)
         {
+            if (revision.HasValue && revision.Value != WatchRevision()) return false;
             // With Game sounds off a burst is no moment. The banner look GameWatch gave it first still counts, so a kill read
             // off the screen still gets its reaction.
             if (Reactions.KindOf(kind) == "sound" && !Hears()) return false;
             bool live = Reactions.KindOf(kind) != null && Reactions.Running;
             if (live) Reactions.React(kind, detail);
-            return Trigger(kind, detail, frameBefore, frameAfter, live);
+            return Trigger(kind, detail, frameBefore, frameAfter, live, revision);
         }
 
         // True when she's going to look. One moment gets one look: while she's thinking, or too soon after her last line or
         // the last trigger like it, another trigger is the same moment and is dropped.
         internal static bool Trigger(string kind, string detail, byte[] frameBefore, byte[] frameAfter) { return Trigger(kind, detail, frameBefore, frameAfter, false); }
 
-        private static bool Trigger(string kind, string detail, byte[] frameBefore, byte[] frameAfter, bool live)
+        private static bool Trigger(string kind, string detail, byte[] frameBefore, byte[] frameAfter, bool live, int? revision = null)
         {
             int pace = Pace;
-            if (pace == Off || string.IsNullOrEmpty(kind)) return false;
+            int watch = revision ?? WatchRevision();
+            if (pace == Off || string.IsNullOrEmpty(kind) || watch != WatchRevision()) return false;
             if (!Sees())
             {
-                if (string.IsNullOrEmpty(detail)) return false;
+                if (string.IsNullOrEmpty(detail) || revision.HasValue) return false;
                 frameBefore = frameAfter = null;
             }
             int now = Clock();
@@ -150,7 +153,7 @@ namespace CapriDesktop
             }
             if (live) Reactions.Asked(now);
             Stopwatch took = Stopwatch.StartNew();
-            ThreadPool.QueueUserWorkItem(delegate { Comment(kind, detail, game, frameBefore, frameAfter, recent, pace, died, took, live); });
+            ThreadPool.QueueUserWorkItem(delegate { Comment(kind, detail, game, frameBefore, frameAfter, recent, pace, died, took, live, watch, revision.HasValue); });
             return true;
         }
 
@@ -163,18 +166,22 @@ namespace CapriDesktop
             return !noticed.TryGetValue(kind, out seen) || unchecked(now - seen) >= gap;
         }
 
-        private static void Comment(string kind, string detail, string game, byte[] before, byte[] after, string[] recent, int pace, int died, Stopwatch took, bool live)
+        private static void Comment(string kind, string detail, string game, byte[] before, byte[] after, string[] recent, int pace, int died, Stopwatch took, bool live, int watch, bool visualDetail)
         {
             string line = "";
             bool flagged = false, moments = false, broke = false;
+            bool looked = visualDetail || before != null || after != null;
             try
             {
                 List<byte[]> frames = new List<byte[]>();
                 if (before != null) frames.Add(Shrunk(before));
                 if (after != null) frames.Add(Shrunk(after));
                 moments = Moments();
-                line = Line(See(Brain.Character + RulesFor(moments) + NightCity.For(game), Ask(kind, detail, game, recent, pace, frames.Count, died) + Avoid(game), frames.ToArray()), recent, out flagged);
-                if (!Computer.ScreenNames(line, game)) { line = ""; flagged = false; }
+                if (!looked || (watch == WatchRevision() && Sees()))
+                {
+                    line = Line(See(Brain.Character + RulesFor(moments) + NightCity.For(game), Ask(kind, detail, game, recent, pace, frames.Count, died) + Avoid(game), frames.ToArray()), recent, out flagged);
+                    if (!Computer.ScreenNames(line, game)) { line = ""; flagged = false; }
+                }
             }
             catch (Exception error)
             {
@@ -189,7 +196,7 @@ namespace CapriDesktop
             // A live moment's line has missed it after 2.5 s; a clip of the moment is still worth saving for the usual 6.
             long spent = took.ElapsedMilliseconds;
             if (live) Reactions.Looked(broke ? long.MaxValue : spent);
-            bool here = Pace != Off && Game() == game && (live ? Reactions.Running : Free());
+            bool here = Pace != Off && (!looked || (watch == WatchRevision() && Sees())) && Game() == game && (live ? Reactions.Running : Free());
             bool current = spent <= (live ? Reactions.BrainLate : Late) && here;
             bool keep = line.Length > 0 && current;
             bool moment = flagged && moments && spent <= Late && here && Moments();
@@ -215,7 +222,7 @@ namespace CapriDesktop
                     spokeAt = now;
                 }
             }
-            if (keep) Speak(line, kind, MoodOf(kind));
+            if (keep) Speak(line, kind, MoodOf(kind), looked ? (int?)watch : null);
             if (save != null)
             {
                 try
@@ -224,7 +231,7 @@ namespace CapriDesktop
                     {
                         try
                         {
-                            if (!Moments()) return;
+                            if (!Moments() || (looked && watch != WatchRevision())) return;
                             string problem = save();
                             if (problem == null) Stage.Say("> sys: clipped");
                             else Brain.Log("clip", -1, problem);
@@ -360,13 +367,27 @@ namespace CapriDesktop
                 List<GameEvent> happened = Log.Read();
                 if (happened.Count > 0 && Regex.IsMatch(Game() ?? "", "minecraft", RegexOptions.IgnoreCase))
                 {
-                    byte[] screen = Shot();
-                    foreach (GameEvent one in happened) Moment(one.Kind, one.Detail, null, screen);
+                    int watch;
+                    byte[] screen = WatchShot(out watch);
+                    foreach (GameEvent one in happened) Moment(one.Kind, one.Detail, null, screen, screen == null ? (int?)null : watch);
                 }
-                if (Pace == Chatty && LookDue(Clock()) && Game() != null && Free()) Trigger("scene", null, null, Shot());
+                if (Pace == Chatty && Sees() && LookDue(Clock()) && Game() != null && Free())
+                {
+                    int watch;
+                    byte[] screen = WatchShot(out watch);
+                    if (screen != null) Trigger("scene", null, null, screen, false, watch);
+                }
             }
             catch (Exception error) { Brain.Log("comment", -1, error.GetType().Name + ": " + error.Message); }
             finally { Interlocked.Exchange(ref ticking, 0); }
+        }
+
+        private static byte[] WatchShot(out int watch)
+        {
+            watch = WatchRevision();
+            if (!Sees()) return null;
+            byte[] shot = Shot();
+            return watch == WatchRevision() ? shot : null;
         }
 
         // Chatty looks around now and then, not right after talking, and nothing it finds or doesn't find brings the next look closer.
@@ -511,11 +532,15 @@ namespace CapriDesktop
             Commentary.Stage = new HudStage();
             Commentary.Game = GameAhead;
             Commentary.Free = CommentFree;
-            Commentary.Sees = delegate { return Unseeing() == null; };
+            Commentary.Sees = delegate { return Watching && Unseeing() == null; };
+            Commentary.WatchRevision = delegate { return Volatile.Read(ref watchTicket); };
             Commentary.See = delegate(string system, string ask, byte[][] frames) { return AskHead(system, ask, 120, frames); };
             Commentary.Avoid = delegate(string game) { return ownSpeech.Avoid("game comment", game); };
             Commentary.Guard = delegate(string line, string game) { return !ownSpeech.Repeats("game comment", line, game); };
-            Commentary.Speak = delegate(string line, string kind, GameMood mood) { Post(delegate { CommentSay(line, kind, mood); }); };
+            Commentary.Speak = delegate(string line, string kind, GameMood mood, int? watch)
+            {
+                Post(delegate { if (!watch.HasValue || (Watching && watch.Value == watchTicket)) CommentSay(line, kind, mood); });
+            };
             Commentary.Shot = CommentShot;
             Commentary.Moments = delegate { return preferences.ClipMoments && clips.Enabled; };
             Commentary.Hears = delegate { return GameSoundsOn; };
@@ -562,10 +587,23 @@ namespace CapriDesktop
             try
             {
                 if (IsDisposed) return null;
-                using (Bitmap screen = InvokeRequired ? (Bitmap)Invoke(new Func<Bitmap>(CaptureScreen)) : CaptureScreen())
+                using (Bitmap screen = InvokeRequired ? (Bitmap)Invoke(new Func<Bitmap>(CaptureCommentGame)) : CaptureCommentGame())
                     return screen == null ? null : Jpeg(screen, 960);
             }
             catch (Exception) { return null; }
+        }
+
+        private Bitmap CaptureCommentGame()
+        {
+            if (!Watching) return null;
+            Sight front = Computer.Glimpse();
+            if (GameAhead(front) == null || PersonalSettings.Skipped(front.Program, front.Title) || front.Window != Native.GetForegroundWindow()) return null;
+            Rectangle area = Rectangle.Intersect(GameFinder.Frame(front.Window), System.Windows.Forms.SystemInformation.VirtualScreen);
+            if (area.Width <= 0 || area.Height <= 0) return null;
+            Bitmap shot = CaptureScreen(area);
+            if (shot == null || (Watching && front.Window == Native.GetForegroundWindow())) return shot;
+            shot.Dispose();
+            return null;
         }
 
         private bool agentComment;

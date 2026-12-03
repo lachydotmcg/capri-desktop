@@ -1117,6 +1117,26 @@ namespace CapriDesktop
             }
             finally { CapriDesktop.Hearing.Run = runWas; }
             checks.Add("PASS call sources: user, Discord, user, Discord and quiet keep their chunk labels, and fake recognition keeps each word in speaking order with separate user and Discord words");
+            short[] appVoice = Pattern(Ears.Chunk, 87), micVoice = Pattern(Ears.Chunk, 88), silence = new short[Ears.Chunk];
+            CallChunk appOnly = new CallChunk(silence, appVoice), micOnly = new CallChunk(micVoice, silence);
+            try
+            {
+                int decoded = 0;
+                CapriDesktop.Hearing.Run = delegate(short[] samples)
+                {
+                    int at = Ears.Rate * 15 / 100;
+                    if (++decoded == 1) return "yes";
+                    if (samples.Length != Ears.Chunk * 4 + Ears.Rate * 3 / 10 || samples[at] != appVoice[0] ||
+                        samples[at + Ears.Chunk] != 0 || samples[at + Ears.Chunk * 2] != 0 || samples[at + Ears.Chunk * 3] != appVoice[0])
+                        throw new Exception("A short pause with mic crosstalk split or changed the app's own line.");
+                    return "the whole phrase";
+                };
+                CallTranscript line = CallTranscript.Read(new[] { appOnly, micOnly, micOnly, appOnly });
+                if (decoded != 2 || line.Sure != "yes" || line.Parts.Count != 2 || !line.Parts[0].FromCall || line.Parts[0].Words != "the whole phrase")
+                    throw new Exception("App speech or crosstalk lost its source.");
+            }
+            finally { CapriDesktop.Hearing.Run = runWas; }
+            checks.Add("PASS a 200 ms app pause with mic crosstalk stays inside one app recognition run, with separate mic words");
             CallTranscript crosstalk = new CallTranscript();
             crosstalk.Parts.Add(new CallPart { Words = "open my notes", Echo = true, Chunks = 10, Echoes = 1 });
             crosstalk.Parts.Add(new CallPart { FromCall = true, Words = "nice" });
@@ -1171,14 +1191,16 @@ namespace CapriDesktop
         // Their part here came with the call's echo and wasn't clearly louder than it: it shows as theirs, but it can't wake her or say yes.
         internal readonly bool Echo;
 
+        internal readonly bool AppAudio;
+
         internal CallChunk(short[] user, short[] discord, bool leak = false, bool echo = false)
         {
             bool own = Speaker.Loudness(user, 0, user.Length) >= 0.003;
             Echo = own && echo;
-            bool call = Speaker.Loudness(discord, 0, discord.Length) >= 0.003;
-            Source = own ? call ? CallSource.Both : CallSource.User : call || leak ? CallSource.Discord : CallSource.Quiet;
+            AppAudio = Speaker.Loudness(discord, 0, discord.Length) >= 0.003;
+            Source = own ? AppAudio ? CallSource.Both : CallSource.User : AppAudio || leak ? CallSource.Discord : CallSource.Quiet;
             User = own ? user : new short[user.Length];
-            Discord = call ? discord : new short[discord.Length];
+            Discord = AppAudio ? discord : new short[discord.Length];
             Samples = new short[user.Length];
             for (int i = 0; i < Samples.Length; i++) Samples[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, User[i] + Discord[i]));
         }
@@ -1373,7 +1395,7 @@ namespace CapriDesktop
                     {
                         if (Active(chunks[i], fromCall)) { last = ++i; continue; }
                         int gap = i;
-                        while (i < chunks.Length && chunks[i].Source == CallSource.Quiet && i - gap < 2) i++;
+                        while (i < chunks.Length && i - gap < 2 && (fromCall ? !chunks[i].AppAudio : chunks[i].Source == CallSource.Quiet)) i++;
                         if (i < chunks.Length && Active(chunks[i], fromCall)) continue;
                         break;
                     }
@@ -1422,8 +1444,7 @@ namespace CapriDesktop
 
         private static bool Active(CallChunk chunk, bool fromCall)
         {
-            return fromCall ? chunk.Source == CallSource.Discord && Speaker.Loudness(chunk.Discord, 0, chunk.Discord.Length) >= 0.003 || chunk.Source == CallSource.Both
-                : chunk.Source == CallSource.User || chunk.Source == CallSource.Both;
+            return fromCall ? chunk.AppAudio : chunk.Source == CallSource.User || chunk.Source == CallSource.Both;
         }
     }
 

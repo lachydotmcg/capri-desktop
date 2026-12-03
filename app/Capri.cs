@@ -83,6 +83,7 @@ namespace CapriDesktop
                 Array.Copy(args, 2, rest, 0, rest.Length);
                 args = rest;
             }
+            if (!Packaged.Is && CapriSetup.Program.RemovalWanted(Application.ExecutablePath, args)) return CapriSetup.Program.Run(args);
             if (Updater.Split && TakeStagedCore()) return 0;
             if (args.Length > 1 && args[0] == "--smoke-child" && args[1] == "game") return FakeGame.Run(args);
             if (args.Length > 0 && args[0] == "--smoke-child") return SmokeRun.Child(args);
@@ -11091,7 +11092,7 @@ namespace CapriDesktop
         internal bool Riding { get { return riding; } }
         internal int CharacterSize { get { return preferences.Size; } }
         internal bool CheckIns { get { return preferences.CheckIns; } }
-        internal bool Watching { get { return preferences.Watch; } }
+        internal bool Watching { get { return System.Threading.Volatile.Read(ref preferences.Watch); } }
         internal bool CaughtUp { get { return preferences.CaughtUp; } }
         internal bool Speaking { get { return !preferences.Quiet; } }
         internal bool Moves { get { return preferences.Motion; } }
@@ -11219,7 +11220,7 @@ namespace CapriDesktop
         {
             if (seconds <= 0)
             {
-                if (preferences.Watch) ToggleWatch();
+                SetWatching(false);
                 return;
             }
             if (preferences.Watch) SetGlanceGap(seconds);
@@ -11230,16 +11231,26 @@ namespace CapriDesktop
             }
         }
 
-        internal void ToggleWatch()
+        internal void ToggleWatch() { SetWatching(!preferences.Watch); }
+
+        private string SetWatching(bool on)
         {
-            preferences.Watch = !preferences.Watch;
-            watchTicket++;
+            bool changed = preferences.Watch != on;
+            bool removed = false;
+            if (!on && preferences.Lite && preferences.LiteKept != null && Array.IndexOf(preferences.LiteKept, "watch_my_screen") >= 0)
+            {
+                preferences.LiteKept = Array.FindAll(preferences.LiteKept, name => name != "watch_my_screen");
+                removed = true;
+            }
+            if (!changed && !removed) return null;
+            System.Threading.Volatile.Write(ref preferences.Watch, on);
+            System.Threading.Interlocked.Increment(ref watchTicket);
             nextGlance = -1;
             lastGlance = -1;
             lastPrint = null;
             SavePreferences();
             mainframe.Sync();
-            if (!preferences.Watch) return;
+            if (!on) return removed ? "Watch my screen will stay off when Lite mode ends." : null;
             Cloud remote = brain.Remote;
             Engine local = brain.Local;
             Pick pick = brain.LocalPick;
@@ -11248,6 +11259,7 @@ namespace CapriDesktop
                 if (pick.EyesFile == null) mainframe.ShowProblem("This brain can't see. Open Change for a seeing key.");
                 else if (!local.HasEyes(pick)) FetchEyes(local, pick);
             }
+            return null;
         }
 
         internal void ToggleCaughtUp()
@@ -11398,8 +11410,11 @@ namespace CapriDesktop
                 string problem = null;
                 try
                 {
-                    said = Glances.Watched(brain.See(shot, Brain.Persona + Brain.Speech(), ask, 140), out saw);
-                    if (!Computer.ScreenNames((saw ?? "") + " " + said, title)) { said = ""; saw = null; }
+                    if (watch == System.Threading.Volatile.Read(ref watchTicket) && (awayWatch >= 0 || Watching))
+                    {
+                        said = Glances.Watched(brain.See(shot, Brain.Persona + Brain.Speech(), ask, 140), out saw);
+                        if (!Computer.ScreenNames((saw ?? "") + " " + said, title)) { said = ""; saw = null; }
+                    }
                 }
                 catch (Exception error)
                 {
@@ -12686,6 +12701,7 @@ namespace CapriDesktop
         private string SetSetting(string name, bool on, bool fromAgent)
         {
             if (InvokeRequired) return (string)Invoke(new Func<string, bool, bool, string>(SetSetting), name, on, fromAgent);
+            if (name == "watch_my_screen") return SetWatching(on);
             if (SettingOn(name) == on) return null;
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) { ToggleCare((CareKind)careKind); return null; }
@@ -12701,7 +12717,6 @@ namespace CapriDesktop
                 case "live_reactions": ToggleReactions(); return null;
                 case "gaming_mode": return GamingMode(on ? "on" : "off");
                 case "hologram": return HologramTool(on ? "on" : "off");
-                case "watch_my_screen": ToggleWatch(); return null;
                 case "game_comments": SetCommentPace(on ? CommentPaceBack : Commentary.Off); mainframe.Sync(); return null;
                 case "dance_to_music": ToggleDance(); return null;
                 case "head_pats": ToggleHeadPats(); return null;
@@ -16227,15 +16242,19 @@ namespace CapriDesktop
             EarsNote(text, problem);
         }
 
-        private void Gather(short[] chunk)
+        private void Gather(short[] chunk) { Gather(chunk, null); }
+
+        private void Gather(short[] chunk, CallChunk callPart)
         {
-            double level = VoiceLevel(chunk);
+            double level = callPart == null ? VoiceLevel(chunk) : VoiceLevel(callPart.User);
+            bool appLoud = callPart != null && callPart.AppAudio && VoiceLevel(callPart.Discord) >= QuietWake;
             bool echo = !earsGate.Voice(level, room < 0 ? WakeLevel : RoomWake());
             if (OverHerLocally(chunk, level, echo)) return;
             if (nameOver && clock.Elapsed.TotalSeconds < voiceUntil && !talkOver.Above(echo ? 0 : level, SpokenLevel(clock.Elapsed.TotalSeconds), room < 0 ? WakeLevel : RoomWake()))
             {
                 chunk = new short[chunk.Length];
                 level = 0;
+                appLoud = false;
             }
             lock (waking)
             {
@@ -16245,10 +16264,11 @@ namespace CapriDesktop
                 else if (level < room) room = Math.Max(level, 0.0003);
                 else if (utterance == null && !echo) room = Math.Min(level, room * 1.02);
                 double wake = RoomWake();
-                bool loud = level >= wake;
+                bool loud = appLoud || level >= wake;
+                bool starts = appLoud || loud && !echo;
                 if (noiseHold)
                 {
-                    quietRun = loud && !echo ? 0 : quietRun + 1;
+                    quietRun = starts ? 0 : quietRun + 1;
                     if (quietRun >= 9)
                     {
                         noiseHold = false;
@@ -16262,7 +16282,7 @@ namespace CapriDesktop
                 {
                     preroll.Add(chunk);
                     if (preroll.Count > 4) PastChimeRoll(4);
-                    loudRun = loud && !echo ? loudRun + 1 : 0;
+                    loudRun = starts ? loudRun + 1 : 0;
                     if (loudRun < 2) return;
                     utterance = new System.Collections.Generic.List<short[]>(preroll);
                     carrying = false;
@@ -16285,7 +16305,8 @@ namespace CapriDesktop
                         low = Math.Min(low, piece);
                         high = Math.Max(high, piece);
                     }
-                    if (high < low * 1.2) { room = Math.Max(room, low); utterance = null; carrying = false; quietRun = 0; nameOver = false; return; }
+                    if (high < low * 1.2 && (!CallModeOn || !CallTranscript.HasSound(CallLine(utterance.GetRange(utterance.Count - 20, 20).ToArray()))))
+                    { room = Math.Max(room, low); utterance = null; carrying = false; quietRun = 0; nameOver = false; return; }
                 }
                 if (quietRun < 9 && utterance.Count < 150) return;
                 bool capped = quietRun < 9;
@@ -16326,7 +16347,8 @@ namespace CapriDesktop
                 {
                     // 15 seconds without a pause is the room, not a line: its quietest chunk after the lead-in becomes the room's level.
                     double quietest = 1;
-                    for (int i = 4; i < taken.Length; i++) quietest = Math.Min(quietest, VoiceLevel(taken[i]));
+                    CallChunk[] cappedCall = callPart == null ? null : CallLine(taken);
+                    for (int i = 4; i < taken.Length; i++) quietest = Math.Min(quietest, VoiceLevel(cappedCall == null ? taken[i] : cappedCall[i].User));
                     room = Math.Max(room, quietest);
                     nameOver = false;
                     if (!split)
@@ -16396,8 +16418,8 @@ namespace CapriDesktop
         // On a call the quieter voice is the call, so a line with the call's sound in it counts and leaves their own level as it was.
         private bool LineCounts(short[][] taken, double wake, double now, bool callSound = false)
         {
-            if (!Speech(taken, wake)) return false;
             if (callSound) return true;
+            if (!Speech(taken, wake)) return false;
             double loudest = 0;
             foreach (short[] piece in taken) loudest = Math.Max(loudest, VoiceLevel(piece));
             if (now - lineAt < 60 && loudest < lineLevel / 3.16 && !Speech(taken)) return false;
@@ -16444,7 +16466,7 @@ namespace CapriDesktop
             // Mid-job a line was heard with her ears open, so her voice starting since doesn't make it hers. On a call a line heard
             // before her newest turn, or while she thinks or talks, still counts: it takes her next turn.
             bool busy = !CallModeOn && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
-            if (MicShutsEars || busy || !Speech(taken, wake))
+            if (MicShutsEars || busy || (!CallTranscript.HasSound(callLine) && !Speech(taken, wake)))
             {
                 if (busy && !MicShutsEars && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
                 nameOver = false;
@@ -16525,7 +16547,11 @@ namespace CapriDesktop
             bool chatLine = AfterNameLine() && !nameOver && !unbroken;
             if (problem == null)
             {
-                if (line != null) Interlocked.Exchange(ref earsLogCall, 1);
+                if (line != null)
+                {
+                    Interlocked.Exchange(ref earsLogCall, 1);
+                    NoteCallAudio(line, callVersion);
+                }
                 if (string.IsNullOrEmpty(text)) Interlocked.Increment(ref earsEmpty);
                 else Interlocked.Increment(ref earsWords);
             }
@@ -34951,6 +34977,16 @@ namespace CapriDesktop
                 checks.Add("PASS 40 seconds of game sound alone on a call says nothing and leaves her listening with Listen for Capri on or off; its paused tail and a short call line with no words do not count as hearing failures");
 
                 open(true, false);
+                loudWords = true;
+                ears.Muted = true;
+                for (int at = 0; at < 24; at++) feed(hush, marker[1]);
+                for (int at = 0; at < 9; at++) feed(hush, hush);
+                wait(delegate { return !transcribing; });
+                if (decoded != 1 || appDecoded != CallApps.Current || appWordsAt != appAudioAt || room > QuietWake)
+                    throw new Exception("Even-level app speech with a muted mic was dropped or trained as room noise.");
+                checks.Add("PASS even-level app speech survives the static filter with the mic muted and doesn't raise the mic's room level");
+
+                open(true, false);
                 softWords = loudWords = true;
                 for (int at = 0; at < 8; at++) feed(marker[at % 2], hush);
                 for (int at = 0; at < 9; at++) feed(hush, hush);
@@ -36512,6 +36548,10 @@ namespace CapriDesktop
         private void SmokeGameWatch(System.Collections.Generic.List<string> checks)
         {
             SmokeWatchCapture(checks);
+            if (GameVisionAllowed(false, Commentary.Chatty, false) || GameVisionAllowed(true, Commentary.Off, false) ||
+                !GameVisionAllowed(true, Commentary.Chatty, false) || !GameVisionAllowed(false, Commentary.Off, true))
+                throw new Exception("Game pictures did not follow Watch and the permission from a game job.");
+            checks.Add("PASS background game pictures require Watch on, including in Chatty, and a requested game job can still see its game");
             Func<Sight> glimpseBefore = Computer.Glimpse;
             Job jobBefore = job;
             bool quittingBefore = quitting;
@@ -48302,9 +48342,12 @@ namespace CapriDesktop
             Func<string, string> avoidWas = Commentary.Avoid;
             Func<string, string, bool> guardWas = Commentary.Guard;
             Func<string, string, byte[][], string> seeWas = Commentary.See;
-            Action<string, string, GameMood> speakWas = Commentary.Speak;
+            Action<string, string, GameMood, int?> speakWas = Commentary.Speak;
             Func<bool> freeWas = Commentary.Free, seesWas = Commentary.Sees, reactionsWas = Reactions.On;
             Func<int> clockWas = Commentary.Clock;
+            Func<byte[]> shotWas = Commentary.Shot;
+            GameLog logWas = Commentary.Log;
+            int watchWas = watchTicket;
             IGameStage stageWas = Commentary.Stage;
             Action<string> testWas = commentTest;
             Clip clipWas = clip;
@@ -48344,7 +48387,7 @@ namespace CapriDesktop
                 Commentary.Stage = new NoStage();
                 Commentary.Avoid = delegate(string game) { return ownSpeech.Avoid("game comment", game); };
                 Commentary.Guard = delegate(string line, string game) { return !ownSpeech.Repeats("game comment", line, game); };
-                Commentary.Speak = delegate(string line, string kind, GameMood mood) { Post(delegate { CommentSay(line, kind, mood); }); };
+                Commentary.Speak = delegate(string line, string kind, GameMood mood, int? watch) { Post(delegate { CommentSay(line, kind, mood); }); };
                 Commentary.See = delegate(string system, string ask, byte[][] frames) { calls++; prompts.Add(ask); return answer; };
                 if (!Commentary.Trigger("kill", "A bridge came into view.", null, null)) throw new Exception("The cross-kind comment did not get a look.");
                 WaitVoice(delegate { return !Commentary.Thinking; }, "The repeated comment did not finish.");
@@ -48370,6 +48413,36 @@ namespace CapriDesktop
                 CommentSay(pending, "kill", GameMood.Happy);
                 if (spoken.Count != 2 || spoken[1] != pending || ownSpeech.Recent.Length != kept + 1 || ownSpeech.Recent[kept].Text != pending) throw new Exception("A delivered comment was not remembered once.");
                 checks.Add("PASS checking a comment and late drops change no shared memory; only a delivered line is remembered");
+
+                Commentary.Reset();
+                Commentary.Pace = Commentary.Chatty;
+                Commentary.Sees = delegate { return Watching; };
+                Commentary.Log = new GameLog(Path.Combine(Path.GetTempPath(), "capri-game-" + Guid.NewGuid().ToString("N") + ".log"));
+                int looks = 0, sent = -1;
+                Commentary.Shot = delegate { looks++; return new byte[1]; };
+                Commentary.Tick(null);
+                if (looks != 0 || Commentary.Thinking) throw new Exception("Chatty tried to capture while Watch was off.");
+                answer = "The treasure chest is full.";
+                Commentary.See = delegate(string system, string ask, byte[][] frames) { sent = frames.Length; return answer; };
+                if (!Commentary.Trigger("kill", "The inventory is full.", new byte[1], new byte[1])) throw new Exception("A text-only game event was lost while Watch was off.");
+                WaitVoice(delegate { return !Commentary.Thinking && spoken.Count == 3; }, "The text-only game event did not finish.");
+                if (sent != 0 || spoken[2] != answer) throw new Exception("A game event sent pictures while Watch was off.");
+
+                Commentary.Reset();
+                preferences.Watch = true;
+                answer = "There goes the last tower.";
+                using (ManualResetEvent reading = new ManualResetEvent(false))
+                using (ManualResetEvent finish = new ManualResetEvent(false))
+                {
+                    Commentary.See = delegate { reading.Set(); finish.WaitOne(2000); return answer; };
+                    if (!Commentary.Trigger("kill", "A tower fell.", null, new byte[1]) || !reading.WaitOne(2000)) throw new Exception("The in-flight game picture never reached the test reader.");
+                    preferences.Watch = false;
+                    System.Threading.Interlocked.Increment(ref watchTicket);
+                    finish.Set();
+                    WaitVoice(delegate { return !Commentary.Thinking; }, "A revoked game look did not finish.");
+                }
+                if (spoken.Count != 3) throw new Exception("A visual comment was delivered after Watch turned off.");
+                checks.Add("PASS Chatty stops game pictures when Watch is off, drops remarks from an in-flight look, and keeps text-only game events");
             }
             finally
             {
@@ -48377,7 +48450,7 @@ namespace CapriDesktop
                 ownSpeech = ownWas; preferences = prefsWas; Brain.Language = languageWas;
                 Commentary.Game = gameWas; Commentary.Avoid = avoidWas; Commentary.Guard = guardWas;
                 Commentary.See = seeWas; Commentary.Speak = speakWas; Commentary.Free = freeWas; Commentary.Sees = seesWas;
-                Commentary.Clock = clockWas; Commentary.Stage = stageWas; Commentary.Pace = paceWas; Commentary.Reset();
+                Commentary.Clock = clockWas; Commentary.Stage = stageWas; Commentary.Pace = paceWas; Commentary.Shot = shotWas; Commentary.Log = logWas; watchTicket = watchWas; Commentary.Reset();
                 Reactions.On = reactionsWas; commentTest = testWas;
                 clip = clipWas; napping = napWas; napAsked = askedWas; ownNap = ownNapWas;
                 job = jobWas; working = workingWas; micTalked = micWas; voiceUntil = untilWas;
@@ -67238,7 +67311,7 @@ namespace CapriDesktop
             Func<string> momentKeepWas = Commentary.Keep, momentGameWas = Commentary.Game;
             Func<int> momentClockWas = Commentary.Clock;
             Func<string, string, byte[][], string> momentSeeWas = Commentary.See;
-            Action<string, string, GameMood> momentSpeakWas = Commentary.Speak;
+            Action<string, string, GameMood, int?> momentSpeakWas = Commentary.Speak;
             IGameStage momentStageWas = Commentary.Stage;
             int momentPaceWas = Commentary.Pace, momentLateWas = Commentary.Late;
             string momentLogWas = Brain.LogPath;
@@ -67300,7 +67373,7 @@ namespace CapriDesktop
                     momentSystem = momentPrompt;
                     return momentAnswer;
                 };
-                Commentary.Speak = delegate(string momentSaying, string momentKind, GameMood momentMood) { momentMemory.Take("game comment", momentSaying, "Minecraft"); lock (momentSpoken) momentSpoken.Add(momentSaying); };
+                Commentary.Speak = delegate(string momentSaying, string momentKind, GameMood momentMood, int? watch) { momentMemory.Take("game comment", momentSaying, "Minecraft"); lock (momentSpoken) momentSpoken.Add(momentSaying); };
                 Commentary.Keep = delegate
                 {
                     momentWorker = Thread.CurrentThread.IsBackground && Thread.CurrentThread.ManagedThreadId != momentUi && Thread.CurrentThread.ManagedThreadId != momentDeciding;
@@ -68111,7 +68184,7 @@ namespace CapriDesktop
             Func<bool> freeWas = Commentary.Free;
             Func<bool> seesWas = Commentary.Sees;
             Func<string, string, byte[][], string> seeWas = Commentary.See;
-            Action<string, string, GameMood> speakWas = Commentary.Speak;
+            Action<string, string, GameMood, int?> speakWas = Commentary.Speak;
             Func<byte[]> shotWas = Commentary.Shot;
             Func<int> clockWas = Commentary.Clock;
             int paceWas = Commentary.Pace, lateWas = Commentary.Late;
@@ -68520,7 +68593,8 @@ namespace CapriDesktop
                 Commentary.Clock = delegate { return fakeNow; };
                 Commentary.Game = delegate { return gameShown; };
                 Commentary.Free = delegate { return freeNow; };
-                Commentary.Speak = delegate(string line, string kind, GameMood mood) { lock (spokenLines) spokenLines.Add(kind + "|" + mood + "|" + line); };
+                Commentary.Sees = delegate { return true; };
+                Commentary.Speak = delegate(string line, string kind, GameMood mood, int? watch) { lock (spokenLines) spokenLines.Add(kind + "|" + mood + "|" + line); };
                 Commentary.See = delegate(string system, string ask, byte[][] frames)
                 {
                     seeGo.WaitOne(3000);
@@ -68621,7 +68695,7 @@ namespace CapriDesktop
                 nextLine = "Lava's starting to feel like a commute.";
                 must(Commentary.Trigger("death", "Steve_99 tried to swim in lava", before, after), "A second death wasn't looked at.");
                 must(spokenAre(2) && seenAsks[seenAsks.Count - 1].IndexOf("That's 2 deaths since you started watching", StringComparison.Ordinal) >= 0, "Her running count of deaths is wrong: " + seenAsks[seenAsks.Count - 1]);
-                Commentary.Sees = seesWas;
+                Commentary.Sees = delegate { return true; };
                 Commentary.Reset();
                 spokenLines.Clear();
                 string[] recentLines = { "That creeper waited for you specifically.", "Chests hate you now." };

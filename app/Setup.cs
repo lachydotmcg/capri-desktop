@@ -30,14 +30,24 @@ namespace CapriSetup
 
         internal static bool Wanted(string file, string[] args)
         {
+            if (RemovalWanted(file, args)) return true;
             if (Array.IndexOf(args, "--silent") >= 0 || Array.IndexOf(args, "--package") >= 0) return true;
-            if (args.Length > 0 && Array.IndexOf(new[] { "--close", "--update", "--verify", "--verify-voice", "--remove-files", "--remove-copy", "--uninstall" }, args[0]) >= 0) return true;
+            if (args.Length > 0 && Array.IndexOf(new[] { "--close", "--update", "--verify", "--verify-voice" }, args[0]) >= 0) return true;
             string name = Path.GetFileNameWithoutExtension(file);
-            return name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) >= 0 || string.Equals(name, "Uninstall", StringComparison.OrdinalIgnoreCase);
+            return name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) >= 0;
         }
+
+        internal static bool RemovalWanted(string file, string[] args)
+        {
+            return IsUninstaller(file) || args.Length > 0 && (args[0] == "--uninstall" || args[0] == "--remove-files" || args[0] == "--remove-copy" ||
+                args[0] == "--silent" && Array.IndexOf(args, "--uninstall") >= 0);
+        }
+
+        private static bool IsUninstaller(string file) { return string.Equals(Path.GetFileNameWithoutExtension(file), "Uninstall", StringComparison.OrdinalIgnoreCase); }
 
         internal static int Run(string[] args)
         {
+            string exe = Application.ExecutablePath;
             if (args.Length == 2 && args[0] == "--close") return CloseFolder(args[1]);
             // A silent command she can't read exits 2, and one that fails exits 1, each with the reason on stderr.
             int mode;
@@ -50,6 +60,7 @@ namespace CapriSetup
                 if (mode == 2) return RemoveFiles(true, forget);
                 if (mode == 1)
                 {
+                    if (IsUninstaller(exe)) { Console.Error.WriteLine("Use --uninstall with --silent to remove Capri."); return 2; }
                     string unsaved = Install(false, true);
                     // She's installed by now, so the marker says who carries her even when her shortcut couldn't be saved.
                     SetupFiles.Mark(InstallPath, package ?? "manual");
@@ -61,24 +72,35 @@ namespace CapriSetup
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (args.Length > 0 && args[0] == "--update") return Update(args);
-            if (args.Length == 2 && args[0] == "--verify") return Verify(args[1]);
-            if (args.Length == 2 && args[0] == "--verify-voice") return VerifyVoice(args[1]);
             if (args.Length > 0 && (args[0] == "--remove-files" || args[0] == "--remove-copy"))
             {
                 Removal plan = Removal.Read(args);
-                if (plan == null) { Notice.Tell(null, "That uninstall command is invalid.", "Capri could not be removed", true); return 2; }
-                plan.Wait();
+                if (plan == null) return InvalidRemoval();
+                if (!plan.Wait())
+                {
+                    Notice.Tell(null, "Capri is still open. Quit Capri, then try removing her again.", RemoveCaption, true);
+                    return 1;
+                }
                 return plan.Copy ? RemoveCopy(plan) : RemoveFiles(false, plan.Forget);
             }
-            using (SetupWindow window = new SetupWindow(Removing(Application.ExecutablePath, args))) Application.Run(window);
+            bool removing = Removing(exe, args);
+            if (!removing && RemovalWanted(exe, args)) return InvalidRemoval();
+            if (args.Length > 0 && args[0] == "--update") return Update(args);
+            if (args.Length == 2 && args[0] == "--verify") return Verify(args[1]);
+            if (args.Length == 2 && args[0] == "--verify-voice") return VerifyVoice(args[1]);
+            using (SetupWindow window = new SetupWindow(removing)) Application.Run(window);
             return 0;
+        }
+
+        private static int InvalidRemoval()
+        {
+            Notice.Tell(null, "That uninstall command is invalid.", RemoveCaption, true);
+            return 2;
         }
 
         internal static bool Removing(string file, string[] args)
         {
-            if (args.Length == 1 && args[0] == "--uninstall") return true;
-            return string.Equals(Path.GetFileNameWithoutExtension(file), "Uninstall", StringComparison.OrdinalIgnoreCase);
+            return args.Length == 1 && args[0] == "--uninstall" || args.Length == 0 && IsUninstaller(file);
         }
 
         internal static string UninstallCommand(string folder, bool silent)
@@ -191,6 +213,7 @@ namespace CapriSetup
             {
                 output = Path.GetFullPath(output);
                 Directory.CreateDirectory(output);
+                CheckUninstallRouting(output);
                 byte[] bytes = Payload();
                 if (bytes.Length < 1024 || bytes[0] != 77 || bytes[1] != 90) throw new InvalidDataException("Application payload is not a Windows executable.");
                 // Under the starter she lays her core and the starter beside it, as an install does.
@@ -260,6 +283,28 @@ namespace CapriSetup
                 return 0;
             }
             catch (Exception error) { Directory.CreateDirectory(output); File.WriteAllText(Path.Combine(output, "failure.txt"), error.ToString()); return 1; }
+        }
+
+        private static void CheckUninstallRouting(string folder)
+        {
+            string app = Path.Combine(folder, "Capri.exe"), uninstaller = Path.Combine(folder, "Uninstall.exe");
+            if (RemovalWanted(app, new string[0]) || RemovalWanted(app, new[] { "--update", "17", "42" }) || RemovalWanted("Capri-Setup.exe", new[] { "--silent", "--package", "winget" }))
+                throw new InvalidDataException("An ordinary launch or update would enter uninstall.");
+            if (!RemovalWanted(uninstaller, new string[0]) || !Removing(uninstaller, new string[0]) || !RemovalWanted(app, new[] { "--uninstall" }) || !Removing(app, new[] { "--uninstall" }))
+                throw new InvalidDataException("Opening the installed uninstaller would skip its removal choices.");
+            if (!RemovalWanted(app, new[] { "--silent", "--uninstall" }) || !RemovalWanted(app, new[] { "--uninstall", "--silent" }) || !RemovalWanted(app, new[] { "--uninstall", "--unexpected" }) || Removing(app, new[] { "--uninstall", "--unexpected" }))
+                throw new InvalidDataException("A silent or malformed uninstall would fall through to launch or interactive setup.");
+            string package;
+            bool forget;
+            if (SetupFiles.Mode(new[] { "--silent", "--uninstall" }, out package, out forget) != 2 || forget ||
+                SetupFiles.Mode(new[] { "--uninstall", "--silent", "--forget" }, out package, out forget) != 2 || !forget)
+                throw new InvalidDataException("A silent uninstall would lose a keep-data or wipe-data choice.");
+            foreach (string operation in new[] { "--remove-files", "--remove-copy" })
+            {
+                string[] keep = { operation }, wipe = { operation, "--forget" };
+                if (!RemovalWanted(app, keep) || !RemovalWanted(app, wipe) || Removal.Read(keep).Forget || !Removal.Read(wipe).Forget)
+                    throw new InvalidDataException("The uninstaller would lose a keep-data or wipe-data choice.");
+            }
         }
 
         // A shortcut Windows won't save, often because of an antivirus, doesn't stop the install. She's installed either way,
@@ -514,7 +559,10 @@ namespace CapriSetup
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
         }
 
-        internal static void BeginUninstall(bool forget) { Launch(Self, new Removal { Forget = forget }); }
+        internal static void BeginUninstall(bool forget)
+        {
+            using (Process me = Process.GetCurrentProcess()) Launch(Self, new Removal { Forget = forget, After = me.Id, Started = me.StartTime.ToUniversalTime().Ticks });
+        }
 
         internal static void Launch(string exe, Removal plan)
         {
@@ -526,12 +574,18 @@ namespace CapriSetup
                 string starterCopy = Path.Combine(folder, "Capri-Uninstall.exe");
                 File.Copy(Application.ExecutablePath, starterCopy);
                 File.Copy(Self, Path.Combine(folder, CoreName));
-                using (Process.Start(new ProcessStartInfo(starterCopy, plan.Arguments()) { UseShellExecute = true })) { }
+                StartRemoval(starterCopy, plan);
                 return;
             }
             string temporary = UninstallCopy();
             File.Copy(exe, temporary);
-            using (Process.Start(new ProcessStartInfo(temporary, plan.Arguments()) { UseShellExecute = true })) { }
+            StartRemoval(temporary, plan);
+        }
+
+        private static void StartRemoval(string exe, Removal plan)
+        {
+            using (Process started = Process.Start(new ProcessStartInfo(exe, plan.Arguments()) { UseShellExecute = Packaged.Is, WorkingDirectory = Path.GetDirectoryName(exe) }))
+                if (started == null) throw new SetupProblem("Capri couldn't start her uninstaller.");
         }
 
         internal static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
@@ -811,17 +865,17 @@ namespace CapriSetup
             return line.ToString();
         }
 
-        internal void Wait()
+        internal bool Wait()
         {
-            if (After <= 0) return;
+            if (After <= 0) return true;
             Process process;
             try { process = Process.GetProcessById(After); }
-            catch (ArgumentException) { return; }
+            catch (ArgumentException) { return true; }
             using (process)
             {
-                try { if (process.StartTime.ToUniversalTime().Ticks == Started) process.WaitForExit(60000); }
-                catch (InvalidOperationException) { }
-                catch (System.ComponentModel.Win32Exception) { }
+                try { return process.StartTime.ToUniversalTime().Ticks != Started || process.WaitForExit(60000); }
+                catch (InvalidOperationException) { return true; }
+                catch (System.ComponentModel.Win32Exception) { return false; }
             }
         }
     }
@@ -1065,7 +1119,7 @@ namespace CapriSetup
                     catch (Exception) { Notice.Tell(this, marker, "Capri", true); }
                 }
             }
-            catch (Exception error) { status.Text = "Capri could not finish. Your files are still here."; primary.Enabled = true; Program.Failed(error, Program.InstallCaption, "installing", Program.InstallNext, this); return; }
+            catch (Exception error) { status.Text = "Capri could not finish. Your files are still here."; primary.Enabled = true; Program.Failed(error, removing ? Program.RemoveCaption : Program.InstallCaption, removing ? "removing" : "installing", removing ? Program.RemoveNext : Program.InstallNext, this); return; }
             // She opens straight away and fetches her free voice herself while she shows them around, like the Store copy.
             Finish();
         }

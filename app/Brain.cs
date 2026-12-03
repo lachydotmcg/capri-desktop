@@ -4255,8 +4255,7 @@ namespace CapriDesktop
                     Log(local.Address, -1, lost + ", restarting it on the CPU");
                     // Only a crash keeps her on the CPU after a restart. A garbled reply or a lost graphics card can be one bad moment, like
                     // a game taking the card, so her next start tries the card again (Mirit0, #226).
-                    if (crashed) local.KeepCpu(lost + ", restarting it on the CPU");
-                    local.CpuOnly = true;
+                    local.FallBack(lost + ", restarting it on the CPU", crashed);
                     local.Stop();
                     local.Ensure(LocalPick);
                     return Complete(local.Address, model, messages, tools, calls, parts, limit, ticket, routing, openAiTools, job);

@@ -288,6 +288,17 @@ namespace CapriDesktop
                     throw new Exception("Lite mode turned game comments back on after they picked Off while it was on: " + Commentary.PaceNames[CommentPace] + " / " + pickedNote);
                 checks.Add("PASS Lite mode leaves Mainframe > Settings > GAMES > Comments where they put it while it was on, so an Off they picked then stays Off when Lite mode goes off, and the rest come back as before");
 
+                SetCommentPace(Commentary.Chatty);
+                SetLite(true, false);
+                string watchOff = Hands.Do("capri_settings", new ToolArguments { Name = "watch_my_screen", Action = "off" });
+                string[] savedWatchers = LoadPreferences().LiteKept ?? new string[0];
+                if (watchOff != "Watch my screen will stay off when Lite mode ends." || Array.IndexOf(savedWatchers, "watch_my_screen") >= 0)
+                    throw new Exception("An explicit Watch off request did not save the choice during Lite mode: " + watchOff);
+                SetLite(false, false);
+                if (Watching || LoadPreferences().Watch || CommentPace != Commentary.Chatty || !preferences.ClipGames)
+                    throw new Exception("Lite mode restored Watch after an off request or lost the other choices.");
+                checks.Add("PASS an explicit Watch off request during Lite mode keeps the desktop and game images off after Lite ends, with Chatty and clips restored as chosen");
+
                 preferences.Watch = false;
                 SetCommentPace(Commentary.Off);
                 preferences.ClipGames = preferences.ClipMoments = false;
@@ -534,7 +545,7 @@ namespace CapriDesktop
                 List<string[]> awake = SlowReasons(signs);
                 signs.Lite = true;
                 List<string[]> lite = SlowReasons(signs);
-                if (awake.Count < 2 || awake[0][0] != "Your graphics card has only 128 MB of its own memory, so my brain runs on your processor." || !awake.Exists(reason => reason[0].Contains(" has only 4 threads, which is small for running a brain.") && reason[1].EndsWith("Lite mode helps too.", StringComparison.Ordinal))
+                if (awake.Count < 2 || awake[0][0] != "Windows reports only 128 MB of dedicated graphics memory. My brain may need to use shared memory or your processor." || !awake.Exists(reason => reason[0].Contains(" has only 4 threads, which is small for running a brain.") && reason[1].EndsWith("Lite mode helps too.", StringComparison.Ordinal))
                     || lite.Count < 2 || !lite[0][0].StartsWith("Lite mode is on", StringComparison.Ordinal) || !lite.Exists(reason => reason[0].Contains(" has only 4 threads, which is small for everything I do.")))
                     throw new Exception("Why slow on an 8 GB PC said: " + string.Join(" | ", awake.ConvertAll(reason => reason[0]).ToArray()) + " / with Lite mode: " + string.Join(" | ", lite.ConvertAll(reason => reason[0]).ToArray()));
                 if (!QwenVoice.Warn(here) || QwenVoice.Advice(here) != "HD · small graphics card, try CPU; 16 GB RAM advised")
@@ -555,16 +566,61 @@ namespace CapriDesktop
             return new SlowSigns { Kind = "built-in", Name = "Gemma 4 E4B", Read = true, Running = true, BrainId = 1, Threads = 16, Processor = "AMD Ryzen 7 5800X", Model = 4590807392, InVram = 5400L << 20, CardUsed = 6L << 30, CardTotal = 12L << 30, RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
         }
 
-        private void SmokeWhySlow(List<string> checks)
+        private static void SmokeEngineDevice(List<string> checks)
+        {
+            string data = Path.Combine(Path.GetTempPath(), "capri-device-" + Guid.NewGuid().ToString("N"));
+            int limit = Brain.GpuLimit;
+            try
+            {
+                Brain.GpuLimit = 0;
+                Engine local = new Engine(data);
+                string mark = Path.Combine(Path.GetDirectoryName(local.StartInfo(Engine.Picks[0], false, true, 1).FileName), "cpu-only.txt");
+                Directory.CreateDirectory(Path.GetDirectoryName(mark));
+                local.FallBack("Graphics card dropped the brain, restarting it on the CPU", false);
+                EngineDevice temporary = local.Device();
+                if (temporary.Id != 0 || !temporary.Fallback || temporary.Pinned || temporary.RamOnly || File.Exists(mark) || temporary.Reason != "The local brain lost access to its graphics device while answering." || new Engine(data).Device().Fallback)
+                    throw new Exception("A temporary graphics fallback got the wrong reason or survived a restart.");
+                local.FallBack("llama-server stopped while loading a local model with exit code 0xC0000005, restarting it on the CPU", true);
+                EngineDevice saved = new Engine(data).Device();
+                if (!saved.Fallback || !saved.Pinned || saved.Reason != "The local brain stopped while loading with graphics acceleration (exit code 0xC0000005).")
+                    throw new Exception("A saved graphics load failure lost its safe exit code or didn't keep the CPU fallback.");
+                File.WriteAllText(mark, "Reason: The brain crashed, restarting it on the CPU\nVersion: " + News.Version + "\nExit code: 0xC0000409\n");
+                if (new Engine(data).Device().Reason != "The local brain stopped while answering with graphics acceleration (exit code 0xC0000409).")
+                    throw new Exception("A saved graphics reply crash lost its exit code.");
+                File.WriteAllText(mark, "Reason: The brain crashed, restarting it on the CPU\nVersion: " + News.Version + "\nExit code: extra private text\n");
+                if (new Engine(data).Device().Reason != "The local brain stopped while answering with graphics acceleration.")
+                    throw new Exception("A saved graphics reply crash displayed an invalid exit code.");
+                Brain.GpuLimit = -1;
+                EngineDevice forced = new Engine(data).Device();
+                if (!forced.RamOnly || forced.Fallback) throw new Exception("RAM only didn't take priority over a saved graphics failure.");
+                Brain.GpuLimit = 0;
+                File.WriteAllText(mark, "Reason: C:\\Users\\private\\model.gguf\nVersion: " + News.Version + "\n");
+                EngineDevice unknown = new Engine(data).Device();
+                if (!unknown.Fallback || !unknown.Pinned || unknown.Reason != null) throw new Exception("An unrecognised marker leaked text or changed the saved CPU path.");
+                File.WriteAllText(mark, "Reason: The brain crashed, restarting it on the CPU\nVersion: 0.0.0\n");
+                if (new Engine(data).Device().Fallback) throw new Exception("An older marker stopped the graphics retry.");
+                checks.Add("PASS local brain diagnostics: RAM only takes priority, a reply device failure keeps the CPU for this run, a load crash keeps its verified exit code in this version, an old marker allows a retry, and unrecognised marker text stays private");
+            }
+            finally
+            {
+                Brain.GpuLimit = limit;
+                if (Directory.Exists(data)) Directory.Delete(data, true);
+            }
+        }
+
+        private static void SmokeSlowReasons(List<string> checks)
         {
             Action<SlowSigns> nothing = delegate { };
             List<KeyValuePair<string, Action<SlowSigns>>> cases = new List<KeyValuePair<string, Action<SlowSigns>>>
             {
-                new KeyValuePair<string, Action<SlowSigns>>("I checked your PC and nothing is slowing me down right now.", nothing),
+                new KeyValuePair<string, Action<SlowSigns>>("My brain is using " + UseView.Bytes(5400L << 20) + " of dedicated graphics memory, according to Windows. I didn't find a slowdown on your PC.", nothing),
                 new KeyValuePair<string, Action<SlowSigns>>("Brain VRAM is set to RAM only, so my brain runs on your processor. Set Brain VRAM to Auto under Mainframe > CAPRI > Resources.", delegate(SlowSigns s) { s.RamOnly = true; }),
-                new KeyValuePair<string, Action<SlowSigns>>("My brain runs on your processor since your graphics card couldn't load it before. Open Change under Mainframe > BRAIN for a free cloud brain. I'll try the card again after my next update.", delegate(SlowSigns s) { s.CardFailed = true; }),
-                new KeyValuePair<string, Action<SlowSigns>>("Your graphics card has only 512 MB of its own memory, so my brain runs on your processor. Open Change under Mainframe > BRAIN for a free cloud brain.", delegate(SlowSigns s) { s.CardTotal = 512L << 20; s.CardUsed = 100L << 20; }),
-                new KeyValuePair<string, Action<SlowSigns>>("Only about 46% of my brain fits in your graphics card's memory, so the rest runs slowly on your processor. Raise Brain VRAM under Mainframe > CAPRI > Resources, or pick a smaller brain.", delegate(SlowSigns s) { s.InVram = 2000L << 20; s.Limited = true; }),
+                new KeyValuePair<string, Action<SlowSigns>>("My brain is using your processor because it fell back from graphics acceleration. The local brain stopped while loading with graphics acceleration (exit code 0xC0000005). Open Change under Mainframe > BRAIN for a free cloud brain. I'll try graphics acceleration again after my next update.", delegate(SlowSigns s) { s.CardFailed = s.CardPinned = true; s.CardFailure = "The local brain stopped while loading with graphics acceleration (exit code 0xC0000005)."; s.InVram = 0; }),
+                new KeyValuePair<string, Action<SlowSigns>>("My brain is using your processor because it fell back from graphics acceleration. The local brain lost access to its graphics device while answering. Open Change under Mainframe > BRAIN for a free cloud brain. I'll try graphics acceleration again when you restart Capri.", delegate(SlowSigns s) { s.CardFailed = true; s.CardFailure = "The local brain lost access to its graphics device while answering."; }),
+                new KeyValuePair<string, Action<SlowSigns>>("My brain started with graphics acceleration allowed. Windows couldn't verify that it's using dedicated graphics memory. Shared graphics memory can leave this reading at zero.", delegate(SlowSigns s) { s.InVram = s.CardTotal = s.CardUsed = 0; }),
+                new KeyValuePair<string, Action<SlowSigns>>("My brain started with graphics acceleration allowed. Windows couldn't verify that it's using dedicated graphics memory. Shared graphics memory can leave this reading at zero.", delegate(SlowSigns s) { s.InVram = -1; }),
+                new KeyValuePair<string, Action<SlowSigns>>("Windows reports only 512 MB of dedicated graphics memory. My brain may need to use shared memory or your processor. Open Change under Mainframe > BRAIN for a free cloud brain.", delegate(SlowSigns s) { s.CardTotal = 512L << 20; s.CardUsed = 100L << 20; }),
+                new KeyValuePair<string, Action<SlowSigns>>("Windows reports " + UseView.Bytes(2000L << 20) + " of dedicated graphics memory in use by my brain. That reading can't tell how much work the graphics card is doing. Raise Brain VRAM under Mainframe > CAPRI > Resources, or pick a smaller brain.", delegate(SlowSigns s) { s.InVram = 2000L << 20; s.Limited = true; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Almost none of my brain fits in your graphics card's memory, so it runs slowly on your processor. Close games or apps using your graphics card, or pick a smaller brain under BRAIN.", delegate(SlowSigns s) { s.Kind = "ollama"; s.Model = 4000000000; s.InVram = 0; }),
                 new KeyValuePair<string, Action<SlowSigns>>("Your graphics card's memory is nearly full, 11.4 of 12 GB used. Close a game or app you're not using, or open Change under BRAIN for a free cloud brain.", delegate(SlowSigns s) { s.CardUsed = (long)(11.4 * (1L << 30)); }),
                 new KeyValuePair<string, Action<SlowSigns>>("My brain on your PC rests after 5 minutes unused, so my next reply waits while it loads again. Only that first reply is slow. Open Change under Mainframe > BRAIN for a free cloud brain.", delegate(SlowSigns s) { s.Running = false; s.InVram = -1; }),
@@ -589,8 +645,13 @@ namespace CapriDesktop
                 if (said != one.Key) wrong.Add(said + " (wanted: " + one.Key + ")");
             }
             if (wrong.Count > 0) throw new Exception("Why slow said the wrong thing: " + string.Join(" | ", wrong.ToArray()));
-            checks.Add("PASS why slow reasons: from faked signs she names her brain on the processor (RAM only, a failed card, a small card), part of her brain not fitting in graphics card memory, a nearly full card, her brain resting, few processor threads, little free RAM, a busy processor and its busiest app, watchers on and HD voice loaded, each with its fix, Lite mode first when it's on, only the first two out loud, and nothing when nothing's wrong");
+            checks.Add("PASS why slow reasons: explicit RAM only, persistent and temporary graphics fallbacks, dedicated graphics memory readings without guessing offload from zero, Ollama's model placement, a nearly full card, her brain resting, few processor threads, little free RAM, a busy processor and its busiest app, watchers on and HD voice loaded, Lite mode first when it's on, and only the first two reasons out loud");
+        }
 
+        private void SmokeWhySlow(List<string> checks)
+        {
+            SmokeEngineDevice(checks);
+            SmokeSlowReasons(checks);
             string[] asks = { "why are you so slow?", "Why are you slow", "capri why are you so laggy?", "Hey Capri, why are you lagging today?", "why do you take so long to reply?", "why is your brain so slow", "what\u2019s making you so slow?", "why so slow?", "why are you so slow on my pc?", "why are you taking so long", "Why r u so slow" };
             string[] notAsks = { null, "", "why is my pc slow?", "why are you so slow at chess?", "my game is slow", "talk slower", "can you be slower", "why is my internet slow", "you're slow", "why are you so slow to reply to my brother on discord" };
             foreach (string ask in asks) if (!AsksWhySlow(ask)) throw new Exception("Why slow didn't hear: " + ask);

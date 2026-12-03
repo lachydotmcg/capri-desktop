@@ -579,13 +579,13 @@ namespace CapriDesktop
             section = GlassGroup("watch", "WATCH", "eye", "cy");
             GlassMenu(section, "screens", "Screens", "pick", false, "Which screens she watches.", screens, screenMenu, "Screens to watch").Note = delegate { return ScreenNoteText ?? ""; };
             GlassSwitch(section, "remember", "Remember what she sees", false, "What she saw on your screen stays in her memory for three hours even when she said nothing about it.", caughtUp);
-            GlassSlide(section, "every", "Every", "pick", false, "Watch my screen: time between glances. Off stops her commenting now and then about the desktop.", gap);
+            GlassSlide(section, "every", "Every", "pick", false, "Time between desktop glances. Off also stops background looks at your game.", gap);
             GlassSlide(section, "wam", "Watch-along memory", "pick", true, "Lines of PC dialogue held in memory while watching together.", watchMemory);
 
             section = GlassGroup("games", "GAMES", "games", "gd");
             GlassBand(section, "PLAY...", miniGames, "Mini-games");
             GlassBand(section, "CONTROLS", gameNotes, "Game controls");
-            GlassSlide(section, "comments", "Comments", "pick", false, "Game comments run separately from Watch my screen. Off stops them, in Gaming Mode too.", comments);
+            GlassSlide(section, "comments", "Comments", "pick", false, "Events only reacts to game events. Chatty adds occasional looks when Watch my screen is on.", comments);
             GlassSwitch(section, "live", "Live reactions", false, "Quick lines on the right of a full-screen game when something happens, while her game comments run.", liveReactions);
             GlassSlide(section, "sens", "Sound sensitivity", "slide", false, "Lower it if your headset is turned down but Windows is at 100% and she reacts to every sound.", gameSoundLevel);
 

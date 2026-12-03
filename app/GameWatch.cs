@@ -29,6 +29,8 @@ namespace CapriDesktop
 
         internal enum WatchFrame { None, Grab, Clips }
 
+        internal static bool GameVisionAllowed(bool watch, int pace, bool playing) { return playing || (watch && pace != Commentary.Off); }
+
         internal static WatchFrame WatchCapture(GameCapture frames, bool on, bool clipping, IntPtr window, out Rectangle area, Func<IntPtr, Rectangle> look = null, Func<bool> full = null)
         {
             area = on && window != IntPtr.Zero ? (look ?? GameFinder.Frame)(window) : Rectangle.Empty;
@@ -57,29 +59,38 @@ namespace CapriDesktop
             Bitmap current = null;
             Stopwatch watch = Stopwatch.StartNew();
             double kept = 0, checkedFront = -1, bannerAt = -10;
-            bool live = false;
+            bool live = false, allowed = false;
+            int revision = Volatile.Read(ref watchTicket);
             // Each moment goes to her reactions and comments. While her reactions run, a moment also gets a look, at most every
             // 1.5 s, for the big words a game shows when they win, lose, die or get a kill, read off the watcher on a worker so
             // the frames keep coming (F67).
             Action<string> noticed = delegate(string kind)
             {
-                if (before == null && beforeShot != null) before = Jpeg(beforeShot, 1280);
-                if (after == null && afterShot != null) after = Jpeg(afterShot, 1280);
-                byte[] was = before, now = after;
+                int atWatch = revision;
+                bool see = Watching && allowed && atWatch == Volatile.Read(ref watchTicket);
+                if (see && before == null && beforeShot != null) before = Jpeg(beforeShot, 1280);
+                if (see && after == null && afterShot != null) after = Jpeg(afterShot, 1280);
+                byte[] was = see ? before : null, now = see ? after : null;
                 Bitmap middle = null;
-                if (current != null && Reactions.Running && watch.Elapsed.TotalSeconds - bannerAt >= 1.5 && Ocr.Ready)
+                if (see && current != null && Reactions.Running && watch.Elapsed.TotalSeconds - bannerAt >= 1.5 && Ocr.Ready)
                 {
                     bannerAt = watch.Elapsed.TotalSeconds;
                     middle = Banners.Middle(current);
                 }
-                if (middle == null) { Commentary.Moment(kind, null, was, now); return; }
+                if (middle == null)
+                {
+                    if (atWatch != Volatile.Read(ref watchTicket)) was = now = null;
+                    Commentary.Moment(kind, null, was, now, was != null || now != null ? (int?)atWatch : null);
+                    return;
+                }
                 ThreadPool.QueueUserWorkItem(delegate
                 {
                     string said = null, read = null;
                     try { using (middle) read = Banners.Read(middle, 500, out said); }
                     catch (Exception) { read = null; }
-                    if (read != null && Banners.Fresh(read, Environment.TickCount)) Commentary.Moment(read, "The screen says " + said, was, now);
-                    else Commentary.Moment(kind, null, was, now);
+                    if (atWatch != Volatile.Read(ref watchTicket) || !Watching) return;
+                    if (read != null && Banners.Fresh(read, Environment.TickCount)) Commentary.Moment(read, "The screen says " + said, was, now, atWatch);
+                    else Commentary.Moment(kind, null, was, now, was != null || now != null ? (int?)atWatch : null);
                 });
             };
             sense.Noticed += delegate(string kind, double strength)
@@ -102,7 +113,6 @@ namespace CapriDesktop
                 {
                     try
                     {
-                        bool watching = GamePace != Commentary.Off || job != null;
                         IFrameGrab previous = frames.Grab;
                         if (watch.Elapsed.TotalSeconds - checkedFront >= 1)
                         {
@@ -113,6 +123,7 @@ namespace CapriDesktop
                             int owner = 0;
                             if (front != null && front.Window != IntPtr.Zero) Native.GetWindowThreadProcessId(front.Window, out owner);
                             live = owner > 0;
+                            allowed = live && !PersonalSettings.Skipped(front.Program, front.Title);
                             if (live)
                             {
                                 if (watchedWindow != front.Window) { forget(); sense.Reset(); }
@@ -144,18 +155,28 @@ namespace CapriDesktop
                                 sense.Reset();
                             }
                         }
+                        int previousRevision = revision;
+                        revision = Volatile.Read(ref watchTicket);
+                        bool look = Watching && allowed;
+                        bool watching = GameVisionAllowed(look, GamePace, PlayingGame);
                         Rectangle area;
                         WatchFrame source = WatchCapture(frames, watching, clips.Enabled, watchedWindow, out area);
                         IFrameGrab grab = frames.Grab;
-                        if (previous != grab) { forget(); sense.Reset(); }
+                        if (previous != grab || previousRevision != revision) { forget(); sense.Reset(); }
+                        if (!look) forget();
                         if (!live)
                         {
                             Thread.Sleep(1000);
                             continue;
                         }
                         if (source != WatchFrame.None) covers = area;
-                        bool keepFrame = watch.Elapsed.TotalSeconds - kept >= 1;
+                        bool keepFrame = look && watch.Elapsed.TotalSeconds - kept >= 1;
                         Bitmap seen = source == WatchFrame.None ? null : source == WatchFrame.Clips ? clips.Glimpse() : grab.Next(120) ? grab.Copy(keepFrame ? 1280 : 480) : null;
+                        if (seen != null && (revision != Volatile.Read(ref watchTicket) || !GameVisionAllowed(Watching && allowed, GamePace, PlayingGame)))
+                        {
+                            seen.Dispose();
+                            seen = null;
+                        }
                         if (seen != null)
                         {
                             Bitmap frame = seen;
