@@ -542,11 +542,17 @@ namespace CapriDesktop
                 for (int y = eye.Lash[slit] + 2; y <= narrow; y++)
                     if (Color.FromArgb(face[y * w + slit]).G > 18) throw new Exception("Her lower slit broke away from her eyelid.");
                 int[] moving = GlassCapriEye.Read(eye.Iris, new Rectangle(Point.Empty, eye.Iris.Size));
-                foreach (int value in moving)
+                int minX = eye.Iris.Width, maxX = -1, minY = eye.Iris.Height, maxY = -1;
+                for (int i = 0; i < moving.Length; i++)
                 {
-                    Color pixel = Color.FromArgb(value);
+                    Color pixel = Color.FromArgb(moving[i]);
                     if (pixel.A > 32 && pixel.G > pixel.R + 20 && pixel.G > pixel.B + 20) throw new Exception("A piece of her face moved with her iris.");
+                    if (pixel.A < 180 || !GlassCapriEye.IrisColour(moving[i])) continue;
+                    int x = i % eye.Iris.Width, y = i / eye.Iris.Width;
+                    minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+                    minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
                 }
+                if (maxX < 0 || maxY - minY <= maxX - minX) throw new Exception("Her iris lost its taller shape.");
             }
         }
 
@@ -891,12 +897,14 @@ namespace CapriDesktop
             }
             bool leftEye = eye.Box == LeftEye || eye.Box == LeftSpeakingEye;
             bool rightEye = eye.Box == RightEye || eye.Box == RightSpeakingEye;
-            if (stock && (leftEye || rightEye)) eye.JoinSlit(idle, clean, ink, leftEye);
-            else
+            if (stock && (leftEye || rightEye))
             {
-                eye.Clean = Picture(clean, width, height);
-                eye.Iris = Picture(iris, width, height + extra);
+                eye.JoinSlit(idle, clean, ink, leftEye);
+                eye.Iris = eye.IrisFromArt(iris, socket, leftEye);
+                eye.VerticalTravel = .05f;
             }
+            else eye.Clean = Picture(clean, width, height);
+            if (eye.Iris == null) eye.Iris = Picture(iris, width, height + extra);
             eye.MakeLids();
             return eye;
         }
@@ -919,19 +927,51 @@ namespace CapriDesktop
                 draw.ScaleTransform(across, down);
                 draw.FillPolygon(black, slit);
             }
+        }
 
-            float x = left ? 59 : 78, y = left ? 66 : 62, wide = left ? 41 : 47, high = left ? 40 : 42;
-            Iris = new Bitmap(Box.Width, Box.Height, PixelFormat.Format32bppArgb);
-            using (Graphics draw = Graphics.FromImage(Iris))
-            using (Brush blue = new SolidBrush(Color.FromArgb(250, 5, 100, 249)))
-            using (Brush white = new SolidBrush(Color.FromArgb(250, 255, 255, 255)))
+        private Bitmap IrisFromArt(int[] source, bool[] socket, bool left)
+        {
+            Rectangle guide = left ? LeftEye : RightEye;
+            int w = Box.Width, h = Box.Height;
+            int middle = (int)Math.Round(h * (left ? 82.0 : 80.0) / guide.Height);
+            int[] upper = new int[w * (middle + 1)], full = new int[w * (middle * 2 + 1)];
+            for (int i = 0; i < upper.Length; i++)
             {
-                draw.SmoothingMode = SmoothingMode.AntiAlias;
-                draw.ScaleTransform(across, down);
-                draw.FillEllipse(blue, x - wide / 2, y - high / 2, wide, high);
-                draw.FillEllipse(white, x - wide * .30f, y - high * .32f, wide * .60f, high * .64f);
+                if (!socket[i]) continue;
+                int p = source[i], r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+                if (g <= r + 20 || g <= b + 20) upper[i] = p;
             }
-            VerticalTravel = .05f;
+            bool[] rim = IrisArea(upper, w, middle + 1, 4);
+            int lo = w, hi = -1, top = middle * 2 + 1, bottom = -1;
+            for (int y = 0; y <= middle * 2; y++)
+            {
+                int row = middle - Math.Abs(y - middle);
+                int shift = (int)Math.Round((y - row) * (left ? .10f : -.16f));
+                for (int x = Math.Max(0, -shift); x < Math.Min(w, w - shift); x++)
+                {
+                    int i = row * w + x;
+                    if (!rim[i] || upper[i] == 0) continue;
+                    int at = x + shift;
+                    full[y * w + at] = upper[i];
+                    lo = Math.Min(lo, at); hi = Math.Max(hi, at);
+                    top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+                }
+            }
+            if (hi < lo || bottom <= top) return null;
+            Rectangle art = Rectangle.FromLTRB(lo, top, hi + 1, bottom + 1);
+            float xScale = w / (float)guide.Width, yScale = h / (float)guide.Height;
+            float high = 54 * yScale, wide = high * art.Width / art.Height;
+            float centreX = (left ? 59 : 78) * xScale, centreY = (left ? 66 : 62) * yScale;
+            Bitmap lens = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using (Bitmap original = Picture(full, w, middle * 2 + 1))
+            using (Graphics draw = Graphics.FromImage(lens))
+            {
+                draw.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                draw.PixelOffsetMode = PixelOffsetMode.Half;
+                RectangleF fit = new RectangleF(centreX - wide / 2, centreY - high / 2, wide, high);
+                draw.DrawImage(original, fit, art, GraphicsUnit.Pixel);
+            }
+            return lens;
         }
 
         private static bool[] Socket(int[] pixels, byte[] cells, int stride, int left, int top, int width, int height, int[] baselines, bool[] moving)
