@@ -585,7 +585,7 @@ namespace CapriDesktop
             section = GlassGroup("games", "GAMES", "games", "gd");
             GlassBand(section, "PLAY...", miniGames, "Mini-games");
             GlassBand(section, "CONTROLS", gameNotes, "Game controls");
-            GlassSlide(section, "comments", "Comments", "pick", false, "Events only reacts to game events. Chatty adds occasional looks when Watch my screen is on.", comments);
+            GlassSlide(section, "comments", "Comments", "pick", false, "Game audio and supported game logs can still trigger reactions with Watch off. Chatty adds occasional screen looks when Watch is on.", comments);
             GlassSwitch(section, "live", "Live reactions", false, "Quick lines on the right of a full-screen game when something happens, while her game comments run.", liveReactions);
             GlassSlide(section, "sens", "Sound sensitivity", "slide", false, "Lower it if your headset is turned down but Windows is at 100% and she reacts to every sound.", gameSoundLevel);
 

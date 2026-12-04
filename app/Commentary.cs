@@ -109,9 +109,16 @@ namespace CapriDesktop
             if (revision.HasValue && revision.Value != WatchRevision()) return false;
             // With Game sounds off a burst is no moment. The banner look GameWatch gave it first still counts, so a kill read
             // off the screen still gets its reaction.
-            if (Reactions.KindOf(kind) == "sound" && !Hears()) return false;
-            bool live = Reactions.KindOf(kind) != null && Reactions.Running;
-            if (live) Reactions.React(kind, detail);
+            string reaction = Reactions.KindOf(kind);
+            bool audio = reaction == "sound";
+            if (audio && !Hears()) return false;
+            bool live = reaction != null && Reactions.Running;
+            if (live)
+            {
+                int? visual = audio ? null : revision ?? (frameBefore != null || frameAfter != null ? (int?)WatchRevision() : null);
+                string source = audio ? "Game audio" : visual.HasValue ? "Game screen" : string.IsNullOrEmpty(detail) ? "Game event" : "Game log";
+                Reactions.React(kind, detail, source, visual);
+            }
             return Trigger(kind, detail, frameBefore, frameAfter, live, revision);
         }
 
@@ -539,7 +546,7 @@ namespace CapriDesktop
             Commentary.Guard = delegate(string line, string game) { return !ownSpeech.Repeats("game comment", line, game); };
             Commentary.Speak = delegate(string line, string kind, GameMood mood, int? watch)
             {
-                Post(delegate { if (!watch.HasValue || (Watching && watch.Value == watchTicket)) CommentSay(line, kind, mood); });
+                Post(delegate { if (!watch.HasValue || (Watching && watch.Value == watchTicket)) CommentSay(line, kind, mood, watch); });
             };
             Commentary.Shot = CommentShot;
             Commentary.Moments = delegate { return preferences.ClipMoments && clips.Enabled; };
@@ -608,7 +615,7 @@ namespace CapriDesktop
 
         private bool agentComment;
 
-        private void CommentSay(string line, string kind, GameMood mood)
+        private void CommentSay(string line, string kind, GameMood mood, int? watch = null)
         {
             string game = Commentary.Game();
             if (game == null || !Computer.ScreenNames(line, game)) return;
@@ -616,7 +623,7 @@ namespace CapriDesktop
             // can't talk (F67).
             if (Reactions.Running)
             {
-                if (ownSpeech.Repeats("game comment", line, game) || !Reactions.Post(line, true)) return;
+                if (ownSpeech.Repeats("game comment", line, game) || !Reactions.Post(line, true, watch.HasValue ? "Game screen" : "Game log", watch)) return;
                 ownSpeech.Take("game comment", line, game);
                 brain.Remember("(Something happened in their game: " + kind + ".)", line);
                 return;

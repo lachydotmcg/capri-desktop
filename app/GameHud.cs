@@ -844,7 +844,7 @@ namespace CapriDesktop
         // while to open a window, and it's the short stays that are launchers.
         private const double GoneWait = 3, LauncherWait = 20, LauncherLife = 120;
         private const string ArmedLine = "Gaming Mode's armed. I'll dock as soon as a game's up.";
-        private const string ArmedOut = "Gaming Mode's armed. I'll watch as soon as a game's up.";
+        private const string ArmedOut = "Gaming Mode's armed. I'll join you as soon as a game's up.";
         private readonly HashSet<string> warned = new HashSet<string>();
         private double dockedAt, goneAt = -1;
         // She came in by herself and nobody's heard about it.

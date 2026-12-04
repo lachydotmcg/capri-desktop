@@ -36610,6 +36610,7 @@ namespace CapriDesktop
             Section(checks, "SmokeReactMotion", delegate { ReactCheck(checks, SmokeReactMotion); });
             Section(checks, "SmokeReactSwitch", delegate { ReactCheck(checks, SmokeReactSwitch); });
             Section(checks, "SmokeReactSounds", delegate { ReactCheck(checks, SmokeReactSounds); });
+            Section(checks, "SmokeReactSources", delegate { ReactCheck(checks, SmokeReactSources); });
             Section(checks, "SmokeReactBanners", delegate { ReactCheck(checks, SmokeReactBanners); });
         }
 
@@ -36634,13 +36635,13 @@ namespace CapriDesktop
             internal readonly System.Collections.Generic.List<string> Said = new System.Collections.Generic.List<string>();
             internal Func<bool> On, Sees, Free, Moments, Full;
             internal Func<int> Clock, CommentClock;
-            internal Action<string, bool> Show;
+            internal Action<string, bool, string, int?> Show;
             internal Func<string> Game;
             internal Func<string, string, byte[][], string> See;
             internal Func<string, string, string> Ask;
             internal Func<Sight> Glimpse;
             internal int Pace, Late, Mic;
-            internal bool Motion, Off, Silent, Shush, Hidden, Manual, Nap, NapAsked, Push, Hear;
+            internal bool Motion, Off, Silent, Shush, Hidden, Manual, Nap, NapAsked, Push, Hear, Watch;
             internal Job Job;
             internal string Working;
         }
@@ -36653,6 +36654,7 @@ namespace CapriDesktop
             rig.Sees = Commentary.Sees; rig.Free = Commentary.Free; rig.Moments = Commentary.Moments; rig.CommentClock = Commentary.Clock;
             rig.Game = Commentary.Game; rig.See = Commentary.See; rig.Pace = Commentary.Pace; rig.Glimpse = Computer.Glimpse; rig.Full = FullScreen;
             rig.Motion = preferences.Motion; rig.Off = preferences.NoReactions; rig.Silent = preferences.Silent; rig.Shush = shushed;
+            rig.Watch = preferences.Watch;
             rig.Hidden = hidden; rig.Manual = manualHidden; rig.Nap = napping; rig.NapAsked = napAsked; rig.Push = pushing; rig.Hear = transcribing;
             rig.Mic = micTalked; rig.Job = job; rig.Working = working;
             try
@@ -36665,7 +36667,7 @@ namespace CapriDesktop
                 micTalked = Environment.TickCount - 5000;
                 hidden = manualHidden = napping = napAsked = shushed = pushing = transcribing = false;
                 preferences.Silent = preferences.NoReactions = false;
-                preferences.Motion = true;
+                preferences.Motion = preferences.Watch = true;
                 Reactions.Reset();
                 Banners.Reset();
                 Commentary.Reset();
@@ -36735,6 +36737,7 @@ namespace CapriDesktop
                 preferences.Motion = rig.Motion;
                 preferences.NoReactions = rig.Off;
                 preferences.Silent = rig.Silent;
+                preferences.Watch = rig.Watch;
                 shushed = rig.Shush;
                 hidden = rig.Hidden;
                 manualHidden = rig.Manual;
@@ -37335,6 +37338,45 @@ namespace CapriDesktop
                 SavePreferences();
                 mainframe.Sync();
             }
+        }
+
+        private void SmokeReactSources(System.Collections.Generic.List<string> checks, ReactRig rig)
+        {
+            Func<int> watchWas = Commentary.WatchRevision;
+            int revision = 1;
+            try
+            {
+                Commentary.WatchRevision = delegate { return Volatile.Read(ref revision); };
+                using (var reading = new ManualResetEvent(false))
+                using (var release = new ManualResetEvent(false))
+                {
+                    rig.Quick = delegate { reading.Set(); release.WaitOne(2500); return "caught the red banner"; };
+                    try
+                    {
+                        ReactMust(Reactions.React("death", "The screen says you died.", "Game screen", revision) && reading.WaitOne(2000), "The visual reaction did not start.");
+                        preferences.Watch = false;
+                        Interlocked.Increment(ref revision);
+                    }
+                    finally { release.Set(); ReactSettle(0); }
+                }
+                ReactMust(feed.Count == 0 && rig.Said.Count == 0, "A visual reaction arrived after Watch was switched off.");
+                ReactMust(Reactions.Post("A finished screen comment.", true, "Game screen", revision), "The UI queue test did not enqueue a comment.");
+                Interlocked.Increment(ref revision);
+                ReactSettle(0);
+                ReactMust(feed.Count == 0 && rig.Said.Count == 0, "A queued screen comment was delivered to the feed or voice after Watch changed.");
+                Commentary.Sees = delegate { return false; };
+                rig.Quick = delegate { return "that boom rattled the walls"; };
+                rig.Now += 12000;
+                Commentary.Moment("sound", null, null, null);
+                ReactMust(ReactFed(rig, 1) && feed.Count > 0 && feed.Sources[feed.Count - 1] == "Game audio", "A reaction to game sound disappeared or had the wrong source.");
+                rig.Quick = delegate { return "lava one, choom zero"; };
+                rig.Now += 12000;
+                Commentary.Moment("death", "The player tried to swim in lava.", null, null);
+                ReactMust(ReactFed(rig, 2) && feed.Count > 0 && feed.Sources[feed.Count - 1] == "Game log", "A game log reaction disappeared or had the wrong source.");
+                ReactMust(!rig.Said.Exists(line => line.StartsWith("Game ", StringComparison.Ordinal)), "A display label was read aloud.");
+            }
+            finally { Commentary.WatchRevision = watchWas; }
+            checks.Add("PASS game audio and log reactions show their source with Watch off, and a queued visual reply is dropped when Watch changes");
         }
 
         // Big words on screen: a win, a loss, a death or a kill she can read, never a sign, a menu or a small line, and a banner that
@@ -39026,7 +39068,7 @@ namespace CapriDesktop
                 string plainArmed = GamingMode("on");
                 front = game;
                 gaming.Check(9000);
-                bool plainStayed = plainArmed == "Gaming Mode's armed. I'll watch as soon as a game's up." && GamingOn && !docked && !hidden && !GameHud.Showing && GamePace == Commentary.Events && Doing == "Gaming" && said.Count == 1 && said[0] == "Gaming Mode on, " + name + ". I'll stay out here with you until you close the game.";
+                bool plainStayed = plainArmed == "Gaming Mode's armed. I'll join you as soon as a game's up." && GamingOn && !docked && !hidden && !GameHud.Showing && GamePace == Commentary.Events && Doing == "Gaming" && said.Count == 1 && said[0] == "Gaming Mode on, " + name + ". I'll stay out here with you until you close the game.";
                 Func<Sight> aheadWas = Computer.Glimpse;
                 Func<bool> aheadFullWas = FullScreen;
                 Job aheadJobWas = job;
@@ -39089,7 +39131,7 @@ namespace CapriDesktop
                 front = null;
                 string slidArmed = GamingMode("on");
                 mainframe.SlideComments(0);
-                bool slidArmedOff = slidArmed == "Gaming Mode's armed. I'll watch as soon as a game's up." && !GamingOn && !GamingWanted && !mainframe.GamingShown;
+                bool slidArmedOff = slidArmed == "Gaming Mode's armed. I'll join you as soon as a game's up." && !GamingOn && !GamingWanted && !mainframe.GamingShown;
                 running = true;
                 front = game;
                 gaming.Check(9150);
@@ -48270,7 +48312,7 @@ namespace CapriDesktop
             Func<string, string, string> quickWas = Reactions.Ask;
             Func<string, string, bool> guardWas = Reactions.Guard;
             Func<bool> reactionsWas = Reactions.On;
-            Action<string, bool> showWas = Reactions.Show;
+            Action<string, bool, string, int?> showWas = Reactions.Show;
             Func<string, string, byte[][], string> headWas = headTest;
             Func<bool> fullWas = FullScreen;
             bool silentWas = preferences.Silent, checkWas = preferences.CheckIns, hiddenWas = hidden, dockWas = docked, shushWas = shushed;
