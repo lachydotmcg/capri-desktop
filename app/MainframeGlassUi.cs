@@ -387,11 +387,15 @@ namespace CapriDesktop
             G.Pop();
         }
 
+        internal bool Over(RectangleF box)
+        {
+            return box.Contains(Mouse) && clip.Contains(new PointF(Mouse.X + offsetX, Mouse.Y + offsetY));
+        }
+
         private bool Candidate(string id, RectangleF box, bool clickable)
         {
             if (openMenu != null && id != openMenu && !id.StartsWith(openMenu + ".", StringComparison.Ordinal)) return false;
-            if (!clip.Contains(new PointF(Mouse.X + offsetX, Mouse.Y + offsetY))) return false;
-            if (!box.Contains(Mouse)) return false;
+            if (!Over(box)) return false;
             nextHot = id;
             nextClickable = clickable;
             return true;
@@ -521,7 +525,12 @@ namespace CapriDesktop
 
         private string glyph;
 
-        private bool CutCore(string id, RectangleF box, string text, GlassButton style, bool arrow)
+        internal bool BackButton(string id, RectangleF box, string text)
+        {
+            return CutCore(id, box, text, GlassButton.KSmall, false, true);
+        }
+
+        private bool CutCore(string id, RectangleF box, string text, GlassButton style, bool arrow, bool back = false)
         {
             bool small = style == GlassButton.KSmall;
             GlassFont font = small ? fKSmall : fK;
@@ -542,9 +551,15 @@ namespace CapriDesktop
             G.Fill(Shape("cut", box.Width, h, 7), fill);
             if (!ghost && !red) G.Fill(Shape("rim", box.Width, h, 7), rim);
             G.Restore();
-            float tw = Measure(text, font) + (arrow ? 6 + 6 : 0);
+            float tw = Measure(text, font) + (arrow || back ? 12 : 0);
             float x = box.X + (box.Width - tw) / 2;
-            if (!string.IsNullOrEmpty(text)) G.Text(text, font, ink, new RectangleF(x, box.Y + (h - font.Line) / 2, box.Width, font.Line), GlassAlign.Left, 1, false);
+            if (back)
+            {
+                float middle = box.Y + h / 2;
+                G.Line(x + 5, middle - 4, x + 1, middle, ink, 1.5f);
+                G.Line(x + 1, middle, x + 5, middle + 4, ink, 1.5f);
+            }
+            if (!string.IsNullOrEmpty(text)) G.Text(text, font, ink, new RectangleF(x + (back ? 12 : 0), box.Y + (h - font.Line) / 2, box.Width, font.Line), GlassAlign.Left, 1, false);
             if (arrow) Icon("chevron-right", new RectangleF(x + tw - 6, box.Y + (h - 9) / 2, 6, 9), ink);
             if (glyph != null) Icon(glyph, new RectangleF(box.X + (box.Width - 12) / 2, box.Y + (h - 12) / 2, 12, 12), ink);
             G.Restore();
@@ -917,7 +932,7 @@ namespace CapriDesktop
             return click;
         }
 
-        internal bool BrainCard(string id, RectangleF box, string name, string about, string tag, bool picked)
+        internal bool BrainCard(string id, RectangleF box, string name, string about, string tag, bool picked, float reserveRight = 0)
         {
             bool click = Interact(id, box, true, KindStep);
             PressScale(id, box, 1 - GlassMoves.TilePunch, 0);
@@ -939,7 +954,8 @@ namespace CapriDesktop
             Color nameInk = Tween(id + ".n", picked ? Cyan : Ink, GlassMoves.LightMs);
             Txt(name, fonts[(int)GlassText.Bn], nameInk, new RectangleF(box.X + 36, box.Y, nameW + 2, box.Height), GlassAlign.Left);
             float aboutX = box.X + 36 + nameW + 12;
-            if (!string.IsNullOrEmpty(about)) G.Text(about, fonts[(int)GlassText.Bs], Soft, new RectangleF(aboutX, box.Y + (box.Height - 11.5f) / 2, Math.Max(10, box.Right - 10 - tagW - aboutX), 12), GlassAlign.Left, 1, true);
+            float aboutWidth = box.Right - 10 - reserveRight - tagW - aboutX;
+            if (!string.IsNullOrEmpty(about) && aboutWidth > 0) G.Text(about, fonts[(int)GlassText.Bs], Soft, new RectangleF(aboutX, box.Y + (box.Height - 11.5f) / 2, aboutWidth, 12), GlassAlign.Left, 1, true);
             if (tagW > 0) Txt(tag, fonts[(int)GlassText.Flag], Gold, new RectangleF(box.Right - 10 - tagW + 12, box.Y, tagW - 12, box.Height), GlassAlign.Right);
             G.Restore();
             FocusRing(id, box);
