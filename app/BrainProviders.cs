@@ -151,15 +151,20 @@ namespace CapriDesktop
             return true;
         }
 
-        internal static ProviderEndpointEntry EndpointFor(Preferences prefs, string id)
+        internal static ProviderEndpointEntry EndpointFor(ProviderEndpointEntry[] endpoints, string id)
         {
-            if (prefs == null || prefs.ProviderEndpoints == null || !ValidEndpointId(id)) return null;
-            for (int i = 0; i < prefs.ProviderEndpoints.Length; i++)
+            if (endpoints == null || !ValidEndpointId(id)) return null;
+            for (int i = 0; i < endpoints.Length; i++)
             {
-                ProviderEndpointEntry endpoint = prefs.ProviderEndpoints[i];
+                ProviderEndpointEntry endpoint = endpoints[i];
                 if (endpoint != null && endpoint.Id == id) return endpoint;
             }
             return null;
+        }
+
+        internal static ProviderEndpointEntry EndpointFor(Preferences prefs, string id)
+        {
+            return EndpointFor(prefs == null ? null : prefs.ProviderEndpoints, id);
         }
 
         internal static ProviderEndpointEntry EndpointByAddress(Preferences prefs, string address)
@@ -232,12 +237,36 @@ namespace CapriDesktop
             return changed;
         }
 
+        private static bool SameOrigin(string oldAddress, string address)
+        {
+            Uri previous, next;
+            return Uri.TryCreate(Brain.ServerAddress(oldAddress), UriKind.Absolute, out previous)
+                && Uri.TryCreate(address, UriKind.Absolute, out next)
+                && string.Equals(previous.Scheme, next.Scheme, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(previous.IdnHost, next.IdnHost, StringComparison.OrdinalIgnoreCase)
+                && previous.Port == next.Port;
+        }
+
+        private static bool HasOtherAddress(Preferences prefs, string id, string address)
+        {
+            if (prefs == null || prefs.ProviderEndpoints == null || address == null) return false;
+            for (int i = 0; i < prefs.ProviderEndpoints.Length; i++)
+            {
+                ProviderEndpointEntry ep = prefs.ProviderEndpoints[i];
+                if (ep != null && ep.Id != id && Brain.ServerAddress(ep.Address) == address) return true;
+            }
+            return false;
+        }
+
         internal static string SaveEndpoint(Preferences prefs, string id, string name, string typedAddress, string plainKey, Func<string, string> protect, out string problem)
         {
             problem = null;
             if (prefs == null) { problem = "No settings available."; return null; }
+            ProviderEndpointEntry previous = string.IsNullOrEmpty(id) ? null : EndpointFor(prefs, id);
+            if (!string.IsNullOrEmpty(id) && previous == null) { problem = "Pick a provider first."; return null; }
             string address = Brain.ServerAddress(typedAddress);
             if (address == null) { problem = "That address doesn't work. Try https://... or http://localhost:1234."; return null; }
+            if (HasOtherAddress(prefs, previous == null ? null : previous.Id, address)) { problem = "You already have that provider."; return null; }
             string key = (plainKey ?? "").Trim();
             if (key.Length == 0) key = null;
             if (key != null && Regex.IsMatch(key, @"\s|[\x00-\x1f\x7f]")) { problem = "That key doesn't work. Paste it on one line."; return null; }
@@ -245,27 +274,29 @@ namespace CapriDesktop
             string trimmedName = (name ?? "").Trim();
             string cleanName = trimmedName.Length == 0 ? DefaultEndpointName(address) : trimmedName;
             string sealedKey = key == null || protect == null ? null : protect(key);
-            ProviderEndpointEntry previous = string.IsNullOrEmpty(id) ? null : EndpointFor(prefs, id);
             if (previous != null)
             {
-                bool sameOrigin = Brain.ServerAddress(previous.Address) == address;
+                bool sameAddress = Brain.ServerAddress(previous.Address) == address;
+                bool sameOrigin = SameOrigin(previous.Address, address);
                 ProviderEndpointEntry updated = new ProviderEndpointEntry
                 {
                     Id = previous.Id,
                     Name = cleanName,
                     Address = address,
-                    Key = sealedKey != null ? sealedKey : (key == null && plainKey == null ? previous.Key : null),
+                    Key = sealedKey != null ? sealedKey : (sameOrigin && Brain.ServerKeySafe(address) ? previous.Key : null),
                     Credential = previous.Credential
                 };
-                for (int i = 0; i < prefs.ProviderEndpoints.Length; i++)
+                ProviderEndpointEntry[] next = (ProviderEndpointEntry[])prefs.ProviderEndpoints.Clone();
+                for (int i = 0; i < next.Length; i++)
                 {
-                    if (prefs.ProviderEndpoints[i] != null && prefs.ProviderEndpoints[i].Id == previous.Id)
+                    if (next[i] != null && next[i].Id == previous.Id)
                     {
-                        prefs.ProviderEndpoints[i] = updated;
+                        next[i] = updated;
                         break;
                     }
                 }
-                if (!sameOrigin) ClearModels(prefs, EndpointProviderId(previous.Id), null);
+                prefs.ProviderEndpoints = next;
+                if (!sameAddress) ClearModels(prefs, EndpointProviderId(previous.Id), null);
                 return previous.Id;
             }
             string newId = UniqueEndpointId(prefs, cleanName);
@@ -730,14 +761,19 @@ namespace CapriDesktop
             return copy;
         }
 
-        internal static string ResolveSheetSelection(string currentSelectedId, string activeProviderId, string pendingCloudKind, bool customPending, Preferences prefs)
+        internal static string ResolveSheetSelection(string currentSelectedId, string activeProviderId, string pendingCloudKind, bool customPending, ProviderEndpointEntry[] endpoints)
         {
             if (!string.IsNullOrEmpty(pendingCloudKind)) return pendingCloudKind;
             if (customPending || currentSelectedId == "new-custom") return "new-custom";
             string customId = EndpointIdOf(currentSelectedId);
-            if (customId != null && EndpointFor(prefs, customId) == null) return string.IsNullOrEmpty(activeProviderId) ? "local" : activeProviderId;
+            if (customId != null && EndpointFor(endpoints, customId) == null) return string.IsNullOrEmpty(activeProviderId) ? "local" : activeProviderId;
             if (!string.IsNullOrEmpty(currentSelectedId)) return currentSelectedId;
             return string.IsNullOrEmpty(activeProviderId) ? "local" : activeProviderId;
+        }
+
+        internal static string ResolveSheetSelection(string currentSelectedId, string activeProviderId, string pendingCloudKind, bool customPending, Preferences prefs)
+        {
+            return ResolveSheetSelection(currentSelectedId, activeProviderId, pendingCloudKind, customPending, prefs == null ? null : prefs.ProviderEndpoints);
         }
 
         internal static string CloudDetailStatus(Preferences prefs, string kind, int tier, bool connecting, string problem, Func<string, string> unprotect)
