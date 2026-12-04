@@ -12027,6 +12027,11 @@ namespace CapriDesktop
                     else if (SavedProvider(out savedAddress, out savedKey) && savedAddress == address && Array.IndexOf(found, previousModel) >= 0) model = previousModel;
                     string epProblem;
                     string savedEpId = BrainProviders.SaveEndpoint(preferences, existingEp == null ? null : existingEp.Id, existingEp == null ? BrainProviders.DefaultEndpointName(address) : existingEp.Name, address, key, Voice.Protect, out epProblem);
+                    if (savedEpId != null && existingEp != null && key == null)
+                    {
+                        ProviderEndpointEntry savedEp = BrainProviders.EndpointFor(preferences, savedEpId);
+                        if (savedEp != null) savedEp.Key = null;
+                    }
                     preferences.BrainProvider = pair;
                     preferences.ProviderModel = model;
                     preferences.ProviderOn = true;
@@ -12067,7 +12072,7 @@ namespace CapriDesktop
             });
         }
 
-        private void RefreshProvider(int look = -1)
+        private void RefreshProvider(int look = -1, bool connecting = false)
         {
             string address, key;
             brain.GetServer(out address, out key);
@@ -12092,6 +12097,7 @@ namespace CapriDesktop
                         if (look < 0) { ChooseProviderModel(address, found[0], found); if (Array.IndexOf(found, brain.Model) < 0) return; }
                         else { brain.Model = found[0]; BrainProviders.RememberActiveEndpointModel(preferences, brain.Model); SavePreferences(); }
                     }
+                    if (connecting) mainframe.ProviderProblem("Provider connected.");
                     mainframe.ShowProvider(address, key != null, brain.Model, found);
                 });
             });
@@ -13543,6 +13549,7 @@ namespace CapriDesktop
             string address = Brain.ServerAddress(ep.Address);
             if (address == null) { mainframe.ProviderProblem("That address doesn't work. Try https://... or http://localhost:1234."); return; }
             string key = BrainProviders.EndpointKey(ep, Voice.Unprotect);
+            if (!string.IsNullOrEmpty(ep.Key) && key == null) { mainframe.ProviderProblem("Couldn't read the saved provider key."); return; }
             if (key != null && !Brain.ServerKeySafe(address)) key = null;
             preferences.NoAi = false;
             Brain.Off = false;
@@ -13560,27 +13567,92 @@ namespace CapriDesktop
             preferences.BrainProviderKind = providerId;
             string model = BrainProviders.ModelFor(preferences, providerId, 0);
             preferences.ProviderModel = model;
+            try { preferences.BrainProvider = Voice.Protect(address + "\n" + (key ?? "")); }
+            catch (System.Security.Cryptography.CryptographicException) { }
             Mirror();
             SavePreferences();
+            providerModels = null;
             brain.SetServer(address, key);
             brain.Model = model;
             cloudModels = null;
             ShowTiers();
-            RefreshProvider();
+            mainframe.ProviderProblem("Checking provider...");
+            RefreshProvider(-1, true);
         }
 
-        internal string SaveNamedEndpoint(string id, string name, string typedAddress, string plainKey, out string problem)
+        internal string SaveNamedEndpoint(string id, string name, string typedAddress, string plainKey, out string problem, bool refresh = true)
         {
             ProviderEndpointEntry[] prevEndpoints = preferences.ProviderEndpoints;
             ProviderModelEntry[] prevModels = preferences.ProviderModels;
-            string savedId = BrainProviders.SaveEndpoint(preferences, id, name, typedAddress, plainKey, Voice.Protect, out problem);
-            if (savedId == null) return null;
-            if (!SavePreferences())
+            string prevBrainProvider = preferences.BrainProvider;
+            string prevProviderModel = preferences.ProviderModel;
+            string prevEpId = string.IsNullOrEmpty(id) ? null : id;
+            bool wasActive = prevEpId != null
+                && !preferences.NoAi
+                && preferences.Tier == 0
+                && preferences.ProviderOn
+                && preferences.BrainProviderKind == BrainProviders.EndpointProviderId(prevEpId)
+                && brain.Server != null
+                && brain.Remote == null;
+            string savedId;
+            try { savedId = BrainProviders.SaveEndpoint(preferences, id, name, typedAddress, plainKey, Voice.Protect, out problem); }
+            catch (System.Security.Cryptography.CryptographicException)
             {
                 preferences.ProviderEndpoints = prevEndpoints;
                 preferences.ProviderModels = prevModels;
                 problem = "Couldn't save the provider address and key.";
                 return null;
+            }
+            if (savedId == null) return null;
+            string newAddress = null, newKey = null;
+            bool serverChanged = false;
+            if (wasActive)
+            {
+                ProviderEndpointEntry updated = BrainProviders.EndpointFor(preferences, savedId);
+                newAddress = updated == null ? null : Brain.ServerAddress(updated.Address);
+                newKey = updated == null ? null : BrainProviders.EndpointKey(updated, Voice.Unprotect);
+                if (newKey != null && (newAddress == null || !Brain.ServerKeySafe(newAddress))) newKey = null;
+                string currentAddress, currentKey;
+                brain.GetServer(out currentAddress, out currentKey);
+                serverChanged = newAddress != null && (currentAddress != newAddress || currentKey != newKey);
+                if (serverChanged)
+                {
+                    preferences.ProviderModel = BrainProviders.ModelFor(preferences, BrainProviders.EndpointProviderId(savedId), 0);
+                    try { preferences.BrainProvider = Voice.Protect(newAddress + "\n" + (newKey ?? "")); }
+                    catch (System.Security.Cryptography.CryptographicException) { preferences.BrainProvider = null; }
+                    Mirror();
+                }
+            }
+            if (!SavePreferences())
+            {
+                preferences.ProviderEndpoints = prevEndpoints;
+                preferences.ProviderModels = prevModels;
+                preferences.BrainProvider = prevBrainProvider;
+                preferences.ProviderModel = prevProviderModel;
+                Mirror();
+                problem = "Couldn't save the provider address and key.";
+                return null;
+            }
+            if (wasActive)
+            {
+                if (serverChanged)
+                {
+                    ++brainLook;
+                    ++providerListing;
+                    ++cloudListing;
+                    brain.Cancel();
+                    ++asking;
+                    CloseTalk();
+                    providerModels = null;
+                    brain.SetServer(newAddress, newKey);
+                    brain.Model = preferences.ProviderModel;
+                    ShowTiers();
+                    if (refresh) RefreshProvider();
+                }
+                else
+                {
+                    ShowTiers();
+                }
             }
             return savedId;
         }
@@ -39353,7 +39425,7 @@ namespace CapriDesktop
             System.Collections.Generic.List<string> cloudWas = cloudModels;
             Func<string, string> thinkWas = Think;
             bool findingWas = finding, signalsWas = signals.Enabled, settingsWas = mainframe.SettingsShown;
-            bool ollamaWas = ollamaRunning, typedWas = localAddressTyped;
+            bool ollamaWas = ollamaRunning, typedWas = localAddressTyped, offWas = Brain.Off;
             byte[] savedWas = File.Exists(settingsPath) ? File.ReadAllBytes(settingsPath) : null;
             string catalog = "{\"data\":[{\"id\":\"vendor/alpha\"},{\"id\":\"vendor/beta\"}]}";
             const string keyA = "opaque-provider-test-A", keyB = "sk-ant-provider-test-B";
@@ -39598,6 +39670,77 @@ namespace CapriDesktop
                 if (stopped == null || stopped.Status != WebExceptionStatus.RequestCanceled || count(sideRetry) != 1) throw new Exception("A copied brain reused its parent's forgotten provider key.");
                 checks.Add("PASS a copied brain checks its parent's provider before retrying, so a forgotten key is never reused by a side request");
 
+                System.Collections.Generic.List<string> namedReqA = new System.Collections.Generic.List<string>();
+                System.Collections.Generic.List<string> namedReqB = new System.Collections.Generic.List<string>();
+                System.Net.Sockets.TcpListener namedListenerA, namedListenerB;
+                string namedAddrA = FakeServer(new string[20], namedReqA, out namedListenerA, respond: delegate(string raw)
+                {
+                    return raw.StartsWith("GET ", StringComparison.Ordinal) ? catalog : LocalReply("Named A answered.");
+                });
+                servers.Add(namedListenerA);
+                string namedAddrB = FakeServer(new string[20], namedReqB, out namedListenerB, respond: delegate(string raw)
+                {
+                    return raw.StartsWith("GET ", StringComparison.Ordinal) ? catalog : LocalReply("Named B answered.");
+                });
+                servers.Add(namedListenerB);
+
+                mainframe.OpenBrain("new-custom");
+                mainframe.FillCustomProvider("Work GPU", namedAddrA + "/v1", keyA);
+                mainframe.PressSheetButton("Save & use");
+                WaitVoice(delegate { return brain.Server == namedAddrA && brain.ServerKey == keyA && mainframe.ProviderNote == "Provider connected."; }, "Named custom provider Save & use did not connect with its key.");
+                if (BrainProviderId() != "custom:work-gpu" || BrainProviders.EndpointFor(preferences, "work-gpu") == null || head(brain.Server, brain.ServerKey, brain.Model).Ask("hello test") != "Named A answered.")
+                    throw new Exception("Named custom provider did not activate or answer.");
+
+                mainframe.OpenBrain("custom:work-gpu");
+                if (!mainframe.ProviderMaskedAndEmpty || !mainframe.ProviderSavedEnabled || mainframe.SheetNote != "Address and key saved. Use saved to reconnect.")
+                    throw new Exception("Named custom provider sheet missed masked saved key state.");
+                mainframe.FillCustomProvider("Work GPU Renamed", namedAddrA + "/sub/v1", "");
+                mainframe.PressSheetButton("Save & use");
+                WaitVoice(delegate { return brain.Server == namedAddrA + "/sub" && brain.ServerKey == keyA && mainframe.ProviderNote == "Provider connected."; }, "Blank-key same-origin edit wiped the saved key.");
+                ProviderEndpointEntry renamedEp = BrainProviders.EndpointFor(preferences, "work-gpu");
+                if (renamedEp == null || renamedEp.Name != "Work GPU Renamed" || BrainProviders.EndpointKey(renamedEp, Voice.Unprotect) != keyA || head(brain.Server, brain.ServerKey, brain.Model).Ask("hello test") != "Named A answered.")
+                    throw new Exception("Blank-key same-origin edit lost name, sealed key, or chat.");
+
+                mainframe.FillCustomProvider("Work GPU Active", namedAddrA + "/v1", "");
+                mainframe.PressSheetButton("Save");
+                WaitVoice(delegate { return brain.Server == namedAddrA && brain.ServerKey == keyA && brain.Model == "vendor/alpha" && mainframe.BrainChoices.Length == 2; }, "Save on active named endpoint did not refresh server and models.");
+                if (BrainProviders.EndpointFor(preferences, "work-gpu").Name != "Work GPU Active" || mainframe.SheetNote != "Provider saved.")
+                    throw new Exception("Save on active named endpoint missed name or saved status.");
+
+                foreach (string req in namedReqA) if (!req.Contains("Authorization: Bearer " + keyA)) throw new Exception("Named endpoint A lost its Bearer key.");
+
+                mainframe.FillCustomProvider("Work GPU Active", namedAddrB + "/v1", "");
+                mainframe.PressSheetButton("Save & use");
+                WaitVoice(delegate { return brain.Server == namedAddrB && brain.ServerKey == null && mainframe.ProviderNote == "Provider connected."; }, "Origin-changing blank-key edit did not drop key or connect.");
+                if (BrainProviders.EndpointFor(preferences, "work-gpu").Key != null || head(brain.Server, brain.ServerKey, brain.Model).Ask("hello test") != "Named B answered.")
+                    throw new Exception("Origin-changing blank-key edit kept the old key or failed chat.");
+                foreach (string req in namedReqB) if (req.IndexOf("Authorization:", StringComparison.OrdinalIgnoreCase) >= 0 || req.Contains(keyA)) throw new Exception("Origin-changing edit leaked an old key.");
+
+                mainframe.SelectSheetProvider("new-custom");
+                mainframe.FillCustomProvider("Duplicate", namedAddrB, keyA);
+                mainframe.PressSheetButton("Save & use");
+                if (mainframe.SheetNote != "You already have that provider." || preferences.ProviderEndpoints.Length != 1)
+                    throw new Exception("Duplicate address save error was swallowed or created a duplicate: " + mainframe.SheetNote);
+
+                SelectLocalBrain();
+                if (BrainProviderId() != "local") throw new Exception("SelectLocalBrain did not clear active custom provider identity.");
+                mainframe.OpenBrain("custom:work-gpu");
+                if (mainframe.SheetSelectedId != "custom:work-gpu")
+                    throw new Exception("Opening an inactive custom provider snapped selection back to " + (mainframe.SheetSelectedId ?? "null") + ".");
+                mainframe.SelectSheetProvider("local");
+                mainframe.SelectSheetProvider("custom:work-gpu");
+                if (mainframe.SheetSelectedId != "custom:work-gpu")
+                    throw new Exception("Selecting an inactive custom provider from local snapped selection back to " + (mainframe.SheetSelectedId ?? "null") + ".");
+                mainframe.FillCustomProvider("Work GPU Active", namedAddrA + "/v1", keyA);
+                mainframe.PressSheetButton("Save");
+                mainframe.PressSheetButton("Use saved");
+                WaitVoice(delegate { return brain.Server == namedAddrA && brain.ServerKey == keyA && BrainProviderId() == "custom:work-gpu" && mainframe.ProviderNote == "Provider connected."; }, "Use saved did not reconnect named endpoint with preserved key.");
+                mainframe.PressSheetButton("Remove");
+                if (BrainProviders.EndpointFor(preferences, "work-gpu") != null || brain.Server != null || brain.ServerKey != null || preferences.BrainProvider != null || mainframe.SheetNote != "Provider forgotten." || mainframe.SheetSelectedId != "local")
+                    throw new Exception("Removing named endpoint left saved or active provider state.");
+                mainframe.CloseBrain();
+                checks.Add("PASS named custom providers preserve DPAPI keys across blank-key same-origin edits, drop keys across origins, reject duplicates, sync active edits, and send Bearer only to their origin");
+
                 foreach (int dpi in new[] { 96, 144, 192 })
                 {
                     mainframe.LayoutScale(dpi, 100);
@@ -39637,6 +39780,7 @@ namespace CapriDesktop
                 fit = fitWas;
                 ollamaRunning = ollamaWas;
                 localAddressTyped = typedWas;
+                Brain.Off = offWas;
                 signals.Enabled = signalsWas;
                 Brain.LogPath = logWas;
                 ShowTiers();
@@ -43062,9 +43206,29 @@ namespace CapriDesktop
                 claudeSays("{\"type\":\"result\",\"is_error\":false,\"result\":\"Plan says hi.\"}", false);
                 checks.Add("PASS refused API keys and expired plans explain the failure without switching to the other source; stored inactive keys and plan tokens stay out of errors and labels");
                 mainframe.CheckPlanPages(checks, output, use);
+                use(2);
+                BrainProviders.SetKey(preferences, "openai", key, 2, Voice.Protect, Voice.Unprotect);
+                preferences.PaidPlan = sealedClaude;
+                preferences.PlanModel = "sonnet";
+                ShowTiers();
+                mainframe.OpenBrain("openai");
+                if (mainframe.SheetBadge != "Paid" || !mainframe.SheetNote.Contains("ends -key")) throw new Exception("Change her brain missed saved OpenAI Paid status: " + mainframe.SheetBadge + " / " + mainframe.SheetNote);
+                mainframe.SelectSheetProvider("claude-plan");
+                if (mainframe.SheetSelectedId != "claude-plan" || mainframe.SheetBadge != "Plan") throw new Exception("Change her brain did not switch to Claude plan.");
+                mainframe.PressSheetButton("Use Claude plan");
+                WaitVoice(delegate { return brain.Remote != null && brain.Remote.Kind == "claudecode" && cloudModels != null; }, "Change her brain did not activate Claude plan.");
+                if (!preferences.PlanPicked || Voice.Unprotect(preferences.PaidKey) != key || mainframe.BrainKindShown != "Plan") throw new Exception("Activating Claude plan from Change her brain dropped PaidKey or Plan badge.");
+                mainframe.SelectSheetProvider("openai");
+                mainframe.PressSheetButton("Connect");
+                WaitVoice(delegate { return brain.Remote != null && brain.Remote.Kind == "openai" && cloudModels != null; }, "Change her brain did not reconnect saved OpenAI key.");
+                if (preferences.PlanPicked || brain.Remote.Key != key || Voice.Unprotect(preferences.PaidPlan) != Plans.ClaudeKey || mainframe.BrainKindShown != "Paid" || mainframe.SheetBadge != "Paid")
+                    throw new Exception("Returning to OpenAI from Change her brain dropped PaidPlan or Paid badge.");
+                mainframe.CloseBrain();
+                checks.Add("PASS Change her brain switches between saved cloud API key and Claude plan preserving both credentials and badges");
             }
             finally
             {
+                mainframe.CloseBrain();
                 if (server != null) server.Stop();
                 ++brainLook; ++cloudListing; ++providerListing; ++asking;
                 CloseTalk();
