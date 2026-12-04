@@ -3723,10 +3723,7 @@ namespace CapriDesktop
             Action<string> trace = Trace;
             if (trace == null) return;
             StringBuilder line = new StringBuilder("turn " + turns + " " + clock.ElapsedMilliseconds + " ms stop " + reply.StopReason);
-            if (reply.Usage != null) line.Append(" fresh " + reply.Usage.Fresh + " cached " + reply.Usage.Cached + " stored " + reply.Usage.Stored + " out " + reply.Usage.Written);
-            if (reply.Usage != null && reply.Usage.Iterations != null)
-                foreach (ClaudeIteration asked in reply.Usage.Iterations)
-                    if (asked.Type != "message") line.Append(" | " + asked.Type + " " + asked.Model + " read " + asked.Fresh + " reread " + asked.Cached + " kept " + asked.Stored + " wrote " + asked.Written);
+            if (reply.Usage != null) line.Append(" " + reply.Usage.Line());
             if (reply.Content != null)
                 foreach (ClaudeBlock block in reply.Content)
                 {

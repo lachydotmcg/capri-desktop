@@ -30,9 +30,11 @@ namespace CapriDesktop
 
         private void SpendChanged()
         {
-            if (spendPending || !IsHandleCreated || IsDisposed) return;
+            if (spendPending || IsDisposed) return;
+            Control window = IsHandleCreated ? this : glassSections != null && capri.IsHandleCreated ? (Control)capri : null;
+            if (window == null) return;
             spendPending = true;
-            try { BeginInvoke(new MethodInvoker(delegate { spendPending = false; ShowSpendLine(); if (SpendOpen) spendSheet.Fill(); })); }
+            try { window.BeginInvoke(new MethodInvoker(delegate { spendPending = false; ShowSpendLine(); if (SpendOpen) spendSheet.Fill(); })); }
             catch (InvalidOperationException) { spendPending = false; }
         }
 

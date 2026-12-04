@@ -102,12 +102,14 @@ namespace CapriDesktop
         [DataMember] internal string BrainProvider;
         [DataMember] internal ProviderModelPick[] ProviderModels;
         [DataMember] internal ProviderEndpoint[] ProviderEndpoints;
+        [DataMember] internal bool NoAi;
         [DataMember] internal string FreeModel;
         [DataMember] internal string PaidModel;
         [DataMember] internal string SpeechModel;
         [DataMember] internal ThinkingPick[] ThinkingPicks;
         [DataMember] internal bool RemoteOn;
         [DataMember] internal string RemoteHost = RemoteLink.DefaultHost;
+        internal string SidecarHistoryRetention;
     }
 
     [DataContract]
@@ -574,7 +576,7 @@ namespace CapriDesktop
         internal static readonly string[] SoundNames = { "Off", "Quiet", "Normal", "Loud" };
         internal static readonly int[] SoundLevels = { 0, 30, 60, 100 };
         // What to press, as on Windows: a model's name like gemma4:e4b means nothing to most people.
-        internal const string Offline = "My brain's offline. Right-click me, open the Mainframe and press Set up her brain, or press Free key there for a free NVIDIA key.";
+        internal const string Offline = "My brain's offline. Right-click me, open the Mainframe and press Set up her brain, or press Change there for a free cloud key.";
         // The brain she downloads for herself through Ollama when it has none yet, so no terminal is needed.
         internal const string Starter = "gemma4:e4b";
         internal const string PullChoice = "Download " + Starter + ", her brain (a few GB)";
@@ -582,7 +584,7 @@ namespace CapriDesktop
         private const string FreeKeyPage = "https://build.nvidia.com/settings/api-keys";
         internal const string KeyChoice = "Use an API key...";
         internal const string NotAKey = "That doesn't look like a brain key. Try NVIDIA, Google AI Studio, OpenRouter, OpenAI, Claude, DeepSeek or xAI.";
-        internal const string FreeKeySteps = "Make a key on NVIDIA's page and copy it. Paste it under Mainframe > BRAIN.";
+        internal const string FreeKeySteps = "Make a key on NVIDIA's page and copy it. Open Mainframe > BRAIN > Change > NVIDIA and paste it.";
         internal const string DiscordPage = "https://discord.gg/capridesktop";
         internal const string HelpPage = "https://capriai.app/help/";
         private const string IssuesPage = "https://github.com/lachydotmcg/capri-desktop/issues";
@@ -732,6 +734,8 @@ namespace CapriDesktop
         // What she says about a new version once she's free.
         internal string UpdateNews;
         private bool pulling;
+        // No AI stops a download in flight, like Windows cancelling her setup.
+        private volatile bool pullStopped;
         private string pullingName = Starter;
         private volatile int pulled = -1;
         private bool dancing;
@@ -911,6 +915,7 @@ namespace CapriDesktop
         private readonly HearingLine hearing = new HearingLine();
         private CancellationTokenSource hearingTap;
         private Task hearingRecorder = Task.CompletedTask;
+        private Task hearingClosing = Task.CompletedTask;
         internal Func<Action, CancellationToken, Task<string>> Listen;
         internal Func<bool> HearingInstalled;
         internal Func<Action<double>, CancellationToken, Task> HearingTapRun;
@@ -924,6 +929,7 @@ namespace CapriDesktop
             HearingTapRun = Program.Smoke == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ? HearingTap.Run : delegate(Action<double> level, CancellationToken stop) { return Task.CompletedTask; };
             fresh = Program.Smoke == null && !File.Exists(Path.Combine(folder, "cross.json"));
             Saved = Program.Smoke != null ? new Settings() : Load();
+            if (Program.Smoke == null && Saved.SidecarHistoryRetention != null) Saved.HistoryRetention = null;
             if (string.IsNullOrWhiteSpace(Saved.RemoteHost)) Saved.RemoteHost = RemoteLink.DefaultHost;
             Brain.Lite = Saved.Lite;
             StartCare();
@@ -947,7 +953,7 @@ namespace CapriDesktop
             }
             StartMods();
             Brain.BrainMenu = "under Mainframe > BRAIN";
-            Brain.FreeKeyHow = "Mainframe > BRAIN > Free key";
+            Brain.FreeKeyHow = "Mainframe > BRAIN > Change";
             Brain.Bin = OperatingSystem.IsMacOS() ? "Trash" : "trash";
             Brain.MemoryPath = Path.Combine(Program.Smoke ?? folder, "me.md");
             Favourites.Kept = Path.Combine(Program.Smoke ?? folder, Favourites.FileName);
@@ -1072,6 +1078,7 @@ namespace CapriDesktop
             RestoreBrainTier();
             RestoreOwnBrain();
             RestoreCustomEndpoint();
+            if (Saved.NoAi) Brain.Model = null;
             KeepAdoptedProvider();
             voice.Key = ReadVoiceKey();
             // Her keys, for Brain.Scrubbed to keep out of errors.txt. It can run on any thread.
@@ -1228,25 +1235,26 @@ namespace CapriDesktop
         private double PerchFar { get { return FacingLeft ? 1 - PerchLeft : PerchRight; } }
         internal PixelPoint Hip { get { return walking && seat != null ? new PixelPoint(anchor.X + Px(body.Size * StandAcross), anchor.Y + Px(body.Size * StandY)) : new PixelPoint(anchor.X + Px(body.Size * SitAcross), anchor.Y + Px(body.Size * SitY)); } }
 
-        internal void SetFacing(bool left)
+        internal void SetFacing(bool left, bool keepHip = true)
         {
             if (left == FacingLeft) return;
             PixelPoint hip = Hip;
             body.FacingLeft = left;
-            Move(new PixelPoint(anchor.X + hip.X - Hip.X, anchor.Y));
+            if (keepHip) Move(new PixelPoint(anchor.X + hip.X - Hip.X, anchor.Y));
             if (left) { idle.WarmLeft(); idleBlink.WarmLeft(); idleBlinkGlitch.WarmLeft(); }
             body.InvalidateVisual();
         }
 
-        // Like the released app, leave room at a screen edge without oscillating around one threshold.
         private void Face()
         {
             if (MoveStuck) return;
             if (dragging || pressed || walking || falling || riding || lying || outro != null || clip == arrive || clip == leave) return;
-            PixelRect area = WorkAt(new PixelPoint(Hip.X, Hip.Y - 1));
-            bool left = seat != null ? SitsLeft(Hip.X, area, Px(body.Size), FacingLeft) : area.Right - Hip.X < Px(body.Size * (FacingLeft ? 0.9 : 0.6));
-            if (seat == null && Sulking && sulkLeft != null) left = sulkLeft.Value;
-            SetFacing(left);
+            bool sitting = seat != null;
+            int across = sitting ? Hip.X : Middle.X;
+            PixelRect area = WorkAt(new PixelPoint(across, Hip.Y - 1));
+            bool left = SitsLeft(across, area, Px(body.Size), FacingLeft);
+            if (!sitting && Sulking && sulkLeft != null) left = sulkLeft.Value;
+            SetFacing(left, sitting);
         }
 
         internal static bool SitsLeft(int hipX, PixelRect area, int size, bool left)
@@ -1429,7 +1437,12 @@ namespace CapriDesktop
             CheckStyle();
             CheckSelfTools();
             if (Program.Smoke == null && !CheckReminders() && !CheckWeather()) CheckMail();
-            if (presence != null && now >= nextStatus) { nextStatus = now + 1; presence.Show(Saved.NoDiscord ? null : Doing); }
+            if (presence != null && now >= nextStatus)
+            {
+                nextStatus = now + 1;
+                presence.Crowd = clones == null ? 0 : clones.Shown + 1;
+                presence.Show(Saved.NoDiscord ? null : Doing);
+            }
             if (Program.Smoke == null && now >= nextUpdate) { nextUpdate = now + 6 * 3600; CheckUpdate(); }
             ShowUnreadableNotice();
             if (UpdateNews != null && !away && !dragging && Talk.Quiet) { Talk.Answer("(update)", UpdateNews); UpdateNews = null; }
@@ -1483,11 +1496,20 @@ namespace CapriDesktop
         {
             get
             {
-                if (away) return "Taking a break";
-                if (!Talk.Quiet) return "Chatting";
-                if (clip == dance || clip == perchDance) return musicOn ? "Dancing to music" : "Dancing";
-                if (Asleep) return "Asleep";
-                return "Plugged in";
+                return new PresenceState
+                {
+                    Working = SelfJobs.Active || ComputerJobs.Active || TerminalJobs.Busy,
+                    Streaming = ComputerJobs.StreamRunning,
+                    PlayingGame = ComputerJobs.GameRunning,
+                    Cloned = clones != null,
+                    VoiceChat = Listening,
+                    GameOpen = careGame != null && (OperatingSystem.IsLinux() || CareOn(CareKind.Game)),
+                    Away = away,
+                    Chatting = !Talk.Quiet,
+                    Dancing = clip == dance || clip == perchDance,
+                    Music = musicOn,
+                    Asleep = Asleep
+                }.Words;
             }
         }
 
@@ -2465,7 +2487,7 @@ namespace CapriDesktop
             newsQuiet = quiet;
             if (!newsPending || !greetTried || newsTicket == asking) return;
             if (NewsBusy(quiet) || !Talk.Quiet || !Talk.Finished) return;
-            if (Think == null && Brain.Model == null)
+            if (Brainless)
             {
                 Talk.Answer("(updated)", News.Line);
                 KeepNews();
@@ -2566,7 +2588,7 @@ namespace CapriDesktop
             return true;
         }
 
-        internal async void VoiceTurn() { await RunVoiceTurn(); }
+        internal async void VoiceTurn() { await Program.GuardAsync(RunVoiceTurn); }
 
         internal async Task RunVoiceTurn()
         {
@@ -2591,7 +2613,7 @@ namespace CapriDesktop
                 NotifySettings();
                 try
                 {
-                    await nameLifetime;
+                    await Task.WhenAll(nameLifetime, hearingClosing);
                     if (listening != turn) return;
                     StartHearingTap(false);
                     text = await Task.Run(() => listen(() => Dispatcher.UIThread.Post(delegate
@@ -2682,9 +2704,12 @@ namespace CapriDesktop
 
         private async Task RunHearingTap(CancellationToken token, bool test)
         {
+            Task closing = hearingClosing;
             try
             {
                 if (test) await nameLifetime;
+                if (token.IsCancellationRequested) return;
+                await closing;
                 if (token.IsCancellationRequested) return;
                 await HearingTapRun(value =>
                 {
@@ -2708,10 +2733,17 @@ namespace CapriDesktop
             CancellationTokenSource stop = hearingTap;
             if (stop == null) return;
             Task recorder = hearingRecorder;
+            Task previous = hearingClosing;
             hearingTap = null;
             hearingRecorder = Task.CompletedTask;
             stop.Cancel();
-            _ = recorder.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
+            if (previous.IsCompleted && recorder.IsCompleted)
+            {
+                stop.Dispose();
+                hearingClosing = Task.CompletedTask;
+                return;
+            }
+            hearingClosing = Task.WhenAll(previous, recorder).ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
         }
 
         private void StopHearing()
@@ -4228,6 +4260,7 @@ namespace CapriDesktop
 
         private void RefreshBrains()
         {
+            if (Saved.NoAi) { ShowNoAi(); return; }
             if (Brain.Provider != null) { ShowPlanModel(); return; }
             if (MainframeTier > 0 && Brain.Remote == null) { NotifySettings(); return; }
             if (Brain.Remote != null) { ShowCloud(); ListCloud(); return; }
@@ -4254,6 +4287,21 @@ namespace CapriDesktop
                 catch (Exception) { }
                 Dispatcher.UIThread.Post(delegate { if (request == localRequests && MainframeTier == 0 && Brain.Server == server && Brain.Remote == null) ShowBrains(found); });
             });
+        }
+
+        // No AI: the Brain menu says so, and turning her brain back on brings back the one she had.
+        private void ShowNoAi()
+        {
+            frameModels = Array.Empty<string>();
+            frameProblem = null;
+            NotifySettings();
+            if (brainMenu == null) return;
+            brainMenu.Items.Clear();
+            brainMenu.Items.Add(new MenuItem { Header = "OFF · No AI · no brain at all", IsEnabled = false });
+            brainMenu.Items.Add(new Separator());
+            MenuItem back = new MenuItem { Header = "Turn her brain back on" };
+            back.Click += Guarded(delegate { SetNoAi(false); });
+            brainMenu.Items.Add(back);
         }
 
         internal void ShowBrains(string[] found)
@@ -4324,10 +4372,12 @@ namespace CapriDesktop
                 foreach (string name in found)
                 {
                     string model = name;
+                    string listedOn = server;
                     MenuItem pick = new MenuItem { Header = model, ToggleType = MenuItemToggleType.Radio, GroupName = "server", IsChecked = model == Brain.Model };
                     pick.Click += Guarded(delegate
                     {
-                        if (ReferenceEquals(found, frameModels)) MainframePickListedModel(model);
+                        if (!ReferenceEquals(found, frameModels) && (frameModelServer != listedOn || Array.IndexOf(frameModels, model) < 0)) return;
+                        MainframePickListedModel(model);
                     });
                     brainMenu.Items.Add(pick);
                 }
@@ -4413,25 +4463,36 @@ namespace CapriDesktop
 
         internal void UseServer(string typed) { UseServer(typed, null); }
 
-        private void CheckServer(string server, string key, Action<string> report, Action<string[]> connected)
+        private void CheckServer(string server, string key, Action<string> report, Action<string[]> connected, Action<string[], Exception> stopped = null)
         {
             int ticket = ++asking;
             if (report == null) Talk.Thinking("(brain server)");
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string[] found = null;
-                try { found = Brain.ServerModels(server, key); }
-                catch (Exception) { }
+                Exception error = null;
+                try { Brain.Probing = true; found = Brain.ServerModels(server, key); }
+                catch (Exception failure) { error = failure; }
+                finally { Brain.Probing = false; }
                 Dispatcher.UIThread.Post(delegate
                 {
                     if (ticket != asking || quitting) { report?.Invoke("Provider check cancelled."); return; }
                     if (found != null && found.Length > 0) { connected(found); return; }
-                    string problem = found == null
-                        ? key == null ? "Can't reach a server at " + server + ". Is it running?" : "Can't reach " + server + " with that key. Check the address and the key."
-                        : "Your server at " + server + " lists no models. Load one in it first.";
+                    if (stopped != null) { stopped(found, error); return; }
+                    string problem = CatalogProblem(server, key, found, error);
                     if (report != null) report(problem); else Talk.Answer("(brain server)", problem);
                 });
             });
+        }
+
+        private static string CatalogProblem(string server, string key, string[] found, Exception error)
+        {
+            BrainException problem = error as BrainException;
+            if (problem != null && (problem.Status == 401 || problem.Status == 403)) return problem.Message;
+            if (found != null) return "Your server at " + server + " lists no models. Load one in it first.";
+            return key == null
+                ? "Can't reach a server at " + server + ". Is it running?"
+                : "Can't reach " + server + " with that key. Check the address and the key.";
         }
 
         internal void UseServer(string typed, string key, Action<string> report = null)
@@ -4470,6 +4531,7 @@ namespace CapriDesktop
                 }
                 else saved = WriteServerPair(ServerPairFile, server, key);
                 if (!saved) { say("Couldn't save the provider address and key."); return; }
+                bool leftNoAi = LeaveNoAi();
                 StopProviderWork();
                 ++localRequests;
                 Brain.SetServer(server, key);
@@ -4477,13 +4539,28 @@ namespace CapriDesktop
                 WriteSecret(ServerKeyFile, null, "provider key");
                 if (Brain.Remote == null) Brain.Model = model;
                 Saved.ServerModel = model;
-                if (!replacesNamed) Save();
+                if (!replacesNamed || leftNoAi) Save();
                 if (MainframeTier == 0) ShowServer(found);
                 else NotifySettings();
                 if (report != null)
                     report(Brain.Remote == null ? "Provider connected." : "Provider saved. Your cloud key is still in use.");
                 else say(key == null ? "I'm thinking with " + model + " on your server now." + (Brain.Remote != null ? " Your cloud key still comes first until you forget it." : "") : "I'm thinking with " + model + " on " + server + " with your key now." + (Brain.Remote != null ? " Your cloud key still comes first until you forget it." : ""));
             });
+        }
+
+        // No AI stays on until a provider connects. Then, like Windows' provider, she's on NORMAL with it, and no tier's cloud
+        // key comes back.
+        private bool LeaveNoAi()
+        {
+            if (!Saved.NoAi) return false;
+            Saved.NoAi = false;
+            Brain.Off = false;
+            Saved.BrainTier = 0;
+            Brain.Remote = null;
+            Saved.CloudModel = null;
+            cloudModels = null;
+            WriteSecret(BrainKeyFile, null, "brain key");
+            return true;
         }
 
         private void StopProviderWork()
@@ -4558,7 +4635,7 @@ namespace CapriDesktop
         private void ShowCloud()
         {
             Cloud remote = Brain.Remote;
-            if (remote == null) return;
+            if (remote == null || brainMenu == null) return;
             brainMenu.Items.Clear();
             brainMenu.Items.Add(new MenuItem { Header = remote.Name + " key ending " + Voice.Tail(remote.Key), IsEnabled = false });
             if (cloudModels == null) brainMenu.Items.Add(new MenuItem { Header = "Loading models...", IsEnabled = false });
@@ -4601,6 +4678,18 @@ namespace CapriDesktop
                     cloudListing = false;
                     if (found == null || Brain.Remote == null || Brain.Remote.Key != key) return;
                     cloudModels = found;
+                    if (found.Count > 0 && (Brain.Remote.Model == null || (freeOnly && Brain.Remote.Kind == "openrouter" && !Brain.Remote.Model.EndsWith(":free", StringComparison.Ordinal))))
+                    {
+                        string picked = KeyModel(Saved, Brain.Remote.Kind, found, freeOnly ? 1 : 2);
+                        if (!string.IsNullOrEmpty(picked))
+                        {
+                            Brain.Remote.Model = picked;
+                            Brain.Model = picked;
+                            Saved.CloudModel = picked;
+                            KeepBrainTier();
+                            Save();
+                        }
+                    }
                     ShowCloud();
                 });
             });
@@ -4666,15 +4755,17 @@ namespace CapriDesktop
 
         internal void PullBrain(string tag)
         {
+            if (Saved.NoAi) SetNoAi(false);
             if (pulling) return;
             pulling = true;
+            pullStopped = false;
             pulled = -1;
             pullingName = tag;
             Talk.Answer(BrainHeard, "Downloading my brain, " + tag + ". It can be a few GB. Mainframe > BRAIN shows its progress.");
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string problem = null;
-                try { Brain.Pull(tag, delegate(string status, long done, long total) { pulled = (int)(done * 100 / Math.Max(1, total)); }, delegate { return false; }); }
+                try { Brain.Pull(tag, delegate(string status, long done, long total) { pulled = (int)(done * 100 / Math.Max(1, total)); }, delegate { return pullStopped; }); }
                 catch (Exception error)
                 {
                     System.Net.WebException web = error as System.Net.WebException;
@@ -4684,6 +4775,7 @@ namespace CapriDesktop
                 {
                     pulling = false;
                     pulled = -1;
+                    if (Saved.NoAi) { NotifySettings(); return; }
                     if (MainframeTier == 0) frameProblem = problem;
                     NotifySettings();
                     if (problem != null) { Talk.Notice(BrainHeard, problem); return; }
@@ -4691,7 +4783,7 @@ namespace CapriDesktop
                     LeaveOwnBrain();
                     string currentServer, currentKey;
                     Brain.GetServer(out currentServer, out currentKey);
-                    if (MainframeTier == 0 && Brain.Remote == null && currentServer == null) Brain.Model = tag;
+                    if (MainframeTier == 0 && !Saved.NoAi && Brain.Remote == null && currentServer == null) Brain.Model = tag;
                     Save();
                     Talk.Notice(BrainHeard, "My brain's in. Talk to me, choom.");
                 });
@@ -4746,9 +4838,14 @@ namespace CapriDesktop
         internal void SetHistoryLimit(bool on)
         {
             string previous = Saved.HistoryRetention;
+            string previousSidecar = Saved.SidecarHistoryRetention;
+            Saved.SidecarHistoryRetention = null;
             Saved.HistoryRetention = on ? Retention.Limited : null;
             if (!SaveResult() && Retention.Enabled(Path.Combine(folder, "cross.json")) != on)
+            {
                 Saved.HistoryRetention = previous;
+                Saved.SidecarHistoryRetention = previousSidecar;
+            }
             Sync();
         }
 
@@ -4911,6 +5008,7 @@ namespace CapriDesktop
             }
             walking = false;
             seat = null;
+            SetFacing(SitsLeft(x, WorkAt(new PixelPoint(x, spot.Y - 1)), Px(body.Size), FacingLeft), false);
             Move(Seated(x, spot.Y));
             Land(spot);
             if (seat == spot) Play(perchArrive);
@@ -5435,7 +5533,7 @@ namespace CapriDesktop
 
         internal void FindBrain()
         {
-            if (Brain.Provider != null || MainframeTier != 0) return;
+            if (Saved.NoAi || Brain.Provider != null || MainframeTier != 0) return;
             if (Program.Smoke != null && BrainKeyCheck != null) return;
             string saved = Saved.Model;
             string server;
@@ -5460,7 +5558,7 @@ namespace CapriDesktop
                 {
                     string currentServer, currentKey;
                     Brain.GetServer(out currentServer, out currentKey);
-                    if (MainframeTier != 0 || Brain.Model != null || model == null || currentServer != server || currentKey != serverKey ||
+                    if (Saved.NoAi || MainframeTier != 0 || Brain.Model != null || model == null || currentServer != server || currentKey != serverKey ||
                         EndpointIdOf(Saved.BrainProvider) != EndpointIdOf(provider)) return;
                     Brain.Model = model;
                     if (server == null) Saved.Model = model;
@@ -6253,7 +6351,7 @@ namespace CapriDesktop
                     BrainException problem = null;
                     bool failed = false;
                     if (!live()) { finish(); return; }
-                    try { seen = RemotePictures.Answer(Brain, text, picture); }
+                    try { if (Saved.NoAi) throw new BrainException(Brain.OffLine); seen = RemotePictures.Answer(Brain, text, picture); }
                     catch (BrainException error) { problem = error; }
                     catch (Exception) { failed = true; }
                     try
@@ -6571,7 +6669,7 @@ namespace CapriDesktop
             if (!working) Brain.Cancel();
             voice.Stop();
             if (sorry) { Reply(ticket, text, Lines.Pick(Sulks.SorryLines)); return; }
-            if (phone == null && Think == null && Brain.Model == null && Security.Holding != null && !Security.FromMod(text) && !Security.Agrees(text) && !Security.Declines(text)) Security.Drop();
+            if (phone == null && Brainless && Security.Holding != null && !Security.FromMod(text) && !Security.Agrees(text) && !Security.Declines(text)) Security.Drop();
             string tool;
             if (MainframeAsked(input))
             {
@@ -6623,11 +6721,11 @@ namespace CapriDesktop
                 return;
             }
             // Her nap, her own moves and her animations work before she has a brain, like on Windows.
-            if ((Hands.OnMac && (tool == "clone" || tool == "hologram")) || tool == "mainframe" || (OperatingSystem.IsMacOS() && tool == "draw" && string.IsNullOrEmpty(args.Description)) || (Think == null && Brain.Model == null && (tool == "nap" || tool == "move_yourself" || tool == "animate"))) { Reply(ticket, text, RemoteDirect(phone, tool, args), null, false, phone); return; }
-            bool fileRequest = tool == "find_file" || tool == "read_file" || tool == "website_nickname" || tool == "open_website" && Hands.Websites != null && Hands.Websites.Nickname(args.Site) != null;
+            if ((Hands.OnMac && (tool == "clone" || tool == "hologram")) || tool == "mainframe" || (OperatingSystem.IsMacOS() && tool == "draw" && string.IsNullOrEmpty(args.Description)) || (Brainless && (tool == "nap" || tool == "move_yourself" || tool == "animate"))) { Reply(ticket, text, RemoteDirect(phone, tool, args), null, false, phone); return; }
+            bool fileRequest = tool == "find_file" || tool == "read_file" && !Saved.NoAi || tool == "website_nickname" || tool == "open_website" && Hands.Websites != null && Hands.Websites.Nickname(args.Site) != null;
             bool websiteHeld = phone == null ? Security.Holding == "open_website" : phone.Hold != null && phone.Hold.Calls.Count == 1 && phone.Hold.Calls[0].Key == "open_website";
             bool modHeld = phone == null && Security.Holding == "import_mod";
-            if (Think == null && Brain.Model == null && (fileRequest || (websiteHeld || modHeld) && (Security.Agrees(input) || Security.Declines(input))))
+            if (Brainless && (fileRequest || (websiteHeld || modHeld) && (Security.Agrees(input) || Security.Declines(input))))
             {
                 Talk.Thinking(text);
                 Ask(ticket, text, 0, 0, phone, delegate(string line)
@@ -6640,12 +6738,30 @@ namespace CapriDesktop
                 });
                 return;
             }
+            if (Brainless && News.Matching(input) != null) { Reply(ticket, text, News.Facts, null, false, phone); return; }
+            // As on Windows, with No AI on only what needs no brain gets past here: her moves, file search, website nicknames and the news.
+            if (Saved.NoAi) { NoAiLine(ticket, text, phone); return; }
             if (Think == null && Brain.Model == null && Brain.Attachments.Waiting) { Talk.Thinking(text); Ask(ticket, text, 0, 0, phone); return; }
-            if (Think == null && Brain.Model == null && News.Matching(input) != null) { Reply(ticket, text, News.Facts, null, false, phone); return; }
             if (Think == null && Brain.Model == null) { Reply(ticket, text, Offline, null, false, phone); FindBrain(); return; }
             Talk.Thinking(text);
             long voiceTicket = fromVoice ? voiceRecovery.Begin() : 0;
             Ask(ticket, text, 0, voiceTicket, phone);
+        }
+
+        // No AI turns away whatever thinks for her, the smoke test's stand-in brain too.
+        private bool Brainless { get { return Saved.NoAi || Think == null && Brain.Model == null; } }
+
+        private double noAiSaid = -1;
+        internal const double NoAiGap = 600;
+
+        // Something that needs a brain, with No AI on: her line the first time, then at most once in ten minutes, never a nag.
+        // A phone still gets its answer, so its turn ends.
+        private void NoAiLine(int ticket, string text, RemoteTurn phone)
+        {
+            double now = Now;
+            if (phone == null && noAiSaid >= 0 && now - noAiSaid < NoAiGap) { Talk.Dismiss(false); return; }
+            noAiSaid = now;
+            Reply(ticket, text, Brain.OffLine, null, false, phone);
         }
 
         // Her brain answers on the thread pool. A stuck NVIDIA model hands the message to the next one, twice at most, like on Windows.
@@ -6925,6 +7041,7 @@ namespace CapriDesktop
             if (phone == null) RemoteBrainTakenOver();
             key = (key ?? "").Trim();
             if (key.Length == 0) return;
+            if (Saved.NoAi) SetNoAi(false);
             string kind = Cloud.KindOf(key);
             if (kind == null) { frameProblem = NotAKey; if (phone != null) DropPhoneKey(NotAKey); NotifySettings(); if (phone == null) Talk.Answer(BrainKeyHeard, NotAKey); return; }
             frameProblem = null;
@@ -6991,12 +7108,10 @@ namespace CapriDesktop
             brainRequests++;
             cloudRequests++;
             frameProblem = null;
+            Saved.NoAi = false;
+            Brain.Off = false;
             KeepBrainTier();
-            ComputerJobs.Stop();
-            ownedVoice?.Cancel();
-            StopNativeListening();
-            Brain.Cancel();
-            LeavePlan();
+            StopProviderWork();
             Brain.Remote = new Cloud(key, model);
             Brain.Model = model;
             Saved.BrainProvider = Brain.Remote.Kind;
@@ -7005,6 +7120,7 @@ namespace CapriDesktop
             cloudListing = false;
             Saved.BrainTier = tier >= 0 ? tier : Cloud.MediumKind(Brain.Remote.Kind) ? 1 : 2;
             KeepBrainTier();
+            WriteSecret(BrainKeyFile, key, "brain key");
             Save();
         }
 
@@ -7012,13 +7128,8 @@ namespace CapriDesktop
         {
             Cloud remote = Brain.Remote;
             if (remote == null || string.IsNullOrEmpty(model)) return;
-            ComputerJobs.Stop();
-            ownedVoice?.Cancel();
-            StopNativeListening();
-            Brain.Cancel();
-            LeavePlan();
+            StopProviderWork();
             remote.Model = model;
-            LeavePlan();
             Brain.Model = model;
             Saved.CloudModel = model;
             KeepBrainTier();
@@ -7028,15 +7139,18 @@ namespace CapriDesktop
         // Back to Ollama: the key file goes, and she finds her Ollama model again.
         internal void ForgetBrainKey()
         {
+            string kind = Brain.Remote?.Kind;
+            if (kind != null)
+            {
+                WriteProviderKey(kind, null);
+                ClearLegacyCloudKeyIfKind(TierKeyFile(1), kind);
+                ClearLegacyCloudKeyIfKind(TierKeyFile(2), kind);
+            }
             brainRequests++;
             cloudRequests++;
             cloudListing = false;
-            ComputerJobs.Stop();
-            ownedVoice?.Cancel();
-            StopNativeListening();
-            Brain.Cancel();
+            StopProviderWork();
             Brain.Remote = null;
-            LeavePlan();
             Brain.Model = null;
             Saved.BrainProvider = null;
             cloudModels = null;
@@ -7584,6 +7698,7 @@ namespace CapriDesktop
             [DataMember] internal string BrainProvider;
             [DataMember] internal ProviderModelPick[] ProviderModels;
             [DataMember] internal ProviderEndpoint[] ProviderEndpoints;
+            [DataMember] internal bool NoAi;
             [DataMember] internal string FreeModel;
             [DataMember] internal string PaidModel;
             [DataMember] internal string SpeechModel;
@@ -7603,6 +7718,7 @@ namespace CapriDesktop
             [DataMember] internal bool LiteWatch;
             [DataMember] internal bool RemoteOn;
             [DataMember] internal string RemoteHost;
+            [DataMember(EmitDefaultValue = false)] internal string HistoryRetention;
         }
 
         private static ProviderModelPick[] RecoveredProviderModels(Settings saved, ProviderModelPick[] remembered, string folder)
@@ -7642,6 +7758,11 @@ namespace CapriDesktop
                 if (saved.BrainProvider == null) saved.BrainProvider = newer.BrainProvider;
                 if (saved.ProviderModels == null) saved.ProviderModels = RecoveredProviderModels(saved, newer.ProviderModels, folder);
                 if (saved.ProviderEndpoints == null) saved.ProviderEndpoints = newer.ProviderEndpoints;
+                if (saved.HistoryRetention == null && newer.HistoryRetention != null)
+                {
+                    saved.HistoryRetention = newer.HistoryRetention;
+                    saved.SidecarHistoryRetention = newer.HistoryRetention;
+                }
             }
             if (saved != null && newer != null && !saved.NoChimes && !saved.NoChimeSent && !saved.NoChimeHeard && !saved.NoChimeListening && saved.ChimeVolume <= 0 && saved.ChimeSet == null)
             {
@@ -7668,6 +7789,7 @@ namespace CapriDesktop
             saved.MemorySize = newer.MemorySize;
             saved.ReplyLength = newer.ReplyLength;
             saved.BrainTier = newer.BrainTier;
+            saved.NoAi = newer.NoAi;
             saved.FreeModel = newer.FreeModel;
             saved.PaidModel = newer.PaidModel;
             saved.SpeechModel = newer.SpeechModel;
@@ -7693,8 +7815,8 @@ namespace CapriDesktop
         internal static NewSettings Newest(Settings saved)
         {
             return new NewSettings { NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
-                MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
-                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost };
+                MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
+                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention };
         }
 
         internal static string ProviderKind(Settings saved, string inferred)
@@ -7914,9 +8036,12 @@ namespace CapriDesktop
                 secret = sameOrigin ? oldKey : null;
             }
             if (!EndpointKeySafe(server, secret)) { report("Use https:// for a provider elsewhere. A key over plain http isn't safe."); return; }
-            bool active = connect || IsActiveEndpoint(previous);
+            // No AI keeps its provider set, so only Connect checks it then, and saving its name or address doesn't switch No AI off.
+            bool active = connect || !Saved.NoAi && IsActiveEndpoint(previous);
             if (active)
             {
+                bool wasActive = IsActiveEndpoint(previous);
+                bool sameAddress = previous != null && Brain.ServerAddress(previous.Address) == server;
                 CheckServer(server, secret, report, found =>
                 {
                     if (!ReferenceEquals(previous, EndpointFor(Saved, id)) || HasOtherEndpoint(id, name, server))
@@ -7929,6 +8054,25 @@ namespace CapriDesktop
                     if (!CommitNamedProvider(previous, name, server, secret, oldKey, sameOrigin, model, found))
                         report("Couldn't save that provider.");
                     else report(null);
+                }, (found, error) =>
+                {
+                    if (!ReferenceEquals(previous, EndpointFor(Saved, id)) || HasOtherEndpoint(id, name, server))
+                    {
+                        report("Provider check cancelled.");
+                        return;
+                    }
+                    string problem = CatalogProblem(server, secret, found, error);
+                    if (!connect && wasActive && sameAddress && found != null)
+                    {
+                        if (!CommitNamedProvider(previous, name, server, secret, oldKey, sameOrigin, null, null))
+                        {
+                            report("Couldn't save that provider.");
+                            return;
+                        }
+                        Brain.SetServer(server, secret);
+                        ShowServer(Array.Empty<string>());
+                    }
+                    report(problem);
                 });
                 return;
             }
@@ -7997,6 +8141,7 @@ namespace CapriDesktop
             }
             if (found != null)
             {
+                if (LeaveNoAi()) Save();
                 StopProviderWork();
                 ++localRequests;
                 Brain.Remote = null;
@@ -8033,13 +8178,14 @@ namespace CapriDesktop
             string oldModel = Brain.Model;
             IBrainProvider oldPlan = Brain.Provider;
             bool oldNative = Saved.NativePlan;
-            ComputerJobs.Stop();
-            ownedVoice?.Cancel();
-            StopNativeListening();
-            Brain.Cancel();
-            LeavePlan();
+            bool oldNoAi = Saved.NoAi, oldOff = Brain.Off;
+            string oldCloudModel = Saved.CloudModel;
+            StopProviderWork();
             KeepBrainTier();
+            Saved.NoAi = false;
+            Brain.Off = false;
             Brain.Remote = null;
+            Saved.CloudModel = null;
             Brain.SetServer(address, key);
             Brain.Model = picked.Length == 0 ? null : picked;
             Saved.BrainServer = address;
@@ -8047,7 +8193,11 @@ namespace CapriDesktop
             Saved.BrainTier = 0;
             if (picked.Length > 0) RememberProviderModel(Saved, provider, picked, 0);
             byte[] writtenMain, writtenNew;
-            if (SaveResult(out writtenMain, out writtenNew)) return true;
+            if (SaveResult(out writtenMain, out writtenNew))
+            {
+                WriteSecret(BrainKeyFile, null, "brain key");
+                return true;
+            }
             RestoreSettings(oldMain, oldNew, writtenMain, writtenNew);
             Saved.BrainProvider = oldProvider;
             Saved.BrainServer = oldBrainServer;
@@ -8056,6 +8206,9 @@ namespace CapriDesktop
             Saved.PaidModel = oldPaid;
             Saved.ProviderModels = oldModels;
             Saved.NativePlan = oldNative;
+            Saved.NoAi = oldNoAi;
+            Brain.Off = oldOff;
+            Saved.CloudModel = oldCloudModel;
             Brain.Provider = oldPlan;
             Brain.Remote = oldRemote;
             Brain.SetServer(oldServer, oldKey);
@@ -8063,17 +8216,39 @@ namespace CapriDesktop
             return false;
         }
 
-        internal bool RemoveEndpoint(string id)
+        internal const string BusyProviderNote = "Another save is in progress. Try again.";
+
+        internal bool ProviderBusy
         {
-            if (Saved == null || Saved.ProviderEndpoints == null || !ValidEndpointId(id)) return false;
+            get
+            {
+                if (Program.Smoke != null || settingsWriteBlocked) return false;
+                object gate = SettingsIoGate();
+                if (!Monitor.TryEnter(gate)) return true;
+                Monitor.Exit(gate);
+                return false;
+            }
+        }
+
+        internal bool RemoveEndpoint(string id) { return RemoveEndpoint(id, out _); }
+
+        internal bool RemoveEndpoint(string id, out string problem)
+        {
+            problem = null;
+            if (Saved == null || Saved.ProviderEndpoints == null || !ValidEndpointId(id)) { problem = "Pick a provider first."; return false; }
             byte[] oldMain, oldNew;
-            if (!SnapshotSettings(out oldMain, out oldNew)) return false;
-            if (!SettingsWritable()) return false;
+            if (!SnapshotSettings(out oldMain, out oldNew) || !SettingsWritable())
+            {
+                problem = settingsWriteBlocked
+                    ? "Settings are read-only until the settings backup problem is fixed and Capri is restarted."
+                    : "Settings files are locked or read-only. Try again.";
+                return false;
+            }
             string provider = EndpointProviderId(id);
             string path = EndpointKeyFile(id);
             ProviderEndpoint removed = null;
             foreach (ProviderEndpoint endpoint in Saved.ProviderEndpoints) if (endpoint != null && endpoint.Id == id) { removed = endpoint; break; }
-            if (removed == null) return false;
+            if (removed == null) { problem = "Pick a provider first."; return false; }
             string oldKey = path == null ? null : ReadSecret(path);
             string oldServer, oldLiveKey;
             Brain.GetServer(out oldServer, out oldLiveKey);
@@ -8120,6 +8295,7 @@ namespace CapriDesktop
                 }
                 return true;
             }
+            problem = !saved ? "Couldn't save the updated provider list." : !pairGone ? "Couldn't remove the active server connection." : "Couldn't remove the saved provider key.";
             if (!keyGone && oldKey != null) WriteSecret(path, oldKey, "custom provider key");
             if (hadPair && pairGone) WriteServerPair(ServerPairFile, pairAddress, pairKey);
             RestoreSettings(oldMain, oldNew, writtenMain, writtenNew);
@@ -8271,7 +8447,7 @@ namespace CapriDesktop
 
         private bool SaveResult(out byte[] main, out byte[] newer)
         {
-            Saved.X = anchor.X + Px(body.Size * SitAcross) - Px(body.Size * SitX);
+            Saved.X = seat == null ? anchor.X : anchor.X + Px(body.Size * SitAcross) - Px(body.Size * SitX);
             Saved.Y = anchor.Y;
             Saved.Placed = true;
             NotifySettings();
@@ -8284,30 +8460,62 @@ namespace CapriDesktop
             return WriteSettings(out main, out newer);
         }
 
+        private object settingsIoGate;
+
+        private object SettingsIoGate()
+        {
+            return settingsIoGate ?? Interlocked.CompareExchange(ref settingsIoGate, new object(), null) ?? settingsIoGate;
+        }
+
         private bool WriteSettings(out byte[] main, out byte[] newer)
         {
             main = null;
             newer = null;
             if (Program.Smoke != null) return true;
             if (settingsWriteBlocked) return false;
+            string tempMain = null;
+            string tempNew = null;
             try
             {
+                byte[] mainBytes;
+                byte[] newBytes;
                 using (MemoryStream stream = new MemoryStream())
                 {
                     new DataContractJsonSerializer(typeof(Settings)).WriteObject(stream, Saved);
-                    main = stream.ToArray();
+                    mainBytes = stream.ToArray();
                 }
                 using (MemoryStream stream = new MemoryStream())
                 {
                     new DataContractJsonSerializer(typeof(NewSettings)).WriteObject(stream, Newest(Saved));
-                    newer = stream.ToArray();
+                    newBytes = stream.ToArray();
                 }
-                Directory.CreateDirectory(folder);
-                File.WriteAllBytes(Path.Combine(folder, "cross.json"), main);
-                File.WriteAllBytes(Path.Combine(folder, "cross-new.json"), newer);
+                lock (SettingsIoGate())
+                {
+                    Directory.CreateDirectory(folder);
+                    string mainPath = Path.Combine(folder, "cross.json");
+                    string newPath = Path.Combine(folder, "cross-new.json");
+                    if (Directory.Exists(mainPath) || Directory.Exists(newPath)) return false;
+                    if (File.Exists(mainPath)) using (new FileStream(mainPath, FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                    if (File.Exists(newPath)) using (new FileStream(newPath, FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                    tempMain = Path.Combine(folder, "cross.json." + Guid.NewGuid().ToString("N") + ".tmp");
+                    tempNew = Path.Combine(folder, "cross-new.json." + Guid.NewGuid().ToString("N") + ".tmp");
+                    File.WriteAllBytes(tempMain, mainBytes);
+                    File.WriteAllBytes(tempNew, newBytes);
+                    File.Move(tempMain, mainPath, overwrite: true);
+                    tempMain = null;
+                    main = mainBytes;
+                    File.Move(tempNew, newPath, overwrite: true);
+                    tempNew = null;
+                    newer = newBytes;
+                }
                 return true;
             }
             catch (Exception) { return false; }
+            finally
+            {
+                if (tempMain != null) try { File.Delete(tempMain); } catch (Exception) { }
+                if (tempNew != null) try { File.Delete(tempNew); } catch (Exception) { }
+            }
         }
 
         internal void Quit()

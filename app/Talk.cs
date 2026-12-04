@@ -1006,6 +1006,9 @@ namespace CapriDesktop
         private int level;
         private int tear;
         private int seed;
+        private Rectangle work;
+        private GlassCallEscape callEscape;
+        internal GlassCallRow Calls;
         internal bool Motion = true;
 
         internal TalkPill() : base("Talk to Capri")
@@ -1014,6 +1017,7 @@ namespace CapriDesktop
             ticks.Interval = 45;
             ticks.Tick += delegate
             {
+                if (Calls != null) { if (Visible) Redraw(); else ticks.Stop(); return; }
                 if (tear > 0) tear--;
                 if (tear == 0) ticks.Stop();
                 if (Visible) Redraw();
@@ -1043,6 +1047,26 @@ namespace CapriDesktop
             Redraw();
         }
 
+        internal void PlaceCalls(Point topCentre, float value, Rectangle area, int active)
+        {
+            bool changed = Calls.SetLive(active);
+            if (Calls.Open && callEscape != null && !callEscape.Listening && (Native.GetAsyncKeyState((int)Keys.Escape) & 0x8001) != 0)
+            {
+                changed = Calls.Close() || changed;
+                WatchEscape();
+            }
+            if (Visible && !changed && topCentre == centre && value == scale && area == work) return;
+            centre = topCentre;
+            scale = value;
+            work = area;
+            Redraw();
+        }
+
+        internal bool Holds(Point screen)
+        {
+            return Calls == null ? Bounds.Contains(screen) : Calls.Holds(new Point(screen.X - Left, screen.Y - Top), scale, chatting);
+        }
+
         internal void SetChat(bool on, bool micMuted)
         {
             if (on == chatting && micMuted == muted) return;
@@ -1065,6 +1089,7 @@ namespace CapriDesktop
 
         private void Redraw()
         {
+            if (Calls != null) { RedrawCalls(); return; }
             // Only showing it glitches: a hover, the mic level or her walking redraws it clean.
             if (!Visible && Motion)
             {
@@ -1074,6 +1099,21 @@ namespace CapriDesktop
                 ticks.Start();
             }
             Present(Render(scale, hover, chatting, muted, level, tear, seed, listenForName), new Point(centre.X - Measure(scale).Width / 2, centre.Y));
+        }
+
+        private void RedrawCalls()
+        {
+            double now = GlassCallRow.Now;
+            tear = 0;
+            Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName));
+            Bitmap image = Calls.Render(scale, null, now);
+            int x = centre.X - Measure(scale).Width / 2 - Calls.Gutter(scale), y = centre.Y;
+            x = Math.Max(work.Left, Math.Min(x, work.Right - image.Width));
+            y = Math.Max(work.Top, Math.Min(y, work.Bottom - image.Height - 2));
+            try { Present(image, new Point(x, y)); }
+            catch { image.Dispose(); throw; }
+            ticks.Interval = 16;
+            ticks.Enabled = Calls.Moving(now);
         }
 
         // For the smoke test: it glitches in when it shows, and a redraw while it's up stays clean.
@@ -1227,7 +1267,7 @@ namespace CapriDesktop
 
         // A plate with cut corners: a soft glow, the black fill with faint scan lines, a cyan wash where it's hovered, and a neon
         // edge from one colour to the other, inside the box so its straight edges land on whole pixels.
-        internal static void Plate(Graphics graphics, Rectangle box, float s, Rectangle lit, Color from, Color to)
+        internal static void Plate(Graphics graphics, Rectangle box, float s, Rectangle lit, Color from, Color to, Action<Graphics> inside = null)
         {
             int cut = Cut(s);
             int edge = EdgeWidth(s);
@@ -1246,6 +1286,7 @@ namespace CapriDesktop
                 using (Pen scan = new Pen(Color.FromArgb(9, 255, 255, 255), line))
                     for (int row = box.Top; row < box.Bottom; row += Math.Max(3, (int)Math.Round(3 * s))) graphics.DrawLine(scan, box.Left, row + line / 2f, box.Right, row + line / 2f);
                 if (!lit.IsEmpty) using (Brush wash = new SolidBrush(Color.FromArgb(WashAlpha, BubbleLook.Cyan))) graphics.FillRectangle(wash, lit);
+                if (inside != null) inside(graphics);
                 graphics.ResetClip();
             }
             float inset = edge / 2f;
@@ -1376,6 +1417,7 @@ namespace CapriDesktop
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (Calls != null) { HoverCalls(Calls.Hit(e.Location, scale, chatting)); return; }
             int part = PartAt(e.X);
             if (part != hover) { hover = part; Redraw(); }
         }
@@ -1383,13 +1425,69 @@ namespace CapriDesktop
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            if (Calls != null) { HoverCalls(0); return; }
             if (hover != 0) { hover = 0; Redraw(); }
+        }
+
+        private void HoverCalls(int part)
+        {
+            int was = hover;
+            hover = part < GlassCallRow.Call ? part : 0;
+            if ((Calls.Hover(part) || hover != was) && Visible) Redraw();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (Calls == null || e.Button != MouseButtons.Left) return;
+            int part = Calls.Hit(e.Location, scale, chatting);
+            if (part > 0) { Calls.Press(part); Redraw(); }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (Calls != null && e.Button == MouseButtons.Left)
+            {
+                int part = Calls.Hit(e.Location, scale, chatting);
+                if (Calls.Release(part, GlassCallRow.Now))
+                {
+                    WatchEscape();
+                    if (Visible) Redraw();
+                }
+                else if (part > 0 && part < GlassCallRow.Call) Press(part);
+                return;
+            }
             if (e.Button == MouseButtons.Left) Press(PartAt(e.X));
+        }
+
+        private void WatchEscape()
+        {
+            if (Calls.Open)
+            {
+                if (callEscape == null && IsHandleCreated) callEscape = new GlassCallEscape(Handle);
+            }
+            else if (callEscape != null) { callEscape.Dispose(); callEscape = null; }
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == GlassCallEscape.Message && Calls != null)
+            {
+                if (Calls.Close()) { WatchEscape(); if (Visible) Redraw(); }
+                return;
+            }
+            base.WndProc(ref message);
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Calls == null || Visible) return;
+            Calls.Hide();
+            WatchEscape();
+            ticks.Stop();
+            hover = tear = 0;
         }
 
         internal void Press(int part)
@@ -1401,7 +1499,11 @@ namespace CapriDesktop
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) ticks.Dispose();
+            if (disposing)
+            {
+                if (callEscape != null) { callEscape.Dispose(); callEscape = null; }
+                ticks.Dispose();
+            }
             base.Dispose(disposing);
         }
 
@@ -3412,6 +3514,11 @@ namespace CapriDesktop
                 int a = (int)(255 * Math.Max(0, Math.Min(1, fade)));
                 if (a == 0) return image;
                 RectangleF panel = new RectangleF(margin, margin, panelWidth, panelHeight);
+                if (GlassLook.On)
+                {
+                    GlassFrame(image, panel, s, you, said, rows, inks, thinking, running, caret, editor, mic, text, heard, cw, line);
+                    return a < 255 ? TalkGlass.Faded(image, a) : image;
+                }
                 using (Graphics graphics = Graphics.FromImage(image))
                 using (GraphicsPath path = Look.Plate(panel, 10 * s, -1, panel.Top + panel.Height / 2, 0, true))
                 {
@@ -3464,6 +3571,77 @@ namespace CapriDesktop
                         }
                 }
                 return image;
+            }
+        }
+
+        private static void GlassFrame(Bitmap image, RectangleF panel, float s, List<string> you, List<string> said, List<string> rows, List<Color> inks, bool thinking, bool running, bool caret, bool editor, string mic, Font text, Font heard, float cw, float line)
+        {
+            using (Graphics graphics = Graphics.FromImage(image))
+            using (GraphicsPath path = GlassLook.Cut(panel, 0, 14 * s, 8 * s, 0))
+            {
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                TalkGlass.Body(graphics, path, panel, s, 14 * s);
+                float x = panel.Left + 15 * s, y = panel.Top + 12 * s;
+                using (Brush dim = new SolidBrush(GlassLook.Dim))
+                    foreach (string row in you) { Look.Draw(graphics, row, heard, dim, x, y); y += line; }
+                using (Brush ink = new SolidBrush(GlassLook.White))
+                    for (int i = 0; i < said.Count; i++)
+                    {
+                        int name = i == 0 ? Math.Min(said[i].Length, Speaker.Length - 1) : 0;
+                        if (name > 0) GlassLook.Text(graphics, said[i].Substring(0, name), GlassLook.Label(15 * s), new RectangleF(x, y, name * cw + cw, line), GlassLook.Ink, StringAlignment.Near, 0.8f * s);
+                        Look.Draw(graphics, said[i].Substring(name), text, ink, x + name * cw, y);
+                        y += line;
+                    }
+                if (rows.Count > 0) y += 6 * s;
+                int at = 0;
+                while (at < rows.Count)
+                {
+                    int end = at + 1;
+                    while (end < rows.Count && rows[end].StartsWith("  ", StringComparison.Ordinal) && !rows[end].StartsWith("  +", StringComparison.Ordinal)) end++;
+                    bool lit = inks[at] == BubbleLook.Blue, failed = inks[at] == BubbleLook.Red;
+                    bool earlier = rows[at].StartsWith("  +", StringComparison.Ordinal);
+                    RectangleF plate = new RectangleF(panel.Left + 10 * s, y + 0.5f * s, panel.Width - 18 * s, line * (end - at) - 1.5f * s);
+                    if (!earlier && lit) GlassLook.Cta(graphics, plate, null, text, s, false);
+                    else if (!earlier) GlassLook.Plate(graphics, plate, s, failed, false, 5);
+                    if (!earlier && failed)
+                        using (GraphicsPath edge = GlassLook.Cut(plate, 5 * s, 0, 0, 0))
+                        using (Pen rim = new Pen(GlassLook.Edge, 2 * s)) graphics.DrawPath(rim, edge);
+                    Color colour = lit && !earlier ? GlassLook.Dark : lit ? GlassLook.Cyan : failed ? GlassLook.Edge : GlassLook.Dim;
+                    for (int i = at; i < end; i++)
+                    {
+                        using (Brush ink = new SolidBrush(colour)) Look.Draw(graphics, rows[i], text, ink, x + (earlier ? 0 : 3 * s), y + 1.5f * s);
+                        if (thinking && caret && i == rows.Count - 1)
+                            using (Brush block = new SolidBrush(colour == GlassLook.Dark ? GlassLook.Dark : GlassLook.Cyan)) graphics.FillRectangle(block, x + 3 * s + Look.Cells(rows[i]) * cw + 2 * s, y + 2.5f * s, cw * 0.85f, line - 6 * s);
+                        y += line;
+                    }
+                    at = end;
+                }
+                if (running)
+                {
+                    Font small = GlassLook.Label(12 * s);
+                    if (editor)
+                    {
+                        RectangleF box = Footer(image.Size, s, 0, 134);
+                        GlassLook.Chip(graphics, new RectangleF(box.Left, box.Top, box.Width, box.Height - 2 * s), "EDIT INSTRUCTIONS", small, s, false, GlassLook.Cyan);
+                    }
+                    float taken = editor ? Footer(image.Size, s, 0, 134).Right : panel.Left;
+                    if (mic.Length > 0)
+                    {
+                        RectangleF box = Footer(image.Size, s, 144, 86);
+                        string word = mic.ToUpperInvariant();
+                        Font chip = GlassLook.Label(11 * s);
+                        float wide = Math.Min(box.Width, GlassLook.Measure(graphics, word, chip, 1.2f * s) + 12 * s);
+                        GlassLook.Chip(graphics, new RectangleF(box.Left, box.Top, wide, box.Height - 2 * s), word, chip, s, false, GlassLook.Cyan);
+                        taken = box.Left + wide;
+                    }
+                    float room = panel.Right - 15 * s - taken - 6 * s, size = 11, track = 1.2f;
+                    while (size > 8 && GlassLook.Measure(graphics, "ESC STOPS ME", GlassLook.Label(size * s), track * s) > room) { size -= 0.5f; track = 0.6f; }
+                    Font hint = GlassLook.Label(size * s);
+                    float stop = GlassLook.Measure(graphics, "ESC STOPS ME", hint, track * s) + 2 * s;
+                    GlassLook.Text(graphics, "ESC STOPS ME", hint, new RectangleF(panel.Right - 15 * s - stop, Footer(image.Size, s, 0, 0).Top, stop, 17 * s), GlassLook.Dim, StringAlignment.Far, track * s);
+                }
             }
         }
 
@@ -3771,6 +3949,7 @@ namespace CapriDesktop
                 }
                 float tipX = Math.Max(panel.Left + 32 * s, Math.Min(panel.Right - 10 * s, tip.X - left));
                 float tipY = below ? 0 : height - 1;
+                bool glass = GlassLook.On;
                 Bitmap image = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
                 using (Graphics graphics = Graphics.FromImage(image))
                 using (GraphicsPath path = Look.Plate(panel, 10 * s, tipX, tipY, 18 * s))
@@ -3778,6 +3957,9 @@ namespace CapriDesktop
                     graphics.SmoothingMode = SmoothingMode.AntiAlias;
                     graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    if (glass) TalkGlass.Body(graphics, path, panel, s, 10 * s);
+                    else
+                    {
                     using (Pen glow = new Pen(Color.FromArgb(46, BubbleLook.Cyan), 7 * s)) graphics.DrawPath(glow, path);
                     using (Brush fill = new SolidBrush(Color.FromArgb(238, BubbleLook.Panel))) graphics.FillPath(fill, path);
                     graphics.SetClip(path);
@@ -3785,27 +3967,29 @@ namespace CapriDesktop
                         for (float row = panel.Top; row < panel.Bottom; row += 3 * s) graphics.DrawLine(scan, panel.Left, row, panel.Right, row);
                     graphics.ResetClip();
                     using (Pen edge = new Pen(BubbleLook.Cyan, 2 * s)) graphics.DrawPath(edge, path);
-                    using (Brush red = new SolidBrush(BubbleLook.Red)) graphics.FillRectangle(red, panel.Left + 10 * s, panel.Top + 13 * s, 3 * s, panel.Height - 26 * s - (card.IsEmpty ? 0 : card.Height + 6 * s));
+                    }
+                    using (Brush red = new SolidBrush(glass ? GlassLook.Coral : BubbleLook.Red)) graphics.FillRectangle(red, panel.Left + 10 * s, panel.Top + 13 * s, 3 * s, panel.Height - 26 * s - (card.IsEmpty ? 0 : card.Height + 6 * s));
                     float x = panel.Left + 24 * s;
                     float row2 = panel.Top + 12 * s;
                     if (above > 0)
                     {
                         string you = copied ? "> sys: copied" : Prompt + (Heard ?? "");
                         if (Look.Cells(you) > columns) you = Look.Cut(you, columns - 3) + "...";
-                        using (Brush dim = new SolidBrush(BubbleLook.Dim)) Look.Draw(graphics, you, heard, dim, x, row2);
+                        using (Brush dim = new SolidBrush(glass ? GlassLook.Dim : BubbleLook.Dim)) Look.Draw(graphics, you, heard, dim, x, row2);
                         row2 += line;
                     }
                     int[] takes = Look.Takes(lines, Speaker + (Reply ?? ""), Speaker.Length + (State == TalkState.Thinking ? (Reply ?? "").Length : Math.Max(0, Revealed)));
                     PointF caret = new PointF(x, row2);
-                    using (Brush red = new SolidBrush(BubbleLook.Red))
-                    using (Brush ink = new SolidBrush(BubbleLook.Blue))
+                    using (Brush red = new SolidBrush(glass ? GlassLook.Coral : BubbleLook.Red))
+                    using (Brush ink = new SolidBrush(glass ? GlassLook.White : BubbleLook.Blue))
                     {
                         float right = x + columns * cw;
                         for (int i = firstLine; i < firstLine + visibleLines && takes[i] > 0; i++)
                         {
                             string shown = lines[i].Substring(0, takes[i]);
                             int name = i == 0 ? Math.Min(takes[i], Speaker.Length - 1) : 0;
-                            if (name > 0) graphics.DrawString(shown.Substring(0, name), bold, red, x, row2, StringFormat.GenericTypographic);
+                            if (name > 0 && glass) GlassLook.Text(graphics, shown.Substring(0, name), GlassLook.Label(15 * s), new RectangleF(x, row2 + (i - firstLine) * line, name * cw + cw, line), GlassLook.Ink, StringAlignment.Near, 0.8f * s);
+                            else if (name > 0) graphics.DrawString(shown.Substring(0, name), bold, red, x, row2, StringFormat.GenericTypographic);
                             string words = shown.Substring(name);
                             float from = x + name * cw;
                             // An Arabic, Urdu, Persian or Hebrew line grows leftwards from the right edge as she types it. The whole
@@ -3833,16 +4017,22 @@ namespace CapriDesktop
                         graphics.PixelOffsetMode = same ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
                         graphics.DrawImage(frame, gifBox);
                         // A thin rim so a dark GIF doesn't melt into her panel.
-                        using (Pen rim = new Pen(Color.FromArgb(90, BubbleLook.Cyan), 1)) graphics.DrawRectangle(rim, gifBox.X - 1, gifBox.Y - 1, gifBox.Width + 1, gifBox.Height + 1);
+                        using (Pen rim = new Pen(Color.FromArgb(glass ? 160 : 90, glass ? GlassLook.Edge : BubbleLook.Cyan), 1)) graphics.DrawRectangle(rim, gifBox.X - 1, gifBox.Y - 1, gifBox.Width + 1, gifBox.Height + 1);
                         graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         graphics.SmoothingMode = smoothing;
                     }
                     if (Scrollable)
                     {
                         string paging = "< PREV   " + (firstLine + 1) + "-" + (firstLine + visibleLines) + "/" + totalLines + "   NEXT >";
-                        using (Brush dim = new SolidBrush(BubbleLook.Dim)) Look.Draw(graphics, paging, text, dim, pages.Left, pages.Top);
+                        using (Brush dim = new SolidBrush(glass ? GlassLook.Dim : BubbleLook.Dim)) Look.Draw(graphics, paging, text, dim, pages.Left, pages.Top);
                     }
                     if (Choosing && !card.IsEmpty) DrawAsk(graphics, card, s, cw, line, text, bold);
+                    else if (Choosing && glass)
+                    {
+                        Font word = GlassLook.Label(14 * s);
+                        GlassLook.Cta(graphics, yesButton, "YES", word, s, false);
+                        GlassLook.Chip(graphics, noButton, "NO", word, s, false);
+                    }
                     else if (Choosing)
                     {
                         using (Pen edge = new Pen(BubbleLook.Cyan, Math.Max(1, s)))
@@ -3861,6 +4051,7 @@ namespace CapriDesktop
 
         private void DrawAsk(Graphics graphics, RectangleF card, float s, float cw, float line, Font text, Font bold)
         {
+            if (GlassLook.On) { DrawGlassAsk(graphics, card, s, cw, line, text); return; }
             int columns = Math.Max(4, (int)Math.Floor((card.Width - 20 * s) / cw));
             using (GraphicsPath plate = Neon.Cut(card, 0, 0, 8 * s, 0))
             using (Brush fill = new SolidBrush(Color.FromArgb(250, Neon.Tone(16, 15, 20))))
@@ -3901,6 +4092,35 @@ namespace CapriDesktop
                 Look.Draw(graphics, "ALLOW", bold, dark, yesButton.Left + 10 * s, top);
                 Look.Draw(graphics, "NO", bold, red, noButton.Left + 10 * s, top);
             }
+        }
+
+        private void DrawGlassAsk(Graphics graphics, RectangleF card, float s, float cw, float line, Font text)
+        {
+            int columns = Math.Max(4, (int)Math.Floor((card.Width - 20 * s) / cw));
+            GlassLook.Plate(graphics, card, s, true, false, 6);
+            float x = card.Left + 10 * s, y = card.Top + 3 * s;
+            string title = AskTitle.ToUpperInvariant(), side = "ASKS FIRST";
+            int room = columns - side.Length - 2;
+            if (Look.Cells(title) > room) title = Look.Cut(title, Math.Max(1, room - 3)) + "...";
+            GlassLook.Text(graphics, title, GlassLook.Label(14 * s), new RectangleF(x, y, card.Width - 20 * s, line), GlassLook.Gold, StringAlignment.Near, 1.2f * s);
+            using (Brush dim = new SolidBrush(GlassLook.Dim))
+            using (Brush ink = new SolidBrush(GlassLook.White))
+            {
+                if (room > 4) GlassLook.Text(graphics, side, GlassLook.Label(12 * s), new RectangleF(card.Left + 10 * s, y, card.Width - 20 * s, line), GlassLook.Dim, StringAlignment.Far, 1.2f * s);
+                int shown = Math.Min(3, AskLines.Length);
+                for (int i = 0; i < shown; i++)
+                {
+                    string one = i == 2 && AskLines.Length > 3 ? (AskLines.Length - 2) + " more" : AskLines[i] ?? "";
+                    if (Look.Cells(one) > columns) one = Look.Cut(one, columns - 3) + "...";
+                    Look.Draw(graphics, one, text, ink, x, y + line * (i + 1));
+                }
+                string hint = "or say yes";
+                float after = noButton.Right + 10 * s;
+                if (after + hint.Length * cw <= card.Right - 10 * s) Look.Draw(graphics, hint, text, dim, card.Right - 10 * s - hint.Length * cw, yesButton.Top + (yesButton.Height - line) / 2 + 2 * s);
+            }
+            Font word = GlassLook.Label(14 * s);
+            GlassLook.Cta(graphics, yesButton, "ALLOW", word, s, false);
+            GlassLook.Chip(graphics, noButton, "NO", word, s, false, GlassLook.Red);
         }
 
         protected override void Dispose(bool disposing)
@@ -3993,11 +4213,14 @@ namespace CapriDesktop
                 if (key.KeyCode == Keys.Enter) { key.SuppressKeyPress = true; Submit(); }
                 else if (key.KeyCode == Keys.Escape) { key.SuppressKeyPress = true; Hide(); }
             };
+            input.GotFocus += delegate { Invalidate(); };
+            input.LostFocus += delegate { Invalidate(); };
             Controls.Add(prompt);
             Controls.Add(input);
             callMode = new Button { FlatStyle = FlatStyle.Flat, BackColor = Neon.Well, ForeColor = Neon.Cyan, Text = "Call mode (beta): off", AccessibleName = "Call mode beta; say Capri to ask. Friend asks need your confirmation when enabled", TabIndex = 1 };
             callMode.FlatAppearance.BorderColor = Neon.Edge;
             callMode.Click += delegate { if (CallModeChanged != null) CallModeChanged(); };
+            callMode.Paint += delegate(object sender, PaintEventArgs paint) { PaintCallMode(paint.Graphics); };
             callNote = new Label { Text = jobEdit ? "Enter applies. Click away to cancel." : CallSession.Reminder, ForeColor = Neon.White, BackColor = Neon.Well, UseMnemonic = false, Visible = jobEdit };
             Controls.Add(callMode);
             callMode.Visible = !jobEdit;
@@ -4024,18 +4247,47 @@ namespace CapriDesktop
             }
         }
 
+        private void PaintCallMode(Graphics graphics)
+        {
+            if (!GlassLook.On) return;
+            float s = scale;
+            GlassLook.Quality(graphics);
+            GlassLook.Behind(graphics, callMode, s);
+            string words = callMode.Text.ToUpperInvariant();
+            RectangleF box = new RectangleF(0, 0, callMode.Width - 1, callMode.Height - 1);
+            if (calling) GlassLook.Chip(graphics, box, words, GlassLook.Label(13 * s), s, true, GlassLook.Cyan);
+            else GlassLook.Chip(graphics, box, words, GlassLook.Label(13 * s), s, false);
+        }
+
+        private RectangleF Well(float s)
+        {
+            return new RectangleF(input.Left - 10 * s, 7 * s, Width - input.Left + 10 * s - 14 * s, 30 * s);
+        }
+
         private void Arrange()
         {
             float s = scale;
+            bool glass = GlassLook.On;
             Height = (int)((calling ? 122 : 76) * s);
+            BackColor = glass ? GlassLook.Base : Neon.Well;
+            Color ground = glass ? Color.FromArgb(17, 8, 12) : Neon.Well;
+            input.BackColor = ground;
+            input.ForeColor = glass ? GlassLook.White : Neon.White;
+            prompt.BackColor = glass ? Color.Transparent : Neon.Well;
+            prompt.ForeColor = glass ? GlassLook.Ink : Neon.Rose;
+            callNote.BackColor = glass ? Color.Transparent : Neon.Well;
+            callNote.ForeColor = glass ? GlassLook.Dim : Neon.White;
+            callMode.BackColor = glass ? GlassLook.Base : Neon.Well;
+            input.Font = glass ? GlassLook.Mono(15 * s) : typed;
+            prompt.Font = glass ? GlassLook.Title(15 * s) : label;
             prompt.Location = new Point((int)(24 * s), ((int)(44 * s) - prompt.PreferredHeight) / 2);
-            input.Location = new Point(prompt.Right + (int)(10 * s), ((int)(44 * s) - input.PreferredHeight) / 2 + (int)s);
-            input.Width = Width - input.Left - (int)(16 * s);
+            input.Location = new Point(prompt.Right + (int)((glass ? 20 : 10) * s), ((int)(44 * s) - input.PreferredHeight) / 2 + (int)s);
+            input.Width = Width - input.Left - (int)((glass ? 24 : 16) * s);
             callMode.SetBounds((int)(24 * s), (int)(44 * s), Width - (int)(48 * s), (int)(26 * s));
             callNote.SetBounds((int)(24 * s), (int)((jobEdit ? 48 : 76) * s), Width - (int)(48 * s), (int)((jobEdit ? 20 : 38) * s));
             callMode.Font = label;
-            callNote.Font = label;
-            Neon.Clip(this, 10 * s, 4 * s);
+            callNote.Font = glass ? GlassLook.Semi(11.5f * s) : label;
+            if (glass) GlassLook.Clip(this, s); else Neon.Clip(this, 10 * s, 4 * s);
             Invalidate();
         }
 
@@ -4090,6 +4342,14 @@ namespace CapriDesktop
         {
             base.OnPaint(e);
             float s = scale;
+            if (GlassLook.On)
+            {
+                GlassLook.Quality(e.Graphics);
+                GlassLook.Ground(e.Graphics, Size, s);
+                GlassLook.Field(e.Graphics, Well(s), s, Color.FromArgb(input.Focused ? 230 : 150, input.Focused ? GlassLook.Cyan : GlassLook.Edge));
+                GlassLook.Rim(e.Graphics, Size, s);
+                return;
+            }
             Neon.Frame(e.Graphics, Size, s, 10 * s, 4 * s, 36 * s, 10 * s);
             using (Brush tick = new SolidBrush(Neon.Hot)) e.Graphics.FillRectangle(tick, 12 * s, 12 * s, 2.5f * s, Height - 24 * s);
         }

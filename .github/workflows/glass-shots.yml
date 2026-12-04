@@ -1,0 +1,91 @@
+name: Glass shots
+
+on:
+  pull_request:
+    paths: ['app/**', 'ci/build-windows.ps1', '.github/workflows/glass-shots.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: glass-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Pictures of the new Mainframe, drawn offscreen by Capri.exe --glass-shot, so a pull request shows what changed.
+  shots:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        shell: pwsh
+        run: ./ci/build-windows.ps1 -OutputDirectory out/windows
+      - name: Draw
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $scenes = 'card', 'capri', 'frame', 'boot:120', 'boot:300', 'boot:900', 'widgets', 'home', 'home-sort', 'calls', 'calls-live:400', 'mods', 'settings', 'settings-adv', 'settings-setup', 'settings-voice', 'settings-games', 'sheet-resources', 'sheet-spend', 'sheet-remote', 'sheet-security', 'sheet-discord', 'sheet-layers', 'quick', 'quick-use:200', 'quick-toast'
+          foreach ($entry in $scenes) {
+            $name, $at = $entry.Split(':')
+            if (-not $at) { $at = '5000' }
+            $file = Join-Path (Resolve-Path shots) ($name + '-' + $at + '.png')
+            $err = Join-Path (Resolve-Path shots) ($name + '-' + $at + '.err')
+            $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--glass-shot', $name, $file, $at, '2') -Wait -PassThru -NoNewWindow -RedirectStandardError $err
+            if (Test-Path $file) { "drew $name at $at ms" } else { "no picture for $name (exit $($run.ExitCode)): $(Get-Content -Raw -ErrorAction SilentlyContinue $err)" }
+          }
+          foreach ($png in Get-ChildItem shots -Filter *.png) {
+            "GLASS-SHOT-BEGIN $($png.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
+            "GLASS-SHOT-END $($png.Name)"
+          }
+      - name: Old windows in glass
+        shell: pwsh
+        run: |
+          $ui = [IO.Path]::GetFullPath('ui-shots')
+          $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--ui-shots', ('"' + $ui + '"')) -Wait -PassThru -NoNewWindow -RedirectStandardOutput ui-out.txt -RedirectStandardError ui-err.txt
+          Get-Content ui-out.txt, ui-err.txt -ErrorAction SilentlyContinue
+          "ui shots exit $($run.ExitCode)"
+          $pngs = Get-ChildItem -Recurse -Path $ui -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/]legacy[\\/]' -and ($_.Name -notmatch '-(100|150)(-|\.)' -or $_.Name -match '^call-panel-150') }
+          New-Item -ItemType Directory -Force shots | Out-Null
+          foreach ($png in $pngs) {
+            $name = 'ui-' + $png.Directory.Name + '-' + $png.Name
+            Copy-Item $png.FullName (Join-Path shots $name)
+            "GLASS-SHOT-BEGIN $name"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
+            "GLASS-SHOT-END $name"
+          }
+          if ($run.ExitCode -ne 0) { throw 'ui shots failed' }
+      - name: Call selector
+        shell: pwsh
+        run: |
+          $frames = [IO.Path]::GetFullPath('shots/call')
+          $run = Start-Process -FilePath out/windows/Capri.exe -ArgumentList @('--call-shot', ('"' + $frames + '"')) -Wait -PassThru -NoNewWindow
+          "call selector exit $($run.ExitCode)"
+          foreach ($png in Get-ChildItem $frames -Filter *.png -ErrorAction SilentlyContinue) {
+            "CALL-SHOT-BEGIN $($png.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
+            "CALL-SHOT-END $($png.Name)"
+          }
+      - name: Live window
+        shell: pwsh
+        run: |
+          $out = [IO.Path]::GetFullPath('out/windows')
+          $runtime = Join-Path $out 'smoke\runtime'
+          $check = Start-Process -FilePath (Join-Path $out 'Capri.exe') -ArgumentList @('--smoke-test', ('"' + $runtime + '"'), '--only', 'SmokeGlassLive') -PassThru -WindowStyle Hidden
+          if (-not $check.WaitForExit(600 * 1000)) { $check.Kill(); throw 'Live window check timed out.' }
+          if (Test-Path -LiteralPath (Join-Path $runtime 'smoke-test.txt')) { Get-Content -LiteralPath (Join-Path $runtime 'smoke-test.txt') | Select-String -Pattern 'glass live|^FAIL|^TOTAL' }
+          if (Test-Path -LiteralPath (Join-Path $runtime 'failure.txt')) { Get-Content -LiteralPath (Join-Path $runtime 'failure.txt') }
+          $live = Get-ChildItem -Recurse -Path $runtime -Filter 'glass-live-*.png' -ErrorAction SilentlyContinue
+          foreach ($png in $live) {
+            Copy-Item $png.FullName shots
+            "GLASS-SHOT-BEGIN $($png.Name)"
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName))
+            "GLASS-SHOT-END $($png.Name)"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glass-shots
+          path: shots
+          if-no-files-found: warn

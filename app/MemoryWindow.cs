@@ -596,15 +596,21 @@ namespace CapriDesktop
                 return names;
             }
 
-            private void Part(List<MemoryBook.Item> list, List<string> order, ref int y, ref int rows)
+            private void Part(List<MemoryBook.Item> list, List<string> order, int limit, ref int y)
             {
+                int rows = 0;
                 foreach (string group in order)
                 {
                     bool named = false;
                     foreach (MemoryBook.Item item in list)
                     {
                         if (item.Group != group) continue;
-                        if (rows >= Cap) return;
+                        if (rows == limit)
+                        {
+                            Label more = Line("Showing " + rows + " of " + list.Count + ". Search to narrow it down.", 10, y, 672, Face(9f, false), Faint, 20);
+                            y += more.Height + P(6);
+                            return;
+                        }
                         if (!named && group.Length > 0)
                         {
                             Label heading = Line(group, 10, y, 672, Face(9f, true), Cyan, 20);
@@ -627,10 +633,14 @@ namespace CapriDesktop
                     else if (item.Kind == MemoryBook.Chats) chats.Add(item);
                     else games.Add(item);
                 }
-                int rows = 0;
+                int share = Cap / 3;
+                int chatShare = Math.Min(chats.Count, share), gameShare = Math.Min(games.Count, share);
+                int aboutRows = Math.Min(about.Count, Cap - chatShare - gameShare);
+                int chatRows = Math.Min(chats.Count, Cap - aboutRows - gameShare);
+                int gameRows = Cap - aboutRows - chatRows;
                 Section("ABOUT YOU", ref y);
                 if (about.Count == 0) Empty(ref y);
-                else Part(about, Groups(about), ref y, ref rows);
+                else Part(about, Groups(about), aboutRows, ref y);
                 y += P(10);
                 Section("FROM YOUR CHATS", ref y);
                 if (chats.Count == 0) Empty(ref y);
@@ -638,7 +648,7 @@ namespace CapriDesktop
                 {
                     List<string> order = Groups(chats);
                     order.Reverse();
-                    Part(chats, order, ref y, ref rows);
+                    Part(chats, order, chatRows, ref y);
                 }
                 y += P(10);
                 Label gamesTitle = Section("GAMES", ref y);
@@ -647,12 +657,7 @@ namespace CapriDesktop
                 {
                     int top = gamesTitle.Bottom - P(25);
                     Tool(armed == "games" ? "Click again to forget" : "Forget game notes", ListWide - 190, top, 190, ForgetGames, "Forget all her game notes. Press twice to confirm", Hot);
-                    Part(games, Groups(games), ref y, ref rows);
-                }
-                if (rows >= Cap)
-                {
-                    Label more = Line("Showing the first " + Cap + ". Search to narrow it down.", 10, y, 672, Face(9f, false), Faint, 20);
-                    y += more.Height + P(6);
+                    Part(games, Groups(games), gameRows, ref y);
                 }
                 y += P(10);
                 Section("CHAT LOGS", ref y);
@@ -867,7 +872,24 @@ namespace CapriDesktop
                 if (wrong != null) return wrong;
                 UndoLast();
                 if (Slurp(notes) != notesBefore || Slurp(memories) != memoriesBefore || Showing("Pronouns: she/her") != null) return "Undo didn't bring everything back: " + notice.Text;
-                return Fits("end");
+                wrong = Fits("end");
+                if (wrong != null) return wrong;
+
+                StringBuilder longHistory = new StringBuilder(memoriesBefore);
+                for (int i = 0; i < Cap; i++) longHistory.Append("\n- Chat memory ").Append(i);
+                try
+                {
+                    File.WriteAllText(memories, longHistory.ToString());
+                    Reload();
+                    string full = Snapshot;
+                    if (!full.Contains("Dodge is B") || !full.Contains("Sprint is shift")) return "A long chat history hid her game notes.";
+                    if (!full.Contains("Showing 145 of 154.")) return "The chat list did not show how many memories fit.";
+                    wrong = Fits("full list");
+                    if (wrong != null) return wrong;
+                    searching.Box.Text = "elden ring";
+                    return Showing("Dodge is B") ?? Fits("searched full list");
+                }
+                finally { File.WriteAllText(memories, memoriesBefore); }
             }
 
             private void Escaping() { OnKeyDown(new KeyEventArgs(Keys.Escape)); }

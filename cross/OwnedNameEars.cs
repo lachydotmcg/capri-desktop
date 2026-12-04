@@ -48,8 +48,7 @@ namespace CapriDesktop
             start.Environment["TRANSFORMERS_OFFLINE"] = "1";
             foreach (string key in new[] { "PYTHONPATH", "PYTHONHOME", "OPENAI_API_KEY", "ANTHROPIC_API_KEY" }) start.Environment.Remove(key);
             Process child = Process.Start(start);
-            child.ErrorDataReceived += (_, _) => { };
-            child.BeginErrorReadLine();
+            Bridge.WatchStderr(child);
             return child;
         }
 

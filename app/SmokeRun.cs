@@ -92,16 +92,16 @@ namespace CapriDesktop
                 "SmokeBrainLayout", "HologramChecks", "SmokeVault", "SmokeResources", "SmokeSpend", "SmokeSheetScale",
                 "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeMainframeWheel", "SmokeMainframeFit",
                 "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
-                "SmokeMainframeColours", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeNoteEditor",
+                "SmokeMainframeColours", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeSwitcherPerch", "SmokeNoteEditor",
                 "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
                 "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",
                 "SmokeWorkspaceFolders", "SmokeWorkspaceWindow", "SmokeWorkspaceLook", "SmokeWorkspacePickers",
                 "SmokeWorkspaceWords", "SmokeSetupFiles", "SmokeSetupWindow", "SmokePackageMarker", "SmokePackaged",
-                "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
+                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeGlassIcons", "SmokeGlassLive", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassQuick", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
             }),
             new KeyValuePair<string, string[]>("Animations", new[]
             {
-                "SmokeMoves", "SmokeStanding", "SmokeLegacyStand", "SmokeGlitchUnder", "SmokeGlitchFilm",
+                "SmokeMoves", "SmokeFacing", "SmokeStanding", "SmokeLegacyStand", "SmokeGlitchUnder", "SmokeGlitchFilm",
                 "SmokeOldStand", "SmokeStandFilm", "SmokeSleepWake", "SmokeTeleportLanding", "SmokeClickEffect", "SmokeThrows", "SmokeRoam",
                 "SmokeReactions", "SmokeRibbons", "SmokeEmotes", "SmokeEmoteFilms", "SmokeStarvedPaint",
                 "SmokeEmoteStarved", "SmokeStarvedFlood", "SmokeBeatCost", "SmokeTimerStarve", "SmokeGivingWay",
@@ -112,7 +112,7 @@ namespace CapriDesktop
                 "SmokeReportedLogic", "SmokeRepeats", "SmokeOwnDelivery", "SmokeJealous", "SmokeCommentDelivery",
                 "SmokeTypingRepeats", "SmokeComments", "SmokeAppMemory", "SmokeOpening", "SmokeBrowserNamed", "SmokeBrowserJob", "SmokeBrowserDefault", "SmokeLineChanges",
                 "SmokeAdminKeys", "SmokeLanguages", "SmokeLanguagePair", "SmokeAutoReply", "SmokeReplyLine",
-                "SmokeLanguageTool", "SmokeLocalBrains", "SmokeBrainLooks", "SmokeCloudBrains", "SmokeCloudPicker",
+                "SmokeLanguageTool", "SmokeLocalBrains", "SmokeBrainLooks", "SmokeCloudBrains", "SmokeCacheUsage", "SmokeCloudPicker",
                 "SmokeProviders", "SmokeLogTimeouts", "SmokeFreeKeys", "SmokeMedium", "SmokeBrainBodies", "SmokeSaid",
                 "SmokeLingo", "SmokeBetterModels", "SmokePlanBrain", "SmokeLeaks", "SmokeWorkingOut",
                 "SmokeLocalWorkingOut", "SmokePlannerChecks", "SmokeSettingTurns", "SmokeMoreSettings",

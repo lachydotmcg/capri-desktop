@@ -33,13 +33,57 @@ namespace CapriDesktop
         internal static bool WatchFrame;
         internal static event Action FirstFrame;
 
-        [STAThread]
-        private static int Main(string[] args)
+        // A staged update put in place by her core, not her starter, so the starter never writes a file: this one moved
+        // aside (a loaded file can be renamed), the new one in its place, and her starter run again to load it.
+        private static bool TakeStagedCore()
         {
+            try
+            {
+                string core = typeof(Updater).Assembly.Location, home = Path.GetDirectoryName(core);
+                string next = Path.Combine(home, Updater.NextCore), old = Path.Combine(home, "CapriCore.old.dll");
+                if (!File.Exists(next)) return false;
+                // The last update's old core can still be held by a helper of hers on its way out; then this one goes to temp.
+                bool cleared = true;
+                if (File.Exists(old))
+                    try { File.Delete(old); }
+                    catch (IOException) { cleared = false; }
+                    catch (UnauthorizedAccessException) { cleared = false; }
+                string aside = old;
+                if (cleared) File.Move(core, old); else aside = SetupFiles.SetAside(core);
+                try { File.Move(next, core); }
+                catch (Exception) { SetupFiles.PutBack(aside, core); throw; }
+                string[] given = Environment.GetCommandLineArgs();
+                System.Collections.Generic.List<string> passed = new System.Collections.Generic.List<string>();
+                for (int i = 1; i < given.Length; i++) if (given[i] != "--after-update" && !(i > 1 && given[i - 1] == "--after-update")) passed.Add(given[i].IndexOf(' ') >= 0 ? "\"" + given[i] + "\"" : given[i]);
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath, string.Join(" ", passed.ToArray())) { UseShellExecute = false });
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
+        [STAThread]
+        internal static int Main(string[] args)
+        {
+            if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
+            if (args.Length >= 2 && args[0] == "--ui-shots") return UiShots.Run(args);
+            if (args.Length == 2 && args[0] == "--call-shot") return GlassCallRow.Shot(args);
             if (ServicePointManager.DefaultConnectionLimit < 16) ServicePointManager.DefaultConnectionLimit = 16;
             ServicePointManager.UseNagleAlgorithm = false;
             ServicePointManager.Expect100Continue = false;
             Started = Stopwatch.GetTimestamp();
+            // Started by an update: the Capri that staged it goes first, then this one starts as usual.
+            if (args.Length >= 2 && args[0] == "--after-update")
+            {
+                int before;
+                if (int.TryParse(args[1], out before))
+                    try { using (Process going = Process.GetProcessById(before)) going.WaitForExit(30000); }
+                    catch (ArgumentException) { }
+                    catch (InvalidOperationException) { }
+                string[] rest = new string[args.Length - 2];
+                Array.Copy(args, 2, rest, 0, rest.Length);
+                args = rest;
+            }
+            if (Updater.Split && TakeStagedCore()) return 0;
             if (args.Length > 1 && args[0] == "--smoke-child" && args[1] == "game") return FakeGame.Run(args);
             if (args.Length > 0 && args[0] == "--smoke-child") return SmokeRun.Child(args);
             if (args.Length > 0 && args[0] == "--hook") return HuskHook.Run(args.Length > 1 ? args[1] : "");
@@ -81,6 +125,7 @@ namespace CapriDesktop
                 {
                     string data = smoke || bench ? Path.GetFullPath(args[1]) : Packaged.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
                     Brain.LogPath = Path.Combine(data, "errors.txt");
+                    if (smoke) Updater.SplitAs = false;
                     if (smokeOptions != null && smokeOptions.MachineRam > 0)
                     {
                         Machine real = Machine.Read();
@@ -219,6 +264,7 @@ namespace CapriDesktop
             fresh.AsideUrl = old.AsideUrl; fresh.AsideApi = old.AsideApi; fresh.AsideModel = old.AsideModel; fresh.AsideSpeaker = old.AsideSpeaker; fresh.AsideKey = old.AsideKey;
             // Their provider too, so a fresh start never sends their chats to a brain they moved away from.
             fresh.BrainProvider = old.BrainProvider; fresh.ProviderModel = old.ProviderModel; fresh.ProviderOn = old.ProviderOn;
+            BrainProviders.KeepKeys(old, fresh);
             fresh.CloudVoice = old.CloudVoice;
             fresh.TalkMods = old.TalkMods; fresh.TalkVk = old.TalkVk; fresh.MuteMods = old.MuteMods; fresh.MuteVk = old.MuteVk;
             fresh.TypeMods = old.TypeMods; fresh.TypeVk = old.TypeVk; fresh.HideMods = old.HideMods; fresh.HideVk = old.HideVk;
@@ -969,6 +1015,8 @@ namespace CapriDesktop
         [DataMember] public bool HasPosition;
         [DataMember] public int Size = 240;
         public bool Motion = true;
+        [DataMember(EmitDefaultValue = false)] public bool LegacyMainframe;
+        [DataMember(EmitDefaultValue = false)] public int MainframeScale;
         [DataMember] public bool OnTop = true;
         [DataMember] public long UpdateCheckedAt;
         [DataMember] public string LastVersion;
@@ -1343,6 +1391,11 @@ namespace CapriDesktop
             return size == 100 || size == 125 || size == 150 || size == 175 || size == 200 ? size : 0;
         }
 
+        internal static int GlassScale(int percent)
+        {
+            return percent >= 60 && percent <= 200 ? percent : 0;
+        }
+
         [OnDeserialized]
         private void Loaded(StreamingContext context)
         {
@@ -1482,11 +1535,24 @@ namespace CapriDesktop
             catch (Exception) { return "your package manager"; }
         }
 
-        internal static ReleaseAsset Installer(Release release)
+        // Her code is CapriCore.dll beside her starter, so an update is that one file: the starter is never replaced.
+        internal const string Core = "CapriCore.dll", NextCore = "CapriCore.next.dll";
+        internal static bool Split { get { return SplitAs ?? string.Equals(Path.GetFileName(typeof(Updater).Assembly.Location), Core, StringComparison.OrdinalIgnoreCase); } }
+        // Check runs set it, so the update checks test the path they were written for wherever they run.
+        internal static bool? SplitAs;
+
+        internal static ReleaseAsset Installer(Release release) { return Installer(release, Split); }
+
+        internal static ReleaseAsset Installer(Release release, bool split)
         {
             ReleaseAsset first = null;
             ReleaseAsset plain = null;
             if (release == null || release.Assets == null) return null;
+            if (split)
+            {
+                foreach (ReleaseAsset asset in release.Assets) if (asset != null && string.Equals(asset.Name, Core, StringComparison.OrdinalIgnoreCase)) return asset;
+                return null;
+            }
             foreach (ReleaseAsset asset in release.Assets)
             {
                 if (asset == null || asset.Name == null || !asset.Name.StartsWith("Capri-Setup", StringComparison.OrdinalIgnoreCase) || !asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || asset.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
@@ -1502,7 +1568,7 @@ namespace CapriDesktop
             Version version;
             if (release == null || release.Draft || release.Prerelease || !Companion.ReleaseVersion(release.Tag, out version)) throw new BrainException("This release can't be installed.");
             ReleaseAsset asset = Installer(release);
-            if (asset == null) throw new BrainException("This release has no Capri installer.");
+            if (asset == null) throw new BrainException(Split ? "This release has no " + Core + "." : "This release has no Capri installer.");
             if (asset.Size <= 0 || asset.Size > 512L * 1024 * 1024) throw new BrainException("The update size is invalid.");
             Address(asset.Url);
             ReleaseAsset sums = null;
@@ -1523,7 +1589,7 @@ namespace CapriDesktop
                 }
             }
             UpdateFile update = new UpdateFile { Version = version.Revision == 0 ? version.ToString(3) : version.ToString(4), Hash = hash, Size = asset.Size };
-            update.Path = Path.Combine(folder, "Capri-Setup-" + update.Version + "-" + asset.Id + ".exe");
+            update.Path = Path.Combine(folder, (Split ? "CapriCore-" : "Capri-Setup-") + update.Version + "-" + asset.Id + (Split ? ".dll" : ".exe"));
             Directory.CreateDirectory(folder);
             string partial = update.Path + ".partial";
             if (File.Exists(partial)) File.Delete(partial);
@@ -1628,12 +1694,20 @@ namespace CapriDesktop
 
         internal void Install(UpdateFile update, int parent, long started)
         {
-            if (update == null || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(update.Path)), folder, StringComparison.OrdinalIgnoreCase) || !update.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || parent <= 0 || started <= 0) throw new BrainException("The update isn't ready to install.");
+            if (update == null || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(update.Path)), folder, StringComparison.OrdinalIgnoreCase) || !update.Path.EndsWith(Split ? ".dll" : ".exe", StringComparison.OrdinalIgnoreCase) || parent <= 0 || started <= 0) throw new BrainException("The update isn't ready to install.");
             using (FileStream file = new FileStream(update.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 Verify(update.Path, update);
                 string package = Package();
                 if (package != null) throw new BrainException("Update through " + package + ".");
+                if (Split)
+                {
+                    // Staged beside her; she puts it in place herself as she starts again, once this one has gone.
+                    string home = Path.GetDirectoryName(app);
+                    File.Copy(update.Path, Path.Combine(home, NextCore), true);
+                    Run(new ProcessStartInfo(app, "--after-update " + parent.ToString(System.Globalization.CultureInfo.InvariantCulture)) { UseShellExecute = false, WorkingDirectory = home });
+                    return;
+                }
                 Run(new ProcessStartInfo(update.Path, "--update " + parent.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + started.ToString(System.Globalization.CultureInfo.InvariantCulture)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder });
             }
         }
@@ -3020,7 +3094,7 @@ namespace CapriDesktop
                     if (!outside) TestFailed = true;
                     checks.Add((outside ? "LIMIT section " + name + ": something outside it brought the minimised Mainframe up while it ran, and it was put back" : "FAIL section " + name + " left her changed: " + before + " became " + after) + (mainframe.RestoredBy != null ? " (the Mainframe came up from " + mainframe.RestoredBy + ")" : "") + (SmokeRun.OwnAsync != null ? " (last later-run show or move of her own window: " + SmokeRun.OwnAsync + ")" : ""));
                     if (menu.Visible) menu.Close();
-                    if (mainframe.FreeKeysShown) mainframe.CloseFreeKeys();
+                    if (mainframe.BrainSheetOpen) mainframe.CloseBrain();
                     if (playerMenu != null && playerMenu.Visible) playerMenu.Close();
                     if (preferences.OnTop != onTop) { preferences.OnTop = onTop; TopMost = onTop; Layer(); }
                     // WinForms keeps its own TopMost, so a window that lost Windows' topmost bit behind its back is told again directly.
@@ -3047,7 +3121,7 @@ namespace CapriDesktop
         {
             return "Mainframe " + (mainframe.Visible ? mainframe.WindowState.ToString() : "hidden") + ", her " + (hidden ? "hidden" : "shown")
                 + ", her menu " + (menu.Visible ? "open" : "closed") + ", the player's menu " + (playerMenu != null && playerMenu.Visible ? "open" : "closed")
-                + ", free key menu " + (mainframe.FreeKeysShown ? "open" : "closed")
+                + ", brain sheet " + (mainframe.BrainSheetOpen ? "open" : "closed")
                 + ", Always on top " + preferences.OnTop + ", topmost in Windows " + NativeTop;
         }
 
@@ -3059,6 +3133,8 @@ namespace CapriDesktop
 
         internal Companion(string data, EventWaitHandle signal, EventWaitHandle shownSignal, bool smoke, RunMark running)
         {
+            // A Run key entry from before becomes her Startup shortcut.
+            if (!smoke && !Packaged.Is) Startup.Moved(Application.ExecutablePath);
             Clip.ArtChanged += bodyCells.Clear;
             Program.FirstFrame += FirstFrame;
             this.running = running;
@@ -3161,6 +3237,16 @@ namespace CapriDesktop
             heyCapri = new WakeWord(data);
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
+            MainframeGlass.Legacy = preferences.LegacyMainframe;
+            if (smoke) MainframeGlass.ForceOff = true;
+            MainframeGlass.SheetOpener = GlassSheet.Open;
+            GlassSettings.QuickRows = delegate { return GlassQuick.Rows(this); };
+            GlassHome.SettingsAt = delegate(MainframeGlass window, string section)
+            {
+                window.Go(MainframeGlass.Settings);
+                GlassSettings settings = window.Tabs[MainframeGlass.Settings] as GlassSettings;
+                if (settings != null) settings.OpenSection(section);
+            };
             Brain.Secrets = SavedKeys;
             Speaker.Chosen = preferences.Speaker;
             Speaker.Missing = delegate(string id) { Post(delegate { SpeakerGone(id); }); };
@@ -3237,25 +3323,39 @@ namespace CapriDesktop
             Look.UsePointer(this);
             AutoScaleMode = AutoScaleMode.None;
             menu = new ContextMenuStrip();
+            ToolStripRenderer menuLook = new Mainframe.MenuLook();
+            GlassCallMenu callLook = MainframeGlass.On ? new GlassCallMenu() : null;
             // Before her look's own Opening, which measures the words with the fonts they'll open with.
             menu.Opening += delegate { ScaleMenus(); TakeMenuFocus(); };
-            menu.Renderer = new Mainframe.MenuLook();
+            menu.Renderer = callLook == null ? menuLook : callLook;
             menu.ForeColor = Mainframe.MenuLook.Ink;
-            menu.BackColor = Mainframe.MenuLook.Panel;
+            menu.BackColor = callLook == null ? Mainframe.MenuLook.Panel : GlassCallMenu.Background;
             menu.Font = menuType;
             menu.ShowImageMargin = false;
             menu.ShowCheckMargin = true;
-            ToolStripMenuItem title = new ToolStripMenuItem("CAPRI  /  " + ShownVersion(Packaged.Is, true));
+            ToolStripMenuItem title = new ToolStripMenuItem((callLook == null ? "CAPRI  /  " : "CAPRI / ") + ShownVersion(Packaged.Is, true));
             title.Enabled = false;
             title.Font = menuTitle;
             title.Tag = Mainframe.MenuLook.Title;
             menu.Items.Add(title);
-            menu.Items.Add(new ToolStripSeparator());
-            ToolStripMenuItem editJobItem = Tip(new ToolStripMenuItem("Edit current job instructions", null, delegate { EditCurrentJob(); }), "Change what she's doing in this job");
-            ToolStripMenuItem jobMicItem = Tip(new ToolStripMenuItem("Mute Capri's mic", null, delegate { ToggleMic(); }), "Turn her mic off or on for this job");
-            menu.Items.Add(editJobItem);
-            menu.Items.Add(jobMicItem);
+            if (callLook == null)
+            {
+                menu.Items.Add(new ToolStripSeparator());
+                ToolStripMenuItem editJobItem = Tip(new ToolStripMenuItem("Edit current job instructions", null, delegate { EditCurrentJob(); }), "Change what she's doing in this job");
+                ToolStripMenuItem jobMicItem = Tip(new ToolStripMenuItem("Mute Capri's mic", null, delegate { ToggleMic(); }), "Turn her mic off or on for this job");
+                menu.Items.Add(editJobItem);
+                menu.Items.Add(jobMicItem);
+                menu.Opening += delegate
+                {
+                    bool activeJob = MidJob(job);
+                    editJobItem.Visible = activeJob;
+                    editJobItem.Enabled = activeJob && editingJob == null && !OwnCallQuestion();
+                    jobMicItem.Visible = activeJob && chatting;
+                    jobMicItem.Text = ears.Muted ? "Unmute Capri's mic" : "Mute Capri's mic";
+                };
+            }
             menu.Items.Add(Tip(new ToolStripMenuItem("Open Mainframe", null, delegate { mainframe.Restore(); }), "Her settings and controls"));
+            if (callLook != null) menu.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem playItem = Tip(new ToolStripMenuItem("Play"), "Your music and mini games with her");
             menu.Items.Add(playItem);
             ToolStripMenuItem moves = Tip(new ToolStripMenuItem("Move"), "How and where she moves");
@@ -3303,17 +3403,24 @@ namespace CapriDesktop
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("File editor", null, delegate { OpenFiles(0); }), "Edit her personality and her notes on you"));
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("Her folder", null, delegate { OpenHerFolder(); }), "Open the folder where she keeps her things"));
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("Her computer", null, delegate { if (!preferences.HerComputer) ToggleHerComputer(); OpenHerComputer(); }), "Her own little computer with a browser"));
-            things.DropDownItems.Add(Tip(new ToolStripMenuItem("Room camera", null, delegate { OpenRoomWindow(); }), "See her in your room through your camera"));
+            ToolStripMenuItem roomItem = Tip(new ToolStripMenuItem("Room camera", null, delegate { if (callLook == null) OpenRoomWindow(); else ToggleGlassRoom(); }), "See her in your room through your camera");
+            things.DropDownItems.Add(roomItem);
             things.DropDownItems.Add(Tip(new ToolStripMenuItem("Her rules (sys.md)", null, delegate { OpenSys(); }), "Rules she follows, like apps she never watches"));
             menu.Items.Add(things);
-            menu.Opening += delegate
+            ToolStripMenuItem callItem = GlassCallMenu.Group(callLook, menu, sizes, things, roomItem, ToggleHoloCamera, ToggleGlassPhone, GlassCallsLive);
+            if (callItem != null)
             {
-                bool activeJob = MidJob(job);
-                editJobItem.Visible = activeJob;
-                editJobItem.Enabled = activeJob && editingJob == null && !OwnCallQuestion();
-                jobMicItem.Visible = activeJob && chatting;
-                jobMicItem.Text = ears.Muted ? "Unmute Capri's mic" : "Mute Capri's mic";
-            };
+                pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); });
+                pill.Calls.Sound = Sfx.Play;
+                pill.Calls.Act = delegate(int what)
+                {
+                    if (what == GlassCallRow.OpenMainframe) mainframe.Restore();
+                    else if (what == GlassCallRow.OpenComputer) { if (!preferences.HerComputer) ToggleHerComputer(); OpenHerComputer(); }
+                    else if (what == GlassCallRow.OpenFiles) OpenFiles(0);
+                    else if (what == GlassCallRow.ToggleHologram) SetHologram(!preferences.Hologram);
+                    else if (what == GlassCallRow.HideHer) ToggleHidden();
+                };
+            }
             taskPanel.ContextMenuStrip = menu;
             taskPanel.EditRequested += EditCurrentJob;
             taskPanel.MicRequested += ToggleMic;
@@ -3356,9 +3463,9 @@ namespace CapriDesktop
             menu.Closed += delegate { Computer.MenuOpen = false; Post(GiveFocusBack); };
             playerMenu = new ContextMenuStrip();
             playerMenu.Opening += delegate { ScaleMenus(); TakeMenuFocus(); };
-            playerMenu.Renderer = menu.Renderer;
+            playerMenu.Renderer = menuLook;
             playerMenu.ForeColor = menu.ForeColor;
-            playerMenu.BackColor = menu.BackColor;
+            playerMenu.BackColor = Mainframe.MenuLook.Panel;
             playerMenu.Font = menu.Font;
             playerMenu.ShowImageMargin = false;
             playerOpenItem = new ToolStripMenuItem("Open the player", null, delegate { Tune tune = player.Tune; ThreadPool.QueueUserWorkItem(delegate { try { Tunes.Open(tune); } catch (Exception) { } }); });
@@ -3408,6 +3515,7 @@ namespace CapriDesktop
             mainframe = new Mainframe(this, tray.Icon, ShownVersion(Packaged.Is, false));
             Shown += delegate { StartRemote(); };
             playItem.DropDown = mainframe.MiniChoices();
+            if (callLook != null) playItem.DropDown.Renderer = callLook;
             playItem.DropDown.Font = menu.Font;
             playItem.DropDown.ShowItemToolTips = false;
             foreach (ToolStripItem game in playItem.DropDownItems) if (game.Text.Length > 0) game.ToolTipText = game.Text == "Music" ? "Play your music" : "Play " + game.Text.ToLowerInvariant() + " with her";
@@ -3582,6 +3690,7 @@ namespace CapriDesktop
                 if (!testing) CheckInkEsc(signalNow);
                 if (!testing && background) RestArt(signalNow, Environment.TickCount);
                 if (!testing) CheckPopIn(signalNow, signalIdle);
+                if (!testing) CheckErrandDeliveries(signalNow, signalIdle);
                 if (!testing) lookout.Deliver();
                 if (!testing) CheckNudge(signalNow, signalIdle);
                 if (!testing && background) CheckCare(signalNow, signalIdle);
@@ -3659,6 +3768,7 @@ namespace CapriDesktop
             Ledges.Enabled = !testing;
             if (!testing) Native.WatchScreen(Handle);
             if (!testing) WatchGameCursor(true);
+            if (!testing) GlassQuick.Start(this);
             bool spawn = !instant && preferences.Motion && !preferences.NoIntro && !preferences.NoSitting;
             Action arrival = delegate
             {
@@ -3672,8 +3782,11 @@ namespace CapriDesktop
             bool card = !testing && WantsFirstRun();
             if (testing || preferences.Welcomed || card)
             {
-                mainframe.WindowState = FormWindowState.Minimized;
-                mainframe.Show();
+                if (!MainframeGlass.Dock(mainframe))
+                {
+                    mainframe.WindowState = FormWindowState.Minimized;
+                    mainframe.Show();
+                }
             }
             else
             {
@@ -3889,16 +4002,17 @@ namespace CapriDesktop
             // Lying, she keeps the way she lay down, which had the room.
             if (lying) return;
             Point hip = Hip();
-            Rectangle area = Screen.FromPoint(new Point(hip.X, hip.Y - 1)).WorkingArea;
             bool sitting = seat != null || onPanel;
-            bool left = sitting ? SitsLeft(hip.X, area, preferences.Size, facingLeft) : area.Right - hip.X < preferences.Size * (facingLeft ? 0.9f : 0.6f);
-            if (!sitting && ink.Moving && Math.Abs(ink.Tip.X - hip.X) < preferences.Size * 4 && Math.Abs(ink.Tip.Y - hip.Y) < preferences.Size * 4) left = ink.Tip.X < hip.X;
-            if (!sitting && Sulking && !doomSulk) left = Sulks.Away(hip.X, MouseAt().X, preferences.Size / 2, facingLeft);
+            int across = sitting ? hip.X : anchor.X + Width / 2;
+            Rectangle area = Screen.FromPoint(new Point(across, hip.Y - 1)).WorkingArea;
+            bool left = SitsLeft(across, area, preferences.Size, facingLeft);
+            if (!sitting && ink.Moving && Math.Abs(ink.Tip.X - across) < preferences.Size * 4 && Math.Abs(ink.Tip.Y - hip.Y) < preferences.Size * 4) left = ink.Tip.X < across;
+            if (!sitting && Sulking && !doomSulk) left = Sulks.Away(across, MouseAt().X, preferences.Size / 2, facingLeft);
             if (left == facingLeft) return;
             bool aside = asideAt == anchor;
             int? stood = stoodOn;
             facingLeft = left;
-            anchor = new Point(anchor.X + hip.X - Hip().X, anchor.Y);
+            if (sitting) anchor = new Point(anchor.X + hip.X - Hip().X, anchor.Y);
             stoodOn = stood;
             if (aside) asideAt = anchor;
             Location = anchor;
@@ -5122,6 +5236,7 @@ namespace CapriDesktop
         // Her first line uses the same voice and effects as her replies, including while a local voice loads.
         private void Greet(int ticket, DateTime now)
         {
+            if (introScreen != null && introScreen.Holding && ticket == asking) { GreetSoon(); return; }
             greetTried = true;
             string[] holiday = Brain.Holiday(now);
             string line = holiday != null ? holiday[random.Next(holiday.Length)] : Brain.Greeting(now.Hour);
@@ -5405,6 +5520,7 @@ namespace CapriDesktop
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == ScannerKeyId) { ScannerPressed(); return; }
             if (message.Msg == 0x0312 && ScannerKey(message.WParam.ToInt32())) return;
             if (message.Msg == 0x0312 && ModHotkey(message.WParam.ToInt32())) return;
+            if (message.Msg == 0x001A && pill != null && pill.Calls != null) GlassMotion.Refresh();
             if (message.Msg == 0x02E0) DpiChanged();
             base.WndProc(ref message);
         }
@@ -5417,6 +5533,8 @@ namespace CapriDesktop
         {
             int dpi = MenuDpiAt(MenuSpot());
             if (dpi <= 0) return;
+            GlassCallMenu callLook = menu.Renderer as GlassCallMenu;
+            if (callLook != null) callLook.Scale = dpi / 96f;
             Font type = Neon.AtDpi(menuType, dpi);
             menu.Font = type;
             playerMenu.Font = type;
@@ -6141,7 +6259,7 @@ namespace CapriDesktop
                     if (!testing) { balloonPage = null; balloonUpdate = false; balloonMainframe = false; tray.ShowBalloonTip(8000, "Capri", refused, ToolTipIcon.Info); }
                 }
             }
-            else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Run entry.");
+            else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Startup shortcut.");
             mainframe.Sync();
         }
 
@@ -7440,6 +7558,7 @@ namespace CapriDesktop
         {
             if (fileEditor != null && !fileEditor.Clear(Quit)) return;
             quitting = true;
+            GlassQuick.Stop();
             bool fromHolo = HoloShowing;
             LeaveHolo();
             ClearMarks(); if (heartbeat != null) heartbeat.Closing(); CheckKeepAwake();
@@ -7796,6 +7915,7 @@ namespace CapriDesktop
         internal void SetMainframeSize(int size)
         {
             preferences.MainframeSize = Preferences.FrameSize(size);
+            preferences.MainframeScale = 0;
             SavePreferences();
         }
 
@@ -8683,7 +8803,7 @@ namespace CapriDesktop
             Lingo.Use(testing || Language == "English" ? null : Language);
             Said.Know(Brain.Greetings, Brain.HalloweenLines, PetLines, PatPeaceLines, PatNoLines, ThrowLines, WarnLines, DizzyLines, SulkLines, DodgeLines, SorryLines, AloneLines,
                 PopLines, NudgeLines, NoticedLines, SnubbedLines, HomeGameLines, HomeSongLines, LagLines, WakeLines, Swarm.HaulLines, Swarm.NoteLines, Swarm.FakeLines,
-                Lines.OnIt, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy,
+                Lines.OnIt, Lines.OnItCall, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy,
                 new[] { FirstDodgeLine, ElevenOffLine, ElevenOnLine, FreeOnLine, VoiceOffLine, VoiceOnLine, NoVoiceCredits, HdWaking, Brain.Offline, Brain.Wordless,
                     Brain.ResetKept, Brain.ResetDone, Brain.OffLine, Meeting.AskName, Meeting.AskCalled, Meeting.AskPronouns, Meeting.AskInto, Meeting.Again, Swarm.Owned, Swarm.Sorry, Probe.Passed }, HighFiveLines, Probe.Questions);
             Said.Labels("startup", "pets you", "throws you", "reaches for you", "settings", "voice check", "get to know me", "updated", "brain online", "her clones", "holds Esc", "holiday", "high fives you", "asks about you", "doomscroll", "her computer");
@@ -9203,7 +9323,7 @@ namespace CapriDesktop
             Cloud remote = brain.Remote;
             if (remote == null && installed != null && Array.IndexOf(installed, name) < 0 && Array.IndexOf(installed, name + ":latest") < 0) return "Ollama doesn't have it. Run: ollama pull " + name;
             if (remote != null && remote.Kind != "local" && !Brain.ModelFits(remote.Kind, name)) return "That isn't a model for " + remote.Company + ".";
-            if (preferences.Tier == 1 && remote != null && remote.Kind == "openrouter" && !name.EndsWith(":free", StringComparison.Ordinal)) return "MEDIUM INTELLIGENCE needs a :free model. Paid models go under MAX INTELLIGENCE.";
+            if (preferences.Tier == 1 && remote != null && remote.Kind == "openrouter" && !name.EndsWith(":free", StringComparison.Ordinal)) return "Free tier needs a :free model. Switch to Paid for this model.";
             ChooseModel(name);
             if (remote == null) { mainframe.ShowOllama(installed ?? new[] { name }, name); return "Using " + name + "."; }
             if (remote.Kind == "local") { mainframe.ShowCloud(remote, null); return "Using " + name + " on " + remote.Name + "."; }
@@ -9985,6 +10105,7 @@ namespace CapriDesktop
             hanging = false;
             walking = false;
             seat = null;
+            facingLeft = SitsLeft(x, Screen.FromPoint(new Point(x, spot.Y - 1)).WorkingArea, preferences.Size, facingLeft);
             anchor = Seated(x, spot.Y);
             Land(spot, true);
             if (seat != spot) { anchor = KeepOnScreen(anchor); Play(arrive); dropAfter = true; }
@@ -10579,7 +10700,8 @@ namespace CapriDesktop
             Point hip = Hip();
             Rectangle area = Screen.FromPoint(hip).WorkingArea;
             int size = preferences.Size, hop = (int)(size * (0.85 + random.NextDouble() * 0.4));
-            int away = cursor.X > hip.X ? -1 : 1;
+            int from = seat != null || onPanel ? hip.X : anchor.X + Width / 2;
+            int away = cursor.X > from ? -1 : 1;
             if (seat != null && !seat.Free && seat.Icon.IsEmpty)
             {
                 int low = Math.Max(seat.Left, area.Left) + size / 3, high = Math.Min(seat.Right, area.Right) - size / 3;
@@ -11108,13 +11230,13 @@ namespace CapriDesktop
                 return;
             }
             localWarned = true;
-            mainframe.ShowProblem("Slow? Press Free key for a free NVIDIA key.");
+            mainframe.ShowProblem(Brain.SlowLocalHint);
             UpdateTalk(now);
             if (testing) return;
             balloonPage = FreeKeyPage;
             balloonUpdate = false;
             balloonMainframe = false;
-            tray.ShowBalloonTip(15000, "Capri is replying slowly", "Her brain runs on your PC, and open games share that power. For fast replies, click here, make a free NVIDIA key, then paste it under Mainframe > BRAIN and press Connect.", ToolTipIcon.Info);
+            tray.ShowBalloonTip(15000, "Capri is replying slowly", "Her brain runs on your PC, and open games share that power. For fast replies, click here, make a free NVIDIA key, then open Mainframe > BRAIN > Change > NVIDIA and press Connect.", ToolTipIcon.Info);
         }
 
         internal int GlanceGap { get { return preferences.GlanceGap > 0 ? preferences.GlanceGap : 120; } }
@@ -11157,7 +11279,7 @@ namespace CapriDesktop
             Pick pick = brain.LocalPick;
             if (remote == null && local != null && pick != null && !preferences.Lite)
             {
-                if (pick.EyesFile == null) mainframe.ShowProblem("This brain can't see. Press Free key to fix.");
+                if (pick.EyesFile == null) mainframe.ShowProblem("This brain can't see. Open Change for a seeing key.");
                 else if (!local.HasEyes(pick)) FetchEyes(local, pick);
             }
         }
@@ -11193,7 +11315,7 @@ namespace CapriDesktop
             Pick pick = brain.LocalPick;
             if (local == null && !Brain.LocalSees(brain.Model) && Brain.LocalEyes() == null) return Brain.NoEyes;
             if (local == null || pick == null) return null;
-            if (pick.EyesFile == null) return "This brain can't see your screen. Pick a brain with eyes under Mainframe > BRAIN, or press Free key and connect an NVIDIA vision model.";
+            if (pick.EyesFile == null) return "This brain can't see your screen. Pick a brain with eyes under Mainframe > BRAIN, or open Change and connect an NVIDIA vision model.";
             if (local.HasEyes(pick)) return null;
             FetchEyes(local, pick);
             return "My eyes are still downloading. I'll be able to see your screen when they're ready.";
@@ -11796,7 +11918,7 @@ namespace CapriDesktop
             SavePreferences();
             bool local = brain.Remote == null || brain.Remote.Kind == "local";
             if (!testing && local) FindBrain();
-            return port == 0 ? "Local server address cleared." : local ? "Local server address saved. Pick its model under BRAIN." : "Local server address saved. Pick NORMAL to use it.";
+            return port == 0 ? "Local server address cleared." : local ? "Local server address saved. Pick its model under BRAIN." : "Local server address saved. Pick Local under Change to use it.";
         }
 
         internal void ChooseLocalBrain(Cloud server, string model, Pick local)
@@ -11827,35 +11949,60 @@ namespace CapriDesktop
 
         private bool SavedProvider(out string address, out string key)
         {
-            address = key = null;
-            string pair = Voice.Unprotect(preferences.BrainProvider);
-            if (pair == null) return false;
-            int split = pair.IndexOf('\n');
-            if (split < 0) return false;
-            address = Brain.ServerAddress(pair.Substring(0, split));
-            key = pair.Substring(split + 1);
-            if (key.Length == 0) key = null;
-            if (address == null || key != null && (Regex.IsMatch(key, @"\s|[\x00-\x1f\x7f]") || !Brain.ServerKeySafe(address))) { address = key = null; return false; }
-            return true;
+            return BrainProviders.ParseLegacyProvider(preferences.BrainProvider, Voice.Unprotect, out address, out key);
         }
 
         // Every key she has saved or is using, for Brain.Scrubbed to keep out of errors.txt. It can run on any thread.
         private string[] SavedKeys()
         {
-            string address, provider;
-            SavedProvider(out address, out provider);
             Cloud remote = brain.Remote;
-            return new[] { provider, brain.ServerKey, remote == null ? null : remote.Key, voice.Key, server.Key, Voice.Unprotect(preferences.VoiceKey), Voice.Unprotect(preferences.TextKey), Voice.Unprotect(preferences.NvidiaKey), Voice.Unprotect(preferences.PaidKey), Voice.Unprotect(preferences.ServerKey), Voice.Unprotect(preferences.AsideKey) };
+            List<string> all = new List<string>(BrainProviders.CollectSecrets(preferences, Voice.Unprotect));
+            all.Add(brain.ServerKey);
+            all.Add(remote == null ? null : remote.Key);
+            all.Add(voice.Key);
+            all.Add(server.Key);
+            return all.ToArray();
         }
 
-        internal string ProviderAddress { get { string address, key; return SavedProvider(out address, out key) ? address : ""; } }
+        internal string ProviderAddress
+        {
+            get
+            {
+                string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+                ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+                if (ep != null && !string.IsNullOrEmpty(ep.Address)) return ep.Address;
+                string address, key;
+                return SavedProvider(out address, out key) ? address : "";
+            }
+        }
 
-        internal bool ProviderKeySaved { get { string address, key; return SavedProvider(out address, out key) && key != null; } }
+        internal bool ProviderKeySaved
+        {
+            get
+            {
+                string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+                ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+                if (ep != null) return !string.IsNullOrEmpty(ep.Key);
+                string address, key;
+                return SavedProvider(out address, out key) && key != null;
+            }
+        }
 
         private void LoadProvider()
         {
             brain.SetServer(null, null);
             if (preferences.Tier != 0 || !preferences.ProviderOn) return;
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+            if (ep != null)
+            {
+                string epAddress = Brain.ServerAddress(ep.Address);
+                if (epAddress == null) { preferences.ProviderOn = false; return; }
+                string epKey = BrainProviders.EndpointKey(ep, Voice.Unprotect);
+                brain.SetServer(epAddress, epKey != null && Brain.ServerKeySafe(epAddress) ? epKey : null);
+                brain.Model = BrainProviders.ModelFor(preferences, BrainProviders.EndpointProviderId(ep.Id), 0) ?? preferences.ProviderModel;
+                return;
+            }
             string address, key;
             if (!SavedProvider(out address, out key)) { preferences.ProviderOn = false; return; }
             brain.SetServer(address, key);
@@ -11864,6 +12011,9 @@ namespace CapriDesktop
 
         internal void UseSavedProvider()
         {
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, epId);
+            if (ep != null) { UseProvider(ep.Address, BrainProviders.EndpointKey(ep, Voice.Unprotect)); return; }
             string address, key;
             if (SavedProvider(out address, out key)) UseProvider(address, key);
         }
@@ -11897,21 +12047,37 @@ namespace CapriDesktop
                     string pair;
                     try { pair = Voice.Protect(address + "\n" + (key ?? "")); }
                     catch (System.Security.Cryptography.CryptographicException) { mainframe.ProviderProblem("Couldn't save the provider address and key."); return; }
-                    string previous = preferences.BrainProvider, previousModel = preferences.ProviderModel;
+                    string previous = preferences.BrainProvider, previousModel = preferences.ProviderModel, previousKind = preferences.BrainProviderKind;
+                    ProviderEndpointEntry[] prevEndpoints = preferences.ProviderEndpoints;
+                    ProviderModelEntry[] prevModels = preferences.ProviderModels;
                     bool previousOn = preferences.ProviderOn;
                     int previousTier = preferences.Tier;
                     string model = found[0];
+                    ProviderEndpointEntry existingEp = BrainProviders.EndpointByAddress(preferences, address);
                     string savedAddress, savedKey;
-                    if (SavedProvider(out savedAddress, out savedKey) && savedAddress == address && Array.IndexOf(found, previousModel) >= 0) model = previousModel;
+                    string epProviderId = existingEp == null ? null : BrainProviders.EndpointProviderId(existingEp.Id);
+                    string rememberedModel = epProviderId == null ? null : BrainProviders.ModelFor(preferences, epProviderId, 0);
+                    if (rememberedModel != null && Array.IndexOf(found, rememberedModel) >= 0) model = rememberedModel;
+                    else if (SavedProvider(out savedAddress, out savedKey) && savedAddress == address && Array.IndexOf(found, previousModel) >= 0) model = previousModel;
+                    string epProblem;
+                    string savedEpId = BrainProviders.SaveEndpoint(preferences, existingEp == null ? null : existingEp.Id, existingEp == null ? BrainProviders.DefaultEndpointName(address) : existingEp.Name, address, key, Voice.Protect, out epProblem);
                     preferences.BrainProvider = pair;
                     preferences.ProviderModel = model;
                     preferences.ProviderOn = true;
                     preferences.Tier = 0;
+                    if (savedEpId != null)
+                    {
+                        preferences.BrainProviderKind = BrainProviders.EndpointProviderId(savedEpId);
+                        BrainProviders.RememberModel(preferences, preferences.BrainProviderKind, model, 0);
+                    }
                     Mirror();
                     if (!SavePreferences())
                     {
                         preferences.BrainProvider = previous;
                         preferences.ProviderModel = previousModel;
+                        preferences.BrainProviderKind = previousKind;
+                        preferences.ProviderEndpoints = prevEndpoints;
+                        preferences.ProviderModels = prevModels;
                         preferences.ProviderOn = previousOn;
                         preferences.Tier = previousTier;
                         Mirror();
@@ -11958,7 +12124,7 @@ namespace CapriDesktop
                     if (Array.IndexOf(found, brain.Model) < 0)
                     {
                         if (look < 0) { ChooseProviderModel(address, found[0], found); if (Array.IndexOf(found, brain.Model) < 0) return; }
-                        else { brain.Model = found[0]; preferences.ProviderModel = brain.Model; SavePreferences(); }
+                        else { brain.Model = found[0]; BrainProviders.RememberActiveEndpointModel(preferences, brain.Model); SavePreferences(); }
                     }
                     mainframe.ShowProvider(address, key != null, brain.Model, found);
                 });
@@ -11971,7 +12137,7 @@ namespace CapriDesktop
             if (!preferences.ProviderOn || preferences.Tier != 0 || brain.Remote != null || brain.Server != address || providerModels != listed || Array.IndexOf(listed, model) < 0) return;
             if (AfterLine(delegate { ChooseProviderModel(address, model, listed); })) return;
             ChooseModel(model, false);
-            preferences.ProviderModel = model;
+            BrainProviders.RememberActiveEndpointModel(preferences, model);
             SavePreferences();
             mainframe.ShowProvider(address, brain.ServerKey != null, brain.Model, listed);
         }
@@ -11982,6 +12148,9 @@ namespace CapriDesktop
             ++providerListing;
             ++cloudListing;
             bool active = brain.Server != null && brain.Remote == null;
+            string epId = BrainProviders.EndpointIdOf(preferences.BrainProviderKind);
+            if (epId != null) BrainProviders.RemoveEndpoint(preferences, epId, Voice.Unprotect);
+            else preferences.BrainProviderKind = null;
             preferences.BrainProvider = null;
             preferences.ProviderModel = null;
             preferences.ProviderOn = false;
@@ -12160,7 +12329,8 @@ namespace CapriDesktop
             running.Busy = delegate(string what) { RemoteJobStatus(running, what); Post(delegate { taskPanel.Busy(running, what); }); };
             running.Stepped = delegate(JobStep step) { RemoteJobStep(running, step); Post(delegate { taskPanel.Add(running, step); }); if (step.Finished) AgentStep(running); };
             Computer.PlacePointer(PointerHome());
-            Post(delegate { JobOn(running); });
+            bool calledIn = PhoneCalledIn(remoteJobPhone);
+            Post(delegate { JobOn(running, calledIn); });
             string result = null;
             // A job that plays a song or video notes what Windows had on first, so one it leaves paused can be started after.
             bool media = !testing && Computer.PlaysMedia(running.Task, running.Words, running.Playing);
@@ -12207,10 +12377,11 @@ namespace CapriDesktop
             return false;
         }
 
-        private void JobOn(Job running)
+        // calledIn: a phone on a call asked for it, so her first line is one for someone who isn't at the PC.
+        private void JobOn(Job running, bool calledIn = false)
         {
             WakeRest(true);
-            string start = Lines.Pick(Lines.OnIt);
+            string start = Lines.Pick(calledIn ? Lines.OnItCall : Lines.OnIt);
             working = start;
             CloseAfterName();
             if (typer.Visible) typer.Hide();
@@ -12983,7 +13154,7 @@ namespace CapriDesktop
             if (remote != null) Keep(remote);
             else if (preferences.ProviderOn && brain.Server != null)
             {
-                preferences.ProviderModel = name;
+                BrainProviders.RememberActiveEndpointModel(preferences, name);
                 SavePreferences();
             }
             else
@@ -13031,6 +13202,8 @@ namespace CapriDesktop
             if (preferences.Tiered)
             {
                 if (SplitPlan() && !testing) SavePreferences();
+                BrainProviders.MigrateLegacyProvider(preferences, Voice.Protect, Voice.Unprotect);
+                BrainProviders.AdoptLegacyKeys(preferences, Voice.Unprotect);
                 return;
             }
             string textKey = Voice.Unprotect(preferences.TextKey);
@@ -13048,6 +13221,8 @@ namespace CapriDesktop
             preferences.Tier = textKey == null ? 0 : nvidia ? 1 : 2;
             preferences.Tiered = true;
             SplitPlan();
+            BrainProviders.MigrateLegacyProvider(preferences, Voice.Protect, Voice.Unprotect);
+            BrainProviders.AdoptLegacyKeys(preferences, Voice.Unprotect);
             if (!testing) SavePreferences();
         }
 
@@ -13067,9 +13242,9 @@ namespace CapriDesktop
             if (preferences.Tier == 0 && preferences.ProviderOn && brain.Server != null) return null;
             if (preferences.Tier == 0 && preferences.BrainPort > 0 && preferences.BrainPort <= 65535 && !string.IsNullOrEmpty(preferences.LocalModel)) return new Cloud(preferences.BrainPort, preferences.LocalModel, preferences.BrainAddress);
             string key = Voice.Unprotect(preferences.Tier == 1 ? preferences.NvidiaKey : preferences.Tier == 2 ? preferences.PlanPicked ? preferences.PaidPlan : preferences.PaidKey : null);
-            string model = preferences.Tier == 1 ? preferences.NvidiaModel : preferences.PlanPicked ? preferences.PlanModel : preferences.PaidModel;
             string kind = Cloud.KindOf(key);
             if (kind == null || preferences.Tier == 1 && !Cloud.MediumKind(kind)) return null;
+            string model = preferences.Tier == 1 ? (!string.IsNullOrEmpty(preferences.NvidiaModel) ? preferences.NvidiaModel : BrainProviders.CloudModelFor(preferences, kind, 1)) : preferences.PlanPicked ? preferences.PlanModel : (!string.IsNullOrEmpty(preferences.PaidModel) ? preferences.PaidModel : BrainProviders.CloudModelFor(preferences, kind, 2));
             bool fits = Brain.ModelFits(kind, model) && (preferences.Tier != 1 || kind != "openrouter" || model.EndsWith(":free", StringComparison.Ordinal));
             return new Cloud(key, fits ? model : null);
         }
@@ -13094,6 +13269,12 @@ namespace CapriDesktop
             else if (preferences.Tier == 1) preferences.NvidiaModel = remote.Model;
             else if (remote.Plan) preferences.PlanModel = remote.Model;
             else preferences.PaidModel = remote.Model;
+            string providerId = remote.Plan ? BrainProviders.PlanProviderId(remote.Kind) : remote.Kind;
+            if (!string.IsNullOrEmpty(providerId))
+            {
+                if (remote.Kind != "local" || BrainProviders.EndpointIdOf(preferences.BrainProviderKind) == null) preferences.BrainProviderKind = providerId;
+                BrainProviders.RememberModel(preferences, providerId, remote.Model, remote.Kind == "local" ? 0 : preferences.Tier);
+            }
             Mirror();
             SavePreferences();
         }
@@ -13232,17 +13413,23 @@ namespace CapriDesktop
             cloudModels = null;
             if (preferences.Tier == 1)
             {
+                string kind = Cloud.KindOf(Voice.Unprotect(preferences.NvidiaKey));
+                if (!string.IsNullOrEmpty(kind)) BrainProviders.ForgetProviderKey(preferences, kind, 1, Voice.Unprotect);
                 preferences.NvidiaKey = null;
                 preferences.NvidiaModel = null;
             }
             else if (preferences.PlanPicked)
             {
+                string planKind = Plans.KindOf(Voice.Unprotect(preferences.PaidPlan));
+                if (!string.IsNullOrEmpty(planKind)) BrainProviders.ForgetProviderKey(preferences, BrainProviders.PlanProviderId(planKind) ?? planKind, 2, Voice.Unprotect);
                 preferences.PaidPlan = null;
                 preferences.PlanModel = null;
                 preferences.PlanPicked = false;
             }
             else
             {
+                string kind = Cloud.KindOf(Voice.Unprotect(preferences.PaidKey));
+                if (!string.IsNullOrEmpty(kind)) BrainProviders.ForgetProviderKey(preferences, kind, 2, Voice.Unprotect);
                 preferences.PaidKey = null;
                 preferences.PaidModel = null;
                 preferences.PlanPicked = Plans.KindOf(Voice.Unprotect(preferences.PaidPlan)) != null;
@@ -13282,16 +13469,16 @@ namespace CapriDesktop
                     if (problem != null) { if (look < 0 && (connecting || brain.Remote != null && brain.Remote.Key == key)) TextProblem(problem, connecting); return; }
                     if (connecting)
                     {
-                        Cloud remote = new Cloud(key, Brain.DefaultCloudModel(probe.Kind, found));
+                        string providerId = probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind;
+                        string preferredModel = BrainProviders.ConnectModelFor(preferences, providerId, pickedTier, key, found, Brain.DefaultCloudModel(probe.Kind, found), Voice.Unprotect);
+                        Cloud remote = new Cloud(key, preferredModel);
                         if (remote.Model == null) { TextProblem("That key can't use any chat models.", true); return; }
                         brain.Cancel();
                         brain.SetServer(null, null);
                         brain.Remote = remote;
                         DropLocalBrain(true);
                         UseSpare();
-                        if (pickedTier == 1) preferences.NvidiaKey = Voice.Protect(key);
-                        else if (probe.Plan) { preferences.PaidPlan = Voice.Protect(key); preferences.PlanPicked = true; }
-                        else { preferences.PaidKey = Voice.Protect(key); preferences.PlanPicked = false; }
+                        BrainProviders.SetKey(preferences, probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind, key, pickedTier, Voice.Protect, Voice.Unprotect);
                         preferences.Tier = pickedTier;
                         Keep(remote);
                         ShowTiers();
@@ -13309,6 +13496,245 @@ namespace CapriDesktop
                     if (connecting) Greet();
                 });
             });
+        }
+
+        internal string BrainKindLabel()
+        {
+            return BrainProviders.CapabilityLabel(preferences, brain.Remote, brain.Server);
+        }
+
+        internal string BrainProviderId()
+        {
+            return BrainProviders.ActiveProviderId(preferences, brain.Remote, brain.Server, Voice.Unprotect);
+        }
+
+        internal void SelectLocalBrain()
+        {
+            ++brainLook;
+            if (AfterLine(SelectLocalBrain)) return;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            preferences.ProviderOn = false;
+            preferences.BrainProviderKind = "local";
+            brain.SetServer(null, null);
+            ChooseTier(0, true);
+        }
+
+        internal void SelectCloudProvider(string kind, int tier)
+        {
+            if (!BrainProviders.ValidCloudKind(kind)) return;
+            ++brainLook;
+            int resolvedTier = Cloud.MediumKind(kind) ? (tier == 2 ? 2 : 1) : 2;
+            if (kind == "nvidia") resolvedTier = 1;
+            if (AfterLine(delegate { SelectCloudProvider(kind, resolvedTier); })) return;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            ++cloudListing;
+            ++providerListing;
+            brain.Cancel();
+            ++asking;
+            CloseTalk();
+            brain.SetServer(null, null);
+            preferences.ProviderOn = false;
+            preferences.Tier = resolvedTier;
+            preferences.PlanPicked = false;
+            preferences.BrainProviderKind = kind;
+            string savedKey = BrainProviders.KeyFor(preferences, kind, Voice.Unprotect);
+            if (!string.IsNullOrEmpty(savedKey))
+            {
+                string remembered = BrainProviders.CloudModelFor(preferences, kind, resolvedTier);
+                BrainProviders.SetKey(preferences, kind, savedKey, resolvedTier, Voice.Protect, Voice.Unprotect);
+                if (resolvedTier == 1) preferences.NvidiaModel = remembered;
+                else preferences.PaidModel = remembered;
+                Mirror();
+                SavePreferences();
+                brain.Remote = TierCloud();
+                brain.Model = brain.Remote == null ? null : brain.Remote.Model;
+                cloudModels = null;
+                ShowTiers();
+                if (brain.Remote != null) ListCloud(savedKey, false, resolvedTier);
+                return;
+            }
+            Mirror();
+            SavePreferences();
+            brain.Remote = null;
+            brain.Model = null;
+            cloudModels = null;
+            ShowTiers();
+        }
+
+        internal void SelectPlan(string kind)
+        {
+            UsePlan(kind);
+        }
+
+        internal void UseEndpoint(string id)
+        {
+            ProviderEndpointEntry ep = BrainProviders.EndpointFor(preferences, id);
+            if (ep == null) return;
+            ++brainLook;
+            if (AfterLine(delegate { UseEndpoint(id); })) return;
+            string address = Brain.ServerAddress(ep.Address);
+            if (address == null) { mainframe.ProviderProblem("That address doesn't work. Try https://... or http://localhost:1234."); return; }
+            string key = BrainProviders.EndpointKey(ep, Voice.Unprotect);
+            if (key != null && !Brain.ServerKeySafe(address)) key = null;
+            preferences.NoAi = false;
+            Brain.Off = false;
+            ++cloudListing;
+            ++providerListing;
+            brain.Cancel();
+            ++asking;
+            CloseTalk();
+            brain.Remote = null;
+            DropLocalBrain(true);
+            UseSpare();
+            preferences.Tier = 0;
+            preferences.ProviderOn = true;
+            string providerId = BrainProviders.EndpointProviderId(ep.Id);
+            preferences.BrainProviderKind = providerId;
+            string model = BrainProviders.ModelFor(preferences, providerId, 0);
+            preferences.ProviderModel = model;
+            Mirror();
+            SavePreferences();
+            brain.SetServer(address, key);
+            brain.Model = model;
+            cloudModels = null;
+            ShowTiers();
+            RefreshProvider();
+        }
+
+        internal string SaveNamedEndpoint(string id, string name, string typedAddress, string plainKey, out string problem)
+        {
+            ProviderEndpointEntry[] prevEndpoints = preferences.ProviderEndpoints;
+            ProviderModelEntry[] prevModels = preferences.ProviderModels;
+            string savedId = BrainProviders.SaveEndpoint(preferences, id, name, typedAddress, plainKey, Voice.Protect, out problem);
+            if (savedId == null) return null;
+            if (!SavePreferences())
+            {
+                preferences.ProviderEndpoints = prevEndpoints;
+                preferences.ProviderModels = prevModels;
+                problem = "Couldn't save the provider address and key.";
+                return null;
+            }
+            return savedId;
+        }
+
+        internal bool RemoveNamedEndpoint(string id)
+        {
+            ++brainLook;
+            ++providerListing;
+            ++cloudListing;
+            string providerId = BrainProviders.EndpointProviderId(id);
+            bool active = providerId != null && preferences.BrainProviderKind == providerId && brain.Server != null && brain.Remote == null;
+            if (!BrainProviders.RemoveEndpoint(preferences, id, Voice.Unprotect)) return false;
+            if (active)
+            {
+                brain.Cancel();
+                ++asking;
+                CloseTalk();
+                brain.SetServer(null, null);
+                brain.Model = null;
+                providerModels = null;
+            }
+            SavePreferences();
+            ShowTiers();
+            if (active && !testing) FindBrain();
+            return true;
+        }
+
+        internal void ForgetCloudProvider(string kind)
+        {
+            if (string.IsNullOrEmpty(kind)) return;
+            ++brainLook;
+            if (AfterLine(delegate { ForgetCloudProvider(kind); })) return;
+            bool wasActive = brain.Remote != null && !brain.Remote.Plan && brain.Remote.Kind == kind;
+            BrainProviders.ForgetProviderKey(preferences, kind, preferences.Tier, Voice.Unprotect);
+            if (wasActive)
+            {
+                ++cloudListing;
+                brain.Cancel();
+                ++asking;
+                CloseTalk();
+                brain.Remote = null;
+                brain.Model = null;
+                cloudModels = null;
+                preferences.Tier = preferences.Tier == 2 && !string.IsNullOrEmpty(preferences.PaidKey) ? 2 : preferences.Tier == 1 && !string.IsNullOrEmpty(preferences.NvidiaKey) ? 1 : 0;
+            }
+            Mirror();
+            SavePreferences();
+            if (wasActive)
+            {
+                brain.Remote = TierCloud();
+                brain.Model = brain.Remote == null ? null : brain.Remote.Model;
+            }
+            ShowTiers();
+            if (wasActive && brain.Remote == null && !testing) FindBrain();
+        }
+
+        internal ProviderEndpointEntry[] CustomEndpoints { get { return preferences.ProviderEndpoints ?? new ProviderEndpointEntry[0]; } }
+
+        internal string ActiveBrainModel { get { return brain.Model; } }
+
+        internal bool ActiveBrainProviderMatch(string kind)
+        {
+            if (string.IsNullOrEmpty(kind)) return false;
+            return BrainProviderId() == kind;
+        }
+
+        internal bool HasSavedCloudKey(string kind)
+        {
+            return !string.IsNullOrEmpty(BrainProviders.KeyFor(preferences, kind, Voice.Unprotect));
+        }
+
+        internal string SavedCloudStatus(string kind, int tier)
+        {
+            return BrainProviders.CloudDetailStatus(preferences, kind, tier, false, null, Voice.Unprotect);
+        }
+
+        internal int CloudDualTier(string kind, int? explicitTier)
+        {
+            return BrainProviders.DualTier(preferences, brain.Remote, kind, explicitTier);
+        }
+
+        internal bool HasSavedPlan(string kind)
+        {
+            return Plans.KindOf(Voice.Unprotect(preferences.PaidPlan)) == kind;
+        }
+
+        internal string[] CloudModelChoices(string kind, int tier)
+        {
+            string[] listed = brain.Remote != null && brain.Remote.Kind == kind && cloudModels != null ? cloudModels.ToArray() : new string[0];
+            return BrainProviders.FilterCloudModels(kind, tier, listed);
+        }
+
+        internal string[] PlanModelChoices(string kind)
+        {
+            return BrainProviderId() == BrainProviders.PlanProviderId(kind) && cloudModels != null ? cloudModels.ToArray() : Plans.Models(kind).ToArray();
+        }
+
+        internal string[] CustomModelChoices(string providerId)
+        {
+            return brain.Server != null && BrainProviderId() == providerId && providerModels != null ? providerModels : new string[0];
+        }
+
+        internal void ConnectCloudKey(string key, int tier)
+        {
+            ConnectText(key, tier);
+        }
+
+        internal void PickSheetModel(string model)
+        {
+            if (string.IsNullOrEmpty(model)) return;
+            if (brain.Remote != null) { ChooseCloudModel(brain.Remote, model); return; }
+            if (brain.Server != null && providerModels != null) { ChooseProviderModel(brain.Server, model, providerModels); return; }
+            ChooseModel(model);
+        }
+
+        internal void OpenCloudSignup(string kind)
+        {
+            if (kind == "nvidia") OpenFreeKeyPage();
+            else if (kind == "google") OpenGeminiKeyPage();
+            else if (kind == "openrouter") OpenRouterKeyPage();
         }
 
         internal void ConnectVoice(string key)
@@ -15110,14 +15536,16 @@ namespace CapriDesktop
             Point cursor = Cursor.Position;
             Point inside = PointToClient(cursor);
             bool near = frame != null && inside.X >= 0 && inside.Y >= 0 && inside.X < Width && inside.Y < Height && Solid(inside, true);
-            if (allowed && PillHeld(!gameAim && (near || (pill.Visible && pill.Bounds.Contains(cursor))))) pillUntil = Math.Max(pillUntil, now + 1.5);
+            if (allowed && PillHeld(!gameAim && (near || (pill.Visible && pill.Holds(cursor))))) pillUntil = Math.Max(pillUntil, now + 1.5);
             if (!allowed || now > pillUntil) { if (pill.Visible) pill.Hide(); return; }
             float s = TalkScale();
             Point feet = Feet();
             Rectangle area = Screen.FromPoint(feet).WorkingArea;
             int top = Math.Min(feet.Y + (int)(2 * s), area.Bottom - TalkPill.Measure(s).Height - 2);
             pill.Motion = preferences.Motion;
-            pill.Place(new Point(feet.X - (int)(4 * s), top), s);
+            Point at = new Point(feet.X - (int)(4 * s), top);
+            if (pill.Calls == null) pill.Place(at, s);
+            else pill.PlaceCalls(at, s, area, GlassCallsLive());
         }
 
         private void OpenTyper()
@@ -15792,6 +16220,10 @@ namespace CapriDesktop
         // On a call too: mid-job, the call's lines get her answer beside the job instead of a new turn.
         private bool EarsBesideJob { get { return MidJob(job); } }
 
+        // Muting her mic takes your voice out. On a call it leaves her ears open to the call, so she still hears the other side
+        // while your mic is off (Lachy, 2 Dec: he muted so ChatGPT and Capri could talk on their own, and she heard nothing from it).
+        private bool MicShutsEars { get { return ears.Muted && !CallModeOn; } }
+
         private void CheckEars(double now, bool reaction = false)
         {
             // A job leaves her thinking until it ends, but her ears stay open through it so they can tell her more. A line carried
@@ -15801,9 +16233,9 @@ namespace CapriDesktop
             // talk-over expects.
             lock (waking)
             {
-                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || ears.Muted || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
+                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || MicShutsEars || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
                 if (!earsShut) return;
-                if (utterance != null && earsReady && !ears.Muted && dictation == null)
+                if (utterance != null && earsReady && !MicShutsEars && dictation == null)
                 {
                     if (reaction) Interlocked.Increment(ref earsReaction);
                     else Interlocked.Increment(ref earsCutOff);
@@ -15841,7 +16273,7 @@ namespace CapriDesktop
             }
             lock (waking)
             {
-                if (!local || !earsReady || dictation != null || ears.Muted || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
+                if (!local || !earsReady || dictation != null || MicShutsEars || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
                 // The room's level is its quietest moment: it drops straight to anything quieter and creeps up 2% a chunk between lines, never mid-line. It starts no higher than the old fixed level allows.
                 if (room < 0) room = Math.Min(Math.Max(level, 0.0003), WakeLevel / RoomMargin);
                 else if (level < room) room = Math.Max(level, 0.0003);
@@ -16046,9 +16478,9 @@ namespace CapriDesktop
             // Mid-job a line was heard with her ears open, so her voice starting since doesn't make it hers. On a call a line heard
             // before her newest turn, or while she thinks or talks, still counts: it takes her next turn.
             bool busy = !CallModeOn && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
-            if (ears.Muted || busy || !Speech(taken, wake))
+            if (MicShutsEars || busy || !Speech(taken, wake))
             {
-                if (busy && !ears.Muted && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
+                if (busy && !MicShutsEars && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
                 nameOver = false;
                 NextLine();
                 CheckEars(clock.Elapsed.TotalSeconds);
@@ -16136,9 +16568,9 @@ namespace CapriDesktop
             CheckEars(clock.Elapsed.TotalSeconds);
             // On a call words from before her newest turn still take her next one. Without words they end quietly, as before.
             bool stale = request != asking && !EarsBesideJob;
-            if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || ears.Muted)
+            if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || MicShutsEars)
             {
-                if (stale && !CallModeOn && !ears.Muted) Interlocked.Increment(ref earsStale);
+                if (stale && !CallModeOn && !MicShutsEars) Interlocked.Increment(ref earsStale);
                 if (!NameOnly) mainframe.VoiceNote(LocalListening, false);
                 return;
             }
@@ -16927,7 +17359,7 @@ namespace CapriDesktop
             if (doomLine != null) { Answer(ticket, doomLine, TalkState.Talking); return; }
             string squadLine = callReply == null && prompt == "> you: " && !crisis ? SquadAsk(input) : null;
             if (squadLine != null) { Answer(ticket, squadLine, TalkState.Talking); return; }
-            string herLine = callReply == null && prompt == "> you: " ? HerComputerAsk(input) : null;
+            string herLine = callReply == null && prompt == "> you: " && !crisis ? HerComputerAsk(input) : null;
             if (herLine != null) { Answer(ticket, herLine, TalkState.Talking); return; }
             string liteLine = callReply == null && prompt == "> you: " ? LiteAnswer(input) : null;
             if (liteLine != null) { Answer(ticket, liteLine, TalkState.Talking); return; }
@@ -18243,6 +18675,7 @@ namespace CapriDesktop
         {
             Point spot = onPanel ? panelHome : anchor;
             float across = onPanel ? (panelLeft ? 1 - SitRight : SitRight) : SitX;
+            if (onPanel ? panelSeat == null : seat == null) across = SitRight;
             spot.X += (int)(preferences.Size * across) - (int)(preferences.Size * SitRight);
             if (!onPanel && lying && seat != null && seat.Floor) spot.Y = seat.Y - PaddingSize - (int)(preferences.Size * SitY);
             return spot;
@@ -21025,10 +21458,110 @@ namespace CapriDesktop
             checks.Add("PASS sulking, she turns down a head pat in her first " + Sulks.PatsAfter + " s with a line of her own, and a pat after that ends her sulk with a pat line that says so");
         }
 
+        private void SmokeFacing(System.Collections.Generic.List<string> checks)
+        {
+            Point anchorWas = anchor;
+            Point? asideWas = asideAt;
+            Ledge seatWas = seat;
+            Clip clipWas = clip;
+            Action outroWas = outro;
+            double sulkWas = sulkSince, clipStartWas = clipStart;
+            int? stoodWas = stoodOn;
+            bool doomWas = doomSulk;
+            bool leftWas = facingLeft, fallingWas = falling, walkingWas = walking, lyingWas = lying, hangingWas = hanging, ridingWas = riding, draggingWas = dragging, panelWas = onPanel;
+            try
+            {
+                seat = null;
+                falling = walking = lying = riding = dragging = onPanel = doomSulk = false;
+                sulkSince = -1;
+                outro = null;
+                if (ink.Moving) ink.Clear();
+                Func<Rectangle, int, bool, Clip, bool> standsLeftAt = delegate(Rectangle area, int eighths, bool left, Clip pose)
+                {
+                    hanging = pose == dangle;
+                    Play(pose);
+                    facingLeft = left;
+                    anchor = new Point(area.Left + area.Width * eighths / 8 - Width / 2, area.Top + area.Height / 2 - Height / 2);
+                    Location = anchor;
+                    Point stoodAt = anchor;
+                    Face();
+                    if (anchor != stoodAt) throw new Exception("Turning to face the middle moved her off her spot: " + stoodAt + " to " + anchor);
+                    return facingLeft;
+                };
+                Rectangle primaryArea = Screen.PrimaryScreen.WorkingArea;
+                Clip[] poses = { idle, dance, sleep, dangle };
+                string[] poseNames = { "standing", "dancing", "asleep standing", "hanging" };
+                string wrong = "";
+                for (int k = 0; k < poses.Length; k++)
+                    if (standsLeftAt(primaryArea, 2, true, poses[k]) || standsLeftAt(primaryArea, 2, false, poses[k]) || !standsLeftAt(primaryArea, 6, false, poses[k]) || !standsLeftAt(primaryArea, 6, true, poses[k])) wrong += (wrong.Length == 0 ? "" : ", ") + poseNames[k];
+                hanging = false;
+                Play(idle);
+                int middle = primaryArea.Left + primaryArea.Width / 2, keep = preferences.Size / 8, floatY = primaryArea.Top + primaryArea.Height / 2 - Height / 2;
+                facingLeft = false;
+                anchor = new Point(middle + keep + 1 - Width / 2, floatY);
+                Point pastMiddle = anchor;
+                Face();
+                bool turned = facingLeft;
+                Face();
+                Face();
+                bool steady = turned && facingLeft && anchor == pastMiddle;
+                anchor = new Point(middle + keep - Width / 2, floatY);
+                facingLeft = false;
+                Face();
+                bool keptRight = !facingLeft;
+                anchor = new Point(middle - keep + 1 - Width / 2, floatY);
+                facingLeft = true;
+                Face();
+                steady = steady && keptRight && facingLeft;
+                standsLeftAt(primaryArea, 6, false, idle);
+                Point floatedAt = anchor;
+                bool saved = false;
+                for (int attempt = 0; attempt < 3 && !saved; attempt++) saved = SavePreferences();
+                Preferences reloaded = LoadPreferences();
+                facingLeft = false;
+                anchor = new Point(reloaded.X, reloaded.Y);
+                Face();
+                bool comesBack = saved && reloaded.HasPosition && anchor == floatedAt && facingLeft;
+                int otherScreens = 0;
+                bool otherMiddle = true;
+                foreach (Screen other in Screen.AllScreens)
+                {
+                    if (other.Primary) continue;
+                    otherScreens++;
+                    if (standsLeftAt(other.WorkingArea, 2, true, idle) || !standsLeftAt(other.WorkingArea, 6, false, idle)) otherMiddle = false;
+                }
+                if (wrong.Length != 0 || !steady || !comesBack || !otherMiddle) throw new Exception("Floating, she didn't face the middle of her screen: wrong for " + (wrong.Length == 0 ? "none" : wrong) + ", steady near the middle " + steady + ", comes back where she floated " + comesBack + ", other screens " + otherMiddle + " of " + otherScreens);
+                checks.Add("PASS floating, she faces the middle of her screen like when she sits: standing, dancing, asleep standing and hanging face right on its left half and left on its right half, turn without moving, don't flip back and forth near the middle, do the same on a second monitor, and come back where she floated after a restart");
+                if (otherScreens == 0) checks.Add("LIMIT floating facing the middle on a real second monitor: only one monitor is available");
+            }
+            finally
+            {
+                anchor = anchorWas;
+                asideAt = asideWas;
+                seat = seatWas;
+                clip = clipWas;
+                clipStart = clipStartWas;
+                outro = outroWas;
+                sulkSince = sulkWas;
+                doomSulk = doomWas;
+                facingLeft = leftWas;
+                falling = fallingWas;
+                walking = walkingWas;
+                lying = lyingWas;
+                hanging = hangingWas;
+                riding = ridingWas;
+                dragging = draggingWas;
+                onPanel = panelWas;
+                Location = anchor;
+                stoodOn = stoodWas;
+                SavePreferences();
+            }
+        }
+
         private void SmokeThrowPose(System.Collections.Generic.List<string> checks, System.Collections.Generic.List<short[]> sounds)
         {
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
-            StandForThrow(new Point(work.Left + work.Width / 2, work.Top + work.Height / 2));
+            StandForThrow(new Point(work.Left + work.Width / 4, work.Top + work.Height / 2));
             int size = preferences.Size;
             Point cursorAt = Hip();
             MouseAt = delegate { return cursorAt; };
@@ -22916,6 +23449,13 @@ namespace CapriDesktop
                 if (herFirst != herSplit[1] || herAfter != herSplit[2]) throw new Exception("Her computer split \"" + herSplit[0] + "\" wrong: " + herFirst + " | " + herAfter);
             }
             checks.Add("PASS her own computer: off until turned on, she reads one action at a time from any brain, works out jobs said with on your computer, saves notes and diary lines, keeps her desktop and stickers between runs, and her browser only opens web addresses");
+            foreach (string[] errandAsk in new[] { new[] { "run an errand for me: find the cheapest flights to Bali in March", "find the cheapest flights to Bali in March" }, new[] { "Capri, can you compare gaming chairs under $300 in the background?", "compare gaming chairs under $300" },
+                new[] { "find me a good birthday gift for my sister while I'm at work", "find me a good birthday gift for my sister" }, new[] { "keep an eye on the PS5 price at JB Hi-Fi", "keep an eye on the PS5 price at JB Hi-Fi" },
+                new[] { "let me know when GTA 6 tickets go on sale", "let me know when GTA 6 tickets go on sale" } })
+                if (Companion.HerErrandJob(errandAsk[0]) != errandAsk[1]) throw new Exception("Her errands heard the wrong errand in \"" + errandAsk[0] + "\": " + Companion.HerErrandJob(errandAsk[0]));
+            foreach (string notErrand in new[] { "let me know when you're ready", "tell me if you're tired", "keep going", "what's an errand?", "I ran errands today", "play music in the background" })
+                if (Companion.HerErrandJob(notErrand) != null) throw new Exception("Her errands took a line that wasn't an errand: " + notErrand);
+            checks.Add("PASS her errands: she works on a goal over several sittings, sends check-ins in her own words, asks yes or no and waits, comes back later when something isn't ready, keeps an eye on things and stays quiet when nothing's new, runs at the times they say, and hears errands said in plain words");
             string herLiveFolder = Path.Combine(Path.GetTempPath(), "capri-her-browser-" + Guid.NewGuid().ToString("N"));
             try
             {
@@ -25355,6 +25895,7 @@ namespace CapriDesktop
                 { "what is medium intelligence", "Medium intelligence" },
                 { "what happened to higher", "Medium intelligence" },
                 { "what can you do", "What she can do" },
+                { "can you do jobs on my PC while I'm on a call?", "Jobs on phone calls" },
                 { "give me a tutorial", "Tutorial" },
                 { "how do I use you", "Tutorial" },
                 { "Can you give me a tutorial?", "Tutorial" },
@@ -25452,9 +25993,9 @@ namespace CapriDesktop
                 if (!selfSteps[selfStep].StartsWith((selfStep + 1) + ". ", StringComparison.Ordinal)) throw new Exception("Her tutorial lost its step order.");
             checks.Add("PASS self knowledge: sample asks find the right topic, every named topic is reachable, a tutorial has six steps, only the three best topics fit, and ordinary chat and game questions find nothing");
             string selfGamingHelp = SelfKnow.Matching("how do I activate game mode?");
-            foreach (string selfGamingFact in new[] { "Hey Capri, activate gaming mode", "Mainframe > Settings > GAMES", "no switch of its own", "default key is Ctrl + Alt + G", "Off stays off", "asking her to turn game comments on brings them back", "MAX INTELLIGENCE", "weaker on other brains" })
+            foreach (string selfGamingFact in new[] { "Hey Capri, activate gaming mode", "Mainframe > Settings > GAMES", "no switch of its own", "default key is Ctrl + Alt + G", "Off stays off", "asking her to turn game comments on brings them back", "stronger cloud brain", "smaller local brains" })
                 if (selfGamingHelp == null || !selfGamingHelp.Contains(selfGamingFact)) throw new Exception("Gaming Mode help missed: " + selfGamingFact);
-            checks.Add("PASS self knowledge: Gaming Mode explains asking her, that Comments in Settings is its only setting, the default key, that Comments Off stays off until Comments itself turns it back on, and the difference between MAX INTELLIGENCE and other brains");
+            checks.Add("PASS self knowledge: Gaming Mode explains asking her, that Comments in Settings is its only setting, the default key, that Comments Off stays off until Comments itself turns it back on, and the difference between a stronger cloud brain and smaller local brains");
 
             string selfFreeKeyHelp = SelfKnow.Matching("how do I get a free key");
             foreach (string provider in new[] { "NVIDIA", "Google AI Studio (Gemini)", "OpenRouter", "free models", "rate limited" })
@@ -26872,10 +27413,10 @@ namespace CapriDesktop
                 if (!logged.Contains("llama-server couldn't start: Windows error 4551 (packaged, Smart App Control on)") || !logged.Contains("with exit code 0xC0000428 (packaged, Smart App Control on)"))
                     throw new Exception("A blocked engine's log line lost its Windows error or Windows' app guards.");
                 string brief = Brain.Brief(Engine.Refused);
-                if (brief == null || brief.Length > 60 || brief.IndexOf("Free key", StringComparison.Ordinal) < 0 || Engine.Refused.IndexOf(Brain.FreeKeyHow, StringComparison.Ordinal) < 0
+                if (brief == null || brief.Length > 60 || brief.IndexOf("Open Change", StringComparison.Ordinal) < 0 || Engine.Refused.IndexOf(Brain.FreeKeyHow, StringComparison.Ordinal) < 0
                     || Engine.Barred(unchecked((int)0xC0000005)) || Engine.Barred(unchecked((int)0xC0000135)) || Engine.Barred(2) || !Engine.Barred(unchecked((int)0xC0000361)))
                     throw new Exception("A blocked engine's BRAIN note lost its fix, or a crash or missing file read as blocked: " + brief);
-                checks.Add("PASS blocked engine: when Windows won't run llama-server.exe, at start or as it loads its files, she says so with the Free key fix instead of a spark or a graphics card crash, logs the Windows error with whether she's packaged and Windows' app guards, and an antivirus block says to allow it");
+                checks.Add("PASS blocked engine: when Windows won't run llama-server.exe, at start or as it loads its files, she says so with the Open Change fix instead of a spark or a graphics card crash, logs the Windows error with whether she's packaged and Windows' app guards, and an antivirus block says to allow it");
             }
             finally
             {
@@ -31641,6 +32182,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = startupRoot + "\\Run";
                 Startup.ApprovedKey = startupRoot + "\\Approved";
+                Startup.Aside(startupRoot);
                 File.WriteAllText(marker, "installed");
                 File.WriteAllText(file, "current uninstaller");
                 File.WriteAllText(old, "previous uninstaller");
@@ -31697,6 +32239,28 @@ namespace CapriDesktop
                 File.Delete(file);
                 File.Delete(setup);
                 checks.Add("PASS a failed removal puts her uninstaller back under its own name, from its old file or the running setup, so her uninstall entry can run it again");
+                // Under the starter the uninstaller runs from her core, which Windows won't delete while it's mapped.
+                string library = Path.Combine(folder, CapriSetup.Program.CoreName), aside = null;
+                File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), library);
+                IntPtr mapped = SetupFiles.LoadLibraryEx(library, IntPtr.Zero, 0x20);
+                bool denied = false;
+                try
+                {
+                    try { if (mapped != IntPtr.Zero) File.Delete(library); }
+                    catch (UnauthorizedAccessException) { denied = true; }
+                    catch (IOException) { denied = true; }
+                    if (denied)
+                    {
+                        aside = SetupFiles.SetAside(library);
+                        if (File.Exists(library) || !File.Exists(aside)) throw new Exception("Her core in use wasn't moved aside for the uninstall.");
+                        SetupFiles.PutBack(aside, library);
+                        if (!File.Exists(library) || File.Exists(aside)) throw new Exception("A failed removal didn't put her core back.");
+                        aside = SetupFiles.SetAside(library);
+                    }
+                }
+                finally { if (mapped != IntPtr.Zero) SetupFiles.FreeLibrary(mapped); }
+                foreach (string left in new[] { library, aside, library + ".old" }) if (left != null && File.Exists(left)) File.Delete(left);
+                checks.Add(denied ? "PASS her core in use can't be deleted, so the uninstall moves it aside, and back when the removal fails" : "LIMIT a library in use couldn't be held here, so moving her core aside wasn't tried");
                 string app = Path.Combine(folder, "Capri.exe");
                 File.WriteAllText(app, "installed app");
                 if (!Startup.Set(app, true) || !Startup.On(app)) throw new Exception("The uninstall check could not make a test startup entry.");
@@ -31735,6 +32299,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = runWas;
                 Startup.ApprovedKey = approvedWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                 foreach (string each in Directory.GetFiles(folder)) File.Delete(each);
                 Directory.Delete(folder);
@@ -32159,6 +32724,7 @@ namespace CapriDesktop
 
                 Startup.RunKey = startupRoot + "\\Run";
                 Startup.ApprovedKey = startupRoot + "\\StartupApproved";
+                Startup.Aside(startupRoot);
                 bool taskOn = false;
                 string answer = null;
                 int sets = 0;
@@ -32200,6 +32766,7 @@ namespace CapriDesktop
                 cableSetupLine = cableLineWas;
                 Startup.RunKey = runKeyWas;
                 Startup.ApprovedKey = approvedKeyWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                 updater.Latest = latestWas;
                 updater.Signer = signerWas;
@@ -34602,9 +35169,10 @@ namespace CapriDesktop
                         Gather(hush);
                         lock (waking)
                         {
-                            if (onCall && reason == 2)
+                            if (onCall && (reason == 1 || reason == 2))
                             {
-                                if (earsShut || utterance == null || !carrying) throw new Exception("Thinking on a call discarded a carried line.");
+                                // A muted mic only takes your voice out of a call, so the call's line carries on.
+                                if (earsShut || utterance == null || !carrying) throw new Exception((reason == 1 ? "A muted mic" : "Thinking") + " on a call discarded a carried line.");
                             }
                             else if (utterance != null || carrying) throw new Exception("A carried line survived shut ears: " + reason + ".");
                         }
@@ -34715,17 +35283,16 @@ namespace CapriDesktop
                 int staleAsk = asking, staleNotice = earsNotice, staleMisses = hearingMisses;
                 HeardLocally(chatTicket, asking - 1, "", null, new CallTranscript());
                 HeardLocally(chatTicket, asking - 1, "", "A hearing problem.", new CallTranscript());
-                ears.Muted = true;
-                HeardLocally(chatTicket, asking, softSaid, null, new CallTranscript(softSaid, true));
-                ears.Muted = false;
-                if (asking != staleAsk || requests.Count != 0 || reply != null || earsNotice != staleNotice || hearingMisses != staleMisses || hearingResultProblem != null || callWaiting != null || callBacklog != null || Volatile.Read(ref earsStale) != 0 || Volatile.Read(ref earsQueued) != 0) throw new Exception("A stale wordless or failed call line, or muted words, did not end quietly.");
+                // A muted mic used to drop the call's words here too. On a call it only takes your voice out now (Lachy, 2 Dec),
+                // so the call's words while muted are heard like any other call line.
+                if (asking != staleAsk || requests.Count != 0 || reply != null || earsNotice != staleNotice || hearingMisses != staleMisses || hearingResultProblem != null || callWaiting != null || callBacklog != null || Volatile.Read(ref earsStale) != 0 || Volatile.Read(ref earsQueued) != 0) throw new Exception("A stale wordless or failed call line did not end quietly.");
                 talkState = TalkState.Thinking;
                 CallHeard(new CallTranscript(loudSaid, false));
                 talkState = TalkState.Off;
                 CallHeard(new CallTranscript(softSaid, true));
                 wait(delegate { return reply == answered; });
                 if (asking != staleAsk + 1 || requests.Count != 1 || callBacklog != null || !requests[0].Contains(loudSaid) || requests[0].IndexOf(loudSaid, StringComparison.Ordinal) >= requests[0].IndexOf(softSaid, StringComparison.Ordinal)) throw new Exception("An idle call line did not take the backlog in front of its own words.");
-                checks.Add("PASS stale call lines without words or with a hearing problem and muted words end quietly, while an idle call line takes queued words in front of its own");
+                checks.Add("PASS stale call lines without words or with a hearing problem end quietly, while an idle call line takes queued words in front of its own");
 
                 open(true, false);
                 StringBuilder olderWords = new StringBuilder();
@@ -35710,6 +36277,7 @@ namespace CapriDesktop
             {
                 Startup.RunKey = testKey + "\\Run";
                 Startup.ApprovedKey = testKey + "\\Approved";
+                Startup.Aside(testKey);
                 Sfx.TypeOut = null;
                 CableSetup.Start = delegate { setups++; return null; };
                 StandInDevices devices = new StandInDevices();
@@ -35920,6 +36488,7 @@ namespace CapriDesktop
                 mainframe.ShowSettings(pageWas);
                 Startup.RunKey = runWas;
                 Startup.ApprovedKey = approvedWas;
+                Startup.Back();
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testKey, false);
                 preferences = preferencesWas;
                 Brain.Language = languageWas;
@@ -37535,6 +38104,134 @@ namespace CapriDesktop
 
         // A job teleports her onto the task panel like "teleport somewhere", and the panel fading teleports her back (Lachy, 5 Nov).
         // The test runs her real animation, which every other check skips, and calls the end of each way out rather than waiting.
+        // Alt+Tab, Ctrl+Alt+Tab and Win+Tab put a monitor-sized untitled window in front. A real window of hers plays it, with its
+        // class read as the switcher's, through the real full-screen check.
+        private void SmokeSwitcherPerch(System.Collections.Generic.List<string> checks)
+        {
+            bool? gamingWas = Native.FakedGaming;
+            Native.FakedGaming = null;
+            if (hidden || !PlayerAllowed || !Environment.UserInteractive || Screen.PrimaryScreen == null || Native.Exclusive() || Native.Gaming())
+            {
+                Native.FakedGaming = gamingWas;
+                checks.Add("LIMIT switcher perch: she's hidden (" + hidden + "), her mini player isn't allowed (" + !PlayerAllowed + "), or there's no interactive monitor free of a full-screen app here (exclusive " + Native.Exclusive() + ", busy " + Native.Gaming() + ")");
+                return;
+            }
+            Point home = anchor;
+            Ledge homeSeat = seat;
+            bool homeLeft = facingLeft;
+            bool sittingWas = preferences.NoSitting, wanderWas = preferences.Wander, hideFullWas = preferences.HideFullScreen, playerFullWas = preferences.PlayerFullScreen;
+            Func<bool> fullWas = FullScreen;
+            Func<IntPtr, string> kindWas = Native.KindOf;
+            Func<Point> mouseWas = MiniPlayer.Mouse;
+            Func<bool?> heartedWas = Tunes.Hearted;
+            double heardWas = tuneHeard;
+            bool closedWas = playerClosed;
+            Form active = Form.ActiveForm;
+            Tune song = new Tune { Title = "Switcher Song", Artist = "Capri", App = "PlayerHarness.exe", Playing = true, Position = 10, Length = 200, ReadAt = Tunes.Now, CanSeek = true };
+            Form window = new Form();
+            try
+            {
+                FullScreen = Native.FillsScreen;
+                MiniPlayer.Mouse = delegate { return new Point(-32000, -32000); };
+                Tunes.Hearted = delegate { return null; };
+                preferences.NoSitting = false;
+                preferences.Wander = true;
+                preferences.PlayerFullScreen = false;
+                preferences.HideFullScreen = true;
+                tuneHeard = -1;
+                playerClosed = false;
+                Rectangle monitor = Screen.PrimaryScreen.Bounds;
+                window.FormBorderStyle = FormBorderStyle.None;
+                window.ShowInTaskbar = false;
+                window.StartPosition = FormStartPosition.Manual;
+                window.Bounds = new Rectangle(monitor.Left + monitor.Width / 2, monitor.Top + 40, 320, 200);
+                window.Show();
+                IntPtr switcher = window.Handle;
+                Hands.Front(switcher);
+                if (Native.GetForegroundWindow() != switcher || FullScreen())
+                {
+                    checks.Add("LIMIT switcher perch: the runner could not put a small plain window of hers in front (in front " + (Native.GetForegroundWindow() == switcher) + ", read as full screen " + FullScreen() + ")");
+                    return;
+                }
+                Tuned(song, clock.Elapsed.TotalSeconds, Tunes.Now);
+                Rectangle plate = player.Plate;
+                int perchX = plate.Left + (int)(plate.Width * MiniPlayer.Perch);
+                Ledge spot = Around().Find(ledge => ledge.Window == player.Handle && ledge.Left <= perchX && perchX <= ledge.Right);
+                if (player.Visible && spot != null && (seat == null || seat.Window != player.Handle)) Hop(spot, perchX);
+                if (!player.Visible || seat == null || seat.Window != player.Handle)
+                    throw new Exception("She didn't get onto the mini player to start with: shown " + player.Visible + ", its edge found " + (spot != null) + ", seat " + (seat == null ? "none" : seat.Window == player.Handle ? "player" : "another"));
+                Native.KindOf = delegate(IntPtr handle) { return handle == switcher ? "XamlExplorerHostIslandWindow" : Native.ClassOf(handle); };
+                window.Bounds = monitor;
+                Hands.Front(switcher);
+                if (Native.GetForegroundWindow() != switcher || !Native.Covers(window.Bounds, Screen.FromHandle(switcher).Bounds) || Native.Titled(switcher) || Native.Exclusive())
+                {
+                    checks.Add("LIMIT switcher perch: the runner could not keep a monitor-sized untitled window of hers in front");
+                    return;
+                }
+                bool switcherFull = FullScreen();
+                CheckFullScreen(switcherFull);
+                double now = clock.Elapsed.TotalSeconds;
+                Tuned(song, now + 1, Tunes.Now);
+                if (seat != null) HoldSeat(now + 1);
+                Tuned(song, now + 2, Tunes.Now);
+                if (seat != null) HoldSeat(now + 2);
+                bool stayed = !switcherFull && player.Visible && seat != null && seat.Window == player.Handle && !falling && !hidden && !fullScreenHidden;
+                bool named = true;
+                foreach (string kind in new[] { "XamlExplorerHostIslandWindow", "ForegroundStaging", "MultitaskingViewFrame", "TaskSwitcherWnd" })
+                {
+                    string shown = kind;
+                    Native.KindOf = delegate(IntPtr handle) { return handle == switcher ? shown : Native.ClassOf(handle); };
+                    named = named && Native.Switcher(switcher);
+                }
+                Native.KindOf = kindWas;
+                named = named && !Native.Switcher(switcher);
+                if (!stayed || !named) throw new Exception("A window switcher in front: counted as full screen " + switcherFull + ", player shown " + player.Visible + ", seat " + (seat == null ? "none" : seat.Window == player.Handle ? "player" : "another") + ", falling " + falling + ", hidden " + hidden + ", every switcher named " + named);
+                checks.Add("PASS switcher perch: with Alt+Tab, Ctrl+Alt+Tab or Win+Tab's monitor-sized window in front, the full-screen check keeps its answer, so the mini player stays up and she stays sitting on it, and Hide in full screen leaves her shown");
+                preferences.HideFullScreen = false;
+                bool gameFull = FullScreen();
+                Native.KindOf = delegate(IntPtr handle) { return handle == switcher ? "XamlExplorerHostIslandWindow" : Native.ClassOf(handle); };
+                bool gameKept = FullScreen();
+                Native.KindOf = kindWas;
+                Tuned(song, now + 3, Tunes.Now);
+                bool putAway = !player.Visible && seat == null && falling;
+                for (int fall = 0; fall < 200 && falling; fall++) Tumble(fallStep + 0.033);
+                if (!gameFull || !gameKept || !putAway) throw new Exception("A real full-screen window in front: counted " + gameFull + ", kept under a switcher " + gameKept + ", player put away and she fell " + putAway + " (shown " + player.Visible + ", seat " + (seat == null ? "none" : "some") + ")");
+                checks.Add("PASS switcher perch: the same window as a plain full-screen game still counts, stays counted while a switcher is over it, and still puts the mini player away so she falls off it");
+            }
+            finally
+            {
+                window.Dispose();
+                Native.KindOf = kindWas;
+                Native.FakedGaming = null;
+                Native.FillsScreen();
+                Native.FakedGaming = gamingWas;
+                HidePlayer();
+                falling = false;
+                fallSpeed = 0;
+                fallTo = null;
+                dropAfter = false;
+                walking = false;
+                anchor = home;
+                seat = homeSeat;
+                facingLeft = homeLeft;
+                Location = anchor;
+                Play(seat != null ? perch : idle);
+                preferences.NoSitting = sittingWas;
+                preferences.Wander = wanderWas;
+                preferences.HideFullScreen = hideFullWas;
+                preferences.PlayerFullScreen = playerFullWas;
+                tuneHeard = heardWas;
+                playerClosed = closedWas;
+                FullScreen = fullWas;
+                CheckFullScreen(false);
+                MiniPlayer.Mouse = mouseWas;
+                for (int heartWait = 0; heartWait < 300 && heartBusy; heartWait++) { Application.DoEvents(); Thread.Sleep(10); }
+                Tunes.Hearted = heartedWas;
+                SavePreferences();
+                if (active != null && !active.IsDisposed) active.Activate();
+            }
+        }
+
         private void SmokePanelTeleport(System.Collections.Generic.List<string> checks)
         {
             if (hidden || !preferences.Motion) { checks.Add("LIMIT panel teleport: she's hidden or Motion is off here, so a job doesn't send her to the panel"); return; }
@@ -40055,7 +40752,7 @@ namespace CapriDesktop
                         if (action == "Forget") ForgetText();
                         else ChooseTier(action == "NORMAL" ? 0 : action == "empty MEDIUM INTELLIGENCE" ? 1 : 2);
                         bool empty = action.StartsWith("empty", StringComparison.Ordinal);
-                        string waiting = empty ? "No key yet | Paste a key below, or pick NORMAL for her brain on this PC." : "Looking for a brain... | ";
+                        string waiting = empty ? "No key yet | Press Change to connect a provider, or pick Local." : "Looking for a brain... | ";
                         if (brain.Remote != null || brain.Model != null || mainframe.Status != waiting || mainframe.BrainChoices.Length != 0) throw new Exception("The " + action + " action left the old cloud menu or model while local discovery was pending: " + mainframe.Status);
                         brain.Local = engine;
                         UseBrain(new[] { "ollama-picker-test" }, new Machine { Ram = 8L << 30 }, null);
@@ -42390,13 +43087,14 @@ namespace CapriDesktop
                     if (plan ? preferences.PaidPlan != saved || preferences.PlanModel != model || preferences.PaidKey != null || preferences.PaidModel != null : preferences.PaidKey != saved || preferences.PaidModel != model || preferences.PaidPlan != null) throw new Exception("Migration replaced a saved credential.");
                     if (SplitPlan()) throw new Exception("The plan migration ran twice.");
                     ShowTiers();
-                    if (mainframe.PlanChoice != (plan ? Plans.Plan(kind) : "API key")) throw new Exception("Updating picked the wrong MAX choice.");
+                    string expectedId = plan ? BrainProviders.PlanProviderId(kind) : (kind ?? "local");
+                    if (BrainProviderId() != expectedId) throw new Exception("Updating picked the wrong brain provider: " + (BrainProviderId() ?? "null"));
                     checks.Add("PASS 0.9.1 saved " + (kind ?? "no brain") + " settings keep the same brain and model without another key or sign-in");
                 }
                 preferences = read("{\"Tier\":2,\"Tiered\":true}");
                 SplitKeys();
                 ShowTiers();
-                if (TierCloud() != null || preferences.Tier != 2 || preferences.PlanPicked || !mainframe.PlanTicked(0)) throw new Exception("An empty 0.9.1 MAX setup changed its brain.");
+                if (TierCloud() != null || preferences.Tier != 2 || preferences.PlanPicked || HasSavedPlan("claudecode") || HasSavedPlan("codex")) throw new Exception("An empty 0.9.1 MAX setup changed its brain.");
                 foreach (string mediumKey in new[] { "nvapi-plan-choice-saved", "AIza-plan-choice-saved", "sk-or-plan-choice-saved" })
                 {
                     string saved = Voice.Protect(mediumKey), kind = Cloud.KindOf(mediumKey), model = kind == "google" ? "gemini-90-flash" : kind == "openrouter" ? "example/chat:free" : "kept-model";
@@ -42408,8 +43106,8 @@ namespace CapriDesktop
                 }
                 preferences = new Preferences();
                 ShowTiers();
-                if (preferences.PlanPicked || !mainframe.PlanTicked(0) || string.Join(",", mainframe.PlanChoices) != "API key,Claude plan,ChatGPT plan") throw new Exception("A fresh MAX setup did not default to API key with all three choices.");
-                checks.Add("PASS fresh MAX defaults to API key; empty MAX and MEDIUM settings keep their choices");
+                if (preferences.PlanPicked || HasSavedPlan("claudecode") || HasSavedPlan("codex") || BrainProviderId() != "local") throw new Exception("A fresh setup did not default to local without saved plans.");
+                checks.Add("PASS fresh setup defaults cleanly without saved plans; empty paid and free settings keep their choices");
 
                 System.Collections.Generic.List<string> asked = new System.Collections.Generic.List<string>();
                 Brain.OpenAi = FakeServer(new string[80], asked, out server, respond: delegate(string request)
@@ -42428,25 +43126,25 @@ namespace CapriDesktop
                 checks.Add("PASS key only, plan only, both with key picked and both with plan picked route replies to the selected API, Claude Code or Codex stand-in");
 
                 use(0);
-                mainframe.PickPlan(1);
+                SelectPlan("claudecode");
                 WaitVoice(delegate { return brain.Remote != null && brain.Remote.Kind == "claudecode" && cloudModels != null; }, "Connecting a plan did not finish.");
                 ++asking; CloseTalk();
                 if (preferences.PaidKey != sealedKey || preferences.PaidModel != "gpt-90-mini" || !preferences.PlanPicked) throw new Exception("Connecting a plan replaced the saved API key or model.");
                 ChooseModel("opus");
                 string keptPlan = preferences.PaidPlan;
-                mainframe.PickPlan(0);
+                UseApiKey();
                 if (brain.Remote == null || brain.Remote.Key != key || brain.Remote.Model != "gpt-90-mini" || preferences.PaidPlan != keptPlan || preferences.PlanModel != "opus" || preferences.PlanPicked) throw new Exception("Returning to API key did not use its saved key and model straight away.");
                 settled();
-                mainframe.PickPlan(1);
+                SelectPlan("claudecode");
                 if (brain.Remote == null || brain.Remote.Kind != "claudecode" || brain.Remote.Model != "opus" || preferences.PaidKey != sealedKey) throw new Exception("Returning to the saved plan lost its model or the key.");
                 settled();
-                mainframe.PickPlan(0);
+                UseApiKey();
                 settled();
-                mainframe.PickPlan(2);
+                SelectPlan("codex");
                 WaitVoice(delegate { return brain.Remote != null && brain.Remote.Kind == "codex" && cloudModels != null; }, "Connecting the ChatGPT plan did not finish.");
                 ++asking; CloseTalk();
                 if (preferences.PaidKey != sealedKey || preferences.PaidModel != "gpt-90-mini") throw new Exception("Connecting the ChatGPT plan replaced the saved API key.");
-                mainframe.PickPlan(0);
+                UseApiKey();
                 settled();
                 if (brain.Remote.Key != key || preferences.PlanPicked || Plans.KindOf(Voice.Unprotect(preferences.PaidPlan)) != "codex") throw new Exception("Returning from ChatGPT plan lost a saved choice.");
                 checks.Add("PASS connecting either plan and switching both ways keeps the saved key and each active source's model");
@@ -42458,7 +43156,7 @@ namespace CapriDesktop
                 if (!preferences.PlanPicked || preferences.PaidKey != sealedKey || preferences.PaidPlan != sealedClaude || TierCloud().Kind != "claudecode") throw new Exception("The saved key and plan did not survive a restart.");
                 string written = File.ReadAllText(settingsPath);
                 if (written.Contains(key) || written.Contains(Plans.ClaudeKey) || written.Contains(Plans.CodexKey)) throw new Exception("A saved brain credential was written in plain text.");
-                mainframe.PickPlan(0);
+                UseApiKey();
                 settled();
                 preferences = LoadPreferences();
                 SplitKeys();
@@ -42480,7 +43178,7 @@ namespace CapriDesktop
                 forgetNote("Using your saved Claude plan.");
                 checks.Add("PASS Forget API key says Using your saved Claude plan. before and after model refresh");
                 use(5);
-                mainframe.PickPlan(0);
+                UseApiKey();
                 settled();
                 ForgetText();
                 if (preferences.PaidKey != null || preferences.PaidPlan != sealedCodex || !preferences.PlanPicked || brain.Remote == null || brain.Remote.Kind != "codex" || brain.Remote.Model != "default") throw new Exception("Removing an API key did not leave the saved ChatGPT plan in use.");
@@ -42500,7 +43198,7 @@ namespace CapriDesktop
                 refuse = false;
                 claudeSays("{\"type\":\"result\",\"is_error\":true,\"result\":\"OAuth session expired\"}", false);
                 use(5);
-                mainframe.PickPlan(1);
+                SelectPlan("claudecode");
                 WaitVoice(delegate { return mainframe.Status.Contains("Still using your ChatGPT plan."); }, "A failed plan connection did not explain which brain stayed in use.");
                 if (!preferences.PlanPicked || preferences.PaidKey != sealedKey || preferences.PaidPlan != sealedCodex || brain.Remote.Kind != "codex") throw new Exception("A failed plan connection replaced a saved choice.");
                 use(3);
@@ -42587,25 +43285,26 @@ namespace CapriDesktop
                 if (Cloud.KindOf(Plans.ClaudeKey) != "claudecode" || Cloud.KindOf(Plans.CodexKey) != "codex") throw new Exception("Her plans aren't their own kinds of brain.");
                 Cloud claudePlan = new Cloud(Plans.ClaudeKey, "haiku"), codexPlan = new Cloud(Plans.CodexKey, "default");
                 if (!claudePlan.Plan || claudePlan.Name != "Claude Code" || claudePlan.Company != "Anthropic" || codexPlan.Name != "Codex" || codexPlan.Company != "OpenAI") throw new Exception("Her plans have the wrong names.");
-                SelfKnow.Topic topic = SelfKnow.Setting("Mainframe.cs", "API key, Claude plan or ChatGPT plan");
+                SelfKnow.Topic topic = SelfKnow.Setting("Mainframe.cs", "Use plan");
                 if (topic == null) throw new Exception("Her My plan topic is missing.");
                 foreach (string fact in new[] {
-                    "API key, Claude plan and ChatGPT plan; switching keeps your saved key and plan.",
+                    "Claude plan and ChatGPT plan as separate providers; switching keeps your saved keys and plans.",
                     "The plan choices run her brain on your own Claude or ChatGPT plan, with no API key.",
                     "Claude plan runs Claude Code on this PC, and ChatGPT plan runs Codex.",
                     "Install the app and sign in to it with your own account first:",
                     "for Claude Code, install it from claude.com/claude-code, run claude and sign in;",
                     "for Codex, run npm install -g @openai/codex, then codex login and sign in with ChatGPT.",
-                    "Then pick your plan here.", "Choose a model in BRAIN's model menu where the key box was:",
+                    "Then pick your plan in Change her brain and press Use plan, and choose a model in BRAIN's model menu:",
                     "for Claude, Haiku is fastest and Opus uses your plan fastest; for Codex, she uses the model Codex is set to.",
                     "She runs the app hidden with none of its own tools and saves nothing in it, and she never touches its sign-in.",
                     "Her own tools, like opening apps and using your PC, still work.",
                     "Replies take a few seconds longer than with a key and count toward your plan's limits.",
-                    "To stop, pick API key to use your saved key, or paste one and press Connect, or pick another tier." })
+                    "To stop, pick Local or another provider in Change her brain." })
                     if (!topic.Facts.Contains(fact)) throw new Exception("Her My plan topic lost: " + fact);
-                checks.Add("PASS My plan keeps all 0.9.1 setup, model, tool and limit guidance with the MAX source picker");
-                if (mainframe.MaxName != "MAX INTELLIGENCE" || mainframe.PlanName != "API key, Claude plan or ChatGPT plan") throw new Exception("The MAX row or its source picker has the wrong accessible name.");
-                checks.Add("PASS MAX row and source picker have separate plain accessible names with no trailing separator");
+                checks.Add("PASS My plan keeps all 0.9.1 setup, model, tool and limit guidance in Change her brain");
+                mainframe.OpenBrain("claude-plan");
+                if (Array.IndexOf(mainframe.SheetRowIds, "claude-plan") < 0 || Array.IndexOf(mainframe.SheetRowIds, "chatgpt-plan") < 0 || mainframe.SheetBadge != "Plan") throw new Exception("Change her brain missed separate Claude plan / ChatGPT plan rows.");
+                checks.Add("PASS Change her brain offers separate Claude plan and ChatGPT plan rows with Plan badge");
                 if (Brain.HasTools(claudePlan) || Brain.HasTools(codexPlan)) throw new Exception("A plan brain was sent native tools instead of her written ones.");
                 if (!Brain.ModelFits("claudecode", "sonnet") || Brain.ModelFits("claudecode", "bad model &") || !Brain.ModelFits("codex", "default") || Brain.DefaultCloudModel("claudecode", Plans.Models("claudecode")) != "haiku") throw new Exception("Her plan models are wrong.");
                 Directory.CreateDirectory(runs);
@@ -42693,11 +43392,11 @@ namespace CapriDesktop
                     if (problem != null) throw new Exception("BRAIN with My plan doesn't fit at " + dpi + " DPI: " + problem);
                 }
                 mainframe.LayoutScale(96, 100);
-                if (mainframe.PlanTicked(0) || !mainframe.PlanTicked(1) || mainframe.PlanTicked(2)) throw new Exception("The brain choice didn't tick the plan in use.");
-                if (mainframe.TextStatus != "tier 2 | Claude Code · haiku | Using your Claude plan · Claude Code on this PC | Haiku | Forget") throw new Exception("BRAIN showed " + mainframe.TextStatus);
+                if (mainframe.BrainKindShown != "Plan") throw new Exception("BRAIN badge missed Plan.");
+                if (mainframe.TextStatus != "tier 2 | Claude Code · haiku | Plan | Using your Claude plan · Claude Code on this PC") throw new Exception("BRAIN showed " + mainframe.TextStatus);
                 if (string.Join("|", mainframe.BrainChoices) != "Haiku · fastest|Sonnet|Opus · smartest, uses your plan fastest") throw new Exception("The plan model menu lost its 0.9.1 guidance.");
                 checks.Add("PASS plan model menu keeps the 0.9.1 speed and plan-use guidance while the closed box stays short");
-                checks.Add("PASS your plan as her brain: Claude Code and Codex run hidden with her prompt on stdin, none of their own tools, no MCP servers, nothing saved and no API key from the environment; a screenshot goes along as a picture; signed out, out of plan and not installed each get her plain line; a reply talked over ends the app " + stoppedIn + " ms after it starts; and My plan fits MAX INTELLIGENCE's rung at 100%, 150% and 200%");
+                checks.Add("PASS your plan as her brain: Claude Code and Codex run hidden with her prompt on stdin, none of their own tools, no MCP servers, nothing saved and no API key from the environment; a screenshot goes along as a picture; signed out, out of plan and not installed each get her plain line; a reply talked over ends the app " + stoppedIn + " ms after it starts; and My plan fits compact BRAIN card at 100%, 150% and 200%");
             }
             finally
             {
@@ -47490,9 +48189,11 @@ namespace CapriDesktop
                 fake.Mark(new JobStep { Tool = "type", Label = "Typed \"" + secret + "\"", Finished = true });
                 fake.Mark(new JobStep { Tool = "press", Label = "Pressed " + secret, Finished = true });
                 if (remoteJob.Steps != 3 || remoteJob.Re != "m-jobs" || remoteJob.Last != "Pressed some keys") throw new Exception("A remote job lost its steps or phone message.");
+                if (remoteJob.Device != "phoneA" || RemoteJobDevice() != "phoneA") throw new Exception("A job a phone started didn't name that phone for the PC's badge.");
                 fake.Waiting = new System.Collections.Generic.KeyValuePair<string, ToolArguments>("type", new ToolArguments { Text = secret, Enter = "yes" });
                 RemoteJobEnd(fake, "waiting", "Send \"" + secret + "\"?");
                 if (remoteJob.State != "asking" || remoteJob.Ended != 0 || remoteJob.Ask != "Allow sending this message?") throw new Exception("A held job didn't ask safely.");
+                if (RemoteJobDevice() != null) throw new Exception("The PC's badge still said a phone's job was running while she asked.");
                 int replay;
                 lock (sent) replay = sent.Count;
                 RemoteJobReplay("phoneB");
@@ -47604,6 +48305,23 @@ namespace CapriDesktop
                     string action = risk == "send" ? "sending this message" : risk == "buy" ? "paying for this purchase" : risk == "delete" ? "deleting this" : risk == "install" ? "installing software" : risk == "keys" ? "pressing these keys" : "confirming this action";
                     if (remoteJob.Ask != "Allow " + action + "?" || remoteJob.Task != "Sending a message") throw new Exception("A held job's " + risk + " was mislabelled: " + remoteJob.Task + " / " + remoteJob.Ask);
                 }
+                // On a phone, her question says which toggle made her ask and where it is on the PC, and still waits for their yes.
+                bool phonedWas = Hands.Phoned;
+                try
+                {
+                    Hands.Phoned = true;
+                    string away = Security.Gate("use_computer", new ToolArguments { Task = "check if anything needs an update" });
+                    if (!Security.IsHold(away) || remoteJob.State != "asking" || !away.Contains("? Say yes and I will. I'm asking because Use your mouse and keyboard for jobs is off on your PC. It's in Mainframe, Settings, Habits, Security.\""))
+                        throw new Exception("A phone's held job didn't say where to turn jobs on: " + away);
+                    Security.Drop();
+                    if (Security.Gate("shortcut", new ToolArguments { Name = "screenshot" }).IndexOf("because Shortcuts is off on your PC", StringComparison.Ordinal) < 0) throw new Exception("A phone's held shortcut didn't name its toggle plainly.");
+                    Security.Drop();
+                    Hands.Phoned = false;
+                    string home = Security.Gate("use_computer", new ToolArguments { Task = "check if anything needs an update" });
+                    if (!Security.IsHold(home) || home.Contains("I'm asking because")) throw new Exception("A held job at the PC said where its toggle is.");
+                }
+                finally { Hands.Phoned = phonedWas; Security.Drop(); }
+                checks.Add("PASS a job she holds for a phone says which SECURITY toggle made her ask and that it's in Mainframe, Settings, Habits, Security, still waits for their yes, and at the PC she just asks");
                 if (RemoteJobTask("a task with no action") != "Using your computer") throw new Exception("An unknown task didn't use the safe title.");
                 lock (sent) if (string.Join("\n", sent.ToArray()).Contains(secret)) throw new Exception("A held action sent typed text to a phone.");
                 checks.Add("PASS held shutdown, close, switch, open, media, shortcut and mouse actions use the held tool and SECURITY toggle; held send, payment, delete, install, keys and confirmation use the job's risk; combined holds name each action and typed text stays out");
@@ -48274,6 +48992,9 @@ namespace CapriDesktop
                 preferences.HerComputer = false;
                 mainframe.Sync();
                 if (mainframe.HerComputerShown != "off | can't open" || HerComputerAsk("find me a recipe on your computer") != null) throw new Exception("Her own computer started on or took a job while off: " + mainframe.HerComputerShown);
+                foreach (string notHers in new[] { "keep an eye on my health", "tell me when my health drops", "be quiet while I'm busy", "remind me to stretch while I work" })
+                    if (HerComputerAsk(notHers) != null) throw new Exception("With her own computer off, an everyday ask was taken as an errand: " + notHers);
+                if (HerComputerAsk("run an errand for me: find the cheapest flights to Bali") == null) throw new Exception("With her own computer off, an errand didn't say how to turn it on.");
                 ToggleHerComputer();
                 if (mainframe.HerComputerShown != "on | can open" || !LoadPreferences().HerComputer) throw new Exception("Her own computer's switch did not show or save: " + mainframe.HerComputerShown);
                 if (SelfKnow.Setting("Mainframe.cs", "Her own computer") == null) throw new Exception("Her own computer lost its help.");
@@ -48320,6 +49041,8 @@ namespace CapriDesktop
                 CloseHerComputer();
                 mainframe.Sync(); SavePreferences();
             }
+
+            ErrandChecks(checks);
 
             Func<Sight> scrollGlimpseWas = Computer.Glimpse;
             Func<IntPtr> scrollFrontWas = Hands.Foreground;
@@ -48386,6 +49109,7 @@ namespace CapriDesktop
             Section(checks, "SmokeRemote", delegate { SmokeRemote(checks, output); });
             Section(checks, "SmokeResources", delegate { SmokeResources(checks, Path.Combine(output, "resources")); });
             Section(checks, "SmokeSpend", delegate { SmokeSpend(checks, Path.Combine(output, "spend")); });
+            Section(checks, "SmokeCacheUsage", delegate { SmokeCacheUsage(checks, Path.Combine(output, "cache-usage")); });
             Section(checks, "SmokeRemotePictures", delegate { SmokeRemotePictures(checks); });
             Section(checks, "SmokeRemoteJobs", delegate { SmokeRemoteJobs(checks); });
             Section(checks, "SmokeRemoteCall", delegate { SmokeRemoteCall(checks); });
@@ -48428,6 +49152,7 @@ namespace CapriDesktop
             Section(checks, "SmokeStartFailure", delegate { SmokeStartFailure(checks, output); });
             Section(checks, "SmokeInstallerErrors", delegate { SmokeInstallerErrors(checks, output); });
             Section(checks, "SmokeMoves", delegate { string movesOut = Path.Combine(output, "moves"); Directory.CreateDirectory(movesOut); SmokeMoves(checks, movesOut); });
+            Section(checks, "SmokeFacing", delegate { SmokeFacing(checks); });
             Section(checks, "SmokeStanding", delegate { string standOut = Path.Combine(output, "standing"); Directory.CreateDirectory(standOut); CheckStanding(checks, standOut); });
             Section(checks, "SmokeLegacyStand", delegate { string legacyOut = Path.Combine(output, "legacy-stand"); Directory.CreateDirectory(legacyOut); CheckLegacyStand(checks, legacyOut); });
             Section(checks, "SmokeGlitchUnder", delegate { SmokeGlitchUnder(checks, Path.Combine(output, "glitch-under")); });
@@ -48547,6 +49272,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGameNotes", delegate { SmokeGameNotes(checks); });
             Section(checks, "SmokeLongJob", delegate { SmokeLongJob(checks); });
             Section(checks, "SmokePanelTeleport", delegate { SmokePanelTeleport(checks); });
+            Section(checks, "SmokeSwitcherPerch", delegate { SmokeSwitcherPerch(checks); });
             Section(checks, "SmokeLooseCalls", delegate { SmokeLooseCalls(checks); });
             Section(checks, "SmokeFrames", delegate { SmokeFrames(checks); });
             Section(checks, "SmokeGameKeys", delegate { SmokeGameKeys(checks); });
@@ -48584,6 +49310,19 @@ namespace CapriDesktop
             Section(checks, "SmokeTips", delegate { mainframe.SmokeTips(checks, Path.Combine(output, "tips")); });
             Section(checks, "SmokeSettingsSearch", delegate { mainframe.CheckSearch(checks, output); });
             Section(checks, "SmokeMainframeColours", delegate { SmokeMainframeColours(checks, Path.Combine(output, "colours")); });
+            Section(checks, "SmokeGlassCallRow", delegate { GlassCallRow.SmokeLegacyMenu(menu, CapriCamera.Bundled); GlassCallRow.Smoke(checks); });
+            Section(checks, "SmokeGlassCapri", delegate { GlassCapri.Smoke(checks); });
+            Section(checks, "SmokeGlassFrame", delegate { MainframeGlass.Smoke(checks); });
+            Section(checks, "SmokeGlassHome", delegate { GlassHome.Smoke(checks); });
+            Section(checks, "SmokeGlassCalls", delegate { GlassCalls.Smoke(checks); });
+            Section(checks, "SmokeGlassMods", delegate { GlassMods.Smoke(checks); });
+            Section(checks, "SmokeGlassSettings", delegate { GlassSettings.Smoke(checks); });
+            Section(checks, "SmokeGlassSheets", delegate { GlassSheet.Smoke(checks); });
+            Section(checks, "SmokeGlassQuick", delegate { GlassQuick.Smoke(checks); });
+            Section(checks, "SmokeGlassIcons", delegate { GlassIcons.Smoke(checks); });
+            Section(checks, "SmokeGlassMotion", delegate { GlassMotion.Smoke(checks); });
+            Section(checks, "SmokeGlassRows", delegate { mainframe.SmokeGlassRows(checks); });
+            Section(checks, "SmokeGlassLive", delegate { MainframeGlass.SmokeLive(checks, mainframe, Path.Combine(output, "glass-live")); });
             Section(checks, "SmokeCursorScale", delegate { SmokeCursorScale(checks); });
             Section(checks, "SmokeFiles", delegate { SmokeFiles(checks); });
             Section(checks, "SmokeModDrop", delegate { SmokeModDrop(checks, output); });
@@ -52892,7 +53631,7 @@ namespace CapriDesktop
                 CallView view = CallViewNow();
                 if (user != "Capri, stay here" || other != "join another call" || view.App.Caption != "ZOOM" || view.Who != "ZOOM" || view.Said != other) throw new Exception("Zoom's caption or separate mic words were lost.");
                 if (!callSession.Keep(callSession.Generation, line.Text, "Heard it.", 8) || !callSession.Context(callSession.Generation).Contains("ZOOM: \"join another call\"")
-                    || CallSession.Instruction != discordInstruction.Replace("Discord:", "ZOOM:") || !CallSession.Tools.Contains("hear Zoom")) throw new Exception("Zoom's call context changed the mic authority rules or lost its source.");
+                    || CallSession.Instruction != discordInstruction.Replace("Discord:", "ZOOM:") + CallSession.Who(CallApps.Current, CallApps.Window) || !CallSession.Tools.Contains("hear Zoom")) throw new Exception("Zoom's call context changed the mic authority rules or lost its source.");
                 CallApps.Choose("Microsoft Teams");
                 if (line.Text != "You: Capri, stay here\nZOOM: join another call" || !CallSession.Labels(line.Text).Contains("ZOOM: \"join another call\"")) throw new Exception("An app change renamed an older transcript.");
                 CallApps.Choose("Zoom");
@@ -53024,7 +53763,7 @@ namespace CapriDesktop
                 otherLine.Parts.Add(new CallPart { Words = "Capri, stay here" });
                 otherLine.Parts.Add(new CallPart { FromCall = true, Words = "hello" });
                 if (CallSession.Labels(otherLine.Text) != "You: \"Capri, stay here\"\nROBLOX: \"hello\"" || Mainframe.MixAppName("RobloxPlayerBeta") != "Roblox"
-                    || !CallSession.Tools.Contains("hear Roblox") || CallSession.Instruction != discordInstruction.Replace("Discord:", "ROBLOX:")) throw new Exception("Roblox lost its transcript label, mic name or call instructions.");
+                    || !CallSession.Tools.Contains("hear Roblox") || CallSession.Instruction != discordInstruction.Replace("Discord:", "ROBLOX:") + CallSession.Who(CallApps.Current, CallApps.Window)) throw new Exception("Roblox lost its transcript label, mic name or call instructions.");
                 CallApps.Choose("Microsoft Teams");
                 if (!CallSession.Labels(otherLine.Text).Contains("ROBLOX: \"hello\"")) throw new Exception("An app change renamed Roblox's earlier transcript.");
                 CallApps.Choose(saved.CallApp, saved.CallAppName);
@@ -53242,6 +53981,267 @@ namespace CapriDesktop
             }
         }
 
+        private sealed class GlassProbe : IGlassScene, IDisposable
+        {
+            internal readonly GlassImage Picture = new GlassImage(new Bitmap(1, 1));
+            internal readonly GlassPath Ring = GlassPath.Rect(new RectangleF(2, 44, 20, 18)).Add(GlassPath.Rect(new RectangleF(6, 48, 12, 10)));
+            private readonly GlassPath glow = GlassPath.Rect(new RectangleF(58, 26, 8, 8));
+            private readonly GlassGradient stripes = GlassGradient.Stripes(90, Color.Cyan, 2, 7);
+            private readonly GlassGradient linear = GlassGradient.Linear(45, new GlassStop(0, Color.Black), new GlassStop(1, Color.White));
+            private readonly GlassGradient radial = GlassGradient.Ellipse(new GlassStop(0, Color.White), new GlassStop(1, Color.Black));
+            internal readonly GlassGradient Fade = GlassGradient.Linear(90, new GlassStop(0, Color.FromArgb(0, Color.Red)), new GlassStop(1, Color.Blue));
+            private readonly GlassFont plain = new GlassFont(GlassFace.Mono, 400, 20, 0, 24, false);
+            private readonly GlassFont tracked = new GlassFont(GlassFace.Mono, 400, 20, .1f, 24, false);
+            internal double First = -1, Last;
+            internal float OneSpace, ThreeSpaces, WrappedHeight;
+            internal SizeF Extent = new SizeF(96, 72);
+
+            internal GlassProbe()
+            {
+                Picture.Bitmap.SetPixel(0, 0, Color.Red);
+                Ring.EvenOdd = true;
+                radial.At = new PointF(8.5f, 4.5f);
+                radial.Radius = new SizeF(8, 4);
+            }
+
+            public SizeF Size { get { return Extent; } }
+            public bool Moving(double now)
+            {
+                if (First < 0) First = now;
+                Last = now;
+                return now - First < 400;
+            }
+
+            public void Draw(GlassCanvas g, double now)
+            {
+                RectangleF box = new RectangleF(0, 0, 32, 16);
+                g.Fill(box, stripes, box);
+                box.X += 32;
+                g.Fill(box, linear, box);
+                box.X += 32;
+                g.Fill(box, radial, box);
+                g.Inset(new RectangleF(0, 22, 20, 16), Color.FromArgb(128, Color.Red), 3);
+                g.Save();
+                g.Translate(36, 30);
+                g.RotateAt(45, 0, 0);
+                g.PushClip(new RectangleF(-6, -6, 12, 12));
+                g.PushOpacity(.5f);
+                g.Fill(new RectangleF(-16, -16, 32, 32), Color.Blue);
+                g.Fill(new RectangleF(-16, -16, 32, 32), Color.Red);
+                g.Pop();
+                g.Pop();
+                g.Restore();
+                g.Blur(glow, Color.White, 2);
+                g.Image(Picture, new RectangleF(80, 26, 8, 8), 1);
+                g.Fill(Ring, Color.White);
+                box = new RectangleF(30, 44, 32, 16);
+                g.Fill(box, Fade, box);
+                OneSpace = g.Measure("Q", tracked, 120, 1).Width - g.Measure("Q", plain, 120, 1).Width;
+                ThreeSpaces = g.Measure("QQ ", tracked, 120, 1).Width - g.Measure("QQ ", plain, 120, 1).Width;
+                WrappedHeight = g.Measure("ONE TWO THREE FOUR", tracked, 65, 2).Height;
+            }
+
+            public void Dispose() { Picture.Dispose(); }
+        }
+
+        private sealed class GlassProbeWindow : GlassWindow
+        {
+            [DllImport("user32.dll")] private static extern int GetWindowRgn(IntPtr window, IntPtr region);
+            [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+            [DllImport("gdi32.dll")] private static extern bool PtInRegion(IntPtr region, int x, int y);
+            [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr region);
+            internal GlassProbeWindow(IGlassScene scene) : base(scene) { }
+            protected override bool ShowWithoutActivation { get { return true; } }
+            protected override int HitTest(PointF point) { return point.Y < 10 ? 2 : 1; }
+
+            internal bool InShape(int x, int y)
+            {
+                IntPtr region = CreateRectRgn(0, 0, 0, 0);
+                try { return GetWindowRgn(Handle, region) != 0 && PtInRegion(region, x, y); }
+                finally { DeleteObject(region); }
+            }
+
+            internal int Hit(Point client)
+            {
+                Point screen = PointToScreen(client);
+                IntPtr xy = new IntPtr((screen.X & 65535) | (screen.Y << 16));
+                return Native.SendMessage(Handle, 0x0084, IntPtr.Zero, xy).ToInt32();
+            }
+        }
+
+        private static bool GlassPump(int ms, Func<bool> ready)
+        {
+            Stopwatch time = Stopwatch.StartNew();
+            do
+            {
+                Application.DoEvents();
+                if (ready != null && ready()) return true;
+                Thread.Sleep(2);
+            }
+            while (time.ElapsedMilliseconds < ms);
+            return ready == null || ready();
+        }
+
+        private static void SmokeGlass(List<string> checks, string output)
+        {
+            using (GlassCard card = new GlassCard())
+            {
+                for (int scale = 1; scale <= 2; scale++)
+                {
+                    string png = Path.Combine(output, "glass-card-" + scale + ".png");
+                    GlassGpu.Shot(card, 275, scale, png);
+                    using (Bitmap b = new Bitmap(png))
+                    {
+                        if (b.Width != 520 * scale || b.Height != 640 * scale || b.GetPixel(0, 0).A != 0 ||
+                            b.GetPixel(GlassCard.Sample.X * scale, GlassCard.Sample.Y * scale).ToArgb() != GlassCard.SampleColor.ToArgb())
+                            throw new Exception("The glass card size, alpha or solid sample changed at scale " + scale + ".");
+                    }
+                }
+            }
+            checks.Add("PASS glass card renders at 1x and 2x with a clear corner and the solid cyan sample.");
+
+            using (GlassProbe scene = new GlassProbe())
+            {
+                string png = Path.Combine(output, "glass-probe.png");
+                GlassGpu.Shot(scene, 0, 1, png);
+                if (Math.Abs(scene.OneSpace - 2) > .02f || Math.Abs(scene.ThreeSpaces - 6) > .02f || Math.Abs(scene.WrappedHeight - 48) > .02f)
+                    throw new Exception("Glass text lost its trailing spacing or wrapped line height.");
+                checks.Add("PASS glass text keeps spacing after the last letter and trailing space. Two lines measure 48 DIPs.");
+                using (Bitmap b = new Bitmap(png))
+                {
+                    Color mix = b.GetPixel(46, 52);
+                    if (mix.R > 2 || mix.B < 250 || Math.Abs(mix.A - 131) > 3)
+                        throw new Exception("A transparent glass stop tinted the gradient.");
+                    if (b.GetPixel(1, 4).ToArgb() != Color.Cyan.ToArgb() || b.GetPixel(2, 4).A != 0 ||
+                        b.GetPixel(8, 4).ToArgb() != Color.Cyan.ToArgb() || Math.Abs(b.GetPixel(53, 4).R - 175) > 3 ||
+                        b.GetPixel(72, 4).R < 235 || b.GetPixel(84, 4).R > 2)
+                        throw new Exception("A glass gradient lost its direction, stops or radius.");
+                    if (Math.Abs(b.GetPixel(1, 23).A - 128) > 1 || b.GetPixel(10, 29).A != 0 ||
+                        Math.Abs(b.GetPixel(36, 30).A - 128) > 1 || b.GetPixel(36, 30).R < 250 || b.GetPixel(43, 37).A != 0 ||
+                        b.GetPixel(10, 52).A != 0 || b.GetPixel(3, 52).A != 255)
+                        throw new Exception("A glass inset, rotated clip, opacity layer or path hole changed.");
+                    if (b.GetPixel(62, 30).A < 180 || b.GetPixel(56, 30).A < 8 || b.GetPixel(50, 30).A != 0 ||
+                        b.GetPixel(84, 30).ToArgb() != Color.Red.ToArgb())
+                        throw new Exception("The glass glow or bitmap moved.");
+                }
+                checks.Add("PASS glass gradients, insets, rotated clips, opacity, path holes, glow and bitmap land on their sample pixels.");
+
+                object image = scene.Picture.Cache;
+                scene.Picture.Bitmap.SetPixel(0, 0, Color.Blue);
+                scene.Picture.Version++;
+                scene.Ring.EvenOdd = false;
+                scene.Fade.Stops[1] = new GlassStop(1, Color.Lime);
+                GlassGpu.Shot(scene, 0, 1, png);
+                using (Bitmap b = new Bitmap(png))
+                {
+                    if (b.GetPixel(84, 30).ToArgb() != Color.Blue.ToArgb() || scene.Picture.Cache == image ||
+                        b.GetPixel(10, 52).A != 255 || b.GetPixel(46, 52).G < 250)
+                        throw new Exception("Glass reused an old image, fill rule or gradient stop.");
+                }
+                int generation = GlassGpu.Generation;
+                image = scene.Picture.Cache;
+                GlassGpu.Start();
+                if (GlassGpu.Generation != generation || !GlassGpu.Lost(unchecked((int)0x8899000C)) ||
+                    !GlassGpu.Lost(unchecked((int)0x887A0005)) || !GlassGpu.Lost(unchecked((int)0x887A0007)) || GlassGpu.Lost(0))
+                    throw new Exception("Glass device startup or loss detection changed.");
+                GlassGpu.Rebuild();
+                GlassGpu.Shot(scene, 0, 1, png);
+                using (Bitmap b = new Bitmap(png))
+                {
+                    if (GlassGpu.Generation == generation || scene.Picture.Cache == image || b.GetPixel(84, 30).ToArgb() != Color.Blue.ToArgb())
+                        throw new Exception("Glass kept old device resources after a rebuild.");
+                }
+                checks.Add("PASS glass picks up changed image pixels, fill rules and gradient stops and rebuilds them on a fresh device.");
+
+                scene.First = -1;
+                using (GlassProbeWindow window = new GlassProbeWindow(scene))
+                {
+                    window.ShowInTaskbar = false;
+                    window.StartPosition = FormStartPosition.Manual;
+                    Rectangle work = Screen.PrimaryScreen.WorkingArea;
+                    window.Location = new Point(work.Left + 16, work.Top + 16);
+                    window.Shape(GlassPath.CutBottomRight(new RectangleF(0, 0, 96, 72), 12));
+                    window.Show();
+                    if (!GlassPump(5000, delegate { return scene.First >= 0 && scene.Last - scene.First >= 400; }))
+                        throw new Exception(window.RenderProblem ?? "The glass clock did not finish its 400 ms scene.");
+                    long frames = window.Clock.Frames;
+                    GlassPump(300, null);
+                    if (frames < 2) throw new Exception("The glass clock missed the animation.");
+                    if (frames != window.Clock.Frames)
+                        throw new Exception("The idle glass clock advanced from " + frames + " to " + window.Clock.Frames + ".");
+                    PointF middle = window.ToScene(new Point(window.ClientSize.Width / 2, window.ClientSize.Height / 2));
+                    if (Math.Abs(middle.X - 48) > 1 || Math.Abs(middle.Y - 36) > 1)
+                        throw new Exception("The glass window input scale changed.");
+                    window.Hide();
+                    window.Redraw();
+                    GlassPump(80, null);
+                    if (frames != window.Clock.Frames) throw new Exception("A hidden glass window presented a frame.");
+                    window.Show();
+                    if (!GlassPump(2500, delegate { return window.Clock.Frames > frames; }))
+                        throw new Exception("Showing a glass window did not wake it.");
+                    checks.Add("PASS glass presented " + frames + " frames for 400 ms, slept for 300 ms, and woke after showing.");
+
+                    float scale = 100 / window.ToScene(new Point(100, 0)).X;
+                    scene.Extent = new SizeF(148, 108);
+                    window.Redraw();
+                    Size desired = new Size((int)Math.Ceiling(148 * scale), (int)Math.Ceiling(108 * scale));
+                    window.ClientSize = new Size(desired.Width + 12, desired.Height + 10);
+                    if (window.ClientSize != desired || window.Hit(new Point(2, 2)) != 2 ||
+                        window.Hit(new Point(2, desired.Height / 2)) != 1)
+                        throw new Exception("The glass window size or hit test drifted from the scene.");
+                    GlassPath left = GlassPath.Rect(new RectangleF(4, 4, 16, 16));
+                    window.Shape(left, GlassPath.Rect(new RectangleF(44, 4, 16, 16)));
+                    int edge = (int)Math.Round(4 * scale), inside = (int)Math.Round(10 * scale);
+                    if (!window.InShape(edge - 1, inside) || window.InShape(edge - 2, inside) ||
+                        window.InShape((int)(32 * scale), inside) || !window.InShape((int)(48 * scale), inside))
+                        throw new Exception("The glass window region lost a part, gap or outset.");
+                    IntPtr previous = Native.GetWindow(window.Handle, 4);
+                    window.Backdrop(left, Color.FromArgb(140, 35, 14, 22));
+                    bool acrylic = window.BackdropWorking;
+                    IntPtr owner = Native.GetWindow(window.Handle, 4);
+                    if (acrylic && (owner == IntPtr.Zero || owner == previous || !Native.IsWindowVisible(owner)))
+                        throw new Exception("The glass backdrop did not own the window.");
+                    GlassPath frostShape;
+                    Rectangle frost = window.BackdropArea(out frostShape), glassAt = window.Bounds;
+                    if (Math.Abs(frost.X - (glassAt.X + edge)) > 1 || Math.Abs(frost.Y - (glassAt.Y + edge)) > 1 || frost.Width > (int)Math.Ceiling(16 * scale) + 1
+                        || frost.Height > (int)Math.Ceiling(16 * scale) + 1 || Math.Abs(frostShape.Bounds().X) > 1 || Math.Abs(frostShape.Bounds().Y) > 1)
+                        throw new Exception("The glass backdrop covered " + frost + " instead of only its shape's box in " + glassAt + ".");
+                    if (acrylic && !Native.WindowBounds(owner).Equals(frost))
+                        throw new Exception("The glass backdrop window sits at " + Native.WindowBounds(owner) + " instead of " + frost + ".");
+                    window.Hide();
+                    if (acrylic && Native.IsWindowVisible(owner)) throw new Exception("The glass backdrop stayed up after hiding.");
+                    window.Show();
+                    window.Backdrop(null, Color.Empty);
+                    if (Native.GetWindow(window.Handle, 4) != previous) throw new Exception("The glass backdrop kept its owner.");
+                    frames = window.Clock.Frames;
+                    GlassGpu.Rebuild();
+                    if (!GlassPump(3000, delegate { return window.Clock.Frames > frames; }))
+                        throw new Exception("A live glass window did not present after a rebuild.");
+                    checks.Add("PASS glass scene resizing, hit tests, region outsets and live device recovery. Acrylic " + (acrylic ? "followed the window and covered only its shape's box." : "was unavailable."));
+
+                    Screen current = Screen.FromHandle(window.Handle), other = null;
+                    int hz = int.MaxValue;
+                    foreach (Screen display in Screen.AllScreens)
+                    {
+                        int rate = GlassWindowNative.RefreshRate(display.DeviceName);
+                        if (display.DeviceName != current.DeviceName && rate > 0 && rate < hz) { other = display; hz = rate; }
+                    }
+                    if (other != null)
+                    {
+                        frames = window.Clock.Frames;
+                        scene.First = -1;
+                        window.Location = new Point(other.WorkingArea.Left + 16, other.WorkingArea.Top + 16);
+                        window.Redraw();
+                        if (!GlassPump(5000, delegate { return scene.First >= 0 && scene.Last - scene.First >= 400; }) ||
+                            window.Clock.RefreshHz != hz || Screen.FromHandle(window.Handle).DeviceName != other.DeviceName ||
+                            window.Clock.Frames - frames > Math.Ceiling((scene.Last - scene.First) * hz / 1000) + 3)
+                            throw new Exception("Glass missed the move or ran ahead of the second monitor.");
+                        checks.Add("PASS glass moved to a " + hz + " Hz monitor and paced its frames there.");
+                    }
+                }
+            }
+        }
+
         internal void StartSmokeTest(string output, SmokeOptions options)
         {
             // A video full screen on another monitor is full screen to Windows too, and the test shouldn't depend on what's on the PC.
@@ -53355,6 +54355,7 @@ namespace CapriDesktop
                         }
                         if (!sectionsRun)
                         {
+                            Section(checks, "SmokeGlass", delegate { SmokeGlass(checks, output); });
                             RunSmokeSections(checks, output, findGame);
                             SmokeRun.ValidateSelection(checks);
                             sectionsRun = true;
@@ -54864,7 +55865,10 @@ namespace CapriDesktop
                                     Pixels(perch.Strip, new Rectangle(27 * cellWide, 0, cellWide, cellHigh), loopPixels, false);
                                     Pixels(perchBlink.Strip, new Rectangle(0, 0, cellWide, cellHigh), blinkPixels, false);
                                     perchMix = 128;
+                                    bool tweenLeft = facingLeft;
+                                    facingLeft = false;
                                     Pixels(Tween(perch, 27, 28), new Rectangle(0, 0, cellWide, cellHigh), mixPixels, false);
+                                    facingLeft = tweenLeft;
                                     int mixMisses = 0, blinkChanged = 0;
                                     for (int i = 0; i < mixPixels.Length; i++)
                                     {
@@ -55085,9 +56089,9 @@ namespace CapriDesktop
                                 Rectangle faceArea = Screen.PrimaryScreen.WorkingArea;
                                 anchor = Seated(faceArea.Right - preferences.Size / 3, faceArea.Bottom);
                                 Location = anchor;
-                                int faceHip = Hip().X;
+                                Point cornerAt = anchor;
                                 Face();
-                                bool turned = facingLeft && Hip().X == faceHip && Head().X < Hip().X;
+                                bool turned = facingLeft && anchor == cornerAt && Head().X < Hip().X;
                                 int[] faceMass = new int[2];
                                 float[] faceMiddle = new float[2];
                                 for (int pass = 0; pass < 2; pass++)
@@ -55103,7 +56107,7 @@ namespace CapriDesktop
                                 }
                                 facingLeft = true;
                                 bool mirrored = faceMass[0] > 0 && Math.Abs(faceMass[0] - faceMass[1]) < faceMass[0] / 10 && Math.Abs(faceMiddle[0] + faceMiddle[1] - Width) < 8 && Math.Abs(faceMiddle[0] - Width / 2f) > 4;
-                                anchor = Seated(faceArea.Left + faceArea.Width / 2, faceArea.Bottom);
+                                anchor = Seated(faceArea.Left + faceArea.Width / 4, faceArea.Bottom);
                                 Location = anchor;
                                 Face();
                                 bool turnedBack = !facingLeft;
@@ -55113,7 +56117,7 @@ namespace CapriDesktop
                                 walking = faceWalking;
                                 Location = anchor;
                                 if (!turned || !mirrored || !turnedBack) throw new Exception("Facing the corner went wrong: turned " + turned + ", mirrored " + mirrored + " (" + faceMiddle[0] + " / " + faceMiddle[1] + ", width " + Width + "), back " + turnedBack);
-                                checks.Add("PASS corner: near the right edge of the screen she turns to face left without leaving her spot, and turns back when she's away from it");
+                                checks.Add("PASS corner: standing near the right edge of the screen she turns to face left where she stands, in her mirrored art, and turns back on the left half");
                             }
                             {
                                 Point middleAnchor = anchor;
@@ -55219,10 +56223,6 @@ namespace CapriDesktop
                                     Rectangle fromBody = BodyOnScreen(Standing(StrollFrom(walkLedgeLeft), walkLedgeY), Body), toBody = BodyOnScreen(Standing(StrollTo(walkLedgeRight), walkLedgeY), Body);
                                     if (fromBody.Left < walkLedgeLeft || toBody.Right > walkLedgeRight) walkFits = false;
                                 }
-                                bool standsRight = sitsLeftAt(primaryArea, 5, false);
-                                seat = null;
-                                Face();
-                                standsRight = (standsRight && !facingLeft) || primaryArea.Width * 3 / 8 < preferences.Size;
                                 int otherScreens = 0;
                                 bool otherMiddle = true;
                                 foreach (Screen other in Screen.AllScreens)
@@ -55250,8 +56250,9 @@ namespace CapriDesktop
                                         Face();
                                         inkKept = !facingLeft && Hip() == inkHip;
                                         seat = null;
+                                        Point inkStood = anchor;
                                         Face();
-                                        inkWatched = facingLeft && Hip() == inkHip;
+                                        inkWatched = facingLeft && anchor == inkStood;
                                         if (!ink.Moving) { inkSkipped = "her drawing finished before she was checked"; inkKept = inkWatched = true; }
                                     }
                                 }
@@ -55274,8 +56275,8 @@ namespace CapriDesktop
                                 leanAngle = middleLean;
                                 Location = anchor;
                                 SavePreferences();
-                                if (!primaryMiddle || !savedHip || !standsRight || !walkKept || !walkFits || !otherMiddle || !helperMiddle || !inkKept || !inkWatched) throw new Exception("Facing the middle went wrong: primary " + primaryMiddle + ", saved hip " + savedHip + ", standing " + standsRight + ", walk kept her hip " + walkKept + ", walk fits the ledge " + walkFits + ", other screens " + otherMiddle + " of " + otherScreens + ", monitor math " + helperMiddle + ", ink kept her way sitting " + inkKept + ", ink turned her standing " + inkWatched);
-                                checks.Add("PASS sitting she faces the middle of her screen: right on its left half and left on its right half, without leaving her spot, keeping her way near the middle, on a second monitor left or right of the main one, and saving her spot sitting, lying or on the task panel so she comes back with her hip where it was; starting and ending a walk facing either way keeps her hip in place, and her walk stays on the window facing either way; standing she still only turns at the right edge");
+                                if (!primaryMiddle || !savedHip || !walkKept || !walkFits || !otherMiddle || !helperMiddle || !inkKept || !inkWatched) throw new Exception("Facing the middle went wrong: primary " + primaryMiddle + ", saved hip " + savedHip + ", walk kept her hip " + walkKept + ", walk fits the ledge " + walkFits + ", other screens " + otherMiddle + " of " + otherScreens + ", monitor math " + helperMiddle + ", ink kept her way sitting " + inkKept + ", ink turned her standing " + inkWatched);
+                                checks.Add("PASS sitting she faces the middle of her screen: right on its left half and left on its right half, without leaving her spot, keeping her way near the middle, on a second monitor left or right of the main one, and saving her spot sitting, lying or on the task panel so she comes back with her hip where it was; starting and ending a walk facing either way keeps her hip in place, and her walk stays on the window facing either way");
                                 if (otherScreens == 0) checks.Add("LIMIT facing the middle on a real second monitor: only one monitor is available, so it was checked with made-up monitors");
                                 checks.Add(inkSkipped == null ? "PASS her ink doesn't turn her while she sits: drawing beside her keeps her facing the middle of her screen with her hip in place, and standing she still turns to watch it" : "LIMIT her ink while she sits: " + inkSkipped);
                             }
@@ -55516,6 +56517,11 @@ namespace CapriDesktop
                             ReleaseAsset installer = Updater.Installer(release);
                             ReleaseAsset sums = release.Assets[3];
                             if (installer != release.Assets[2] || installer.Size != 10 || installer.Url == null || Updater.Installer(new Release { Assets = new[] { release.Assets[0], release.Assets[1] } }) != release.Assets[1] || Updater.Installer(new Release { Assets = new[] { new ReleaseAsset { Name = "Capri-Setup-other.exe" } } }) == null || Updater.Installer(new Release { Assets = new[] { release.Assets[0], new ReleaseAsset { Name = "Capri-Setup.exe.zip" }, new ReleaseAsset { Name = "Capri-Setup/evil.exe" } } }) != null) throw new Exception("Installer asset picking failed.");
+                            // A split build takes the release's CapriCore.dll and nothing else; an unsplit one still takes the installer.
+                            Release splitRelease = new Release { Tag = "v9.0.0", Assets = new[] { new ReleaseAsset { Name = "Capri-Setup-9.0.0.exe" }, new ReleaseAsset { Name = Updater.Core } } };
+                            if (Updater.Installer(splitRelease, true) != splitRelease.Assets[1] || Updater.Installer(splitRelease, false) != splitRelease.Assets[0]
+                                || Updater.Installer(new Release { Tag = "v9.0.0", Assets = new[] { splitRelease.Assets[0] } }, true) != null)
+                                throw new Exception("A split build's update didn't take CapriCore.dll alone, or an unsplit one stopped taking the installer.");
                             release.Prerelease = true;
                             if (UsableRelease(release)) throw new Exception("A prerelease was accepted.");
                             release.Prerelease = false;
@@ -56060,9 +57066,10 @@ namespace CapriDesktop
                             // new, fresh after a crash or from before 0.8.7, says it's been set, so an older copy never turns it on.
                             string runKeyWas = Startup.RunKey, approvedKeyWas = Startup.ApprovedKey, startupRoot = "Software\\Capri smoke " + Guid.NewGuid().ToString("N");
                             string startupExe = Path.GetFullPath(Application.ExecutablePath), elsewhere = Path.Combine(Path.GetTempPath(), "Capri elsewhere", "Capri.exe"), startupShown, startupOld = "\"" + startupExe + "\"";
-                            bool newOff, settingsSet, oldKept, turnedOff, turnedOn, taskManagerOff, backOn, otherCopy, keptOther, cleared, startupParsed;
+                            bool newOff, settingsSet, oldKept, turnedOff, turnedOn, taskManagerOff, backOn, otherCopy, keptOther, cleared, startupParsed, runMoved;
                             Startup.RunKey = startupRoot + "\\Run";
                             Startup.ApprovedKey = startupRoot + "\\StartupApproved";
+                            Startup.Aside(startupRoot);
                             try
                             {
                                 Func<string> startupEntry = delegate
@@ -56083,8 +57090,9 @@ namespace CapriDesktop
                                 ToggleStartup();
                                 turnedOff = !StartsWithWindows && startupEntry() == null && mainframe.HabitsStatus == "-";
                                 ToggleStartup();
-                                turnedOn = StartsWithWindows && startupEntry() == startupOld && mainframe.HabitsStatus == "startup";
-                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.ApprovedKey)) startupApproved.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                                string startupLink = Path.Combine(Startup.Folder(), Startup.LinkName);
+                                turnedOn = StartsWithWindows && startupEntry() == null && File.Exists(startupLink) && mainframe.HabitsStatus == "startup";
+                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.FolderApprovedKey)) startupApproved.SetValue(Startup.LinkName, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
                                 taskManagerOff = !StartsWithWindows;
                                 ToggleStartup();
                                 backOn = StartsWithWindows;
@@ -56094,6 +57102,16 @@ namespace CapriDesktop
                                 keptOther = Startup.On(elsewhere);
                                 Startup.Clear(elsewhere);
                                 cleared = !Startup.On(elsewhere);
+                                // A Run entry from before becomes the shortcut once, off if Task Manager had it off.
+                                using (Microsoft.Win32.RegistryKey startupRun = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.RunKey)) startupRun.SetValue(Startup.Name, startupOld);
+                                using (Microsoft.Win32.RegistryKey startupApproved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.ApprovedKey)) startupApproved.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                                Startup.Moved(startupExe);
+                                bool movedOff = startupEntry() == null && File.Exists(startupLink) && !StartsWithWindows;
+                                Startup.Set(startupExe, false);
+                                using (Microsoft.Win32.RegistryKey startupRun = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Startup.RunKey)) startupRun.SetValue(Startup.Name, startupOld);
+                                Startup.Moved(startupExe);
+                                runMoved = movedOff && startupEntry() == null && File.Exists(startupLink) && StartsWithWindows;
+                                Startup.Set(startupExe, false);
                                 startupParsed = Startup.Starts("\"C:\\Apps\\Capri.exe\" --quiet", "C:\\Apps\\Capri.exe") && !Startup.Starts("C:\\Apps\\Capri2.exe", "C:\\Apps\\Capri.exe") && !Startup.Starts("", "C:\\Apps\\Capri.exe");
                             }
                             finally
@@ -56101,10 +57119,11 @@ namespace CapriDesktop
                                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupRoot, false);
                                 Startup.RunKey = runKeyWas;
                                 Startup.ApprovedKey = approvedKeyWas;
+                                Startup.Back();
                                 mainframe.Sync();
                             }
-                            if (!newOff || !settingsSet || !oldKept || startupShown != "startup" || !turnedOff || !turnedOn || !taskManagerOff || !backOn || !otherCopy || !keptOther || !cleared || !startupParsed) throw new Exception("Start with Windows went wrong: new install off " + newOff + ", settings say set " + settingsSet + ", older entry kept " + oldKept + ", shown " + startupShown + ", off " + turnedOff + ", on " + turnedOn + ", Task Manager off " + taskManagerOff + ", back on " + backOn + ", other copy " + otherCopy + ", kept other " + keptOther + ", cleared " + cleared + ", startupParsed " + startupParsed);
-                            checks.Add("PASS start with Windows: off until it's turned on, with nothing in the Run key on a new install and every settings file marked so an older copy leaves it alone; an entry from before 0.8.7 keeps her starting with Windows, the switch turns it off and on, Task Manager's off shows as off and turning it on again clears that, and uninstalling only removes the entry that starts that copy");
+                            if (!newOff || !settingsSet || !oldKept || startupShown != "startup" || !turnedOff || !turnedOn || !taskManagerOff || !backOn || !otherCopy || !keptOther || !cleared || !startupParsed || !runMoved) throw new Exception("Start with Windows went wrong: new install off " + newOff + ", settings say set " + settingsSet + ", older entry kept " + oldKept + ", shown " + startupShown + ", off " + turnedOff + ", on " + turnedOn + ", Task Manager off " + taskManagerOff + ", back on " + backOn + ", other copy " + otherCopy + ", kept other " + keptOther + ", cleared " + cleared + ", startupParsed " + startupParsed + ", Run entry moved to the shortcut " + runMoved);
+                            checks.Add("PASS start with Windows: off until it's turned on, with nothing in the Run key on a new install and every settings file marked so an older copy leaves it alone; an entry from before 0.8.7 keeps her starting with Windows, the switch turns it off and on by her Startup-folder shortcut (never the Run key), a Run entry from before is moved to the shortcut once and stays off if Task Manager had it off, Task Manager's off shows as off and turning it on again clears that, and uninstalling only removes the entry that starts that copy");
                             SavePreferences();
                             if (LoadPreferences().Size != 240) throw new Exception("Settings did not round-trip.");
                             checks.Add("PASS settings round-trip in isolated test directory");
@@ -59678,12 +60697,12 @@ namespace CapriDesktop
                                     if (ramLine != "Not enough free RAM: it needs 8.8 GB, only 4.8 GB is free." || diskLine != "Your storage is full. Free up space, then try again." || Brain.Brief("There is not enough space on the disk.") != diskLine || Brain.Brief("model 'gemma' not found") != null || ramLine.Length > 60 || diskLine.Length > 60) throw new Exception("The short Mainframe lines for memory and storage went wrong: " + ramLine + " / " + diskLine);
                                     checks.Add("PASS plain errors: not enough RAM says how much the brain needs and how much is free and to close apps or pick a smaller brain, a full drive says your storage is full and to free up space, both have short Mainframe lines, and other errors pass through");
                                     if (!Engine.Lost("got exception: vk::Queue::submit: ErrorDeviceLost") || Engine.Lost("model not found")) throw new Exception("A lost graphics card was not spotted.");
-                                    const string broke = "No credits on this key. Add credits on the service's site, or press Free key for a free NVIDIA key.";
+                                    const string broke = Brain.NoCredits;
                                     if (Brain.Meaning(429, "{\"error\":{\"message\":\"You have no credits remaining. Add credits to continue using the API.\",\"type\":\"insufficient_quota\"}}") != broke || Brain.Meaning(402, "{\"error\":{\"message\":\"Insufficient Balance\"}}") != broke
                                         || Brain.Meaning(400, "{\"type\":\"error\",\"error\":{\"message\":\"Your credit balance is too low to access the Anthropic API.\"}}") != broke || Brain.Meaning(429, "{\"status\":429,\"title\":\"Too Many Requests\"}") != "Too many requests. Wait a minute, then try again."
                                         || Brain.Meaning(401, "{\"error\":\"bad key\"}") != Brain.Rejected(null) || Brain.Meaning(400, "{\"error\":\"bad request\"}") != null
-                                        || Brain.Meaning(401, "{\"error\":\"bad key\"}", false, false, "NVIDIA") != "NVIDIA rejected the key for my brain. Press Forget under Mainframe > BRAIN, then paste it again."
-                                        || Brain.Meaning(403, "{\"error\":\"bad key\"}", false, false, Cloud.CompanyOf("custom")) != "The key for my brain was rejected. Press Forget under Mainframe > BRAIN, then paste it again."
+                                        || Brain.Meaning(401, "{\"error\":\"bad key\"}", false, false, "NVIDIA") != Brain.Rejected("NVIDIA")
+                                        || Brain.Meaning(403, "{\"error\":\"bad key\"}", false, false, Cloud.CompanyOf("custom")) != Brain.Rejected(null)
                                         || Brain.Meaning(403, "{\"error\":{\"message\":\"Method doesn't allow unregistered callers\",\"status\":\"PERMISSION_DENIED\"}}", true) != Brain.NewKey || Brain.Meaning(400, "{\"error\":{\"message\":\"API key not valid.\"}}") != null
                                         || Brain.Meaning(400, "{\"error\":{\"message\":\"Gemini API free tier is not available in your country. Please enable billing on your project in Google AI Studio.\",\"status\":\"FAILED_PRECONDITION\"}}", true) != Brain.Unserved
                                         || Brain.Meaning(400, "{\"error\":{\"message\":\"Billing is disabled for this project.\",\"status\":\"FAILED_PRECONDITION\"}}", true) != broke || Brain.Meaning(400, "{\"error\":{\"message\":\"contents is not specified\",\"status\":\"INVALID_ARGUMENT\"}}", true) != null
@@ -59897,90 +60916,113 @@ namespace CapriDesktop
                                         checks.Add("PASS her picker keeps its Gaming Mode choice from a suggestion without Gaming Mode, game or HUD words");
                                     }
                                     finally { Hands.GameOpen = strayGame; Hands.GamingMode = straySwitch; strayFake.Stop(); cloudy.Forget(); }
-                                    if (!mainframe.TextStatus.StartsWith("tier 0 | ", StringComparison.Ordinal) || !mainframe.TextStatus.EndsWith("| no key row", StringComparison.Ordinal) || !mainframe.TiersFit) throw new Exception("The brain tiers are wrong with no key: " + mainframe.TextStatus);
+                                    if (!mainframe.TextStatus.StartsWith("tier 0 | ", StringComparison.Ordinal) || mainframe.BrainKindShown != "Local" || !mainframe.TiersFit) throw new Exception("The brain card is wrong with no key: " + mainframe.TextStatus);
                                     mainframe.ShowSetup(new Machine { Ram = 16L << 30 }, Engine.Picks[0], false, null);
                                     mainframe.ShowNoAi(true);
-                                    if (mainframe.HintShown || !mainframe.TiersFit) throw new Exception("The Ollama hint stayed over the tiers once the setup steps closed: " + mainframe.TiersProblem);
+                                    if (mainframe.HintShown || !mainframe.TiersFit) throw new Exception("The Ollama hint stayed over the BRAIN card: " + mainframe.TiersProblem);
                                     mainframe.ShowNoAi(false);
-                                    checks.Add("PASS the Have Ollama hint goes with the setup steps, never over MAX INTELLIGENCE");
-                                    mainframe.ShowTiers(1, null, null);
-                                    if (!mainframe.TextStatus.EndsWith("| NVIDIA / Google AI Studio / OpenRouter | Connect", StringComparison.Ordinal) || !mainframe.TiersFit) throw new Exception("MEDIUM INTELLIGENCE without a key is wrong: " + mainframe.TextStatus);
-                                    // MEDIUM INTELLIGENCE's model menu marks Nemotron Super and Nemotron's reasoning model as recommended, at its top.
-                                    mainframe.ShowCloud(new Cloud("nvapi-test", "nvidia/nemotron-3.5-super-vl-120b-a12b"), freeModels);
-                                    string freeMenu = mainframe.ModelChoices;
-                                    if (freeMenu != "nvidia/nemotron-3.5-super-vl-120b-a12b · recommended (picked), nvidia/nemotron-3-nano-omni-30b-a3b-reasoning · recommended, mistralai/mistral-large-3-675b-instruct-2512")
-                                        throw new Exception("MEDIUM INTELLIGENCE's model menu didn't mark the recommended models: " + freeMenu);
-                                    mainframe.ShowTiers(2, null, null);
-                                    foreach (Cloud panelBrain in new[] { new Cloud("AIza-test", "gemini-90-flash"), new Cloud("sk-or-test", "example/vision:free") })
-                                    {
-                                        mainframe.ShowCloud(panelBrain, new System.Collections.Generic.List<string> { panelBrain.Model });
-                                        if (!mainframe.TextStatus.Contains(panelBrain.Name + " · " + panelBrain.Model) || !mainframe.TextStatus.Contains("Using your " + panelBrain.Company + " key") || !mainframe.TextStatus.EndsWith("Paste a brain API key | Connect", StringComparison.Ordinal) || !mainframe.TiersFit) throw new Exception("A new provider's BRAIN label, key box or note didn't fit.");
-                                    }
-                                    checks.Add("PASS BRAIN offers Gemini and OpenRouter under Cloud API keys with readable provider names and fitting tier labels and notes");
-                                    // OpenRouter's hundreds of models go in at once, and showing the same list again only moves the tick.
-                                    System.Collections.Generic.List<string> routerModels = new System.Collections.Generic.List<string>();
-                                    for (int routerIndex = 0; routerIndex < 400; routerIndex++) routerModels.Add("vendor/model-" + routerIndex);
-                                    Cloud routerBrain = new Cloud("sk-or-test", "vendor/model-0");
-                                    Stopwatch routerTime = Stopwatch.StartNew();
-                                    mainframe.ShowCloud(routerBrain, routerModels);
-                                    routerBrain.Model = "vendor/model-7";
-                                    mainframe.ShowCloud(routerBrain, routerModels);
-                                    long routerTook = routerTime.ElapsedMilliseconds;
-                                    string routerMenu = mainframe.ModelChoices;
-                                    if (mainframe.BrainChoices.Length != 400 || routerMenu.IndexOf("vendor/model-7 (picked)", StringComparison.Ordinal) < 0 || routerMenu.IndexOf("vendor/model-0 (picked)", StringComparison.Ordinal) >= 0 || routerTook > 3000)
-                                        throw new Exception("A long model list didn't go into her menu at once or move its tick: " + mainframe.BrainChoices.Length + " models, " + routerTook + " ms.");
-                                    checks.Add("PASS a model list of hundreds goes into her model menu at once, and showing the same list again only moves the tick");
-                                    mainframe.ShowCloud(new Cloud("sk-ant-test", "claude-opus-5-5"), claudeModels);
-                                    mainframe.ShowTiers(2, null, "test");
-                                    if (mainframe.TextStatus != "tier 2 | Claude · claude-opus-5-5 | Using your Anthropic key | Key saved, ends test | Forget" || !mainframe.TiersFit) throw new Exception("The Mainframe did not show the API brain: " + mainframe.TextStatus);
-                                    string[] keptKeys = { preferences.TextKey, preferences.TextModel, preferences.NvidiaKey, preferences.NvidiaModel, preferences.PaidKey, preferences.PaidModel };
-                                    int keptTier = preferences.Tier;
-                                    bool keptTiered = preferences.Tiered, keptFinding = finding;
-                                    Cloud keptRemote = brain.Remote;
+                                    checks.Add("PASS the Have Ollama hint goes with the setup steps, cleanly inside the BRAIN card");
+                                    int panelTierWas = preferences.Tier;
+                                    bool panelNoAiWas = preferences.NoAi;
+                                    Cloud panelRemoteWas = brain.Remote;
+                                    string panelKindWas = preferences.BrainProviderKind;
+                                    ProviderEndpointEntry[] panelEndpointsWas = preferences.ProviderEndpoints;
+                                    ProviderModelEntry[] panelModelsWas = preferences.ProviderModels;
+                                    ProviderKeySlot[] panelKeySlotsWas = preferences.ProviderKeys;
                                     try
                                     {
-                                        finding = true;
-                                        preferences.Tiered = false;
-                                        preferences.TextKey = Voice.Protect("nvapi-test");
-                                        preferences.TextModel = "nvidia/nemotron-3.5-super-vl-120b-a12b";
-                                        preferences.NvidiaKey = null;
-                                        preferences.NvidiaModel = null;
-                                        preferences.PaidKey = null;
-                                        preferences.PaidModel = null;
-                                        SplitKeys();
-                                        if (preferences.Tier != 1 || Voice.Unprotect(preferences.TextKey) != "nvapi-test" || Voice.Unprotect(preferences.NvidiaKey) != "nvapi-test" || preferences.NvidiaModel != "nvidia/nemotron-3.5-super-vl-120b-a12b" || preferences.PaidKey != null) throw new Exception("An old NVIDIA key did not move to MEDIUM INTELLIGENCE.");
-                                        preferences.PaidKey = Voice.Protect("sk-ant-test");
-                                        preferences.PaidModel = "claude-opus-5-5";
-                                        Cloud higher = TierCloud();
-                                        preferences.Tier = 2;
-                                        Cloud max = TierCloud();
-                                        preferences.Tier = 0;
-                                        if (higher == null || higher.Kind != "nvidia" || max == null || max.Kind != "anthropic" || max.Model != "claude-opus-5-5" || TierCloud() != null) throw new Exception("Each brain tier did not use its own key.");
+                                        Cloud nvPanel = new Cloud("nvapi-test", "nvidia/nemotron-3.5-super-vl-120b-a12b");
+                                        brain.Remote = nvPanel;
                                         preferences.Tier = 1;
-                                        ChooseTier(0);
-                                        if (preferences.Tier != 0 || brain.Remote != null || preferences.TextKey != null || !mainframe.TextStatus.EndsWith("| no key row", StringComparison.Ordinal)) throw new Exception("Picking NORMAL did not move her to her own brain: " + mainframe.TextStatus);
                                         mainframe.ShowTiers(1, null, null);
-                                        string nvidiaNote = mainframe.TierNote;
-                                        ShowTiers();
-                                        if (nvidiaNote != "NVIDIA, Gemini, OpenRouter" || mainframe.TierNote != "Pick one. Only one brain runs at a time.") throw new Exception("MEDIUM INTELLIGENCE didn't list its providers, or the note stayed: " + nvidiaNote + " / " + mainframe.TierNote);
-                                        checks.Add("PASS MEDIUM INTELLIGENCE lists NVIDIA, Gemini and OpenRouter under BRAIN");
-                                        preferences.PaidKey = null;
-                                        ChooseTier(2);
-                                        if (preferences.Tier != 2 || brain.Remote != null || preferences.TextKey != null || !mainframe.TextStatus.EndsWith("| Paste a brain API key | Connect", StringComparison.Ordinal) || !mainframe.TiersFit) throw new Exception("MAX INTELLIGENCE without its key was wrong: " + mainframe.TextStatus);
-                                        if (brain.Model != null || brain.Local != null || !mainframe.TextStatus.Contains("No key yet")) throw new Exception("MAX INTELLIGENCE without its key ran the brain on their PC: " + mainframe.TextStatus);
+                                        mainframe.ShowCloud(nvPanel, freeModels);
+                                        string freeMenu = mainframe.ModelChoices;
+                                        if (freeMenu != "nvidia/nemotron-3.5-super-vl-120b-a12b · recommended (picked), nvidia/nemotron-3-nano-omni-30b-a3b-reasoning · recommended, mistralai/mistral-large-3-675b-instruct-2512")
+                                            throw new Exception("NVIDIA's model menu didn't mark the recommended models: " + freeMenu);
+                                        preferences.Tier = 2;
+                                        mainframe.ShowTiers(2, null, null);
+                                        foreach (Cloud panelBrain in new[] { new Cloud("AIza-test", "gemini-90-flash"), new Cloud("sk-or-test", "example/vision:free") })
+                                        {
+                                            brain.Remote = panelBrain;
+                                            mainframe.ShowTiers(2, null, null);
+                                            mainframe.ShowCloud(panelBrain, new System.Collections.Generic.List<string> { panelBrain.Model });
+                                            if (!mainframe.TextStatus.Contains(panelBrain.Name + " · " + panelBrain.Model) || !mainframe.TextStatus.Contains("Using your " + panelBrain.Company + " key") || mainframe.BrainKindShown != "Paid" || !mainframe.TiersFit) throw new Exception("A provider's BRAIN label, badge or note didn't fit: " + mainframe.TextStatus);
+                                        }
+                                        checks.Add("PASS BRAIN offers Gemini and OpenRouter with readable provider names, capability badges and fitting notes");
+                                        System.Collections.Generic.List<string> routerModels = new System.Collections.Generic.List<string>();
+                                        for (int routerIndex = 0; routerIndex < 400; routerIndex++) routerModels.Add("vendor/model-" + routerIndex);
+                                        Cloud routerBrain = new Cloud("sk-or-test", "vendor/model-0");
+                                        brain.Remote = routerBrain;
+                                        Stopwatch routerTime = Stopwatch.StartNew();
+                                        mainframe.ShowCloud(routerBrain, routerModels);
+                                        routerBrain.Model = "vendor/model-7";
+                                        mainframe.ShowCloud(routerBrain, routerModels);
+                                        long routerTook = routerTime.ElapsedMilliseconds;
+                                        string routerMenu = mainframe.ModelChoices;
+                                        if (mainframe.BrainChoices.Length != 400 || routerMenu.IndexOf("vendor/model-7 (picked)", StringComparison.Ordinal) < 0 || routerMenu.IndexOf("vendor/model-0 (picked)", StringComparison.Ordinal) >= 0 || routerTook > 3000)
+                                            throw new Exception("A long model list didn't go into her menu at once or move its tick: " + mainframe.BrainChoices.Length + " models, " + routerTook + " ms.");
+                                        checks.Add("PASS a model list of hundreds goes into her model menu at once, and showing the same list again only moves the tick");
+                                        Cloud claudePanel = new Cloud("sk-ant-test", "claude-opus-5-5");
+                                        brain.Remote = claudePanel;
+                                        mainframe.ShowCloud(claudePanel, claudeModels);
+                                        mainframe.ShowTiers(2, null, "test");
+                                        if (mainframe.TextStatus != "tier 2 | Claude · claude-opus-5-5 | Paid | Using your Anthropic key" || !mainframe.TiersFit) throw new Exception("The Mainframe did not show the API brain: " + mainframe.TextStatus);
+                                        string[] keptKeys = { preferences.TextKey, preferences.TextModel, preferences.NvidiaKey, preferences.NvidiaModel, preferences.PaidKey, preferences.PaidModel };
+                                        int keptTier = preferences.Tier;
+                                        bool keptTiered = preferences.Tiered, keptFinding = finding;
+                                        Cloud keptRemote = brain.Remote;
+                                        try
+                                        {
+                                            finding = true;
+                                            preferences.Tiered = false;
+                                            preferences.TextKey = Voice.Protect("nvapi-test");
+                                            preferences.TextModel = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+                                            preferences.NvidiaKey = null;
+                                            preferences.NvidiaModel = null;
+                                            preferences.PaidKey = null;
+                                            preferences.PaidModel = null;
+                                            SplitKeys();
+                                            if (preferences.Tier != 1 || Voice.Unprotect(preferences.TextKey) != "nvapi-test" || Voice.Unprotect(preferences.NvidiaKey) != "nvapi-test" || preferences.NvidiaModel != "nvidia/nemotron-3.5-super-vl-120b-a12b" || preferences.PaidKey != null) throw new Exception("An old NVIDIA key did not move to Free.");
+                                            preferences.PaidKey = Voice.Protect("sk-ant-test");
+                                            preferences.PaidModel = "claude-opus-5-5";
+                                            Cloud higher = TierCloud();
+                                            preferences.Tier = 2;
+                                            Cloud max = TierCloud();
+                                            preferences.Tier = 0;
+                                            if (higher == null || higher.Kind != "nvidia" || max == null || max.Kind != "anthropic" || max.Model != "claude-opus-5-5" || TierCloud() != null) throw new Exception("Each brain tier did not use its own key.");
+                                            preferences.Tier = 1;
+                                            ChooseTier(0);
+                                            if (preferences.Tier != 0 || brain.Remote != null || preferences.TextKey != null || mainframe.BrainKindShown != "Local") throw new Exception("Picking Local did not move her to her own brain: " + mainframe.TextStatus);
+                                            preferences.PaidKey = null;
+                                            ChooseTier(2);
+                                            if (preferences.Tier != 2 || brain.Remote != null || preferences.TextKey != null || mainframe.BrainKindShown != "Paid" || !mainframe.TiersFit) throw new Exception("Paid tier without its key was wrong: " + mainframe.TextStatus);
+                                            if (brain.Model != null || brain.Local != null || !mainframe.TextStatus.Contains("No key yet")) throw new Exception("Paid tier without its key ran the brain on their PC: " + mainframe.TextStatus);
+                                        }
+                                        finally
+                                        {
+                                            preferences.TextKey = keptKeys[0];
+                                            preferences.TextModel = keptKeys[1];
+                                            preferences.NvidiaKey = keptKeys[2];
+                                            preferences.NvidiaModel = keptKeys[3];
+                                            preferences.PaidKey = keptKeys[4];
+                                            preferences.PaidModel = keptKeys[5];
+                                            preferences.Tier = keptTier;
+                                            preferences.Tiered = keptTiered;
+                                            finding = keptFinding;
+                                            brain.Remote = keptRemote;
+                                            ShowTiers();
+                                        }
                                     }
                                     finally
                                     {
-                                        preferences.TextKey = keptKeys[0];
-                                        preferences.TextModel = keptKeys[1];
-                                        preferences.NvidiaKey = keptKeys[2];
-                                        preferences.NvidiaModel = keptKeys[3];
-                                        preferences.PaidKey = keptKeys[4];
-                                        preferences.PaidModel = keptKeys[5];
-                                        preferences.Tier = keptTier;
-                                        preferences.Tiered = keptTiered;
-                                        finding = keptFinding;
-                                        brain.Remote = keptRemote;
+                                        preferences.Tier = panelTierWas;
+                                        preferences.NoAi = panelNoAiWas;
+                                        Brain.Off = panelNoAiWas;
+                                        preferences.BrainProviderKind = panelKindWas;
+                                        preferences.ProviderEndpoints = panelEndpointsWas;
+                                        preferences.ProviderModels = panelModelsWas;
+                                        preferences.ProviderKeys = panelKeySlotsWas;
+                                        brain.Remote = panelRemoteWas;
                                         ShowTiers();
                                     }
                                 }
@@ -60539,7 +61581,7 @@ namespace CapriDesktop
                                     if (slowWarned) throw new Exception("The slow-brain hint came too early.");
                                     thinkingSince = clock.Elapsed.TotalSeconds - 30;
                                     CheckSlow(clock.Elapsed.TotalSeconds);
-                                    if (!slowWarned || mainframe.Status.IndexOf("free NVIDIA key", StringComparison.Ordinal) < 0) throw new Exception("A slow brain did not point to the free NVIDIA key: " + mainframe.Status);
+                                    if (!slowWarned || mainframe.Status.IndexOf(Brain.SlowLocalHint, StringComparison.Ordinal) < 0) throw new Exception("A slow brain did not point to the free NVIDIA key: " + mainframe.Status);
                                     if (box.Reply != SlowLocal) throw new Exception("A slow local brain left her bubble blank: " + box.Reply);
                                     slowWarned = false;
                                     CheckSlow(clock.Elapsed.TotalSeconds);
@@ -65073,13 +66115,14 @@ namespace CapriDesktop
                                 OpenKeyPage();
                                 if (reply != GuideLine || heard != "get a key") throw new Exception("Get a key did not tell them to follow the guide: " + reply);
                                 CloseTalk();
+                                string[] keyIds = { "nvidia", "google", "openrouter" };
                                 string[] keyLines = { FreeKeyLine, GeminiKeyLine, RouterKeyLine };
+                                mainframe.OpenBrain("nvidia");
                                 for (int provider = 0; provider < keyLines.Length; provider++)
                                 {
-                                    mainframe.ShowFreeKeys();
-                                    if (!mainframe.FreeKeysShown || mainframe.FreeKeyChoices != 3) throw new Exception("Free key did not offer all three providers.");
-                                    mainframe.PickFreeKey(provider);
-                                    if (reply != keyLines[provider] || heard != "free key") throw new Exception("Free key did not explain provider " + provider + ": " + reply);
+                                    mainframe.SelectSheetProvider(keyIds[provider]);
+                                    mainframe.PressSheetButton("Get key");
+                                    if (reply != keyLines[provider] || heard != "free key") throw new Exception("Get key did not explain provider " + provider + ": " + reply);
                                     CloseTalk();
                                 }
                                 MenuRow("Join the Discord").PerformClick();
@@ -65087,7 +66130,7 @@ namespace CapriDesktop
                                 OpenHelp();
                                 if (string.Join(" ", browsed.ToArray()) != GuidePage + " " + FreeKeyPage + " " + GeminiKeyPage + " " + RouterKeyPage + " " + DiscordPage + " " + HelpPage + " " + HelpPage) throw new Exception("Key buttons, Join the Discord or Help opened the wrong pages: " + string.Join(" ", browsed.ToArray()));
                             }
-                            finally { mainframe.CloseFreeKeys(); Browse = realBrowse; }
+                            finally { mainframe.CloseBrain(); Browse = realBrowse; }
                             checks.Add("PASS key buttons: Setup guide opens the setup guide's voice steps, Free key offers NVIDIA, Google AI Studio and OpenRouter and she says what to do for each, and Help opens the help page");
                             mainframe.WindowState = FormWindowState.Minimized;
                             if (TalkPill.Render(1, 0).Width != TalkPill.Measure(1).Width) throw new Exception("Mic button showed outside voice chat.");
@@ -67163,7 +68206,7 @@ namespace CapriDesktop
             must(Asides.Read("haha you wish", out headLine) == AsideKind.Chat && headLine == "haha you wish", "A reply with no labels wasn't taken as chat: " + headLine);
             checks.Add("PASS mid-job sorting: stops, status and screen questions are told apart with no brain, a guess covers a brain that's down, and her fast head's SORT and SAY reply is read in either order");
 
-            foreach (string[] set in new[] { Lines.OnIt, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy })
+            foreach (string[] set in new[] { Lines.OnIt, Lines.OnItCall, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy })
             {
                 string last = null;
                 System.Collections.Generic.HashSet<string> drawn = new System.Collections.Generic.HashSet<string>();
@@ -67177,7 +68220,8 @@ namespace CapriDesktop
                 must(drawn.Count == set.Length, "A fixed line never came up: " + drawn.Count + " of " + set.Length);
             }
             foreach (string start in Lines.OnIt) must(start.IndexOf("Esc", StringComparison.Ordinal) >= 0, "A job start line doesn't say how to stop her: " + start);
-            checks.Add("PASS her fixed lines: every set draws all its lines, never the same one twice in a row, and every job start line still says Esc stops her");
+            foreach (string start in Lines.OnItCall) must(start.IndexOf("say stop", StringComparison.OrdinalIgnoreCase) >= 0 && start.IndexOf("Esc", StringComparison.Ordinal) < 0, "A job start line for a phone call doesn't tell him to say stop: " + start);
+            checks.Add("PASS her fixed lines: every set draws all its lines, never the same one twice in a row, every job start line still says Esc stops her, and every one for a phone call says to say stop");
 
             string[] noneBefore = new string[0];
             must(Brain.Unclosed("That's a bold plan. What's next?") == "That's a bold plan." && Brain.Unclosed("Creeper got you. Wanna stir up some trouble?") == "Creeper got you." && Brain.Unclosed("What kind of chaos are we in for?") == "What kind of chaos are we in for?" && Brain.Unclosed("You found diamonds? Where?") == "You found diamonds? Where?", "Her stock closers weren't cut cleanly: " + Brain.Unclosed("That's a bold plan. What's next?"));
@@ -68077,6 +69121,11 @@ namespace CapriDesktop
         [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc, ref Dib info, int usage, out IntPtr bits, IntPtr section, int offset);
         [StructLayout(LayoutKind.Sequential)] private struct WindowBox { internal int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out WindowBox bounds);
+        internal static Rectangle WindowBounds(IntPtr window)
+        {
+            WindowBox box;
+            return GetWindowRect(window, out box) ? Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom) : Rectangle.Empty;
+        }
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
         [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
         [DllImport("user32.dll")] private static extern IntPtr RegisterPowerSettingNotification(IntPtr window, ref Guid setting, int flags);
@@ -68135,18 +69184,42 @@ namespace CapriDesktop
         // takes focus. In front, that's an overlay and never a game or video (rubenvr22, #64: she couldn't be clicked beside one).
         internal static bool Overlay(int style) { return (style & 0x80000) != 0 && (style & (0x20 | 0x80 | 0x08000000)) != 0; }
 
+        // Windows' window switchers: Alt+Tab, Ctrl+Alt+Tab and Task View (Win+Tab) on Windows 11, Task View and the classic Alt+Tab
+        // on Windows 10. Each puts an untitled window over the whole monitor in front, so it read as a game and her mini player
+        // went away under her, and she fell. Win+Tab shows an empty ForegroundStaging window first. While one is up, the
+        // answer stays what it was before it came up.
+        private static readonly string[] Switchers = { "XamlExplorerHostIslandWindow", "ForegroundStaging", "MultitaskingViewFrame", "TaskSwitcherWnd" };
+        private static bool filledBefore;
+        // The smoke test points this at its own window to play a switcher.
+        internal static Func<IntPtr, string> KindOf = ClassOf;
+
+        internal static string ClassOf(IntPtr window)
+        {
+            System.Text.StringBuilder kind = new System.Text.StringBuilder(128);
+            GetClassName(window, kind, kind.Capacity);
+            return kind.ToString();
+        }
+
+        internal static bool Switcher(IntPtr window) { return window != IntPtr.Zero && Array.IndexOf(Switchers, KindOf(window)) >= 0; }
+
         internal static bool FillsScreen()
         {
             if (FakedGaming.HasValue) return FakedGaming.Value;
             IntPtr front = GetForegroundWindow();
             if (Companion.IsHoloWindow(front)) return false;
+            if (Switcher(front)) return filledBefore;
+            filledBefore = Fills(front);
+            return filledBefore;
+        }
+
+        private static bool Fills(IntPtr front)
+        {
             if (Exclusive()) return true;
             if (front == IntPtr.Zero || IsZoomed(front) || Titled(front)) return false;
             if (Overlay(GetWindowLong(front, -20))) return false;
             if (Gaming()) return true;
-            System.Text.StringBuilder kind = new System.Text.StringBuilder(128);
-            GetClassName(front, kind, kind.Capacity);
-            if (kind.ToString() == "Progman" || kind.ToString() == "WorkerW" || kind.ToString() == "Shell_TrayWnd") return false;
+            string kind = KindOf(front);
+            if (kind == "Progman" || kind == "WorkerW" || kind == "Shell_TrayWnd") return false;
             WindowBox bounds;
             return GetWindowRect(front, out bounds) && Covers(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom), Screen.FromHandle(front).Bounds);
         }

@@ -1,19 +1,61 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 
 namespace CapriDesktop
 {
     internal static class Bridge
     {
         internal static Func<ProcessStartInfo, Process> Launch = Process.Start;
+        private const int ErrorLineLimit = 12;
+        private const int ErrorCharLimit = 240;
+        private static readonly Regex QuerySecret = new Regex(@"(https?://[^\s?#]+)\?[^\s#]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        private static readonly ConditionalWeakTable<Process, Queue<string>> Errors = new ConditionalWeakTable<Process, Queue<string>>();
 
         internal static Process Start(string python, string worker, string kind, string resource, string cache = null)
         {
             Process process = Launch(Command(python, worker, kind, resource, cache));
-            process.ErrorDataReceived += (sender, args) => { };
-            process.BeginErrorReadLine();
+            WatchStderr(process);
             return process;
+        }
+
+        internal static void WatchStderr(Process process)
+        {
+            if (process == null) return;
+            Queue<string> lines = Errors.GetOrCreateValue(process);
+            process.ErrorDataReceived += (sender, args) =>
+            {
+                if (string.IsNullOrWhiteSpace(args.Data)) return;
+                string line = Redact(args.Data.Trim());
+                if (line.Length > ErrorCharLimit) line = line.Substring(0, ErrorCharLimit);
+                lock (lines)
+                {
+                    if (lines.Count >= ErrorLineLimit) lines.Dequeue();
+                    lines.Enqueue(line);
+                }
+            };
+            process.BeginErrorReadLine();
+        }
+
+        internal static string ErrorTail(Process process)
+        {
+            if (process == null || !Errors.TryGetValue(process, out Queue<string> lines)) return null;
+            lock (lines) return lines.Count == 0 ? null : string.Join(" | ", lines);
+        }
+
+        internal static void LogError(string kind, Process process)
+        {
+            string tail = ErrorTail(process);
+            if (!string.IsNullOrEmpty(tail)) Brain.Log("bridge", -1, kind + ": " + tail);
+        }
+
+        private static string Redact(string text)
+        {
+            try { return QuerySecret.Replace(text, "$1?[redacted]"); }
+            catch (RegexMatchTimeoutException) { return text; }
         }
 
         internal static ProcessStartInfo Command(string python, string worker, string kind, string resource, string cache = null)

@@ -998,6 +998,28 @@ namespace CapriDesktop
                 if (!ipcNames.Contains(Path.Combine(ipcFolder, "discord-ipc-3")) || !discordOff || !discordOn || Array.IndexOf(new[] { "Plugged in", "Chatting", "Dancing to music", "Taking a break" }, pet.Doing) < 0)
                     throw new Exception("Her Discord status went wrong: " + string.Join(", ", ipcNames) + " / off " + discordOff + " / on " + discordOn + " / " + pet.Doing);
                 checks.Add("PASS Discord status: Settings > Show on Discord turns it off and on, she says what she's doing in plain words, and she finds Discord's socket in its temp folder");
+                var doings = new (PresenceState State, string Words)[]
+                {
+                    (new PresenceState { Working = true, Away = true, Chatting = true, Cloned = true }, "Using the computer"),
+                    (new PresenceState { Working = true, Streaming = true, PlayingGame = true }, "Streaming"),
+                    (new PresenceState { Working = true, PlayingGame = true, VoiceChat = true }, "Playing a game"),
+                    (new PresenceState { Cloned = true, VoiceChat = true, GameOpen = true }, "Multiplying"),
+                    (new PresenceState { VoiceChat = true, GameOpen = true, Chatting = true }, "Voice chatting"),
+                    (new PresenceState { GameOpen = true, Away = true, Chatting = true }, "Gaming"),
+                    (new PresenceState { Away = true, Chatting = true, Dancing = true }, "Taking a break"),
+                    (new PresenceState { Chatting = true, Dancing = true, Asleep = true }, "Chatting"),
+                    (new PresenceState { Dancing = true, Music = true, Asleep = true }, "Dancing to music"),
+                    (new PresenceState { Dancing = true }, "Dancing"),
+                    (new PresenceState { Asleep = true, Music = true }, "Asleep"),
+                    (new PresenceState { Streaming = true, PlayingGame = true, Music = true }, "Plugged in")
+                };
+                foreach (var doing in doings)
+                    if (doing.State.Words != doing.Words || doing.Words != "Plugged in" && Presence.Look(doing.Words) == "plugged") throw new Exception("Her Discord status said " + doing.State.Words + " for " + doing.Words + ", or has no art for it.");
+                if (Presence.Header("Voice chatting") != 2 || Presence.Header("Gaming") != 3 || Presence.Badge("Using the computer") != "cursor" || Presence.Badge("Playing a game") != "controller") throw new Exception("Her Discord status lost Windows' headers or badges.");
+                string onJob = null;
+                SelfJobs.Run(new ToolArguments { Task = "presence job" }, args => { onJob = pet.Doing; return "done"; }, delegate { });
+                if (onJob != "Using the computer" || pet.Doing == "Using the computer") throw new Exception("Her Discord status didn't follow her job: " + onJob + " / " + pet.Doing);
+                checks.Add("PASS Discord status uses Windows' words and order: Using the computer, Streaming and Playing a game on her jobs, Multiplying with clones, Voice chatting on TALK, Gaming with a game open, then the rest");
                 string details = pet.ErrorDetails();
                 if (!details.StartsWith("Capri v", StringComparison.Ordinal) || details.IndexOf(" | brain: ", StringComparison.Ordinal) < 0 || details.IndexOf(" | voice: ", StringComparison.Ordinal) < 0)
                     throw new Exception("Her error details were wrong: " + details);
@@ -2116,6 +2138,12 @@ namespace CapriDesktop
             if (again.Length != 0) throw new Exception("The same bug from the same place was written twice in a minute: " + string.Join(" / ", again));
             string[] other = Caught(delegate { Program.Guard(delegate { throw new ArgumentException("Another guard fault."); }); });
             if (other.Length < 2 || !other[0].EndsWith(" | crash | - | ArgumentException: Another guard fault.", StringComparison.Ordinal)) throw new Exception("A different bug wasn't written after the first: " + string.Join(" / ", other));
+            bool asyncRethrown = false;
+            try { System.Threading.Tasks.Task.Run(() => Program.GuardAsync(async delegate { await System.Threading.Tasks.Task.Yield(); throw new TimeoutException("An async smoke bug."); })).GetAwaiter().GetResult(); }
+            catch (TimeoutException) { asyncRethrown = true; }
+            if (!asyncRethrown) throw new Exception("Program.GuardAsync swallowed a bug in a smoke run.");
+            string[] asyncLogged = Caught(delegate { System.Threading.Tasks.Task.Run(() => Program.GuardAsync(async delegate { await System.Threading.Tasks.Task.Yield(); GuardFault(3); })).GetAwaiter().GetResult(); });
+            if (asyncLogged.Length < 2 || !asyncLogged[0].EndsWith(" | crash | - | FormatException: Guard fault 3", StringComparison.Ordinal)) throw new Exception("Program.GuardAsync didn't write the innermost async bug: " + string.Join(" / ", asyncLogged));
             checks.Add("PASS Program.Guard: a bug in a click or timer goes in errors.txt as its innermost type and message with up to four stack lines, the same one from the same place once a minute, and she carries on; smoke runs still fail on it");
         }
 
@@ -2191,6 +2219,13 @@ namespace CapriDesktop
                 if (failed.Length != 3 || !failed[2].Contains("SerializationException") || !failed[2].Contains("or copied (") || failed[2].Contains("private-settings")) throw new Exception("A failed settings copy lost its error types or logged file text.");
             }
             finally { Directory.Delete(kept); }
+            string sidecar = Path.Combine(home, "cross-new.json");
+            File.WriteAllText(path, "{\"VoiceProvider\":\"off\"}");
+            using (FileStream stream = File.Create(sidecar))
+                new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Pet.NewSettings)).WriteObject(stream, Pet.Newest(new Settings { VoiceProvider = "off", HistoryRetention = Retention.Limited }));
+            Settings recoveredRetention = Pet.ReadSettings(path, out notice);
+            if (recoveredRetention.HistoryRetention != Retention.Limited || Retention.Enabled(path))
+                throw new Exception("History retention copy-forward failed or enabled primary pruning from sidecar alone.");
             checks.Add("PASS unreadable settings: missing cross.json stays quiet, damaged settings are copied as they are, only the error type is logged, and one notice names the real folder after startup");
         }
 
@@ -2353,8 +2388,8 @@ namespace CapriDesktop
 
         private void OfflineChecks()
         {
-            if (Pet.Offline.Contains(Pet.Starter) || Pet.Offline.Contains("gemma") || Pet.Offline.Contains("e4b") || !Pet.Offline.Contains("open the Mainframe and press Set up her brain") || !Pet.Offline.Contains("press Free key")) throw new Exception("The offline line missed Mainframe's buttons or named a model.");
-            checks.Add("PASS offline help: she names Set up her brain and Free key in the Mainframe without a model name");
+            if (Pet.Offline.Contains(Pet.Starter) || Pet.Offline.Contains("gemma") || Pet.Offline.Contains("e4b") || !Pet.Offline.Contains("open the Mainframe and press Set up her brain") || !Pet.Offline.Contains("Change")) throw new Exception("The offline line missed Mainframe's buttons or named a model.");
+            checks.Add("PASS offline help: she names Set up her brain and Change in the Mainframe without a model name");
         }
 
         // Her own lines in their language, like Windows: her fixed lines and labels are registered, English stays exactly as it was,
@@ -3378,8 +3413,19 @@ namespace CapriDesktop
                 pet.ShowBrains(new[] { "gemma4:e4b", "qwen3:8b" });
                 pet.OpenMainframe();
                 Mainframe frame = pet.Frame;
-                if (OperatingSystem.IsMacOS() && (frame.Button("ChatGPT plan") == null || frame.Button("Stop") == null))
-                    throw new Exception("The Mac Mainframe lost its plan or Stop button.");
+                if (frame.Button("Change") == null)
+                    throw new Exception("The Mainframe lost its Change button.");
+                if (OperatingSystem.IsMacOS())
+                {
+                    frame.Press("Change");
+                    MainframeSheet sheet = frame.BrainSheetWindow;
+                    if (sheet == null || !sheet.Rows.ContainsKey("ChatGPT plan"))
+                        throw new Exception("The Mac Change her brain sheet lost its ChatGPT plan row.");
+                    ((NeonButton)sheet.Rows["ChatGPT plan"]).Press();
+                    if (!sheet.Rows.ContainsKey("Use ChatGPT plan") || !sheet.Rows.ContainsKey("Stop"))
+                        throw new Exception("The Mac Change her brain sheet lost its plan or Stop button.");
+                    sheet.Close();
+                }
                 foreach (string font in new[] { "BarlowSemiCondensed-Regular.ttf", "BarlowSemiCondensed-SemiBold.ttf", "BarlowCondensed-SemiBold.ttf" })
                     if (!Avalonia.Platform.AssetLoader.Exists(new Uri("avares://Capri/Assets/" + font))) throw new Exception("The Mainframe font is missing: " + font);
                 var tray = pet.TrayMenu();
@@ -3823,7 +3869,7 @@ namespace CapriDesktop
                 KeyMarkPicture(frame, steps, "steps", true);
                 KeyMarkPicture(frame, frame.Row("What should she call you?"), "entry", true);
                 frame.ShowSettings(false);
-                KeyMarkPicture(frame, frame.Row("NORMAL"), "row", true);
+                KeyMarkPicture(frame, frame.Row("OFF"), "row", true);
                 KeyMarkPicture(frame, frame.Button(""), "title", true);
                 checks.Add("PASS Mainframe mark pictures: seven kinds and an unmarked switch page saved at 100%. Saved pixels show white on all four sides, none around the unmarked switch, and no old cyan focus line.");
             }
@@ -3930,7 +3976,13 @@ namespace CapriDesktop
                 string crowded = frame.Overlap() ?? frame.TextFits() ?? frame.SearchFits();
                 if (!opened || !listed || !landed || !none || !cleared || crowded != null)
                     throw new Exception("Her settings search went wrong on Mac and Linux: Ctrl + F " + opened + ", volume listed " + listed + " (" + string.Join(", ", frame.SearchListed) + "), landed " + landed + ", nothing " + none + ", Esc cleared " + cleared + ", crowded " + crowded);
-                checks.Add("PASS Mainframe search on Mac and Linux: Ctrl + F opens Settings in the search box, \"volume\" lists Volume · VOICE first and Enter lands on it with her cyan outline, a nonsense word lists nothing, Esc clears the box, and the box and its rows fit");
+                foreach (string word in new[] { "api key", "change brain" })
+                {
+                    frame.SearchBox.Box.Text = word;
+                    if (!frame.SearchOpen || !frame.SearchListed.Contains("Change · BRAIN"))
+                        throw new Exception("Searching \"" + word + "\" didn't list Change under BRAIN: " + string.Join(", ", frame.SearchListed.ToArray()));
+                }
+                checks.Add("PASS Mainframe search on Mac and Linux: Ctrl + F opens Settings in the search box, \"volume\" lists Volume · VOICE first and Enter lands on it with her cyan outline, brain terms find Change · BRAIN, a nonsense word lists nothing, Esc clears the box, and the box and its rows fit");
             }
             finally
             {
@@ -4083,14 +4135,14 @@ namespace CapriDesktop
                 SlowSigns unreadable = new SlowSigns { Kind = "built-in", Read = false, Running = true, Threads = 16 };
                 string[] wanted = {
                     "I checked your PC and nothing is slowing me down right now.",
-                    "My brain is set to run on your processor, so it's slower than on a graphics card. Turn on Lite mode to stop my brain on your PC, or press Free key under BRAIN for a free cloud brain.",
-                    "My brain on your PC rests after 15 minutes unused, so my next reply waits while it loads again. Only that first reply is slow. Press Free key under Mainframe > BRAIN for a free cloud brain.",
-                    "Your processor, Intel Core i3-2100, has only 4 threads, which is small for running a brain. Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.",
+                    "My brain is set to run on your processor, so it's slower than on a graphics card. Turn on Lite mode to stop my brain on your PC, or open Change under BRAIN for a free cloud brain.",
+                    "My brain on your PC rests after 15 minutes unused, so my next reply waits while it loads again. Only that first reply is slow. Open Change under Mainframe > BRAIN for a free cloud brain.",
+                    "Your processor, Intel Core i3-2100, has only 4 threads, which is small for running a brain. Open Change under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.",
                     "Your processor has only 2 threads, which is small for everything I do. Close apps you're not using to give me room.",
                     "Only 900 MB of your 8.0 GB of RAM is free. Close apps or browser tabs you're not using, or turn on Lite mode.",
                     "Your processor is 96% busy. Close what you're not using to give me room.",
                     "Watch my screen is on, and it keeps working in the background. Turn on Lite mode to pause it, or turn it off under WATCH.",
-                    "Lite mode is on, so my brain on your PC is switched off. Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off.",
+                    "Lite mode is on, so my brain on your PC is switched off. Open Change under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off.",
                     "Lite mode is on, and my brain on your PC is still winding down, so it's using your PC's power for a moment. It stops as soon as it finishes what it's doing.",
                     "Lite mode is on, but my brain on your PC is still busy, so it's using your PC's power. Turn Lite mode off and on once it's free to stop it.",
                     "Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help.",
@@ -4104,14 +4156,14 @@ namespace CapriDesktop
                 }
                 if (Pet.SlowLine(new SlowSigns { Kind = "off" }) != "Nothing on your PC is slowing me down right now. No AI is on, so I'm not thinking at all."
                     || Pet.SlowLine(new SlowSigns { Kind = "server" }) != "Nothing in Capri is slowing me down right now. Your own server does my thinking, so its speed is up to that server."
-                    || Pet.SlowLine(new SlowSigns { Kind = "none" }) != "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or Free key under Mainframe > BRAIN.")
+                    || Pet.SlowLine(new SlowSigns { Kind = "none" }) != "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or open Change under Mainframe > BRAIN.")
                     throw new Exception("Why slow lost its off, server or no-brain words.");
                 SlowSigns macFew = new SlowSigns { Kind = "ollama", Read = false, Threads = 3, Processor = null, RamFree = -1, Busy = -1 };
                 SlowSigns macUnread = new SlowSigns { Kind = "ollama", Read = false, Threads = 8, Processor = null, RamFree = -1, Busy = -1 };
                 if (Pet.SlowLine(macFew) != MacSlowLine(3) || Pet.SlowFound(macFew) != MacSlowFound(3) || Pet.SlowLine(macUnread) != MacSlowLine(8) || Pet.SlowFound(macUnread) != MacSlowFound(8))
                     throw new Exception("Why slow's Mac-shaped words are wrong: " + Pet.SlowLine(macFew) + " / " + Pet.SlowFound(macFew) + " / " + Pet.SlowLine(macUnread) + " / " + Pet.SlowFound(macUnread));
                 string foundOff = "From a check of your PC just now: Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help. Lite mode is off.";
-                string foundOn = "From a check of your PC just now: Lite mode is on, so my brain on your PC is switched off. What helps: Press Free key under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off. Lite mode is on.";
+                string foundOn = "From a check of your PC just now: Lite mode is on, so my brain on your PC is switched off. What helps: Open Change under Mainframe > BRAIN for a free cloud brain, or turn Lite mode off. Lite mode is on.";
                 if (Pet.SlowFound(cloud) != foundOff || Pet.SlowFound(liteOn) != foundOn)
                     throw new Exception("Why slow's found line lost its Lite mode note: " + Pet.SlowFound(cloud) + " / " + Pet.SlowFound(liteOn));
                 if (OperatingSystem.IsMacOS())
@@ -4196,14 +4248,14 @@ namespace CapriDesktop
 
         private static string MacSlowLine(int threads)
         {
-            if (threads > 0 && threads <= 4) return MacSlowFew(threads) + " Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.";
+            if (threads > 0 && threads <= 4) return MacSlowFew(threads) + " Open Change under Mainframe > BRAIN for a free cloud brain. Lite mode helps too.";
             return "I can't read your memory or processor use here yet, so I only checked my brain and Watch my screen. Nothing in those is slowing me down right now.";
         }
 
         private static string MacSlowFound(int threads)
         {
             if (threads > 0 && threads <= 4)
-                return "From a check of your PC just now: " + MacSlowFew(threads) + " What helps: Press Free key under Mainframe > BRAIN for a free cloud brain. Lite mode helps too. Lite mode is off.";
+                return "From a check of your PC just now: " + MacSlowFew(threads) + " What helps: Open Change under Mainframe > BRAIN for a free cloud brain. Lite mode helps too. Lite mode is off.";
             return "From a check of your PC just now: " + MacSlowLine(threads) + " Lite mode is off.";
         }
 
@@ -4926,7 +4978,13 @@ namespace CapriDesktop
             for (int i = 0; i < untrueTips.GetLength(0); i++)
                 if (shownTip(untrueTips[i, 0]).Length == 0 || shownTip(untrueTips[i, 0]).Contains(untrueTips[i, 1])) throw new Exception("A Mainframe tip says what Mac and Linux don't do: " + untrueTips[i, 0] + " / " + shownTip(untrueTips[i, 0]));
             if (shownTip("Music app").Contains("Apple Music") != !OperatingSystem.IsLinux()) throw new Exception("The Music app tip offers the wrong apps here: " + shownTip("Music app"));
-            checks.Add("PASS Mainframe tips: Setup guide, Robot, Glitch, Layers, Sleep, Glitch in at startup, Bring here, Her personality and Music app say only what this build does");
+            foreach (string brainTip in new[] { "Change", "No AI", "Gaming Mode" })
+            {
+                string gotTip = shownTip(brainTip);
+                if (gotTip.Length == 0 || gotTip.Contains("MEDIUM INTELLIGENCE") || gotTip.Contains("MAX INTELLIGENCE") || gotTip.Contains("Move to MAX"))
+                    throw new Exception("A brain Mainframe tip still has legacy tier names: " + brainTip + " / " + gotTip);
+            }
+            checks.Add("PASS Mainframe tips: Setup guide, Robot, Glitch, Layers, Sleep, Glitch in at startup, Bring here, Her personality, Music app, Change, No AI and Gaming Mode say only what this build does");
             for (int look = 3; look >= 0; look--)
             {
                 pet.SetMainframeColours(look);
@@ -6782,8 +6840,8 @@ namespace CapriDesktop
         private void MainframePictures(Mainframe frame, Voice voice)
         {
             pet.SetLanguage("English");
-            frame.PickBrainTier(0);
-            pet.Brain.Model = "gemma4:e4b"; voice.Key = null; frame.PickVoiceTier(0); pet.SetMainframeSize(100);
+            pet.SelectLocalBrain();
+            pet.Brain.Model = "gemma4:e4b"; voice.Key = null; frame.PickVoiceTier(0); frame.Sync(); pet.SetMainframeSize(100);
             string[] names = { "mainframe-main.png", "mainframe-settings.png", "mainframe-advanced.png" };
             for (int page = 0; page < 3; page++)
             {
@@ -6947,14 +7005,81 @@ namespace CapriDesktop
                 pet.StopListening();
                 secondTurn.SetResult("");
                 MainframeWait(() => newTalk.IsCompleted, "the restarted TALK's cleanup");
-                pet.Listen = (_, _) => Task.FromResult("");
                 void QuietMic()
                 {
+                    pet.Listen = (_, _) => Task.FromResult("");
                     pet.HearingReset();
                     pet.HearingTapRun = (level, _) => { level(16.0 / 32768); return Task.CompletedTask; };
                     pet.VoiceTurn();
                     MainframeWait(() => pet.HearingNow.Text == HearingStatus.Quiet, "restoring the quiet mic fixture");
                 }
+                QuietMic();
+
+                void Pump(int ms)
+                {
+                    var watch = Stopwatch.StartNew();
+                    while (watch.ElapsedMilliseconds < ms) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(4); }
+                }
+                int tapCalls = 0, listenCalls = 0;
+                TaskCompletionSource drainTap = null;
+                TaskCompletionSource<string> holdListen = null;
+                CancellationToken latestTapToken = default;
+                pet.HearingTapRun = (_, token) =>
+                {
+                    Interlocked.Increment(ref tapCalls);
+                    latestTapToken = token;
+                    return drainTap != null ? drainTap.Task : Task.CompletedTask;
+                };
+                pet.Listen = (_, _) =>
+                {
+                    Interlocked.Increment(ref listenCalls);
+                    return holdListen != null ? holdListen.Task : Task.FromResult("");
+                };
+
+                drainTap = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                frame.PressHearing(0);
+                if (!pet.HearingTesting) throw new Exception("The gated handoff fixture did not start Test mic.");
+                MainframeWait(() => tapCalls == 1, "the gated handoff fixture tap");
+                Task cancelledPendingTalk = pet.RunVoiceTurn();
+                if (pet.HearingTesting || !pet.Listening || !latestTapToken.IsCancellationRequested)
+                    throw new Exception("TALK did not begin closing Test mic while gated.");
+                Pump(40);
+                if (tapCalls != 1 || listenCalls != 0)
+                    throw new Exception("TALK opened a replacement recorder before the closing Test mic tap drained.");
+                pet.VoiceTurn();
+                if (pet.Listening) throw new Exception("Cancelling a pending TALK did not clear listening before drain finished.");
+                drainTap.SetResult();
+                MainframeWait(() => cancelledPendingTalk.IsCompleted, "cancelled pending TALK after tap drain");
+                Pump(30);
+                if (tapCalls != 1 || listenCalls != 0)
+                    throw new Exception("A cancelled pending TALK still started a recorder after Test mic drained.");
+
+                drainTap = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                holdListen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                frame.PressHearing(0);
+                if (!pet.HearingTesting) throw new Exception("The second gated handoff fixture did not start Test mic.");
+                MainframeWait(() => tapCalls == 2, "the second gated handoff fixture tap");
+                Task gatedTalk = pet.RunVoiceTurn();
+                Pump(40);
+                if (tapCalls != 2 || listenCalls != 0 || !latestTapToken.IsCancellationRequested)
+                    throw new Exception("Gated TALK did not wait for Test mic to finish draining.");
+                TaskCompletionSource nextTapDrain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                drainTap.SetResult();
+                drainTap = nextTapDrain;
+                MainframeWait(() => tapCalls == 3 && listenCalls == 1 && pet.Listening, "TALK starting after Test mic drained");
+                frame.PressHearing(0);
+                if (pet.Listening || !pet.HearingTesting || !latestTapToken.IsCancellationRequested)
+                    throw new Exception("Test mic did not cancel TALK before waiting for its tap.");
+                Pump(40);
+                if (tapCalls != 3)
+                    throw new Exception("Test mic started its tap before the closing TALK tap drained.");
+                nextTapDrain.SetResult();
+                drainTap = null;
+                MainframeWait(() => tapCalls == 4 && !latestTapToken.IsCancellationRequested && pet.HearingTesting, "Test mic starting after TALK drained");
+                pet.StopHearingTest();
+                holdListen.SetResult("");
+                MainframeWait(() => gatedTalk.IsCompleted, "gated TALK completion after handoff");
+
                 QuietMic();
                 pet.HearingTapRun = (_, token) => HearingTap.RunRecorder(null, _ => { }, token);
                 frame.PressHearing(0);
@@ -7030,13 +7155,25 @@ namespace CapriDesktop
         private void MainframeLayout(Mainframe frame, Voice voice)
         {
             pet.SetLanguage("English"); pet.SetMainframeSize(100);
+            if (frame.Button("Change") == null) throw new Exception("Mainframe BRAIN card is missing its Change button.");
+            if (frame.Button("NORMAL") != null || frame.Button("MEDIUM INTELLIGENCE") != null || frame.Button("MAX INTELLIGENCE") != null)
+                throw new Exception("Mainframe still renders legacy tier rungs.");
             string[] brainRows = { "Code/Husk Mode", "Thinking", "Extra request JSON", "Stay on my model", "Replies", "Memory", "Bubble", "Follow-up messages" };
-            foreach (int tier in new[] { 0, 1, 2 })
+            Action[] states =
+            {
+                () => { pet.SetNoAi(true); },
+                () => { pet.SelectLocalBrain(); pet.Brain.Model = "gemma4:e4b"; },
+                () => { pet.UseCloud("nvapi-layout-free", "meta/llama-3.3-70b-instruct", new List<string> { "meta/llama-3.3-70b-instruct" }, 1); },
+                () => { pet.UseCloud("sk-openai-layout-paid", "gpt-4o-mini", new List<string> { "gpt-4o-mini" }, 2); },
+                () => { pet.SelectLocalBrain(); pet.Brain.SetServer("http://127.0.0.1:1234", null); pet.Brain.Model = "local-server"; }
+            };
+            foreach (Action enterState in states)
                 foreach (int mode in new[] { 0, 2, 3 })
                     foreach (bool savedKey in new[] { false, true })
                     {
-                        frame.PickBrainTier(tier);
-                        if (tier == 0) pet.Brain.Model = "gemma4:e4b";
+                        enterState();
+                        frame.Sync();
+                        if (frame.BrainKindLabel != pet.MainframeBrainKindLabel) throw new Exception("Mainframe capability badge disagreed with Pet: " + frame.BrainKindLabel + " vs " + pet.MainframeBrainKindLabel);
                         voice.Key = savedKey ? "mainframe-layout-key" : null;
                         frame.PickVoiceTier(mode);
                         foreach (int scale in new[] { 100, 150, 200 })
@@ -7044,7 +7181,7 @@ namespace CapriDesktop
                             {
                                 pet.SetAdvancedSettings(page == 2); pet.SetMainframeSize(scale); frame.ShowSettings(page != 0); frame.UpdateLayout();
                                 string wrong = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
-                                if (wrong != null) throw new Exception("Mainframe layout at " + scale + "%, page " + page + ", tier " + tier + ", voice " + mode + ": " + wrong);
+                                if (wrong != null) throw new Exception("Mainframe layout at " + scale + "%, page " + page + ", kind " + frame.BrainKindLabel + ", voice " + mode + ": " + wrong);
                                 if (Math.Abs(frame.Zoom - scale / 100.0) > 0.001 || frame.Page.Width != (page == 0 ? 380 : 760)) throw new Exception("The Mainframe changed its design coordinates while scaling.");
                                 Control above = null;
                                 for (int row = 0; row < brainRows.Length; row++)
@@ -7058,7 +7195,7 @@ namespace CapriDesktop
                                 }
                             }
                     }
-            frame.PickBrainTier(0); pet.Brain.Model = null; frame.Sync(); frame.ShowSettings(false);
+            pet.SelectLocalBrain(); pet.Brain.Model = null; frame.Sync(); frame.ShowSettings(false);
             string setupWrong = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
             if (setupWrong != null) throw new Exception("The expanded brain setup does not fit: " + setupWrong);
             pet.Brain.Model = "gemma4:e4b"; voice.Key = null; frame.PickVoiceTier(0); pet.SetMainframeSize(100);
@@ -7068,7 +7205,76 @@ namespace CapriDesktop
             if (frame.Scroll.Offset.Y <= 0 || frame.Scroll.Offset.Y + frame.Scroll.Viewport.Height > frame.Scroll.Extent.Height + 1) throw new Exception("The Mainframe glide left its page or could not reach its bottom.");
             frame.Row("Volume").BringIntoView();
             frame.Top();
-            checks.Add("PASS Mainframe layout: main, Simple and Advanced fit at 100%, 150% and 200% with every brain and voice tier; Barlow labels, hints, flags, choices and cues fit; a short page glides to its end");
+            bool advancedWas = pet.Saved.AdvancedSettings; double heightWas = frame.Height;
+            pet.SetAdvancedSettings(false); pet.SetMainframeSize(100); frame.ShowSettings(false); voice.Key = null; frame.PickVoiceTier(0);
+            pet.SelectLocalBrain(); pet.Brain.Model = "gemma4:e4b"; frame.Sync(); frame.UpdateLayout();
+            double voiceAt = Canvas.GetTop(frame.Row("OFF"));
+            pet.SetNoAi(true); frame.Sync(); frame.UpdateLayout();
+            if (Canvas.GetTop(frame.Row("OFF")) != voiceAt || frame.Button("Set up her brain") != null || frame.BrainKindLabel != "No AI")
+                throw new Exception("No AI moved VOICE or opened local setup: " + voiceAt + " / " + Canvas.GetTop(frame.Row("OFF")) + " / " + frame.BrainKindLabel);
+            pet.SelectLocalBrain(); pet.Brain.Model = "gemma4:e4b"; frame.Sync();
+
+            frame.Press("Change");
+            MainframeSheet sheet = frame.BrainSheetWindow;
+            if (sheet == null || sheet.Title != "Capri Change her brain")
+                throw new Exception("Pressing Change did not open the Change her brain sheet.");
+            try
+            {
+                string[] requiredRows = { "Local", "NVIDIA", "Google AI Studio", "OpenRouter", "OpenAI", "Anthropic", "DeepSeek", "xAI", "+ Custom provider", "No AI" };
+                foreach (string rowName in requiredRows)
+                    if (!sheet.Rows.ContainsKey(rowName)) throw new Exception("Change her brain sheet is missing provider row: " + rowName);
+                if (sheet.Rows.ContainsKey("Google AI Studio (Free)") || sheet.Rows.ContainsKey("OpenRouter (Free)"))
+                    throw new Exception("Change her brain sheet duplicated Free/Paid provider rows.");
+                foreach (int scale in new[] { 100, 150, 200 })
+                {
+                    pet.SetMainframeSize(scale);
+                    sheet.Fit(sheet.Page.Width, sheet.PageHeight, scale / 100.0);
+                    foreach (string rowName in requiredRows)
+                    {
+                        ((NeonButton)sheet.Rows[rowName]).Press();
+                        sheet.UpdateLayout();
+                        string bad = sheet.Crowded();
+                        if (bad != null) throw new Exception("Change her brain sheet layout failed at " + scale + "% on " + rowName + ": " + bad);
+                        bool dual = rowName == "Google AI Studio" || rowName == "OpenRouter";
+                        if (sheet.Rows["Free tier"].IsVisible != dual || sheet.Rows["Paid"].IsVisible != dual)
+                            throw new Exception("Free tier / Paid toggle visibility wrong on " + rowName);
+                        if (dual)
+                        {
+                            ((NeonButton)sheet.Rows["Paid"]).Press();
+                            sheet.UpdateLayout();
+                            bad = sheet.Crowded();
+                            if (bad != null) throw new Exception("Change her brain sheet layout failed at " + scale + "% on " + rowName + " Paid: " + bad);
+                            ((NeonButton)sheet.Rows["Free tier"]).Press();
+                        }
+                    }
+                }
+                pet.SetMainframeSize(100);
+                sheet.Fit(sheet.Page.Width, sheet.PageHeight, 1.0);
+                sheet.UpdateLayout();
+                ((NeonButton)sheet.Rows["Google AI Studio"]).Press();
+                sheet.HoldRow(sheet.Rows["Local"]);
+                if (sheet.HeldSection != "PROVIDERS") throw new Exception("Initial keyboard focus did not land in PROVIDERS: " + sheet.HeldSection);
+                sheet.Strike(Key.Down);
+                if (sheet.HeldNow != sheet.Rows["NVIDIA"]) throw new Exception("Down arrow did not step to NVIDIA.");
+                sheet.Strike(Key.Tab);
+                if (sheet.HeldSection != "DETAILS") throw new Exception("Tab did not jump to DETAILS: " + sheet.HeldSection);
+                ((NeonButton)sheet.Rows["Google AI Studio"]).Press();
+                sheet.HoldRow(sheet.Rows["Free tier"]);
+                sheet.Strike(Key.Right);
+                if (sheet.HeldNow != sheet.Rows["Paid"]) throw new Exception("Right arrow did not move from Free tier to Paid.");
+                sheet.Strike(Key.Tab, KeyModifiers.Shift);
+                if (sheet.HeldSection != "PROVIDERS") throw new Exception("Shift+Tab did not jump back to PROVIDERS.");
+                sheet.Strike(Key.Escape);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                if (frame.BrainSheetWindow != null) throw new Exception("Escape did not close Change her brain sheet.");
+            }
+            finally
+            {
+                if (frame.BrainSheetWindow != null) frame.BrainSheetWindow.Close();
+            }
+
+            pet.SetAdvancedSettings(advancedWas); frame.Height = heightWas; frame.Sync(); frame.Top();
+            checks.Add("PASS Mainframe BRAIN card and Change her brain sheet: compact card with derived capability label and Change button, single sheet with provider list, inline Free/Paid toggle on Google AI Studio and OpenRouter, No AI, 100%/150%/200% fit, Steered keyboard navigation, and short page glide");
         }
 
         // Code mods on Mac and Linux: the same files, hooks and approve box as Windows, and parts only Windows has refused by name.
@@ -7305,58 +7511,168 @@ namespace CapriDesktop
             frame.StrikeUp(Key.Enter, control: entry.Box);
         }
 
+        private static readonly string[] BrainKeyStores =
+        {
+            "brain-key", "brain-free-key", "brain-paid-key",
+            "brain-nvidia-key", "brain-google-key", "brain-openrouter-key",
+            "brain-openai-key", "brain-anthropic-key", "brain-deepseek-key", "brain-xai-key"
+        };
+
         private void MainframeConnections(Mainframe frame)
         {
             string nvidia = Brain.Nvidia, google = Brain.Google, router = Brain.OpenRouter, paid = Brain.OpenAi, ollama = Brain.Ollama, eleven = Voice.Host;
             var files = new Dictionary<string, byte[]>();
-            foreach (string name in new[] { "brain-key", "brain-free-key", "brain-paid-key", "voice-key" }) { string path = Path.Combine(folder, name); files[path] = File.Exists(path) ? File.ReadAllBytes(path) : null; }
+            foreach (string name in BrainKeyStores) { string path = Path.Combine(folder, name); files[path] = File.Exists(path) ? File.ReadAllBytes(path) : null; }
+            string voicePath = Path.Combine(folder, "voice-key");
+            files[voicePath] = File.Exists(voicePath) ? File.ReadAllBytes(voicePath) : null;
             using (var server = new MainframeServer())
             {
                 Brain.Nvidia = server.Address + "/nvidia"; Brain.Google = server.Address + "/google"; Brain.OpenRouter = server.Address + "/router";
                 Brain.OpenAi = server.Address + "/paid"; Brain.Ollama = server.Address + "/ollama"; Voice.Host = server.Address + "/voice";
                 try
                 {
-                    frame.PickBrainTier(0); pet.Brain.Model = null; frame.ShowSettings(false); frame.Press("Set up her brain");
+                    pet.SelectLocalBrain(); pet.Brain.Model = null; frame.Sync(); frame.ShowSettings(false); frame.Press("Set up her brain");
                     MainframeWait(() => !pet.MainframePulling && pet.Saved.Model == Pet.Starter, "her local brain download");
                     frame.Press("Refresh"); MainframeWait(() => pet.MainframeModels.Length == 2, "her local model scan");
                     frame.Change("Brain model", 1);
                     if (pet.Saved.Model != "qwen3:8b") throw new Exception("Refresh did not fill the Mainframe model picker.");
                     string[] keys = { "nvapi-mainframe-test", "AIzaMainframe-test", "sk-or-mainframe-test" };
                     string[] kinds = { "nvidia", "google", "openrouter" };
-                    for (int i = 0; i < keys.Length; i++)
+                    string[] labels = { "NVIDIA", "Google AI Studio", "OpenRouter" };
+                    Action<MainframeSheet, string, string> sheetEnterKey = (sheet, rowLabel, secret) =>
                     {
-                        string key = keys[i]; frame.PickBrainTier(1); MainframeEnter(frame, "Brain API key", key);
-                        MainframeWait(() => pet.Brain.Remote != null && pet.Brain.Remote.Key == key, kinds[i] + " key connection");
-                        if (pet.Brain.Remote.Kind != kinds[i] || SettingsCopy().BrainTier != 1 || pet.MainframeModels.Length == 0) throw new Exception("MEDIUM did not connect its free provider.");
-                        if (kinds[i] == "openrouter") foreach (string choice in pet.MainframeModels) if (!choice.EndsWith(":free", StringComparison.Ordinal)) throw new Exception("MEDIUM offered a paid OpenRouter model.");
-                        frame.Change("Brain model", 0);
-                        if (pet.Saved.CloudModel != pet.MainframeModels[0]) throw new Exception("The cloud model picker did not save its model.");
-                        int reads = server.Requests.Count; pet.MainframeRefresh();
-                        MainframeWait(() => server.Requests.Count > reads && pet.MainframeModels.Length > 0, "a fresh cloud model scan");
+                        ((NeonButton)sheet.Rows[rowLabel]).Press();
+                        var entry = (NeonEntry)sheet.Rows["Brain API key"]; entry.Box.Text = secret;
+                        sheet.StrikeDown(Key.Enter, control: entry.Box);
+                        sheet.StrikeUp(Key.Enter, control: entry.Box);
+                    };
+                    frame.Press("Change");
+                    MainframeSheet brainSheet = frame.BrainSheetWindow;
+                    try
+                    {
+                        for (int i = 0; i < keys.Length; i++)
+                        {
+                            string key = keys[i]; sheetEnterKey(brainSheet, labels[i], key);
+                            MainframeWait(() => pet.Brain.Remote != null && pet.Brain.Remote.Key == key, kinds[i] + " key connection");
+                            if (pet.Brain.Remote.Kind != kinds[i] || SettingsCopy().BrainTier != 1 || pet.MainframeModels.Length == 0 || frame.BrainKindLabel != "Free")
+                                throw new Exception("Free provider did not connect from Change her brain.");
+                            if (kinds[i] == "openrouter") foreach (string choice in pet.MainframeModels) if (!choice.EndsWith(":free", StringComparison.Ordinal)) throw new Exception("OpenRouter Free offered a paid model.");
+                            if (!File.Exists(Path.Combine(folder, "brain-" + kinds[i] + "-key")))
+                                throw new Exception("Cloud connect did not write brain-" + kinds[i] + "-key.");
+                            frame.Change("Brain model", 0);
+                            if (pet.Saved.CloudModel != pet.MainframeModels[0]) throw new Exception("The cloud model picker did not save its model.");
+                            int reads = server.Requests.Count; pet.MainframeRefresh();
+                            MainframeWait(() => server.Requests.Count > reads && pet.MainframeModels.Length > 0, "a fresh cloud model scan");
+                        }
+                        ((NeonButton)brainSheet.Rows["NVIDIA"]).Press();
+                        ((NeonButton)brainSheet.Rows["Connect"]).Press();
+                        if (pet.Brain.Remote?.Kind != "nvidia" || pet.Brain.Remote?.Key != keys[0] || frame.BrainKindLabel != "Free")
+                            throw new Exception("Switching NVIDIA -> Google -> OpenRouter -> NVIDIA via sheet lost its saved key.");
+                        ((NeonButton)brainSheet.Rows["OpenRouter"]).Press();
+                        ((NeonButton)brainSheet.Rows["Paid"]).Press();
+                        MainframeWait(() => pet.Brain.Remote?.Kind == "openrouter" && pet.MainframeTier == 2 && frame.BrainKindLabel == "Paid", "OpenRouter Paid toggle");
+                        ((NeonButton)brainSheet.Rows["Free tier"]).Press();
+                        MainframeWait(() => pet.Brain.Remote?.Kind == "openrouter" && pet.MainframeTier == 1 && frame.BrainKindLabel == "Free", "OpenRouter Free toggle");
+                        ((NeonButton)brainSheet.Rows["Google AI Studio"]).Press();
+                        ((NeonButton)brainSheet.Rows["Paid"]).Press();
+                        MainframeWait(() => pet.Brain.Remote?.Kind == "google" && pet.MainframeTier == 2 && frame.BrainKindLabel == "Paid", "Google Paid toggle");
+                        ((NeonButton)brainSheet.Rows["Free tier"]).Press();
+                        MainframeWait(() => pet.Brain.Remote?.Kind == "google" && pet.MainframeTier == 1 && frame.BrainKindLabel == "Free", "Google Free toggle");
+                        sheetEnterKey(brainSheet, "OpenAI", "sk-mainframe-paid");
+                        MainframeWait(() => pet.Brain.Remote?.Key == "sk-mainframe-paid", "her paid key connection");
+                        if (SettingsCopy().BrainTier != 2 || pet.Brain.Remote.Kind != "openai" || frame.BrainKindLabel != "Paid") throw new Exception("Paid provider did not save OpenAI.");
+                        sheetEnterKey(brainSheet, "Google AI Studio", "not-a-key");
+                        if (((NeonCaption)brainSheet.Rows["Detail title"]).Text != "Google AI Studio" || pet.Brain.Remote?.Kind != "openai")
+                            throw new Exception("Failed sync cloud connect jumped Detail title away from Google AI Studio: " + ((NeonCaption)brainSheet.Rows["Detail title"]).Text);
+                        Brain.Google = "http://127.0.0.1:1/google";
+                        try
+                        {
+                            sheetEnterKey(brainSheet, "Google AI Studio", "AIza-rejected-test");
+                            MainframeWait(() => !pet.MainframeConnecting, "the refused async cloud connect");
+                            if (((NeonCaption)brainSheet.Rows["Detail title"]).Text != "Google AI Studio" || pet.Brain.Remote?.Kind != "openai" || string.IsNullOrEmpty(pet.MainframeProblem))
+                                throw new Exception("Failed async cloud connect jumped Detail title away from Google AI Studio: " + ((NeonCaption)brainSheet.Rows["Detail title"]).Text);
+                        }
+                        finally { Brain.Google = server.Address + "/google"; }
+                        ((NeonButton)brainSheet.Rows["OpenRouter"]).Press();
+                        ((NeonButton)brainSheet.Rows["Connect"]).Press();
+                        MainframeWait(() => pet.Brain.Remote?.Key == keys[2] && pet.MainframeTier == 1, "switching back to OpenRouter Free");
+                        ((NeonButton)brainSheet.Rows["OpenAI"]).Press();
+                        ((NeonButton)brainSheet.Rows["Connect"]).Press();
+                        if (pet.Brain.Remote?.Key != "sk-mainframe-paid" || pet.MainframeTier != 2) throw new Exception("Switching providers lost the OpenAI paid key.");
                     }
-                    frame.PickBrainTier(1); MainframeEnter(frame, "Brain API key", "sk-mainframe-paid");
-                    string paidLayout = frame.Overlap() ?? frame.Outside() ?? frame.TextFits();
-                    if (paidLayout != null || pet.MainframeTier != 1) throw new Exception("The paid-key offer did not stay on MEDIUM or fit its page: " + paidLayout);
-                    frame.Press("Move to MAX");
-                    MainframeWait(() => pet.Brain.Remote?.Key == "sk-mainframe-paid", "her paid key connection");
-                    if (SettingsCopy().BrainTier != 2 || pet.Brain.Remote.Kind != "openai") throw new Exception("MAX did not keep the paid key.");
-                    frame.PickBrainTier(1); if (pet.Brain.Remote?.Key != keys[2]) throw new Exception("Switching tiers lost the free key.");
-                    frame.PickBrainTier(2); if (pet.Brain.Remote?.Key != "sk-mainframe-paid") throw new Exception("Switching tiers lost the paid key.");
-                    MainframeEnter(frame, "Brain API key", ""); if (pet.Brain.Remote != null || pet.MainframeTier != 2) throw new Exception("Forget did not clear the chosen tier's key.");
+                    finally { if (frame.BrainSheetWindow != null) frame.BrainSheetWindow.Close(); }
+                    int sent = server.Requests.Count;
+                    bool silentWas = pet.Saved.Silent, thought = false; pet.Saved.Silent = true;
+                    Func<string, string> thinkWas = pet.Think;
+                    try
+                    {
+                        pet.Think = delegate { thought = true; return "A brain answered under No AI."; };
+                        frame.Press("Change");
+                        MainframeSheet noAiSheet = frame.BrainSheetWindow;
+                        ((NeonButton)noAiSheet.Rows["No AI"]).Press();
+                        ((NeonButton)noAiSheet.Rows["Use No AI"]).Press();
+                        noAiSheet.Close();
+                        if (!pet.MainframeNoAi || !Brain.Off || pet.Brain.Remote != null || pet.Brain.Model != null || !SettingsCopy().NoAi || pet.MainframeTier != 2 || frame.BrainKindLabel != "No AI")
+                            throw new Exception("No AI did not switch her brain off and preserve her active tier.");
+                        typeof(Pet).GetField("noAiSaid", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(pet, -1.0);
+                        pet.Talk.Dismiss(); pet.Hear("what's the capital of France?");
+                        MainframeWait(() => pet.Talk.Reply != null, "her No AI line");
+                        string first = pet.Talk.Reply;
+                        pet.Talk.Dismiss(); pet.Hear("how are you today?");
+                        for (int i = 0; i < 20; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+                        pet.MainframeRefresh();
+                        if (first != Brain.OffLine || pet.Talk.Reply != null || thought || server.Requests.Count != sent) throw new Exception("No AI asked something of a brain, or said its line again too soon: " + first + " / " + pet.Talk.Reply + " / " + thought + " / " + (server.Requests.Count - sent));
+                        pet.Think = thinkWas;
+                        pet.Talk.Dismiss(); pet.UseServer("ftp://not-a-provider", null); pet.UseServer("http://127.0.0.1:1", null);
+                        MainframeWait(() => pet.Talk.Reply != null && pet.Talk.Reply.StartsWith("Can't reach", StringComparison.Ordinal), "a provider that isn't there under No AI");
+                        if (!pet.MainframeNoAi || !Brain.Off || pet.Brain.Remote != null || pet.Brain.Server != null || pet.Brain.Model != null || pet.MainframeTier != 2) throw new Exception("A provider that didn't connect switched No AI off or changed her brain.");
+                        pet.UseServer(server.Address, null);
+                        MainframeWait(() => pet.Brain.Server == server.Address, "a provider under No AI");
+                        if (pet.MainframeNoAi || Brain.Off || pet.MainframeTier != 0 || pet.Brain.Remote != null || pet.Brain.Model == null || SettingsCopy().NoAi || SettingsCopy().CloudModel != null || frame.BrainKindLabel != "Your server")
+                            throw new Exception("A provider connected under No AI didn't land on Your server without a cloud key.");
+                        pet.LeaveServer(); MainframeWait(() => pet.Brain.Model != null, "Ollama after the provider");
+                        string modelWas = pet.Saved.Model;
+                        server.Held.Reset(); server.Release.Reset(); server.Hold = "/api/pull";
+                        pet.PullBrain("pull-under-no-ai:1b");
+                        MainframeWait(() => server.Held.IsSet, "a download in flight");
+                        pet.SetNoAi(true); server.Release.Set();
+                        MainframeWait(() => !pet.MainframePulling, "the download No AI stopped");
+                        if (!pet.MainframeNoAi || pet.Brain.Model != null || pet.Saved.Model != modelWas || pet.MainframeProblem != null) throw new Exception("No AI let a download in flight finish as her brain or report on it.");
+                        frame.Press("Change");
+                        MainframeSheet restoreSheet = frame.BrainSheetWindow;
+                        ((NeonButton)restoreSheet.Rows["OpenAI"]).Press();
+                        ((NeonButton)restoreSheet.Rows["Connect"]).Press();
+                        restoreSheet.Close();
+                        if (pet.MainframeNoAi || Brain.Off || pet.Brain.Remote?.Key != "sk-mainframe-paid" || SettingsCopy().NoAi || frame.BrainKindLabel != "Paid")
+                            throw new Exception("Selecting OpenAI after No AI did not bring her paid brain back.");
+                    }
+                    finally { if (frame.BrainSheetWindow != null) frame.BrainSheetWindow.Close(); pet.Think = thinkWas; pet.Saved.Silent = silentWas; if (pet.MainframeNoAi) pet.SetNoAi(false); pet.Talk.Dismiss(); }
+                    checks.Add("PASS No AI in Change her brain: no brain and no request at all, keys and tier preserved, working provider or selecting a brain turns No AI off, and turning it on stops a download in flight");
+                    pet.MainframeForgetBrain(); if (pet.Brain.Remote != null || pet.MainframeTier != 2) throw new Exception("Forget did not clear the chosen tier's key.");
                     if (pet.MainframeModels.Length != 0) throw new Exception("A cloud tier without a key offered local models.");
                     pet.MainframePickModel("local-wrong");
                     if (pet.Brain.Model != null) throw new Exception("A local model started under a cloud tier.");
-                    server.Hold = "/nvidia/"; frame.PickBrainTier(1); MainframeEnter(frame, "Brain API key", "nvapi-mainframe-slow");
-                    MainframeWait(() => server.Held.IsSet, "a pending key request");
-                    frame.PickBrainTier(0); pet.Brain.Model = "qwen3:8b"; server.Release.Set();
-                    MainframeWait(() => !pet.MainframeConnecting, "the old key response");
-                    if (pet.MainframeTier != 0 || pet.Brain.Remote != null || pet.Brain.Model != "qwen3:8b") throw new Exception("A slow key response undid the later tier choice.");
-                    pet.UseCloud(keys[2], "test/paid", new List<string> { "test/model:free", "test/paid" }, 2);
-                    server.Held.Reset(); server.Release.Reset(); server.Hold = "/router/"; pet.MainframeRefresh();
-                    MainframeWait(() => server.Held.IsSet, "the old tier's model scan");
-                    frame.PickBrainTier(1); pet.MainframeRefresh(); server.Release.Set();
-                    MainframeWait(() => pet.MainframeModels.Length == 1 && pet.MainframeModels[0].EndsWith(":free", StringComparison.Ordinal), "the new tier's free models");
-                    if (pet.MainframeTier != 1) throw new Exception("The old model scan undid the later tier choice.");
+                    server.Hold = "/nvidia/"; frame.Press("Change");
+                    MainframeSheet raceSheet = frame.BrainSheetWindow;
+                    try
+                    {
+                        sheetEnterKey(raceSheet, "NVIDIA", "nvapi-mainframe-slow");
+                        MainframeWait(() => server.Held.IsSet, "a pending key request");
+                        ((NeonButton)raceSheet.Rows["Local"]).Press();
+                        ((NeonButton)raceSheet.Rows["Use Local"]).Press();
+                        pet.Brain.Model = "qwen3:8b"; server.Release.Set();
+                        MainframeWait(() => !pet.MainframeConnecting, "the old key response");
+                        if (pet.MainframeTier != 0 || pet.Brain.Remote != null || pet.Brain.Model != "qwen3:8b") throw new Exception("A slow key response undid the later Local choice.");
+                        pet.UseCloud(keys[2], "test/paid", new List<string> { "test/model:free", "test/paid" }, 2);
+                        server.Held.Reset(); server.Release.Reset(); server.Hold = "/router/"; pet.MainframeRefresh();
+                        MainframeWait(() => server.Held.IsSet, "the old tier's model scan");
+                        ((NeonButton)raceSheet.Rows["OpenRouter"]).Press();
+                        ((NeonButton)raceSheet.Rows["Free tier"]).Press();
+                        pet.MainframeRefresh(); server.Release.Set();
+                        MainframeWait(() => pet.MainframeModels.Length == 1 && pet.MainframeModels[0].EndsWith(":free", StringComparison.Ordinal), "the new tier's free models");
+                        if (pet.MainframeTier != 1) throw new Exception("The old model scan undid the later Free tier choice.");
+                    }
+                    finally { if (frame.BrainSheetWindow != null) frame.BrainSheetWindow.Close(); }
                     frame.PickVoiceTier(3); MainframeEnter(frame, "ElevenLabs API key", "voice-mainframe-test");
                     MainframeWait(() => pet.MainframeVoiceKey == "voice-mainframe-test" && pet.MainframeVoiceIds.Length == 2, "ElevenLabs voice listing");
                     frame.Change("Voice", 1);
@@ -7373,7 +7689,7 @@ namespace CapriDesktop
                         frame.PickVoiceTier(mode);
                         if (pet.MainframeVoiceMode != mode || mode == 0 && !SettingsCopy().Silent || mode == 2 && SettingsCopy().VoiceProvider != Speakers.Local || mode == 3 && SettingsCopy().VoiceProvider != Speakers.ElevenLabs) throw new Exception("The voice tiers changed their saved meaning.");
                     }
-                    frame.PickBrainTier(0); pet.SetAdvancedSettings(true); frame.ShowSettings(true);
+                    pet.SelectLocalBrain(); frame.Sync(); pet.SetAdvancedSettings(true); frame.ShowSettings(true);
                     MainframeEnter(frame, "Local server address", server.Address);
                     MainframeWait(() => pet.Saved.BrainServer == server.Address, "her own brain server");
                     pet.MainframeRefresh(); MainframeWait(() => pet.MainframeModels.Length == 2 && pet.MainframeModels[0] == "server-test", "her server model scan");
@@ -7381,16 +7697,17 @@ namespace CapriDesktop
                     if (pet.Saved.ServerModel != "server-other") throw new Exception("The Mainframe did not save its server model.");
                     MainframeEnter(frame, "Local server address", ""); MainframeWait(() => pet.Brain.Server == null && pet.Brain.Model != null && Array.IndexOf(pet.MainframeModels, Pet.Starter) >= 0, "returning to Ollama");
                     if (!server.Requests.Exists(line => line.Contains("/api/pull") && line.Contains(Pet.Starter))) throw new Exception("Set up did not use the existing model download.");
-                    // A custom OpenAI-compatible provider, set up from the Mainframe with any address and a key, not just a preset provider's key.
-                    frame.ShowSettings(false);
-                    if (frame.Button("Provider") == null) throw new Exception("The Mainframe BRAIN panel has no Provider button.");
-                    var provider = new MainframeSheet(pet, "BRAIN PROVIDER", "provider"); provider.Show(frame);
+                    frame.ShowSettings(false); NeonButton changeBrain = frame.Button("Change");
+                    if (changeBrain == null || Avalonia.Automation.AutomationProperties.GetName(changeBrain) != "Change her brain") throw new Exception("The Mainframe BRAIN card has no Change button.");
+                    frame.Press("Change");
+                    MainframeSheet provider = frame.BrainSheetWindow;
                     try
                     {
+                        ((NeonButton)provider.Rows["+ Custom provider"]).Press();
                         var address = ((NeonEntry)provider.Rows["Address"]).Box;
                         var key = ((NeonEntry)provider.Rows["API key"]).Box;
-                        var connect = (NeonButton)provider.Rows["Connect"];
-                        var forget = (NeonButton)provider.Rows["Forget"];
+                        var connect = (NeonButton)provider.Rows["Custom connect"];
+                        var forget = (NeonButton)provider.Rows["Custom forget"];
                         var note = (NeonCaption)provider.Rows["Note"];
                         if (key.PasswordChar == '\0' || forget.IsEnabled) throw new Exception("The provider key should be masked and there is no provider to forget yet.");
 
@@ -7411,15 +7728,14 @@ namespace CapriDesktop
                         if (pet.Brain.Server != null || pet.Brain.ServerKey != null || pet.Saved.BrainServer != null || forget.IsEnabled)
                             throw new Exception("The sheet did not remove the custom provider pair.");
 
-                        var saved = (NeonPicker)provider.Rows["Saved providers"];
                         var name = ((NeonEntry)provider.Rows["Provider name"]).Box;
-                        var model = (NeonPicker)provider.Rows["Model"];
+                        var model = (NeonPicker)provider.Rows["Custom model"];
                         var add = (NeonButton)provider.Rows["Add"];
                         name.Text = "Local test provider";
                         address.Text = server.Address + "/v1";
                         key.Text = "named-provider-key";
                         add.Press();
-                        if (saved.Selected != 1 || pet.Brain.Server != null || note.Text != "Added Local test provider.")
+                        if (!provider.Rows.ContainsKey("Local test provider") || pet.Brain.Server != null || note.Text != "Added Local test provider.")
                             throw new Exception("The provider sheet did not save and select a new provider.");
                         connect.Press();
                         MainframeWait(() => note.Text == "Connected to Local test provider.", "the saved provider from its panel");
@@ -7429,10 +7745,10 @@ namespace CapriDesktop
                         if (Pet.ProviderModel(pet.Saved, pet.Saved.BrainProvider, 0) != "server-other")
                             throw new Exception("The sheet did not remember the named model separately.");
                         forget.Press();
-                        if (saved.Choices.Length != 1 || pet.Brain.Server != null || note.Text != "Forgot Local test provider.")
+                        if (provider.Rows.ContainsKey("Local test provider") || pet.Brain.Server != null || note.Text != "Forgot Local test provider.")
                             throw new Exception("The provider sheet did not forget the named provider.");
                     }
-                    finally { provider.Close(); }
+                    finally { if (frame.BrainSheetWindow != null) frame.BrainSheetWindow.Close(); }
                     checks.Add("PASS Mainframe connections: local download and refresh, NVIDIA, Gemini and free OpenRouter, paid keys, tier switching, ElevenLabs keys and voices, her own brain server and any OpenAI-compatible provider address with a key use loopback fakes");
                 }
                 finally
@@ -7974,10 +8290,25 @@ namespace CapriDesktop
                 RemoteBridgeWait(() => !pet.Talk.Thinks && pet.Talk.Reply != null, "a late yes without a brain");
                 if (!dropped || opened != null) throw new Exception("A held nickname open outlived another message and opened on a late yes.");
                 Hands.Websites.Do(new ToolArguments { Action = "forget", Name = "offline" });
+                var noAiSaid = typeof(Pet).GetField("noAiSaid", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                pet.Saved.NoAi = true; pet.Brain.Attachments.Clear();
+                pet.Talk.Dismiss(); pet.Hear("find blue notebook.txt");
+                RemoteBridgeWait(() => !pet.Talk.Thinks && pet.Talk.Reply != null, "a file search under No AI");
+                if (pet.Talk.Reply == Brain.OffLine || pet.Talk.Reply == Pet.Offline || Hands.Failed(pet.Talk.Reply)) throw new Exception("No AI stopped a file search, which Windows runs without a brain: " + pet.Talk.Reply);
+                noAiSaid.SetValue(pet, -1.0);
+                pet.Talk.Dismiss(); pet.Hear("read \"" + path + "\"");
+                RemoteBridgeWait(() => !pet.Talk.Thinks && pet.Talk.Reply != null, "a read under No AI");
+                if (pet.Talk.Reply != Brain.OffLine) throw new Exception("No AI read a named file instead of saying its line, unlike Windows: " + pet.Talk.Reply);
+                noAiSaid.SetValue(pet, -1.0);
+                pet.Talk.Dismiss();
+                MacFiles.Drop(new[] { path }, words => pet.Hear(words));
+                RemoteBridgeWait(() => !pet.Talk.Thinks && pet.Talk.Reply != null, "a drop under No AI");
+                if (pet.Talk.Reply != Brain.OffLine) throw new Exception("No AI read a dropped file instead of saying its line, unlike Windows: " + pet.Talk.Reply);
+                pet.Saved.NoAi = false;
             }
             finally
             {
-                pet.Talk.Dismiss(); pet.Think = think; pet.Brain.Model = model; pet.Brain.Provider = provider; Hands.Run = opener;
+                pet.Talk.Dismiss(); pet.Think = think; pet.Brain.Model = model; pet.Brain.Provider = provider; Hands.Run = opener; pet.Saved.NoAi = false;
                 pet.Brain.Attachments.Clear();
                 Security.Drop(); Security.Load(permissions); Security.Changed = changed;
             }
@@ -8364,6 +8695,7 @@ namespace CapriDesktop
                 checks.Add("PASS cross reading: chosen paths, data framing, text and PDF continuation, DOCX, XLSX, pictures, Windows refusals, scanned-page and picture OCR limits, missing Poppler and chat clear");
                 checks.Add("PASS cross nicknames: save, reload, list, fake open and forget preserve Windows answers, and platform help describes the available actions");
                 checks.Add("PASS cross reads without a brain show and keep her cleaned line, like Windows");
+                checks.Add("PASS No AI still searches files like Windows, but a named or dropped file gets her No AI line instead of being read");
                 checks.Add("PASS cross drops are heard without their paths, and without a brain she reads and lists them, like Windows");
                 checks.Add("PASS cross Security without a brain: another message drops a held nickname open, so a late yes opens nothing");
                 checks.Add("PASS cross help: ordinary file questions and messages naming a path get no app-help facts");
@@ -10952,6 +11284,17 @@ namespace CapriDesktop
                 send("what is here?", "Capri, open notepad.");
                 pet.Brain.OwnSteps = false;
                 if (MacFiles.Attachments.Read(file, null) != "I don't have a file you handed me at that path.") throw new Exception("A cross picture handed her a file path.");
+                int noAiLooks = brain.Calls;
+                pet.Saved.NoAi = true;
+                try
+                {
+                    bridge.SendPicture(0, "cross-picture-no-ai", "what is this?", "image/png", png);
+                    RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("cross-picture-no-ai") != null; }, "a picture under No AI");
+                }
+                finally { pet.Saved.NoAi = false; }
+                string noAiReply = bridge.Sink.ReplyFor("cross-picture-no-ai").Text("text");
+                if (brain.Calls != noAiLooks || noAiReply != Brain.OffLine) throw new Exception("A phone picture under No AI went to a brain or got the wrong line: " + noAiReply);
+                checks.Add("PASS a phone picture under No AI gets her No AI line and never reaches a brain, like Windows");
                 checks.Add("PASS cross picture words: only their typed words reach phrase plans, native job requests, Mainframe, files, memory tools, missing-tool checks and mods; every description reaches one full brain turn without tool rows");
                 send("", "A small red square.");
                 send("", "A note for their memory.");
@@ -12930,7 +13273,7 @@ namespace CapriDesktop
             try
             {
                 Directory.CreateDirectory(data); Program.Smoke = data;
-                foreach (string name in new[] { "brain-key", "brain-free-key", "brain-paid-key" }) File.Delete(Path.Combine(data, name));
+                foreach (string name in BrainKeyStores) File.Delete(Path.Combine(data, name));
                 pet.Saved = new Settings { Silent = true, VoiceProvider = Speakers.Off, BrainTier = 0, RemoteHost = "ws://127.0.0.1:1", MainframeSize = 100 };
                 pet.Brain.Remote = null; pet.Brain.Provider = null; pet.Brain.Model = "their-local-model";
                 pet.Brain.ChatPath = Path.Combine(data, "chat.json"); Brain.LogPath = Path.Combine(data, "brain.log");
@@ -12948,7 +13291,7 @@ namespace CapriDesktop
                 get(); RemoteBrainShown(frame, read(), bridge.Phones[0].Id, false, false);
                 use("medium"); RemoteBrainShown(frame, read(), bridge.Phones[0].Id, false, false);
                 if (pet.MainframeTier != 1) throw new Exception("A phone did not pick the medium rung.");
-                frame.PickBrainTier(2); RemoteBrainShown(frame, read(), bridge.Phones[0].Id, false, false);
+                pet.SetBrainTier(2); frame.Sync(); RemoteBrainShown(frame, read(), bridge.Phones[0].Id, false, false);
                 checks.Add("PASS cross brains: hello offers brains and no call; get and use match the Mainframe; a PC rung change reaches the phone that asked and no other phone");
 
                 pet.Talk.Dismiss();
@@ -12971,7 +13314,14 @@ namespace CapriDesktop
                 rows = read(); RemoteBrainNote(rows, "paid-key", "saved", RemoteBrainKeys.Saved);
                 RemoteBrainShown(frame, rows, bridge.Phones[0].Id, true, true);
                 if (checker.Free || File.ReadAllText(Path.Combine(data, "brain-paid-key")) != paid) throw new Exception("A max key missed the paid Mainframe store.");
-                checker.WaitFor(typed); MainframeEnter(frame, "Brain API key", typed);
+                checker.WaitFor(typed);
+                frame.OpenBrain();
+                MainframeSheet remoteSheet = frame.BrainSheetWindow;
+                ((NeonButton)remoteSheet.Rows["OpenAI"]).Press();
+                var remoteKeyEntry = (NeonEntry)remoteSheet.Rows["Brain API key"];
+                remoteKeyEntry.Box.Text = typed;
+                remoteSheet.StrikeDown(Key.Enter, control: remoteKeyEntry.Box);
+                remoteSheet.StrikeUp(Key.Enter, control: remoteKeyEntry.Box);
                 RemoteBridgeWait(delegate { return checker.Entered.IsSet; }, "the held key typed on the PC");
                 int calls = checker.Calls; key("pc-pending", "max", second);
                 RemoteBrainNote(read(), "pc-pending", "failed", RemoteBrainKeys.StillChecking);
@@ -12983,7 +13333,9 @@ namespace CapriDesktop
                 rows = read(); RemoteBrainNote(rows, "code-key", "saved", RemoteBrainKeys.Saved);
                 RemoteBrainShown(frame, rows, bridge.Phones[0].Id, true, true);
                 if (File.ReadAllText(Path.Combine(data, "brain-paid-key")) != code.ToUpperInvariant() || File.ReadAllText(Path.Combine(data, "brain-key")) != code) throw new Exception("A phone code did not keep the key box's stored spelling.");
-                MainframeEnter(frame, "Brain API key", "");
+                ((NeonButton)remoteSheet.Rows["Anthropic"]).Press();
+                ((NeonButton)remoteSheet.Rows["Forget"]).Press();
+                remoteSheet.Close();
                 RemoteBrainShown(frame, read(), bridge.Phones[0].Id, true, false);
                 if (pet.MainframeTier != 2 || pet.MainframeBrainKey != null || File.Exists(Path.Combine(data, "brain-paid-key")) || File.Exists(Path.Combine(data, "brain-key"))) throw new Exception("The PC's Forget did not reach the phone or the key store.");
                 checks.Add("PASS cross brain keys: checking then saved, with no thinking bubble or new answer ticket on the PC; the free and paid Mainframe stores, Capri code spelling and private file mode; a PC notice names the phone and brain; a phone's key gets the still-checking words while a key typed on the PC is checked; typing and forgetting on the PC notify a watching phone even when its saved-key flags stay the same");
@@ -13019,7 +13371,7 @@ namespace CapriDesktop
                 calls = checker.Calls; key("second-key", "max", second);
                 RemoteBrainNote(read(), "second-key", "failed", RemoteBrainKeys.StillChecking);
                 if (checker.Calls != calls || checker.Most != 1) throw new Exception("Two phone keys were checked at once.");
-                frame.PickBrainTier(0); RemoteBrainNote(read(), "changed-key", "failed", RemoteBrainKeys.TakenOver);
+                pet.SetBrainTier(0); frame.Sync(); RemoteBrainNote(read(), "changed-key", "failed", RemoteBrainKeys.TakenOver);
                 checker.Release.Set(); RemoteBridgeWait(delegate { return !pet.MainframeConnecting; }, "the dropped key result"); read();
                 if (pet.MainframeTier != 0 || pet.MainframeBrainKey != null || File.Exists(Path.Combine(data, "brain-paid-key"))) throw new Exception("A late key undid the PC rung choice.");
 
@@ -13064,7 +13416,7 @@ namespace CapriDesktop
                     string stale = "nvapi-their-" + ending + (pending ? "-pending-D2h8" : "-queued-E5j9"); secrets.Add(stale);
                     int tier = pet.MainframeTier;
                     string keptKey = pet.MainframeBrainKey, keptModel = pet.Brain.Model;
-                    string[] stores = { "brain-key", "brain-free-key", "brain-paid-key" };
+                    string[] stores = BrainKeyStores;
                     string[] stored = new string[stores.Length];
                     for (int i = 0; i < stores.Length; i++) { string path = Path.Combine(data, stores[i]); stored[i] = File.Exists(path) ? File.ReadAllText(path) : null; }
                     calls = checker.Calls;
@@ -13086,7 +13438,7 @@ namespace CapriDesktop
                     if (rows.Count != 0 || checker.Calls != calls + (pending ? 1 : 0) || pet.MainframeTier != tier || pet.MainframeBrainKey != keptKey || pet.Brain.Model != keptModel || RemoteWire.Get(pet, "phoneKey") != null) throw new Exception("An ended phone's brain ask or key result changed her brain or got a reply.");
                     for (int i = 0; i < stores.Length; i++) { string path = Path.Combine(data, stores[i]); if ((File.Exists(path) ? File.ReadAllText(path) : null) != stored[i]) throw new Exception("An ended phone changed a key store."); }
                     RemoteWire.Set(pet, "quitting", false);
-                    frame.PickBrainTier(tier == 0 ? 2 : 0);
+                    pet.SetBrainTier(tier == 0 ? 2 : 0); frame.Sync();
                     if (read().Count != 0) throw new Exception("A new or ended phone session kept its brain subscription.");
                 }
                 checks.Add("PASS cross ended brain asks: left, replaced session, revoke, Remote off and quitting drop queued get, use and key asks and held key results; no frame, saved key or brain change; subscriptions end with the session");
@@ -13096,7 +13448,7 @@ namespace CapriDesktop
                 foreach (string path in Directory.GetFiles(data, "*", SearchOption.AllDirectories))
                 {
                     string text = Encoding.UTF8.GetString(File.ReadAllBytes(path));
-                    bool store = path == Path.Combine(data, "brain-key") || path == Path.Combine(data, "brain-free-key") || path == Path.Combine(data, "brain-paid-key");
+                    bool store = Array.Exists(BrainKeyStores, name => path == Path.Combine(data, name));
                     foreach (string secret in secrets) if (!store && secret != typed && (text.Contains(secret) || text.Contains(Uri.EscapeDataString(secret)) || text.Contains(secret.Substring(secret.Length - 4)))) throw new Exception("A key reached a file outside the Mainframe key store.");
                 }
                 if (turns != 0 || checker.Most != 1) throw new Exception("A brain key reached chat or another key check.");

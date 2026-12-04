@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -96,6 +97,16 @@ namespace CapriDesktop
                 Crashed(error);
             }
         }
+
+        internal static async Task GuardAsync(Func<Task> work)
+        {
+            try { await work(); }
+            catch (Exception error)
+            {
+                if (Smoke != null && !Catching) throw;
+                Crashed(error);
+            }
+        }
     }
 
     internal sealed class CapriApp : Application
@@ -118,7 +129,7 @@ namespace CapriDesktop
                 if (OperatingSystem.IsMacOS()) pet.AttachMacQuit();
                 NativeMenu menu = pet.TrayMenu();
                 TrayIcon tray = new TrayIcon();
-                using (Stream chip = typeof(CapriApp).Assembly.GetManifestResourceStream("Capri.Chip.png")) tray.Icon = new WindowIcon(new Bitmap(chip));
+                using (Stream chip = typeof(CapriApp).Assembly.GetManifestResourceStream("Capri.Icon.png")) tray.Icon = new WindowIcon(new Bitmap(chip));
                 tray.ToolTipText = "Capri";
                 tray.Menu = menu;
                 tray.Clicked += delegate { pet.OpenMainframe(); };

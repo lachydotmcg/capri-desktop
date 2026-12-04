@@ -39,6 +39,18 @@
 .native-rung .native-saved { grid-column: 2; grid-row: 1 / span 2; }
 .native-rung .native-saved[hidden] { display: none; }
 .native-rung[aria-pressed="true"] { --face: var(--deep); --rim: var(--cyan); --ink: var(--cyan); }
+.native-rung[hidden], .native-pc-card[hidden], .native-pc-switch[hidden], .native-pc-model[hidden], .native-pc-note[hidden], .native-pc-use .native-saved[hidden] { display: none; }
+.native-pc-card { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--edge); background: var(--field); min-width: 0; }
+.native-pc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.native-pc-title { color: var(--faint); font: 600 12px/1 var(--display); font-stretch: 75%; letter-spacing: .1em; text-transform: uppercase; }
+.native-pc-kind { flex: none; }
+.native-pc-provider { margin-top: 8px; overflow-wrap: anywhere; }
+.native-pc-model { margin: 4px 0 0; color: var(--cyan); overflow-wrap: anywhere; }
+.native-pc-note { margin: 6px 0 0; overflow-wrap: anywhere; }
+.native-pc-switch { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.native-pc-use { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 4px; padding: 8px 10px; min-height: 44px; }
+.native-pc-use[aria-pressed="true"] { --face: var(--deep); --rim: var(--cyan); --ink: var(--cyan); }
+.native-pc-use .native-saved { font-size: 10px; padding: 2px 5px; }
 .native-now { color: var(--faint); font-size: 14px; }
 .native-now[hidden] { display: none; }
 .native-send { margin-top: 10px; }

@@ -40,6 +40,7 @@ namespace CapriDesktop
 
         public string Complete(string unusedModel, List<ChatMessage> messages, string tools, List<KeyValuePair<string, ToolArguments>> calls, int limit, Action<string> streamed, string purpose, string parts = null)
         {
+            if (Brain.Off) { Brain.TurnAway("ChatGPT plan"); throw new BrainException(Brain.OffLine, true); }
             int ticket = Generation;
             serial.Wait();
             try
@@ -112,7 +113,11 @@ namespace CapriDesktop
                 }
                 child.WaitForExit();
                 if (timeout.IsCancellationRequested || Generation != ticket || Account() != account) throw new OperationCanceledException();
-                if (child.ExitCode != 0 || answer == null || answer != partial.ToString()) throw new BrainException("The model response did not finish; no action was executed.");
+                if (child.ExitCode != 0 || answer == null || answer != partial.ToString())
+                {
+                    if (child.ExitCode != 0) Bridge.LogError("plan", child);
+                    throw new BrainException("The model response did not finish; no action was executed.");
+                }
                 return tools == null ? answer : Proposals(answer, tools, calls);
             }
             finally

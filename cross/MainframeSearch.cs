@@ -186,9 +186,7 @@ namespace CapriDesktop
             Also(index, "Language", 0, "language");
             Also(index, "Listen for Hey Capri", 0, "listen", "wake word", "hey capri");
             Also(index, "Start at login", 0, "startup", "start up", "start with windows", "login");
-            Also(index, "Brain API key", 0, "api key", "key");
-            Also(index, "Free key", 1, "api key", "key");
-            Also(index, "ChatGPT plan", 2, "api key", "key");
+            Also(index, "Change", 0, "change brain", "provider", "api key", "key", "no ai", "plan");
             Also(index, "Lite mode", 0, "lite mode", "slow", "lag", "laggy");
             index.Sort((one, other) => one.Page != other.Page ? one.Page.CompareTo(other.Page) : one.Y != other.Y ? one.Y.CompareTo(other.Y) : one.X.CompareTo(other.X));
             searchIndex = index;

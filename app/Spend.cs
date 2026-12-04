@@ -254,4 +254,93 @@ namespace CapriDesktop
             return Money(Total(Today())) + " today · " + Money(Total(Month())) + " this month";
         }
     }
+
+    // Every brain's usage in one shape: fresh input, input read from the cache, input written to it, and output.
+    // Brains name these differently, so each known name is checked and whichever is there is used:
+    // Anthropic cache_read/cache_creation_input_tokens (input_tokens leaves both out), DeepSeek prompt_cache_hit/miss_tokens,
+    // OpenAI, Gemini, xAI and OpenRouter prompt_tokens_details.cached_tokens (OpenRouter's cache_write_tokens too),
+    // OpenAI's Responses input_tokens_details, Kimi's cached_tokens and llama.cpp's timings.cache_n.
+    internal sealed class TokenUsage
+    {
+        internal long Fresh, Cached, Stored, Written;
+        internal bool CacheReported;
+        internal double Cost = -1;
+        internal string Type, Model;
+        internal TokenUsage[] Iterations;
+
+        internal static TokenUsage InReply(string reply)
+        {
+            if (string.IsNullOrEmpty(reply)) return null;
+            object usage = Parsed(Brain.Field(reply, "usage")), timings = Parsed(Brain.Field(reply, "timings"));
+            if (PluginJson.Map(usage) == null && PluginJson.Map(timings) == null) return null;
+            return Of(usage, timings);
+        }
+
+        internal static TokenUsage Of(object usage, object timings = null)
+        {
+            long? anthropicRead = Count(usage, "cache_read_input_tokens"), anthropicWrite = Count(usage, "cache_creation_input_tokens");
+            object details = PluginJson.Get(usage, "prompt_tokens_details") ?? PluginJson.Get(usage, "input_tokens_details");
+            long? detailsRead = Count(details, "cached_tokens"), detailsWrite = Count(details, "cache_write_tokens");
+            long? hit = Count(usage, "prompt_cache_hit_tokens"), miss = Count(usage, "prompt_cache_miss_tokens"), flatRead = Count(usage, "cached_tokens");
+            long? timedRead = Count(timings, "cache_n"), timedFresh = Count(timings, "prompt_n");
+            long? input = Count(usage, "prompt_tokens") ?? Count(usage, "input_tokens");
+            TokenUsage made = new TokenUsage
+            {
+                Written = Count(usage, "completion_tokens") ?? Count(usage, "output_tokens") ?? Count(timings, "predicted_n") ?? 0,
+                Cost = PluginJson.Get(usage, "cost") is double ? (double)PluginJson.Get(usage, "cost") : -1,
+                Type = PluginJson.Str(usage, "type"),
+                Model = PluginJson.Str(usage, "model"),
+                Iterations = Steps(PluginJson.Get(usage, "iterations"))
+            };
+            if (anthropicRead != null || anthropicWrite != null)
+            {
+                made.CacheReported = true;
+                made.Cached = anthropicRead ?? 0;
+                made.Stored = anthropicWrite ?? 0;
+                long? prompt = Count(usage, "prompt_tokens");
+                made.Fresh = prompt != null ? Math.Max(0, prompt.Value - made.Cached - made.Stored) : Count(usage, "input_tokens") ?? 0;
+                return made;
+            }
+            made.CacheReported = detailsRead != null || hit != null || flatRead != null || timedRead != null;
+            made.Cached = Math.Max(Math.Max(detailsRead ?? 0, hit ?? 0), Math.Max(flatRead ?? 0, timedRead ?? 0));
+            made.Stored = detailsWrite ?? 0;
+            long whole = input ?? (hit != null || miss != null ? (hit ?? 0) + (miss ?? 0) : (timedFresh ?? 0) + (timedRead ?? 0));
+            made.Fresh = Math.Max(0, whole - made.Cached - made.Stored);
+            return made;
+        }
+
+        internal long Input { get { return Fresh + Cached + Stored; } }
+
+        internal string Line()
+        {
+            StringBuilder line = new StringBuilder("fresh " + Fresh + " cached " + (CacheReported ? Cached.ToString(CultureInfo.InvariantCulture) : "-") + " stored " + (CacheReported ? Stored.ToString(CultureInfo.InvariantCulture) : "-") + " out " + Written);
+            if (CacheReported && Input > 0) line.Append(" hit " + (Cached * 100 / Input) + "%");
+            if (Iterations != null)
+                foreach (TokenUsage step in Iterations)
+                    if (step != null && step.Type != "message") line.Append(" | " + step.Type + " " + step.Model + " fresh " + step.Fresh + " cached " + step.Cached + " stored " + step.Stored + " out " + step.Written);
+            return line.ToString();
+        }
+
+        private static object Parsed(string json)
+        {
+            object value;
+            return json != null && PluginJson.TryParse(json, out value) ? value : null;
+        }
+
+        private static long? Count(object map, string key)
+        {
+            object value = PluginJson.Get(map, key);
+            return value is double && (double)value >= 0 && (double)value < long.MaxValue ? (long?)(long)(double)value : null;
+        }
+
+        private static TokenUsage[] Steps(object list)
+        {
+            List<object> items = PluginJson.List(list);
+            if (items == null || items.Count == 0) return null;
+            List<TokenUsage> steps = new List<TokenUsage>();
+            foreach (object item in items)
+                if (PluginJson.Map(item) != null) steps.Add(Of(item));
+            return steps.ToArray();
+        }
+    }
 }

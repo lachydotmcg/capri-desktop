@@ -712,6 +712,7 @@ namespace CapriDesktop
             bool pressed = pet.pressed, dragging = pet.dragging, riding = pet.riding, lying = pet.lying;
             Action outro = pet.outro;
             Clip clip = pet.clip;
+            bool? sulkLeft = pet.sulkLeft;
             int savedX = pet.Saved.X, savedY = pet.Saved.Y;
             bool placed = pet.Saved.Placed;
             try
@@ -791,10 +792,27 @@ namespace CapriDesktop
                     if (!strolled || pet.FacingLeft != towardLeft || (towardLeft ? walkEnd < edge.Left + lead : walkEnd > edge.Right - lead)) walkFits = false;
                     pet.EndWalk();
                 }
-                bool standsRight = sitsLeftAt(main, 5, false);
-                pet.seat = null;
+                pet.sulkLeft = null;
+                Func<PixelRect, int, bool, bool> floatsLeftAt = (area, eighths, left) =>
+                {
+                    pet.MoveArea = area;
+                    pet.seat = null;
+                    pet.body.FacingLeft = left;
+                    pet.Move(new PixelPoint(area.X + area.Width * eighths / 8 - pet.Px(pet.body.Size / 2), area.Y + area.Height / 2));
+                    PixelPoint stoodAt = pet.anchor;
+                    pet.Face();
+                    if (pet.anchor != stoodAt) throw new Exception("Turning to face the middle moved her while she floated: " + stoodAt + " to " + pet.anchor + ".");
+                    return pet.FacingLeft;
+                };
+                bool floatsMiddle = !floatsLeftAt(main, 2, true) && !floatsLeftAt(main, 2, false) && floatsLeftAt(main, 6, false) && floatsLeftAt(main, 6, true)
+                    && !floatsLeftAt(leftMonitor, 2, true) && floatsLeftAt(leftMonitor, 6, false) && !floatsLeftAt(rightMonitor, 2, true) && floatsLeftAt(rightMonitor, 6, false);
+                floatsLeftAt(main, 6, false);
+                PixelPoint floatedAt = pet.anchor;
+                pet.Save();
+                pet.body.FacingLeft = false;
+                pet.Move(new PixelPoint(pet.Saved.X, pet.Saved.Y));
                 pet.Face();
-                standsRight = standsRight && !pet.FacingLeft;
+                floatsMiddle = floatsMiddle && pet.anchor == floatedAt && pet.FacingLeft;
                 bool otherMiddle = !sitsLeftAt(leftMonitor, 2, true) && sitsLeftAt(leftMonitor, 6, false) && !sitsLeftAt(rightMonitor, 2, true) && sitsLeftAt(rightMonitor, 6, false);
                 realScreen = true;
                 int realScreens = 0;
@@ -808,8 +826,8 @@ namespace CapriDesktop
                 realScreen = false;
                 PixelRect wide = new PixelRect(0, 0, 3840, 1080);
                 bool keepsWay = !SitsLeft(1940, wide, 240, false) && SitsLeft(1900, wide, 240, true) && !SitsLeft(-500, main, 240, true);
-                if (!mainMiddle || !savedHip || !standsRight || !walkKept || !walkFits || !otherMiddle || !realMiddle || !keepsWay) throw new Exception("Facing the middle went wrong: main " + mainMiddle + ", saved hip " + savedHip + ", standing " + standsRight + ", walk kept her hip " + walkKept + ", walk fits the window " + walkFits + ", second monitor " + otherMiddle + ", real screens " + realMiddle + " of " + realScreens + ", near the middle " + keepsWay + ".");
-                checks.Add("PASS sitting she faces the middle of her screen: right on its left half and left on its right half, without leaving her spot, on a second monitor left or right of the main one and on each of this desktop's own screens, and saving her spot sitting or lying so she comes back with her hip where it was; a walk turns her toward where she goes, keeps her body on the window, and starts and ends with her hip in place; standing she still only turns at the right edge");
+                if (!mainMiddle || !savedHip || !floatsMiddle || !walkKept || !walkFits || !otherMiddle || !realMiddle || !keepsWay) throw new Exception("Facing the middle went wrong: main " + mainMiddle + ", saved hip " + savedHip + ", floating " + floatsMiddle + ", walk kept her hip " + walkKept + ", walk fits the window " + walkFits + ", second monitor " + otherMiddle + ", real screens " + realMiddle + " of " + realScreens + ", near the middle " + keepsWay + ".");
+                checks.Add("PASS sitting she faces the middle of her screen: right on its left half and left on its right half, without leaving her spot, on a second monitor left or right of the main one and on each of this desktop's own screens, and saving her spot sitting or lying so she comes back with her hip where it was; a walk turns her toward where she goes, keeps her body on the window, and starts and ends with her hip in place; floating she faces the middle too, turns without moving, and comes back where she floated");
                 if (realScreens < 2) checks.Add("LIMIT facing the middle on a real second monitor: this desktop has " + realScreens + " screen" + (realScreens == 1 ? "" : "s") + ", so a second one was checked with made-up monitors");
             }
             finally
@@ -826,6 +844,7 @@ namespace CapriDesktop
                 pet.pressed = pressed; pet.dragging = dragging; pet.riding = riding; pet.lying = lying;
                 pet.outro = outro;
                 pet.clip = clip;
+                pet.sulkLeft = sulkLeft;
                 pet.Saved.X = savedX; pet.Saved.Y = savedY; pet.Saved.Placed = placed;
             }
         }

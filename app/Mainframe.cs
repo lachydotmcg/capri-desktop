@@ -47,7 +47,7 @@ namespace CapriDesktop
         private static readonly string[] GapNames = { "Off", "10 s", "15 s", "30 s", "1 min", "1.5 min", "2 min", "3 min", "5 min", "10 min" };
         private const int SetupHeight = 118;
         // The left column is the taller one, and CLIPS' note at its foot sets this, with HER COMPUTER under Doomscroll guard, then SHARD and SCANNER.
-        private const int PageTall = 2292 + ShardTall + ScannerTall;
+        private const int PageTall = 2320 + ShardTall + ScannerTall;
         // Settings scrolls at this height rather than filling a tall screen (Lachy, 31 Oct).
         private const int MostView = 820;
         // Settings opens a second column to the right, so every setting shows at once.
@@ -94,19 +94,19 @@ namespace CapriDesktop
         private readonly Key models;
         private readonly ContextMenuStrip modelMenu;
         private readonly Key refresh;
-        private readonly Key provider;
-        private ProviderSheet providerSheet;
+        private readonly Label brainKind;
+        private readonly Key changeBrain;
+        private BrainSheet brainSheet;
         private readonly Label[] steps = new Label[3];
         private readonly string[] stepText = new string[3];
         private readonly Key setup;
         private readonly Label hint;
-        private readonly Label tierNote;
-        private readonly Rung[] rungs = new Rung[3];
-        // BRAIN's OFF row, No AI. The smoke test hides it to compare BRAIN with and without it.
-        private Rung offRung;
         private bool noAi;
         internal bool NoAiRowShown = true;
         private int tier;
+        private Cloud shownCloud;
+        private bool shownServer;
+        private string shownPlan;
         private readonly Entry nickname;
         private readonly Key showHide;
         private readonly Key perch;
@@ -258,19 +258,7 @@ namespace CapriDesktop
         private readonly Key speakers;
         private readonly ContextMenuStrip speakerMenu;
         private bool keySaved;
-        private readonly Entry textEntry;
-        private readonly Key textConnect;
-        private readonly Key freeKey;
-        private readonly ContextMenuStrip freeKeyMenu;
-        private readonly Key planKey;
-        private readonly ContextMenuStrip planMenu;
-        private string planKind;
-        private readonly Label freeWarning;
-        private readonly Label paidNote;
-        private readonly Key movePaid;
-        private string paidTextKey;
         internal const string NvidiaNote = "NVIDIA's free API is often slow, especially at busy times.";
-        private bool textSaved;
         private readonly List<KeyValuePair<Control, int>> lower = new List<KeyValuePair<Control, int>>();
         private string[] lastInstalled;
         private List<Cloud> lastServers = new List<Cloud>();
@@ -300,13 +288,13 @@ namespace CapriDesktop
         private static readonly int[][] FoldedLeft = { new[] { 260, 372 }, new[] { 672, 1205 } };
         // Power saver's and Music app's rows stay in Simple Settings, so the right column's last band starts two rows lower, at In full screen.
         // SOUNDS, under HABITS, stays in Simple Settings too, so that band ends above it.
-        private static readonly int[][] FoldedRight = { new[] { 138, 418 }, new[] { 446, 474 }, new[] { 848, 1286 }, new[] { 1538, 1594 } };
+        private static readonly int[][] FoldedRight = { new[] { 138, 418 }, new[] { 446, 474 }, new[] { 876, 1314 }, new[] { 1566, 1622 } };
         private readonly Dictionary<Control, int> built = new Dictionary<Control, int>();
         private bool simple;
         private Key advancedKey;
         private int PageNow { get { return simple ? SimpleTall : PageTall; } }
         // The same for Simple Settings, with its hidden rows taken out.
-        private const int SimpleTall = 1554 + ShardTall + ScannerTall;
+        private const int SimpleTall = 1582 + ShardTall + ScannerTall;
         private int wheel;
         // A wheel turn glides the page to where it's headed over a few frames, instead of jumping a row at a time (Lachy, 3 Nov).
         private const double GlideMs = 140;
@@ -402,6 +390,7 @@ namespace CapriDesktop
         private static readonly string[] FrameSizeNames = { "Auto", "100%", "125%", "150%", "175%", "200%" };
         private readonly Slider frameSize;
         private readonly Slider frameColours;
+        private readonly Toggle newMainframe;
         private readonly Readout frameSizeName;
         // Settings' rows: a setting's name from x 28 and its value's box from x 184 to 356, 22 px tall on a 28 px row.
         private const int Row = 28;
@@ -446,12 +435,18 @@ namespace CapriDesktop
             brainName = Caption("", 28, 79, Type(11f, true), White);
             brainName.AutoSize = false;
             brainName.AutoEllipsis = true;
-            brainName.Size = new Size(244, 20);
-            provider = Make("Provider", 280, 79, 76, 20, delegate { OpenProvider(); });
-            provider.AccessibleName = "OpenAI-compatible provider address and key";
+            brainName.Size = new Size(178, 20);
+            brainKind = Caption("", 210, 79, Type(8.5f, true), Cyan);
+            brainKind.AutoSize = false;
+            brainKind.TextAlign = ContentAlignment.MiddleRight;
+            brainKind.Size = new Size(64, 20);
+            brainKind.AccessibleName = "Brain tier";
+            changeBrain = Make("Change", 280, 77, 76, 22, delegate { OpenBrain(); });
+            changeBrain.Accent = Cyan;
+            changeBrain.AccessibleName = "Change her brain";
             brainNote = Caption("", 28, 101, Font, Faint);
             modelMenu = Dropdown();
-            models = Make("", 28, 134, 244, 28, delegate { modelMenu.Show(models, new Point(0, models.Height)); });
+            models = Make("", 28, 134, 244, 28, delegate { GlassShowMenu(modelMenu, models); });
             models.Chevron = true;
             models.AccessibleName = "Brain model";
             refresh = Make("Refresh", 280, 134, 76, 28, delegate { capri.FindBrain(); });
@@ -460,80 +455,6 @@ namespace CapriDesktop
             setup.Accent = Cyan;
             setup.Loud = true;
             hint = Caption("Have Ollama? Open it, then press Refresh.", 28, 264, Look.Mono(9f, FontStyle.Italic, GraphicsUnit.Point), Faint);
-            tierNote = Caption("Pick one. Only one brain runs at a time.", 28, 168, Look.Mono(8.5f, FontStyle.Italic, GraphicsUnit.Point), Faint);
-            string[,] tiers = { { "NORMAL", "Free · local model" }, { "MEDIUM INTELLIGENCE", "Free" }, { "MAX INTELLIGENCE", "" } };
-            for (int i = 0; i < rungs.Length; i++)
-            {
-                int picked = i;
-                Rung rung = new Rung();
-                rung.Text = tiers[i, 0];
-                rung.Hint = tiers[i, 1];
-                rung.Font = Type(9.5f, true);
-                rung.HintFont = Type(9f);
-                rung.AccessibleName = tiers[i, 0] + (string.IsNullOrEmpty(tiers[i, 1]) ? "" : ", " + tiers[i, 1]);
-                rung.Bounds = new Rectangle(28, 184 + 24 * i, i == 2 ? 190 : i == 1 ? 232 : 328, 24);
-                rung.CheckedChanged += delegate { if (!syncing && rungs[picked].Checked) capri.ChooseTier(picked); };
-                Controls.Add(rung);
-                rungs[i] = rung;
-            }
-            rungs[0].Flag = "Start with this!";
-            rungs[0].FlagFont = Type(9f);
-            // No AI (Lachy, 12 Nov), drawn like VOICE's OFF row: no brain at all. Picking any brain under it switches one back on.
-            offRung = new Rung();
-            offRung.AutoCheck = false;
-            offRung.TabStop = true;
-            offRung.Text = "OFF";
-            offRung.Hint = "No AI · no brain at all";
-            offRung.Font = Type(9.5f, true);
-            offRung.HintFont = Type(9f);
-            offRung.AccessibleName = "OFF, No AI · no brain at all";
-            offRung.Bounds = new Rectangle(28, 184, 328, 24);
-            offRung.Click += delegate { if (!syncing) capri.SetNoAi(true); };
-            Controls.Add(offRung);
-            freeKeyMenu = Dropdown();
-            freeKeyMenu.AccessibleName = "Free key providers";
-            ToolStripMenuItem nvidiaKey = Choice("NVIDIA · free · often slow at busy times", false, delegate { capri.OpenFreeKeyPage(); });
-            nvidiaKey.AccessibleName = "NVIDIA";
-            freeKeyMenu.Items.Add(nvidiaKey);
-            ToolStripMenuItem geminiKey = Choice("Google AI Studio (Gemini) · free tier · rate limited", false, delegate { capri.OpenGeminiKeyPage(); });
-            geminiKey.AccessibleName = "Google AI Studio (Gemini)";
-            freeKeyMenu.Items.Add(geminiKey);
-            ToolStripMenuItem routerKey = Choice("OpenRouter · free models only", false, delegate { capri.OpenRouterKeyPage(); });
-            routerKey.AccessibleName = "OpenRouter";
-            freeKeyMenu.Items.Add(routerKey);
-            freeKey = Make("Free key", 266, 209, 90, 22, delegate { ShowFreeKeys(); });
-            freeKey.Chevron = true;
-            freeKey.AccessibleName = "Free key: NVIDIA, Google AI Studio (Gemini) or OpenRouter";
-            planMenu = Dropdown();
-            planMenu.AccessibleName = "API key, Claude plan or ChatGPT plan";
-            ToolStripMenuItem apiKey = Choice("API key", true, delegate { capri.UseApiKey(); });
-            apiKey.AccessibleName = "API key";
-            apiKey.Tag = "key";
-            planMenu.Items.Add(apiKey);
-            ToolStripMenuItem claudePlan = Choice("Claude plan", false, delegate { capri.UsePlan("claudecode"); });
-            claudePlan.AccessibleName = "Claude plan";
-            claudePlan.Tag = "claudecode";
-            planMenu.Items.Add(claudePlan);
-            ToolStripMenuItem codexPlan = Choice("ChatGPT plan", false, delegate { capri.UsePlan("codex"); });
-            codexPlan.AccessibleName = "ChatGPT plan";
-            codexPlan.Tag = "codex";
-            planMenu.Items.Add(codexPlan);
-            planKey = Make("API key", 224, 233, 132, 22, delegate { ShowPlans(); });
-            planKey.Chevron = true;
-            planKey.AccessibleName = "API key, Claude plan or ChatGPT plan";
-            textEntry = Input(28, 262, 244);
-            textEntry.Box.UseSystemPasswordChar = true;
-            textEntry.Box.AccessibleName = "NVIDIA, Google AI Studio (Gemini) or OpenRouter API key";
-            textEntry.Cue = "NVIDIA / Google AI Studio / OpenRouter";
-            textConnect = Make("Connect", 280, 262, 76, 28, delegate { ConnectText(); });
-            freeWarning = Caption("Free keys can be rate limited and slow.", 28, 294, Type(8.5f), Neon.Amber);
-            paidNote = Caption("That's a paid key: it goes under MAX INTELLIGENCE.", 28, 315, Font, Neon.Amber);
-            paidNote.MaximumSize = new Size(328, 0);
-            movePaid = Make("Move to MAX", 28, 350, 128, 24, delegate { MovePaidText(); });
-            movePaid.AccessibleName = "Move key to MAX INTELLIGENCE";
-            freeWarning.Visible = paidNote.Visible = movePaid.Visible = false;
-            textEntry.Box.TextChanged += delegate { RelabelText(); };
-            textEntry.Box.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ConnectText(); } };
             voiceHead = Lower(Section("VOICE >", 0, 184));
             shortcut = Caption("Ctrl + Alt + V to talk", 156, 181, small, Faint);
             shortcut.AutoSize = false;
@@ -570,7 +491,7 @@ namespace CapriDesktop
                 string each = name;
                 cloudMenu.Items.Add(Choice(each, false, delegate { PickCloud(each); }));
             }
-            cloudPick = Lower(Make(Clouds[0], 28, KeyAt, 108, 28, delegate { cloudMenu.Show(cloudPick, new Point(0, cloudPick.Height)); }));
+            cloudPick = Lower(Make(Clouds[0], 28, KeyAt, 108, 28, delegate { GlassShowMenu(cloudMenu, cloudPick); }));
             cloudPick.Chevron = true;
             cloudPick.AccessibleName = "Cloud voice service";
             keyEntry = Lower(Input(136, KeyAt, 136));
@@ -586,14 +507,14 @@ namespace CapriDesktop
             voiceEntry.Chevron = true;
             voiceEntry.Cue = "Voice ID";
             voiceEntry.Box.AccessibleName = "ElevenLabs voice ID";
-            voiceEntry.Drop += delegate { voiceMenu.Show(voiceEntry, new Point(0, voiceEntry.Height)); };
-            voiceEntry.Box.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; capri.ChooseVoice(voiceEntry.Box.Text); } };
-            voiceEntry.Box.Leave += delegate { capri.ChooseVoice(voiceEntry.Box.Text); };
+            voiceEntry.Drop += delegate { GlassShowMenu(voiceMenu, voiceEntry); };
+            voiceEntry.Box.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; UseVoiceId(); } };
+            voiceEntry.Box.Leave += delegate { UseVoiceId(); };
             speechModelMenu = Dropdown();
-            speechModels = Lower(Make("Default model", 232, 346, 124, 28, delegate { speechModelMenu.Show(speechModels, new Point(0, speechModels.Height)); }));
+            speechModels = Lower(Make("Default model", 232, 346, 124, 28, delegate { GlassShowMenu(speechModelMenu, speechModels); }));
             speechModels.Chevron = true;
             freeMenu = Dropdown();
-            freeVoices = Lower(Make("Free voice: Her own", 28, 346, 196, 28, delegate { freeMenu.Show(freeVoices, new Point(0, freeVoices.Height)); }));
+            freeVoices = Lower(Make("Free voice: Her own", 28, 346, 196, 28, delegate { GlassShowMenu(freeMenu, freeVoices); }));
             freeVoices.Chevron = true;
             freeVoices.Visible = false;
             // CUSTOM LOCAL's model in use. Its panel offers only what runs on their PC.
@@ -752,7 +673,7 @@ namespace CapriDesktop
             Caption("Hearing", 28, 398, Type(9.5f), Rose).AccessibleName = "Hearing";
             hearingMenu = Dropdown();
             hearingMenu.AccessibleName = "Hearing engine choices";
-            hearingChoice = Make("Auto", ValueAt, 394, ValueWide, 22, delegate { hearingMenu.Show(hearingChoice, new Point(0, hearingChoice.Height)); });
+            hearingChoice = Make("Auto", ValueAt, 394, ValueWide, 22, delegate { GlassShowMenu(hearingMenu, hearingChoice); });
             hearingChoice.Chevron = true;
             hearingChoice.AccessibleName = "Hearing engine";
             for (int i = 0; i < HearingStatus.Choices.Length; i++)
@@ -893,7 +814,10 @@ namespace CapriDesktop
             frameSize = Setting("Mainframe size", FrameSizeNames, c, 166, "Mainframe size. Auto makes it bigger when Virtual Super Resolution or DSR shrinks a big desktop onto a smaller screen");
             frameSizeName = new Readout(frameSize);
             frameSize.Changed += delegate { if (!syncing) ShowFrameSize(); };
-            frameSize.Released += delegate { if (!syncing) { capri.SetMainframeSize(FrameSizes[frameSize.Value]); Rezoom(Wanted()); ShowFrameSize(); } };
+            frameSize.Released += delegate { if (!syncing) { capri.SetMainframeSize(FrameSizes[frameSize.Value]); Rezoom(Wanted()); ShowFrameSize(); MainframeGlass.Resized(this); } };
+            newMainframe = Switch("New Mainframe", c, 194, delegate { if (!syncing) MainframeGlass.SetLegacy(capri, this, !newMainframe.Checked); });
+            newMainframe.AccessibleName = "New Mainframe. Turn this off to go back to this older Mainframe";
+            int afterNewRow = Controls.Count;
             frameColours = Setting("Mainframe colours", Neon.LookNames, c, 194, "Mainframe colours. Night City is red and cyan; Black, White and Grey change the Mainframe, her menus, the Type box, her bubble, her TYPE | TALK pill, her music player and her notes");
             frameColours.Changed += delegate { if (!syncing) capri.SetMainframeColours(frameColours.Value); };
             headPats = Switch("Head pats", c, 222, delegate { if (!syncing) capri.ToggleHeadPats(); });
@@ -916,7 +840,7 @@ namespace CapriDesktop
             jealousAIs.Switch = 68;
             Named("Apps she may close", c, 418);
             jealousMenu = Dropdown();
-            jealousApps = Make("Choose apps", ValueAt + c, 421, ValueWide, 22, delegate { jealousMenu.Show(jealousApps, new Point(0, jealousApps.Height)); }, "Apps she may close");
+            jealousApps = Make("Choose apps", ValueAt + c, 421, ValueWide, 22, delegate { GlassShowMenu(jealousMenu, jealousApps); }, "Apps she may close");
             jealousApps.Chevron = true;
             jealousApps.AccessibleName = "Choose which other AIs she may ask to close. She asks before closing, and closes none until you choose";
             foreach (JealousApp app in Jealous.Apps)
@@ -945,7 +869,7 @@ namespace CapriDesktop
             Named("Code/Husk Mode", c, 354);
             huskMenu = Dropdown();
             huskMenu.AccessibleName = "Code/Husk Mode choices";
-            huskMode = Make("Off", ValueAt + c, 357, ValueWide, 22, delegate { huskMenu.Show(huskMode, new Point(0, huskMode.Height)); }, "Code/Husk Mode");
+            huskMode = Make("Off", ValueAt + c, 357, ValueWide, 22, delegate { GlassShowMenu(huskMenu, huskMode); }, "Code/Husk Mode");
             huskMode.Chevron = true;
             huskMode.AccessibleName = "Code/Husk Mode";
             for (int i = 0; i < HuskWatch.Names.Length; i++)
@@ -962,7 +886,7 @@ namespace CapriDesktop
             thinkingMenu = Dropdown();
             thinkingMenu.AccessibleName = "Thinking choices";
             thinkingMenu.Opening += delegate { FillThinking(); };
-            thinkingLevel = Make(ThinkingLevels.Names[0], ValueAt + c, 385, ValueWide, 22, delegate { thinkingMenu.Show(thinkingLevel, new Point(0, thinkingLevel.Height)); }, "Thinking");
+            thinkingLevel = Make(ThinkingLevels.Names[0], ValueAt + c, 385, ValueWide, 22, delegate { GlassShowMenu(thinkingMenu, thinkingLevel); }, "Thinking");
             thinkingLevel.Chevron = true;
             thinkingLevel.AccessibleName = "Thinking";
             for (int i = 0; i < ThinkingLevels.Names.Length; i++)
@@ -1105,6 +1029,8 @@ namespace CapriDesktop
                 Controls[talkSettingAt].Top += (talkSettingAt >= afterFollowUps ? 56 : 28);
             for (int belowFollowUps = afterFollowUps; belowFollowUps < Controls.Count; belowFollowUps++)
                 if (Controls[belowFollowUps].Left >= c) Controls[belowFollowUps].Top += Row * 2;
+            for (int belowSize = afterNewRow; belowSize < Controls.Count; belowSize++)
+                if (Controls[belowSize].Left >= c) Controls[belowSize].Top += Row;
             // Mainframe colours, Head pats, Pat stroke, Chaos when upset, Hologram, Legacy stand and the three jealousy rows each take a row under Mainframe size.
             for (int belowPats = afterPats; belowPats < Controls.Count; belowPats++)
                 if (Controls[belowPats].Left >= c) Controls[belowPats].Top += Row * 9;
@@ -1219,7 +1145,7 @@ namespace CapriDesktop
         internal ContextMenuStrip ShowMiniGames()
         {
             if (miniMenu == null) miniMenu = MiniChoices();
-            miniMenu.Show(miniGames, new Point(0, miniGames.Height));
+            GlassShowMenu(miniMenu, miniGames);
             return miniMenu;
         }
 
@@ -1387,14 +1313,18 @@ namespace CapriDesktop
         {
             CareChoices(kind);
             Key careButton = careTimes[(int)kind];
-            careMenu.Show(careButton, new Point(0, careButton.Height));
+            GlassShowMenu(careMenu, careButton);
+        }
+
+        private static int[] CareSteps(CareKind kind)
+        {
+            return kind == CareKind.Late ? new[] { 21, 22, 23, 0, 1, 2, 3, 4, 5 } : kind == CareKind.Meal ? new[] { 180, 240, 300, 360, 480 } : new[] { 15, 25, 30, 45, 60, 90, 120, 180, 240 };
         }
 
         private void CareChoices(CareKind kind)
         {
             careMenu.Items.Clear();
-            int[] choices = kind == CareKind.Late ? new[] { 21, 22, 23, 0, 1, 2, 3, 4, 5 } : kind == CareKind.Meal ? new[] { 180, 240, 300, 360, 480 } : new[] { 15, 25, 30, 45, 60, 90, 120, 180, 240 };
-            foreach (int careChoice in choices)
+            foreach (int careChoice in CareSteps(kind))
             {
                 int careValue = careChoice;
                 ToolStripMenuItem careItem = new ToolStripMenuItem(CareTimeName(kind, careValue));
@@ -1569,7 +1499,7 @@ namespace CapriDesktop
         // The language menu under a button: the Mainframe's Language row, or the setup card's.
         internal ContextMenuStrip ShowLanguages(Control under)
         {
-            return ShowLanguages(under, Screen.FromControl(under.FindForm() ?? this).WorkingArea);
+            return ShowLanguages(under, (GlassMenuHere(under) ? Screen.FromPoint(Cursor.Position) : Screen.FromControl(under.FindForm() ?? this)).WorkingArea);
         }
 
         // The same with the screen room given, so the smoke can try a 1366 x 768 screen on any PC.
@@ -1578,8 +1508,10 @@ namespace CapriDesktop
             DismissHint();
             languageMenu.Close();
             FillLanguages(area);
-            Point at = LanguageAt(under.PointToScreen(new Point(0, under.Height)), languageMenu.GetPreferredSize(Size.Empty), area);
-            languageMenu.Show(under, under.PointToClient(at));
+            bool glass = GlassMenuHere(under);
+            Point at = LanguageAt(glass ? Cursor.Position : under.PointToScreen(new Point(0, under.Height)), languageMenu.GetPreferredSize(Size.Empty), area);
+            if (glass) languageMenu.Show(at);
+            else languageMenu.Show(under, under.PointToClient(at));
             return languageMenu;
         }
 
@@ -1626,15 +1558,17 @@ namespace CapriDesktop
             FitMenu(answerMenu, area, ref answerFont);
         }
 
-        internal ContextMenuStrip ShowAnswers() { return ShowAnswers(answers, Screen.FromControl(this).WorkingArea); }
+        internal ContextMenuStrip ShowAnswers() { return ShowAnswers(answers, (GlassMenuHere(answers) ? Screen.FromPoint(Cursor.Position) : Screen.FromControl(this)).WorkingArea); }
 
         internal ContextMenuStrip ShowAnswers(Control under, Rectangle area)
         {
             DismissHint();
             answerMenu.Close();
             FillAnswers(area);
-            Point at = LanguageAt(under.PointToScreen(new Point(0, under.Height)), answerMenu.GetPreferredSize(Size.Empty), area);
-            answerMenu.Show(under, under.PointToClient(at));
+            bool glass = GlassMenuHere(under);
+            Point at = LanguageAt(glass ? Cursor.Position : under.PointToScreen(new Point(0, under.Height)), answerMenu.GetPreferredSize(Size.Empty), area);
+            if (glass) answerMenu.Show(at);
+            else answerMenu.Show(under, under.PointToClient(at));
             return answerMenu;
         }
 
@@ -1665,37 +1599,7 @@ namespace CapriDesktop
 
         internal bool SettingsShown { get { return paged; } }
 
-        internal void ShowFreeKeys()
-        {
-            DismissHint();
-            freeKeyMenu.Show(freeKey, new Point(freeKey.Width, freeKey.Height), ToolStripDropDownDirection.BelowLeft);
-            freeKeyMenu.Items[0].Select();
-        }
-
-        internal bool FreeKeysShown { get { return freeKeyMenu.Visible; } }
-
-        internal void ShowPlans()
-        {
-            DismissHint();
-            planMenu.Show(planKey, new Point(planKey.Width, planKey.Height), ToolStripDropDownDirection.BelowLeft);
-            planMenu.Items[0].Select();
-        }
-
-        internal bool PlansShown { get { return planMenu.Visible; } }
-
-        internal void PickPlan(int index) { ((ToolStripMenuItem)planMenu.Items[index]).PerformClick(); planMenu.Close(); }
-
-        internal bool PlanTicked(int index) { return ((ToolStripMenuItem)planMenu.Items[index]).Checked; }
-
-        internal string PlanChoice { get { return planKey.Text; } }
-
-        internal string MaxName { get { return rungs[2].AccessibilityObject.Name; } }
-
-        internal string PlanName { get { return planKey.AccessibilityObject.Name; } }
-
-        internal string[] PlanChoices { get { List<string> choices = new List<string>(); foreach (ToolStripItem item in planMenu.Items) choices.Add(item.Text); return choices.ToArray(); } }
-
-        internal Rectangle PlanBounds { get { return planKey.Bounds; } }
+        internal string BrainKindShown { get { return brainKind.Text; } }
 
         internal void CheckPlanPages(List<string> checks, string output, Action<int> use)
         {
@@ -1707,7 +1611,6 @@ namespace CapriDesktop
             try
             {
                 Restore();
-                planMenu.Close();
                 SizeMainframe(100);
                 ShowSettings(false);
                 System.IO.Directory.CreateDirectory(output);
@@ -1722,8 +1625,9 @@ namespace CapriDesktop
                         string problem = TiersProblem ?? TextFits() ?? Overlap();
                         if (problem != null) throw new Exception("BRAIN " + names[state] + " doesn't fit at " + percent + "%: " + problem);
                         bool plan = state == 1 || state >= 3;
-                        if (textEntry.Visible == plan || models.Top != (plan ? textEntry.Top : Scaled(134)) || !textConnect.Visible) throw new Exception("The plan model did not replace the key box.");
-                        if (!planKey.TabStop || !planKey.Focus() || !models.TabStop) throw new Exception("The brain choice or model cannot be reached by keyboard.");
+                        string expectedBadge = plan ? "Plan" : "Paid";
+                        if (brainKind.Text != expectedBadge || !models.Visible) throw new Exception("The BRAIN card badge or model picker missed " + expectedBadge + ".");
+                        if (!changeBrain.TabStop || !changeBrain.Focus() || !models.TabStop) throw new Exception("Change or model cannot be reached by keyboard.");
                         if (state == 0)
                         {
                             foreach (Control control in Controls) first[control] = control.Bounds;
@@ -1741,7 +1645,7 @@ namespace CapriDesktop
                         SaveBrainPicture(output, "brain-" + names[state] + "-" + percent);
                     }
                 }
-                checks.Add("PASS API key and plan BRAIN pages fit at 100%, 150% and 200%; the plan model replaces the key box, other controls stay put, and PNGs are saved for each state");
+                checks.Add("PASS API key and plan BRAIN pages fit at 100%, 150% and 200%; the badge reflects Plan/Paid, other controls stay put, and PNGs are saved for each state");
             }
             finally
             {
@@ -1755,12 +1659,6 @@ namespace CapriDesktop
             }
         }
 
-        internal int FreeKeyChoices { get { return freeKeyMenu.Items.Count; } }
-
-        internal void PickFreeKey(int index) { ((ToolStripMenuItem)freeKeyMenu.Items[index]).PerformClick(); freeKeyMenu.Close(); }
-
-        internal void CloseFreeKeys() { freeKeyMenu.Close(); }
-
         internal string SizeStatus { get { return sizeName.Text; } }
 
         internal bool TypingShown { get { return typing.Checked; } }
@@ -1769,6 +1667,7 @@ namespace CapriDesktop
 
         internal void ShowCallApp()
         {
+            GlassPoke();
             bool was = syncing;
             syncing = true;
             callMode.Checked = capri.CallModeOn;
@@ -1842,6 +1741,7 @@ namespace CapriDesktop
             FitMixInput();
             Retext(mixInput, "Input: " + (capri.MixInputName ?? "no mic found"));
             Retext(mixOutput, "Output: " + (cable ? MicMix.EndOf(capri.MixOutput) : "none yet"));
+            GlassSyncMix();
             voiceInMic.Invalidate();
             voiceInMicNote.Invalidate();
             voiceInMicState.Invalidate();
@@ -1876,7 +1776,7 @@ namespace CapriDesktop
         private void ShowMixInputs(Control under)
         {
             MixInputChoices(null);
-            mixInputMenu.Show(under, new Point(0, under.Height));
+            GlassShowMenu(mixInputMenu, under);
             capri.LookMics();
         }
 
@@ -1900,12 +1800,12 @@ namespace CapriDesktop
         private void ShowMixOutputs(Control under)
         {
             MixOutputItems(null);
-            mixOutputMenu.Show(under, new Point(0, under.Height));
+            GlassShowMenu(mixOutputMenu, under);
             capri.LookMixOutputs();
         }
 
         // Her look at your virtual mics is back, so an Output menu that's still checking fills in.
-        internal void ShowMixChoices() { if (mixOutputsWaiting) MixOutputItems(capri.MixChoices); }
+        internal void ShowMixChoices() { if (mixOutputsWaiting || glassSections != null) MixOutputItems(capri.MixChoices); }
 
         private void MixOutputItems(List<Companion.MixChoice> cables)
         {
@@ -2565,7 +2465,7 @@ namespace CapriDesktop
         private float autoZoom = 1f;
 
         // Her Mainframe at the size her settings tool just picked, as its own slider does.
-        internal void ResizeSettings() { Rezoom(Wanted()); ShowFrameSize(); }
+        internal void ResizeSettings() { Rezoom(Wanted()); ShowFrameSize(); MainframeGlass.Resized(this); }
 
         // Her Mainframe size as picked, or for Auto what her screen needs: how much bigger its desktop is than the panel showing
         // it, less what Windows' own scaling already makes up, to the nearest 5% from 100% to 200%. Zenni's Virtual Super
@@ -2646,7 +2546,7 @@ namespace CapriDesktop
                 unit = nextUnit;
                 foreach (LayoutItem item in layout) item.Apply(unit, layoutFallback);
                 shownFallback = layoutFallback;
-                foreach (ContextMenuStrip menu in new[] { modelMenu, freeKeyMenu, planMenu, cloudMenu, voiceMenu, speechModelMenu, freeMenu, micMenu, speakerMenu, personalityMenu, languageMenu, answerMenu, careMenu, hearingMenu, mixInputMenu, mixOutputMenu, jealousMenu, screenMenu, huskMenu, thinkingMenu, miniMenu }) if (menu != null) menu.Font = Font;
+                foreach (ContextMenuStrip menu in new[] { modelMenu, cloudMenu, voiceMenu, speechModelMenu, freeMenu, micMenu, speakerMenu, personalityMenu, languageMenu, answerMenu, careMenu, hearingMenu, mixInputMenu, mixOutputMenu, jealousMenu, screenMenu, huskMenu, thinkingMenu, miniMenu }) if (menu != null) menu.Font = Font;
                 foreach (ToolStripMenuItem item in LanguageItems(languageMenu.Items)) if (item.HasDropDownItems) item.DropDown.Font = Font;
                 foreach (ToolStripMenuItem item in LanguageItems(answerMenu.Items)) if (item.HasDropDownItems) item.DropDown.Font = Font;
                 if (languageFont != null) { languageFont.Dispose(); languageFont = null; }
@@ -3167,7 +3067,7 @@ namespace CapriDesktop
             if (form == null) return 1f;
             Mainframe main = form as Mainframe;
             if (main != null) return main.Unit();
-            ProviderSheet provider = form as ProviderSheet;
+            BrainSheet brain = form as BrainSheet;
             SecuritySheet guarded = form as SecuritySheet;
             LayersSheet layers = form as LayersSheet;
             MixSheet mix = form as MixSheet;
@@ -3175,7 +3075,7 @@ namespace CapriDesktop
             ExtrasSheet extras = form as ExtrasSheet;
             ModSheet mods = form as ModSheet;
             IntroSheet intros = form as IntroSheet;
-            float zoom = provider != null ? provider.Zoom : guarded != null ? guarded.Zoom : layers != null ? layers.Zoom : mix != null ? mix.Zoom : server != null ? server.Zoom : extras != null ? extras.Zoom : mods != null ? mods.Zoom : intros != null ? intros.Zoom : 1f;
+            float zoom = brain != null ? brain.Zoom : guarded != null ? guarded.Zoom : layers != null ? layers.Zoom : mix != null ? mix.Zoom : server != null ? server.Zoom : extras != null ? extras.Zoom : mods != null ? mods.Zoom : intros != null ? intros.Zoom : 1f;
             Rescaler scaler = form.Tag as Rescaler;
             return (scaler != null ? scaler.Unit : 1f) * zoom;
         }
@@ -3196,34 +3096,7 @@ namespace CapriDesktop
             PlaceMods();
             expanded = setupShown;
             int top = setupShown ? SetupHeight : 0, shift = top + KeyRow;
-            int off = NoAiRowShown ? 24 : 0;
-            top += off;
-            tierNote.Top = Scaled(168 + top - off);
-            // Each tier row reaches down to the next row's top. Their heights were rounded once where they were first laid out
-            // and their tops are rounded here, and with OFF above them at some sizes (text 225%, size 175%) the two roundings
-            // disagreed and a row poked a pixel into the one below. At 100% every row is 24 px, as before.
-            offRung.Top = Scaled(184 + top - off);
-            offRung.Height = Scaled(208 + top - off) - offRung.Top;
-            offRung.Visible = NoAiRowShown;
-            for (int i = 0; i < rungs.Length; i++)
-            {
-                rungs[i].Top = Scaled(184 + 24 * i + top);
-                rungs[i].Height = Scaled(208 + 24 * i + top) - rungs[i].Top;
-            }
-            freeKey.Top = Scaled(209 + top);
-            planKey.Top = Scaled(233 + top);
-            textEntry.Top = Scaled(262 + top);
-            textConnect.Top = textEntry.Top;
-            bool plan = tier == 2 && planKind != null && !noAi;
-            models.Top = plan ? textEntry.Top : Scaled(134);
-            textEntry.Visible = tier > 0 && !noAi && !plan;
-            textConnect.Visible = tier > 0 && !noAi;
-            freeWarning.Top = Scaled(294 + top);
-            freeWarning.Visible = tier == 1 && !noAi;
-            paidNote.Top = Scaled(315 + top);
-            paidNote.MaximumSize = new Size(Scaled(328), 0);
-            movePaid.Top = Scaled(350 + top);
-            paidNote.Visible = movePaid.Visible = tier == 1 && paidTextKey != null && !noAi;
+            models.Top = Scaled(134);
             int below = voiceFilled >= 0 ? InstallRow : 0;
             int fold = arrangedFold = Fold;
             hearingFold = hearingActions.Length == 0 ? HearingFixRow : 0;
@@ -3239,6 +3112,8 @@ namespace CapriDesktop
             voiceNote.MaximumSize = new Size(Scaled(328), 0);
             updateNote.MaximumSize = new Size(Scaled(328), 0);
             if (keysNote != null) keysNote.MaximumSize = new Size(Scaled(328), 0);
+            SyncBrainBadge();
+            if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.Sync();
             pageView = paged ? Fit() : MainView();
             int wasTall = Height;
             ClientSize = new Size(Scaled(paged ? Wide + Column : Wide), Scaled(pageView));
@@ -3271,7 +3146,7 @@ namespace CapriDesktop
             if (disposing) { glide.Stop(); glide.Dispose(); if (languageFont != null) languageFont.Dispose(); }
             if (disposing) DisposeHints();
             if (disposing) { speakerMenu.Dispose(); screenMenu.Dispose(); if (miniMenu != null) miniMenu.Dispose(); }
-            if (disposing) { Application.RemoveMessageFilter(this); modelMenu.Dispose(); freeKeyMenu.Dispose(); planMenu.Dispose(); voiceMenu.Dispose(); speechModelMenu.Dispose(); micMenu.Dispose(); languageMenu.Dispose(); freeMenu.Dispose(); careMenu.Dispose(); hearingMenu.Dispose(); mixInputMenu.Dispose(); mixOutputMenu.Dispose(); }
+            if (disposing) { Application.RemoveMessageFilter(this); modelMenu.Dispose(); voiceMenu.Dispose(); speechModelMenu.Dispose(); micMenu.Dispose(); languageMenu.Dispose(); freeMenu.Dispose(); careMenu.Dispose(); hearingMenu.Dispose(); mixInputMenu.Dispose(); mixOutputMenu.Dispose(); }
             if (disposing && languageFont != null) languageFont.Dispose();
             base.Dispose(disposing);
             if (disposing) foreach (LayoutItem item in layout) item.Dispose();
@@ -3281,6 +3156,7 @@ namespace CapriDesktop
 
         internal void Restore()
         {
+            if (MainframeGlass.Take(this, null)) return;
             bool busy = restoringFullScreen;
             restoringFullScreen = busy || capri.FullScreenDisplay;
             try
@@ -3299,6 +3175,7 @@ namespace CapriDesktop
             string page = (name ?? "main").Trim().ToLowerInvariant();
             if (page.Length == 0) page = "main";
             if (!Regex.IsMatch(page, @"\A(main|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|mods|plugins)\z")) return false;
+            if (MainframeGlass.Take(this, page)) return true;
             if (page == "mods" || page == "plugins")
             {
                 ShowMods(true);
@@ -3331,6 +3208,8 @@ namespace CapriDesktop
 
         internal void Sync()
         {
+            GlassPoke();
+            MainframeGlass.Poke(this);
             syncing = true;
             huskMode.Text = HuskWatch.Names[HuskWatch.Choice(capri.HuskMode)];
             huskMode.Enabled = !capri.HuskChanging;
@@ -3354,6 +3233,7 @@ namespace CapriDesktop
             sizeName.Text = SizeNames[near];
             checkIns.Checked = capri.CheckIns;
             onTop.Checked = capri.OnTop;
+            newMainframe.Checked = !MainframeGlass.Legacy;
             startup.Checked = capri.StartsWithWindows;
             discord.Checked = capri.OnDiscord;
             security.Text = "Security: " + Security.PresetName;
@@ -3929,6 +3809,8 @@ namespace CapriDesktop
 
         internal void Searching()
         {
+            shownCloud = null;
+            shownServer = false;
             brainName.Text = "Looking for a brain...";
             brainNote.Text = "";
             modelMenu.Items.Clear();
@@ -3941,6 +3823,8 @@ namespace CapriDesktop
 
         internal void ShowOllama(string[] installed, string chosen)
         {
+            shownCloud = null;
+            shownServer = false;
             brainName.Text = "Ollama · " + chosen;
             brainNote.Text = capri.LiteOn ? LiteResting : "Running on this PC";
             models.Text = chosen;
@@ -3983,6 +3867,8 @@ namespace CapriDesktop
 
         internal void ShowProvider(string address, bool keyed, string model, string[] found)
         {
+            shownCloud = null;
+            shownServer = true;
             brainName.Text = "My provider" + (model == null ? "" : " · " + model);
             brainNote.Text = keyed ? "Using your provider with a key" : "Using your server with no key";
             models.Text = model;
@@ -4005,39 +3891,81 @@ namespace CapriDesktop
             Arrange(false);
         }
 
+        private void SyncBrainBadge()
+        {
+            if (brainKind == null) return;
+            string label;
+            if (noAi) label = "No AI";
+            else if (shownCloud != null && shownCloud.Plan) label = "Plan";
+            else if (shownCloud != null && shownCloud.Kind == "local") label = "Local";
+            else if (shownCloud != null) label = (tier == 1 || (tier == 0 && Cloud.MediumKind(shownCloud.Kind))) ? "Free" : "Paid";
+            else if (tier == 0 && shownServer) label = "Your server";
+            else if (tier == 1) label = "Free";
+            else if (tier == 2) label = shownPlan != null ? "Plan" : "Paid";
+            else label = "Local";
+            brainKind.Text = label;
+            brainKind.ForeColor = label == "Paid" ? Neon.Amber : label == "No AI" ? Faint : (label == "Free" || label == "Plan") ? Cyan : White;
+        }
+
+        internal void OpenBrain(string selectId = null)
+        {
+            if (brainSheet != null && !brainSheet.IsDisposed && brainSheet.Zoom != zoom) brainSheet.Close();
+            if (brainSheet == null || brainSheet.IsDisposed) brainSheet = new BrainSheet(this, zoom);
+            if (!string.IsNullOrEmpty(selectId)) brainSheet.SelectProvider(selectId);
+            brainSheet.Fill();
+            if (!brainSheet.Visible) brainSheet.Show(this);
+            else brainSheet.Activate();
+        }
+
         internal void OpenProvider()
         {
-            if (providerSheet != null && !providerSheet.IsDisposed && providerSheet.Zoom != zoom) providerSheet.Close();
-            if (providerSheet == null || providerSheet.IsDisposed) providerSheet = new ProviderSheet(this, zoom);
-            providerSheet.Fill();
-            if (!providerSheet.Visible) providerSheet.Show(this);
-            else providerSheet.Activate();
+            string active = capri.BrainProviderId();
+            OpenBrain(BrainProviders.EndpointIdOf(active) != null ? active : "new-custom");
         }
 
         internal void ProviderProblem(string text)
         {
-            if (providerSheet != null && !providerSheet.IsDisposed) providerSheet.Say(text);
+            if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.Say(text);
             ShowProblem(text);
         }
 
-        internal void TypeProvider(string address, string key) { providerSheet.Type(address, key); }
+        internal bool BrainSheetOpen { get { return brainSheet != null && !brainSheet.IsDisposed && brainSheet.Visible; } }
 
-        internal void ConnectProvider() { providerSheet.Connect(); }
+        internal void SelectSheetProvider(string id) { if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.SelectProvider(id); }
 
-        internal string ProviderNote { get { return providerSheet == null || providerSheet.IsDisposed ? "" : providerSheet.Status; } }
+        internal string SheetSelectedId { get { return brainSheet == null || brainSheet.IsDisposed ? null : brainSheet.SelectedId; } }
 
-        internal bool ProviderMaskedAndEmpty { get { return providerSheet != null && !providerSheet.IsDisposed && providerSheet.MaskedAndEmpty; } }
+        internal string SheetBadge { get { return brainSheet == null || brainSheet.IsDisposed ? "" : brainSheet.DetailBadge; } }
 
-        internal bool ProviderSavedEnabled { get { return providerSheet != null && !providerSheet.IsDisposed && providerSheet.SavedEnabled; } }
+        internal string SheetNote { get { return brainSheet == null || brainSheet.IsDisposed ? "" : brainSheet.Status; } }
 
-        internal void PressProvider(string button) { providerSheet.Press(button); }
+        internal string[] SheetRowIds { get { return brainSheet == null || brainSheet.IsDisposed ? new string[0] : brainSheet.RowIds; } }
 
-        internal void CloseProvider() { if (providerSheet != null && !providerSheet.IsDisposed) providerSheet.Close(); }
+        internal void TypeSheetKey(string secret) { if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.TypeKey(secret); }
+
+        internal void PressSheetButton(string text) { if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.Press(text); }
+
+        internal void CloseBrain() { if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.Close(); }
+
+        internal void TypeProvider(string address, string key) { brainSheet.Type(address, key); }
+
+        internal void ConnectProvider() { brainSheet.Connect(); }
+
+        internal string ProviderNote { get { return brainSheet == null || brainSheet.IsDisposed ? "" : brainSheet.Status; } }
+
+        internal bool ProviderMaskedAndEmpty { get { return brainSheet != null && !brainSheet.IsDisposed && brainSheet.MaskedAndEmpty; } }
+
+        internal bool ProviderSavedEnabled { get { return brainSheet != null && !brainSheet.IsDisposed && brainSheet.SavedEnabled; } }
+
+        internal void PressProvider(string button) { brainSheet.Press(button); }
+
+        internal void CloseProvider() { CloseBrain(); }
 
         internal string ProviderAt(float zoom)
         {
-            using (ProviderSheet drawn = new ProviderSheet(this, zoom))
+            using (BrainSheet drawn = new BrainSheet(this, zoom))
             {
+                drawn.SelectProvider("new-custom");
                 drawn.Fill();
                 drawn.Show(this);
                 foreach (string status in new[] { "Provider forgotten.", "That address doesn't work. Try https://... or http://localhost:1234.", "Use https:// for a provider elsewhere. A key over plain http isn't safe.", "Stopped using it. Couldn't remove the saved provider." })
@@ -4046,26 +3974,31 @@ namespace CapriDesktop
                     string problem = drawn.Crowded();
                     if (problem != null) return problem;
                 }
+                foreach (string id in new[] { "local", "nvidia", "google", "openrouter", "openai", "claude-plan", "chatgpt-plan", "no-ai" })
+                {
+                    drawn.SelectProvider(id);
+                    drawn.Fill();
+                    string problem = drawn.Crowded();
+                    if (problem != null) return problem;
+                }
                 return null;
             }
         }
 
-        // For the smoke test, checks a 100% screen can still fail: a provider sheet and a voice sheet at this Mainframe size
-        // grow their boxes, Connect and text with it, the voice sheet's menus each hold their own copy of its font, and a move
-        // to a screen 1.5 times as dense grows the sheet's text and both menus with it. Null when all of that holds.
         internal string SheetsAt(float zoom)
         {
             using (ServerSheet server = new ServerSheet(this, zoom))
-            using (ProviderSheet provider = new ProviderSheet(this, zoom))
+            using (BrainSheet brain = new BrainSheet(this, zoom))
             {
                 server.Fill(false, null);
-                provider.Fill();
+                brain.SelectProvider("new-custom");
+                brain.Fill();
                 server.Show(this);
-                provider.Show(this);
+                brain.Show(this);
                 if (!server.ScaledToScreen) return "The voice panel's boxes didn't grow with the Mainframe's size.";
-                if (Math.Abs(((Control)provider.AcceptButton).Width - 104 * ScaleOf(provider)) > 1) return "The provider sheet's Connect didn't grow with the Mainframe's size.";
-                string crowded = provider.Crowded();
-                if (crowded != null) return "The provider sheet is crowded: " + crowded;
+                if (Math.Abs(((Control)brain.AcceptButton).Width - brain.AcceptWidth * ScaleOf(brain)) > 1) return "The brain sheet's primary button didn't grow with the Mainframe's size.";
+                string crowded = brain.Crowded();
+                if (crowded != null) return "The brain sheet is crowded: " + crowded;
                 ContextMenuStrip[] menus = server.Menus;
                 float size = server.Font.SizeInPoints;
                 foreach (ContextMenuStrip menu in menus)
@@ -4172,6 +4105,9 @@ namespace CapriDesktop
         {
             if (noAi) return;
             if (remote != forgotten) forgotten = null;
+            shownCloud = remote;
+            shownServer = false;
+            if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.CloudConnected();
             brainName.Text = remote.Name + (remote.Model == null ? "" : " · " + remote.Model);
             brainNote.Text = remote == forgotten ? remote.Plan ? "Using your saved " + Plans.Plan(remote.Kind) + "." : "Back on your saved API key." : remote.Code ? remote.CodeNote : remote.Kind == "local" ? "Running on this PC · :" + remote.Port : remote.Kind == "nvidia" ? NvidiaNote
                 : remote.Plan ? "Using your " + Plans.Plan(remote.Kind) + " · " + remote.Name + " on this PC" : "Using your " + remote.Company + " key";
@@ -4214,159 +4150,77 @@ namespace CapriDesktop
             Arrange(false);
         }
 
-        private int KeyRow { get { return (NoAiRowShown ? 24 : 0) + (tier > 0 && !noAi ? 128 + (tier != 1 ? 0 : paidTextKey != null ? 86 : 20) : 94); } }
+        private int KeyRow { get { return 0; } }
 
         internal void ShowTiers(int pick, string nvidiaTail, string paidTail, string mediumKind = null, string paidPlan = null)
         {
-            foreach (ToolStripItem item in planMenu.Items)
-            {
-                ToolStripMenuItem choice = item as ToolStripMenuItem;
-                if (choice != null) choice.Checked = (paidPlan ?? "key") == (string)choice.Tag;
-            }
-            int old = tier;
-            tier = Math.Max(0, Math.Min(rungs.Length - 1, pick));
-            if (old != tier || planKind != paidPlan) textEntry.Box.Clear();
-            planKind = paidPlan;
-            planKey.Text = paidPlan == null ? "API key" : Plans.Plan(paidPlan);
-            planKey.Status = planKey.Text;
-            planKey.Invalidate();
-            ClearPaidText();
-            syncing = true;
-            for (int i = 0; i < rungs.Length; i++) rungs[i].Checked = !noAi && i == tier;
-            offRung.Checked = noAi;
-            syncing = false;
-            string tail = tier == 1 ? nvidiaTail : tier == 2 ? paidTail : null;
-            textSaved = tail != null || tier == 2 && paidPlan != null;
-            textEntry.Box.AccessibleName = tier == 1 ? "NVIDIA, Google AI Studio (Gemini) or OpenRouter API key" : "Google AI, OpenRouter, NVIDIA, OpenAI, Anthropic, DeepSeek or xAI API key";
-            textEntry.AccessibleName = textEntry.Box.AccessibleName;
-            tierNote.Text = tier == 1 ? mediumKind == "nvidia" ? "Most NVIDIA models can't see your screen." : "NVIDIA, Gemini, OpenRouter" : tier == 2 ? "Gemini, OpenRouter, ChatGPT, Claude, DeepSeek, Grok" : "Pick one. Only one brain runs at a time.";
-            textEntry.Cue = tail != null ? "Key saved, ends " + tail : tier == 1 ? "NVIDIA / Google AI Studio / OpenRouter" : "Paste a brain API key";
-            RelabelText();
+            tier = Math.Max(0, Math.Min(2, pick));
+            shownPlan = paidPlan;
+            if (tier == 0) shownCloud = null;
+            else shownServer = false;
+            SyncBrainBadge();
             Arrange(expanded);
         }
 
-        // No AI on or off: OFF picked with no tier or key box beside it, and BRAIN saying so in place of a brain's name.
         internal void ShowNoAi(bool on)
         {
             bool was = noAi;
             noAi = on;
-            syncing = true;
-            offRung.Checked = on;
-            for (int i = 0; i < rungs.Length; i++) rungs[i].Checked = !on && i == tier;
-            syncing = false;
             if (!on) { if (was) Arrange(expanded); return; }
             brainName.Text = "No AI";
             brainNote.ForeColor = Faint;
             brainNote.Text = "No brain runs, and nothing is sent anywhere.";
-            tierNote.Text = "Pick one. Only one brain runs at a time.";
             Arrange(false);
         }
 
-        // A click on BRAIN's OFF row (-1) or one of its tiers, as a mouse gives it, for the smoke test.
         internal void ClickBrainRow(int row)
         {
-            if (row < 0) offRung.PerformClick();
-            else rungs[row].PerformClick();
+            if (row < 0) capri.SetNoAi(true);
+            else capri.ChooseTier(row);
         }
 
-        internal bool NoAiShown { get { return offRung.Checked && Array.TrueForAll(rungs, delegate(Rung rung) { return !rung.Checked; }); } }
+        internal bool NoAiShown { get { return noAi; } }
 
         internal bool TiersFit { get { return TiersProblem == null; } }
         internal bool ModelPickerShown { get { return models.Visible; } }
 
         internal bool HintShown { get { return hint.Visible; } }
 
-        // What doesn't fit among BRAIN's tiers, in words for the smoke test, or null when it all fits.
         internal string TiersProblem
         {
             get
             {
-                if (brainName.Bounds.IntersectsWith(provider.Bounds) || provider.Bottom > brainNote.Top || provider.Right > Scaled(356)) return "Provider overlaps the brain name or note";
-                Rectangle last = rungs[rungs.Length - 1].Bounds;
-                if (textEntry.Visible && textEntry.Top < last.Bottom) return "the key box (top " + textEntry.Top + ") overlaps the last rung (bottom " + last.Bottom + ")";
-                if (textEntry.Visible && !Hidden(textConnect) && textConnect.Right > ClientSize.Width) return "Connect (right " + textConnect.Right + ") runs past the Mainframe (" + ClientSize.Width + ")";
-                int end = textEntry.Visible ? textEntry.Bottom : last.Bottom;
-                if (tier == 2 && planKind != null && !noAi)
+                if (brainName.Bounds.IntersectsWith(brainKind.Bounds) || brainKind.Bounds.IntersectsWith(changeBrain.Bounds) || brainName.Bounds.IntersectsWith(changeBrain.Bounds))
+                    return "Brain title, badge or Change overlap";
+                if (changeBrain.Bottom > brainNote.Top || changeBrain.Right > Scaled(356))
+                    return "Change overlaps the brain note or runs past " + Scaled(356);
+                if (models.Visible && (models.Top < brainNote.Bottom || models.Right > refresh.Left || refresh.Right > Scaled(356)))
+                    return "Brain model or Refresh overlaps";
+                int end = models.Visible ? Math.Max(models.Bottom, refresh.Bottom) : brainNote.Bottom;
+                if (setup.Visible)
                 {
-                    if (textEntry.Visible || !models.Visible || models.Top < last.Bottom || models.Right > textConnect.Left || models.Top != textConnect.Top || textConnect.Right > Scaled(356)) return "the plan model does not replace the key box";
-                    end = Math.Max(models.Bottom, textConnect.Bottom);
+                    if (setup.Top < brainNote.Bottom || setup.Right > Scaled(356)) return "Setup overlaps the brain note or runs past " + Scaled(356);
+                    end = hint.Visible ? Math.Max(setup.Bottom, hint.Bottom) : setup.Bottom;
                 }
-                if (freeWarning.Visible)
-                {
-                    if (freeWarning.Top < end || freeWarning.Right > Scaled(356)) return "the free-key warning (" + freeWarning.Bounds + ") overlaps the key box (bottom " + end + ") or runs past " + Scaled(356);
-                    end = freeWarning.Bottom;
-                }
-                if (paidNote.Visible)
-                {
-                    if (paidNote.Top < end || movePaid.Top < paidNote.Bottom || movePaid.Right > Scaled(356)) return "the paid-key offer (" + paidNote.Bounds + ", " + movePaid.Bounds + ") overlaps or runs past " + Scaled(356);
-                    end = movePaid.Bottom;
-                }
-                foreach (Rung brainRung in rungs) if (!brainRung.Fits) return brainRung.Text + " doesn't fit its rung (" + brainRung.Bounds + ")";
-                if (hint.Visible && (!setup.Visible || hint.Top < setup.Bottom || Array.Exists(rungs, delegate(Rung row) { return row.Bounds.IntersectsWith(hint.Bounds); }))) return "the Ollama hint (" + hint.Bounds + ") is left over the tiers";
-                if (tierNote.Right > ClientSize.Width) return "the tier note (right " + tierNote.Right + ") runs past the Mainframe (" + ClientSize.Width + ")";
-                if (rungs[0].Top < tierNote.Bottom || rungs[1].Top < rungs[0].Bottom || rungs[2].Top < rungs[1].Bottom) return "the rungs overlap the tier note or each other";
-                if (NoAiRowShown && (offRung.Top < tierNote.Bottom || rungs[0].Top < offRung.Bottom || !offRung.Fits || offRung.Right > ClientSize.Width)) return "OFF (" + offRung.Bounds + ") overlaps the tier note or NORMAL, or doesn't fit";
-                if (freeKey.Left < rungs[1].Right || freeKey.Top < rungs[1].Top || freeKey.Bottom > rungs[1].Bottom) return "Free key (" + freeKey.Bounds + ") overlaps or leaves its rung (" + rungs[1].Bounds + ")";
-                if (planKey.Left < rungs[2].Right || planKey.Top < rungs[2].Top || planKey.Bottom > rungs[2].Bottom || planKey.Right > Scaled(356)) return "the brain choice (" + planKey.Bounds + ") overlaps or leaves its rung (" + rungs[2].Bounds + ")";
                 if (end > voiceHead.Top) return "BRAIN (bottom " + end + ") runs into VOICE (top " + voiceHead.Top + ")";
-                if (rungs[0].Right > ClientSize.Width) return "the rungs (right " + rungs[0].Right + ") run past the Mainframe (" + ClientSize.Width + ")";
                 return null;
             }
         }
 
-        internal string TextStatus { get { return "tier " + tier + " | " + brainName.Text + " | " + brainNote.Text + " | " + (textEntry.Visible ? textEntry.Cue + " | " + textConnect.Text : tier == 2 && planKind != null && !noAi ? models.Text + " | " + textConnect.Text : "no key row"); } }
-
-        private void ConnectText()
-        {
-            if (tier == 2 && planKind != null) { capri.ForgetText(); return; }
-            string typed = textEntry.Box.Text.Trim();
-            if (typed.Length > 0)
-            {
-                string kind = Cloud.KindOf(typed);
-                if (tier != 1 || kind == null || Cloud.MediumKind(kind)) textEntry.Box.Clear();
-                capri.ConnectText(typed);
-            }
-            else if (textSaved) capri.ForgetText();
-            else textEntry.Box.Focus();
-        }
-
-        private void RelabelText()
-        {
-            string typed = textEntry.Box.Text.Trim(), kind = Cloud.KindOf(typed);
-            if (tier == 1 && kind != null && !Cloud.MediumKind(kind)) OfferPaidText(typed);
-            else ClearPaidText();
-            bool forget = tier == 2 && planKind != null || textSaved && textEntry.Box.Text.Trim().Length == 0;
-            textConnect.Text = forget ? "Forget" : "Connect";
-            textConnect.Accent = forget ? Hot : Rose;
-            textConnect.Invalidate();
-        }
+        internal string TextStatus { get { return "tier " + tier + " | " + brainName.Text + " | " + brainKind.Text + " | " + brainNote.Text; } }
 
         internal void OfferPaidText(string key)
         {
-            bool wasShown = paidTextKey != null;
-            paidTextKey = Voice.Protect(key);
-            if (!wasShown) Arrange(expanded);
-        }
-
-        private void ClearPaidText()
-        {
-            bool wasShown = paidTextKey != null;
-            paidTextKey = null;
-            if (wasShown) Arrange(expanded);
-        }
-
-        private void MovePaidText()
-        {
-            string key = Voice.Unprotect(paidTextKey);
-            textEntry.Box.Clear();
-            ClearPaidText();
-            if (key != null) capri.ConnectPaidText(key);
+            string message = RemoteBrainKeys.PaidNote;
+            ProviderProblem(message);
         }
 
         internal void ShowNoKey()
         {
+            shownCloud = null;
+            shownServer = false;
             brainName.Text = "No key yet";
-            brainNote.Text = "Paste a key below, or pick NORMAL for her brain on this PC.";
+            brainNote.Text = "Press Change to connect a provider, or pick Local.";
             models.Visible = false;
             hint.Visible = false;
             modelMenu.Items.Clear();
@@ -4377,6 +4231,8 @@ namespace CapriDesktop
 
         internal void ShowLocal(Pick pick)
         {
+            shownCloud = null;
+            shownServer = false;
             brainName.Text = "Built-in · " + pick.Name;
             brainNote.Text = capri.LiteOn ? LiteResting : "Running on this PC";
             models.Text = pick.Name;
@@ -4388,6 +4244,8 @@ namespace CapriDesktop
 
         internal void ShowSetup(Machine machine, Pick pick, bool viaOllama, string problem)
         {
+            shownCloud = null;
+            shownServer = false;
             brainName.Text = problem == null ? "No brain yet" : "Setup stopped";
             brainNote.Text = problem ?? "Best fit for this PC: " + pick.Name;
             models.Visible = false;
@@ -4415,7 +4273,11 @@ namespace CapriDesktop
             else Invalidate(new Rectangle(0, Scaled(204 - pageScroll), Width, Scaled(18)));
         }
 
-        internal void ShowProblem(string problem) { brainNote.Text = problem; }
+        internal void ShowProblem(string problem)
+        {
+            brainNote.Text = problem;
+            if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.Say(problem);
+        }
 
         internal void ShowInstall(string text, long done, long total)
         {
@@ -4551,6 +4413,8 @@ namespace CapriDesktop
             wantCloud = null;
             capri.Silence();
         }
+
+        private void UseVoiceId() { capri.ChooseVoice(voiceEntry.Box.Text); }
 
         internal void ShowVoice(string tail, string voiceId, string model, VoiceListing listing)
         {
@@ -4988,6 +4852,7 @@ namespace CapriDesktop
         internal void PickKeys(int slot)
         {
             capturing = slot + 1;
+            glassPicking = glassPressed == PickedKey;
             pendingMods = -1;
             heldMods = 0;
             if (keysNote != null) keysNote.Text = "";
@@ -5080,7 +4945,7 @@ namespace CapriDesktop
         // A key change answers where it was made: under the KEYS row in Settings, or under VOICE on the main page.
         private void KeysNote(string text, bool problem)
         {
-            if (!paged) { VoiceNote(text, problem); return; }
+            if (!paged && !glassPicking) { VoiceNote(text, problem); return; }
             keysNote.Text = text;
             keysNote.ForeColor = problem ? Hot : Faint;
         }
@@ -5091,9 +4956,9 @@ namespace CapriDesktop
         {
             bool repeated = (msg.LParam.ToInt64() & 0x40000000) != 0, hinted = HintUp;
             if ((keyData & Keys.KeyCode) == Keys.Escape) DismissHint();
+            if (capturing == 0 && keyData == (Keys.Control | Keys.Shift | Keys.G)) { MainframeGlass.Flip(this); return true; }
             if (capturing == 0) return (hinted && keyData == Keys.Escape) || SearchKeys(keyData) || Steer(keyData, repeated) || base.ProcessCmdKey(ref msg, keyData);
-            if (EndsPicking(keyData, repeated)) return true;
-            TakeKeys(keyData, WinHeld());
+            TakeKeyPress(keyData, repeated);
             return true;
         }
 
@@ -5156,7 +5021,7 @@ namespace CapriDesktop
             return Waiting;
         }
 
-        internal string TierNote { get { return tierNote.Text; } }
+        internal string TierNote { get { return brainKind.Text; } }
         internal string KeyStatus { get { return shortcut.Text + " | " + muteShortcut.Text; } }
         internal string KeysShown { get { return talkKeys.Text + " | " + muteKeys.Text + " | " + typeKeys.Text + " | " + hideKeys.Text; } }
         internal string QuietKeyShown { get { return quietKeys.Text; } }
@@ -5171,8 +5036,12 @@ namespace CapriDesktop
             mics.Text = "Mic: " + (name ?? "default");
             mics.Invalidate();
             // Her look at your mics is back, so a menu that's still checking fills in.
-            if (micsWaiting) MicChoices(capri.HearingMics);
-            if (mixInputsWaiting) MixInputChoices(capri.HearingMics);
+            if (micsWaiting || mixInputsWaiting || glassSections != null)
+            {
+                List<Mic> devices = capri.HearingMics;
+                if (micsWaiting || glassSections != null) MicChoices(devices);
+                if (mixInputsWaiting || glassSections != null) MixInputChoices(devices);
+            }
         }
 
         internal void ShowSpeaker(string name)
@@ -5180,7 +5049,7 @@ namespace CapriDesktop
             speakers.Text = "Her speaker: " + (name ?? "Default");
             speakers.AccessibleName = "Her speaker: " + (name ?? "Default (follows Windows)");
             speakers.Invalidate();
-            if (speakersWaiting) SpeakerChoices(capri.SpeakerDevices);
+            if (speakersWaiting || glassSections != null) SpeakerChoices(capri.SpeakerDevices);
         }
 
         // VOICE's Mic and Her speaker menus open at once and look up your devices in the background (#100). Until that look is
@@ -5210,7 +5079,7 @@ namespace CapriDesktop
         private void ShowSpeakers()
         {
             SpeakerChoices(null);
-            speakerMenu.Show(speakers, new Point(0, speakers.Height));
+            GlassShowMenu(speakerMenu, speakers);
             capri.LookSpeakers();
         }
 
@@ -5219,11 +5088,17 @@ namespace CapriDesktop
             screens.Text = name ?? "All screens";
             screens.AccessibleName = "Screens to watch: " + screens.Text;
             screens.Invalidate();
+            if (glassSections != null) FillScreenChoices();
         }
 
         private void ScreenChoices()
         {
             capri.RefreshWatchScreens();
+            if (glassSections == null) FillScreenChoices();
+        }
+
+        private void FillScreenChoices()
+        {
             screenMenu.Items.Clear();
             screenMenu.Items.Add(Choice("All screens", string.IsNullOrEmpty(capri.WatchScreenId), delegate { capri.ChooseWatchScreen(null); }));
             List<Companion.WatchScreen> found = capri.WatchScreens;
@@ -5237,7 +5112,7 @@ namespace CapriDesktop
             if (missing) screenMenu.Items.Add(new ToolStripMenuItem(capri.WatchScreenName) { Checked = true, Enabled = false });
         }
 
-        private void ShowScreens() { ScreenChoices(); screenMenu.Show(screens, new Point(0, screens.Height)); }
+        private void ShowScreens() { ScreenChoices(); GlassShowMenu(screenMenu, screens); }
 
         internal string SpeakerShown { get { return speakers.Text; } }
         internal string WatchScreenShown { get { return screens.Text; } }
@@ -5311,7 +5186,7 @@ namespace CapriDesktop
         private void ShowMics()
         {
             MicChoices(null);
-            micMenu.Show(mics, new Point(0, mics.Height));
+            GlassShowMenu(micMenu, mics);
             capri.LookMics();
         }
 
@@ -5377,6 +5252,7 @@ namespace CapriDesktop
         // Windows' Online speech recognition switch is hard to find (Baguettboy couldn't), so a note that asks for it opens its page.
         internal void VoiceNote(string text, bool problem)
         {
+            MainframeGlass.Poke(this);
             speechFix = text != null && text != hearingNote.Text && text.IndexOf("Online speech recognition", StringComparison.Ordinal) >= 0;
             voiceNote.Text = speechFix ? text + OpenSpeech : text;
             voiceNote.ForeColor = problem ? Hot : Faint;
@@ -5408,6 +5284,7 @@ namespace CapriDesktop
 
         internal void UpdateNote(string text, bool problem)
         {
+            MainframeGlass.Poke(this);
             updateNote.Text = text;
             updateNote.ForeColor = problem ? Hot : Faint;
         }
@@ -5455,7 +5332,7 @@ namespace CapriDesktop
                 told.Enabled = false;
                 personalityMenu.Items.Add(told);
             }
-            personalityMenu.Show(personalityKey, new Point(0, personalityKey.Height));
+            GlassShowMenu(personalityMenu, personalityKey);
         }
 
         internal string PersonalityShown { get { return personalityKey.Text + (Brain.PersonalityNote.Length > 0 ? " | " + Brain.PersonalityNote : ""); } }
@@ -5689,6 +5566,12 @@ namespace CapriDesktop
                 Cursor = Look.Hand;
             }
 
+            private bool visibleHere = true;
+            internal bool VisibleHere { get { return visibleHere; } }
+            protected override void SetVisibleCore(bool value) { visibleHere = value; base.SetVisibleCore(value); }
+
+            internal void Press() { OnClick(EventArgs.Empty); }
+
             internal void Pick(bool on) { Picked = on; AccessibilityNotifyClients(AccessibleEvents.StateChange, -1); Invalidate(); }
 
             internal bool Marked { get { return Focused && ShowFocusCues; } }
@@ -5730,6 +5613,17 @@ namespace CapriDesktop
                     using (Pen pen = new Pen(hot ? (Glyph == 2 ? Hot : Cyan) : Faint, 1.5f * s))
                     {
                         if (Glyph == 1) graphics.DrawLine(pen, x - 5 * s, y, x + 5 * s, y);
+                        else if (Glyph == 3)
+                        {
+                            // Full screen: four corners.
+                            float r = 5 * s, k = 2.5f * s;
+                            for (int c = 0; c < 4; c++)
+                            {
+                                float sx = c % 2 == 0 ? -1 : 1, sy = c < 2 ? -1 : 1;
+                                graphics.DrawLine(pen, x + sx * r, y + sy * r, x + sx * (r - k), y + sy * r);
+                                graphics.DrawLine(pen, x + sx * r, y + sy * r, x + sx * r, y + sy * (r - k));
+                            }
+                        }
                         else
                         {
                             graphics.DrawLine(pen, x - 4.5f * s, y - 4.5f * s, x + 4.5f * s, y + 4.5f * s);
@@ -5856,6 +5750,10 @@ namespace CapriDesktop
                 Box.HandleCreated += delegate { ShowCue(); };
                 Controls.Add(Box);
             }
+
+            private bool visibleHere = true;
+            internal bool VisibleHere { get { return visibleHere; } }
+            protected override void SetVisibleCore(bool value) { visibleHere = value; base.SetVisibleCore(value); }
 
             internal string Cue { get { return cue; } set { cue = value ?? ""; ShowCue(); } }
 
@@ -6074,6 +5972,23 @@ namespace CapriDesktop
 
             private static float Unit(ToolStrip strip) { return strip.DeviceDpi / 96f; }
 
+            private static GraphicsPath Slab(RectangleF box, float cut) { return GlassLook.Cut(box, 0, 0, cut, 0); }
+
+            private static void GlassRim(Graphics graphics, Size size, float s)
+            {
+                SmoothingMode was = graphics.SmoothingMode;
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                RectangleF box = new RectangleF(0, 0, size.Width, size.Height);
+                using (GraphicsPath shape = Slab(box, 9 * s))
+                using (Brush line = new SolidBrush(GlassLook.Edge))
+                {
+                    box.Inflate(-s, -s);
+                    using (GraphicsPath inside = Slab(box, 8.4142f * s)) shape.AddPath(inside, false);
+                    graphics.FillPath(line, shape);
+                }
+                graphics.SmoothingMode = was;
+            }
+
             protected override void Initialize(ToolStrip strip)
             {
                 base.Initialize(strip);
@@ -6108,7 +6023,10 @@ namespace CapriDesktop
             {
                 if (drop.Width <= 0 || drop.Height <= 0) return;
                 float s = Unit(drop);
-                Neon.Clip(drop, 10 * s, 4 * s);
+                if (!GlassLook.On) { Neon.Clip(drop, 10 * s, 4 * s); return; }
+                Region old = drop.Region;
+                using (GraphicsPath hull = Slab(new RectangleF(0, 0, drop.Width, drop.Height), 9 * s)) drop.Region = new Region(hull);
+                if (old != null) old.Dispose();
             }
 
             // A menu taller than its screen: WinForms fits it to the screen with scroll buttons, but on .NET Framework they're 9 px
@@ -6205,18 +6123,19 @@ namespace CapriDesktop
                 GraphicsState state = graphics.Save();
                 graphics.TranslateTransform(-arrow.Left, -arrow.Top);
                 Ground(graphics, menu);
-                Neon.Frame(graphics, menu.Size, s, 10 * s, 4 * s, 30 * s, 18 * s);
+                if (GlassLook.On) GlassRim(graphics, menu.Size, s); else Neon.Frame(graphics, menu.Size, s, 10 * s, 4 * s, 30 * s, 18 * s);
                 graphics.Restore(state);
+                Color lit = GlassLook.On ? GlassLook.Coral : Cyan;
                 if (arrow.Enabled && drifting == arrow)
-                    using (Brush band = new SolidBrush(Chosen)) graphics.FillRectangle(band, 4 * s, 1, arrow.Width - 8 * s, arrow.Height - 2);
+                    using (Brush band = new SolidBrush(GlassLook.On ? Color.FromArgb(70, GlassLook.Coral) : Chosen)) graphics.FillRectangle(band, 4 * s, 1, arrow.Width - 8 * s, arrow.Height - 2);
                 float x = arrow.Width / 2f, y = arrow.Height / 2f, half = 6 * s, rise = 3 * s;
                 PointF[] mark = up
                     ? new[] { new PointF(x - half, y + rise), new PointF(x, y - rise), new PointF(x + half, y + rise) }
                     : new[] { new PointF(x - half, y - rise), new PointF(x, y + rise), new PointF(x + half, y - rise) };
                 SmoothingMode was = graphics.SmoothingMode;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                if (arrow.Enabled) using (Brush fill = new SolidBrush(Cyan)) graphics.FillPolygon(fill, mark);
-                using (Pen pen = new Pen(arrow.Enabled ? Cyan : Faint, 1.3f * s)) { pen.LineJoin = LineJoin.Miter; graphics.DrawPolygon(pen, mark); }
+                if (arrow.Enabled) using (Brush fill = new SolidBrush(lit)) graphics.FillPolygon(fill, mark);
+                using (Pen pen = new Pen(arrow.Enabled ? lit : Faint, 1.3f * s)) { pen.LineJoin = LineJoin.Miter; graphics.DrawPolygon(pen, mark); }
                 graphics.SmoothingMode = was;
             }
 
@@ -6302,6 +6221,7 @@ namespace CapriDesktop
             {
                 float s = Unit(strip);
                 Size size = strip.Size;
+                if (GlassLook.On) { using (Brush plain = new SolidBrush(GlassLook.Wine)) graphics.FillRectangle(plain, 0, 0, size.Width, size.Height); return; }
                 using (Brush ground = new SolidBrush(Panel)) graphics.FillRectangle(ground, 0, 0, size.Width, size.Height);
                 float glow = Math.Min(size.Height, 90 * s);
                 using (LinearGradientBrush wine = new LinearGradientBrush(new RectangleF(0, -1, 16, glow + 2), Glow, Panel, LinearGradientMode.Vertical))
@@ -6326,6 +6246,7 @@ namespace CapriDesktop
             {
                 if (!(e.ToolStrip is ToolStripDropDown)) { base.OnRenderToolStripBorder(e); return; }
                 float s = Unit(e.ToolStrip);
+                if (GlassLook.On) { GlassRim(e.Graphics, e.ToolStrip.Size, s); return; }
                 Neon.Frame(e.Graphics, e.ToolStrip.Size, s, 10 * s, 4 * s, 30 * s, 18 * s);
             }
 
@@ -6339,6 +6260,14 @@ namespace CapriDesktop
                 RectangleF band = new RectangleF(4 * s, 1, item.Width - 8 * s, item.Height - 2);
                 SmoothingMode was = graphics.SmoothingMode;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                if (GlassLook.On)
+                {
+                    using (GraphicsPath coral = Slab(band, 5 * s))
+                    using (Brush fill = new SolidBrush(GlassLook.Coral))
+                        graphics.FillPath(fill, coral);
+                    graphics.SmoothingMode = was;
+                    return;
+                }
                 using (GraphicsPath plate = Cut(band, 0, 0, 5 * s, 0))
                 using (Brush fill = new SolidBrush(Chosen))
                     graphics.FillPath(fill, plate);
@@ -6351,6 +6280,15 @@ namespace CapriDesktop
             {
                 ToolStripItem item = e.Item;
                 Color colour = item.Tag == Title ? Rose : !item.Enabled ? Faint : (item.Selected || item.Pressed) && e.ToolStrip is ToolStripDropDown ? Cyan : e.TextColor;
+                if (GlassLook.On && e.ToolStrip is ToolStripDropDown)
+                {
+                    bool lit = item.Enabled && (item.Selected || item.Pressed);
+                    colour = item.Tag == Title ? GlassLook.Coral : !item.Enabled ? GlassLook.Dim : lit ? GlassLook.Dark : GlassLook.Ink;
+                    string shown = Lingo.Of(e.Text);
+                    using (Font mono = (Font)GlassLook.Mono(e.TextFont.Size * (e.TextFont.Unit == GraphicsUnit.Pixel ? 1f : Unit(e.ToolStrip) * 96f / e.Graphics.DpiY) * 0.95f).Clone())
+                        TextRenderer.DrawText(e.Graphics, shown, mono, e.TextRectangle, colour, e.TextFormat);
+                    return;
+                }
                 TextRenderer.DrawText(e.Graphics, Lingo.Of(e.Text), e.TextFont, e.TextRectangle, colour, e.TextFormat);
             }
 
@@ -6360,6 +6298,19 @@ namespace CapriDesktop
                 Graphics graphics = e.Graphics;
                 float s = Unit(e.ToolStrip);
                 Rectangle area = e.ImageRectangle;
+                if (GlassLook.On)
+                {
+                    bool lit = e.Item.Enabled && (e.Item.Selected || e.Item.Pressed);
+                    float size = Math.Max(8 * s, Math.Min(area.Width, area.Height) - 2 * s) / 11f;
+                    float tx = area.Left + (area.Width - 11 * size) / 2f, ty = area.Top + (area.Height - 11 * size) / 2f;
+                    PointF[] tick = { new PointF(1, 6.4f), new PointF(2.4f, 5), new PointF(4.8f, 7.4f), new PointF(9.6f, 2.6f), new PointF(11, 4), new PointF(4.8f, 10.2f) };
+                    for (int i = 0; i < tick.Length; i++) tick[i] = new PointF(tx + tick[i].X * size, ty + tick[i].Y * size);
+                    SmoothingMode before = graphics.SmoothingMode;
+                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (Brush ink = new SolidBrush(!e.Item.Enabled ? GlassLook.Dim : lit ? GlassLook.Dark : GlassLook.Ink)) graphics.FillPolygon(ink, tick);
+                    graphics.SmoothingMode = before;
+                    return;
+                }
                 float side = Math.Max(6 * s, Math.Min(area.Width, area.Height) - 4 * s);
                 RectangleF box = new RectangleF(area.Left + (area.Width - side) / 2f, area.Top + (area.Height - side) / 2f, side, side);
                 SmoothingMode was = graphics.SmoothingMode;
@@ -6390,6 +6341,12 @@ namespace CapriDesktop
                 bool lit = e.Item != null && e.Item.Enabled && (e.Item.Selected || e.Item.Pressed);
                 SmoothingMode was = graphics.SmoothingMode;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                if (GlassLook.On)
+                {
+                    using (Brush ink = new SolidBrush(e.Item != null && !e.Item.Enabled ? GlassLook.Dim : lit ? GlassLook.Dark : GlassLook.Ink)) graphics.FillPolygon(ink, mark);
+                    graphics.SmoothingMode = was;
+                    return;
+                }
                 if (lit) using (Brush fill = new SolidBrush(Cyan)) graphics.FillPolygon(fill, mark);
                 using (Pen pen = new Pen(lit ? Cyan : Faint, 1.3f * s)) { pen.LineJoin = LineJoin.Miter; graphics.DrawPolygon(pen, mark); }
                 graphics.SmoothingMode = was;
@@ -6399,25 +6356,79 @@ namespace CapriDesktop
             {
                 if (!(e.ToolStrip is ToolStripDropDown) || e.Vertical) { base.OnRenderSeparator(e); return; }
                 float s = Unit(e.ToolStrip);
-                using (Brush line = new SolidBrush(Edge)) e.Graphics.FillRectangle(line, 10 * s, e.Item.Height / 2, e.Item.Width - 20 * s, Math.Max(1, (int)s));
+                using (Brush line = new SolidBrush(GlassLook.On ? Color.FromArgb(102, GlassLook.Edge) : Edge)) e.Graphics.FillRectangle(line, 10 * s, e.Item.Height / 2, e.Item.Width - 20 * s, Math.Max(1, (int)s));
             }
         }
 
-        private sealed class ProviderSheet : Form, LookWindow
+        private sealed class BrainSheet : Form, LookWindow
         {
             private readonly Mainframe owner;
-            private readonly Entry address;
-            private readonly Entry key;
-            private readonly Key saved;
+            private readonly Panel listHost;
+            private readonly List<Rung> rows = new List<Rung>();
+            private readonly List<string> rowIds = new List<string>();
+            private readonly Dictionary<string, int> dualModes = new Dictionary<string, int>(StringComparer.Ordinal);
+            private readonly Label detailTitle;
+            private readonly Label detailBadge;
+            private readonly Label detailSummary;
+            private readonly Key modeFree;
+            private readonly Key modePaid;
+            private readonly Label cloudKeyLabel;
+            private readonly Entry cloudKeyBox;
+            private readonly Key cloudConnect;
+            private readonly Key cloudForget;
+            private readonly Key cloudGetKey;
+            private readonly Label cloudModelLabel;
+            private readonly Key cloudModelPicker;
+            private readonly ContextMenuStrip cloudModelMenu;
+            private readonly Key cloudRefresh;
+            private readonly Key localUse;
+            private readonly Key localSetup;
+            private readonly Label localModelLabel;
+            private readonly Key localModelPicker;
+            private readonly Key localRefresh;
+            private readonly Key planUse;
+            private readonly Key planStop;
+            private readonly Label planModelLabel;
+            private readonly Key planModelPicker;
+            private readonly ContextMenuStrip planModelMenu;
+            private readonly Label customNameLabel;
+            private readonly Entry customNameBox;
+            private readonly Label customAddressLabel;
+            private readonly Entry customAddressBox;
+            private readonly Label customKeyLabel;
+            private readonly Entry customKeyBox;
+            private readonly Key customSave;
+            private readonly Key customSaveUse;
+            private readonly Key customUseSaved;
+            private readonly Key customRemove;
+            private readonly Label customModelLabel;
+            private readonly Key customModelPicker;
+            private readonly ContextMenuStrip customModelMenu;
+            private readonly Key customRefresh;
+            private readonly Key noAiUse;
             private readonly Label note;
+            private readonly Key doneButton;
+            private string selectedId;
+            private string pendingCloudKind;
+            private string lastCloudProblem;
+            private string customSignature;
+            private string[] cloudChoices = new string[0];
+            private string[] planChoices = new string[0];
+            private string[] customChoices = new string[0];
+            private bool busy;
+            private bool syncingSheet;
             internal readonly float Zoom;
+            internal int AcceptWidth { get { return ((Control)AcceptButton).Visible ? (AcceptButton == cloudConnect ? 114 : 110) : 100; } }
+            internal string SelectedId { get { return selectedId; } }
+            internal string DetailBadge { get { return detailBadge.Text; } }
+            internal string[] RowIds { get { return rowIds.ToArray(); } }
 
-            internal ProviderSheet(Mainframe owner, float zoom)
+            internal BrainSheet(Mainframe owner, float zoom)
             {
                 SuspendLayout();
                 this.owner = owner;
                 Zoom = zoom;
-                Text = "Brain provider";
+                Text = "Capri Change her brain";
                 Icon = owner.Icon;
                 ShowInTaskbar = false;
                 FormBorderStyle = FormBorderStyle.None;
@@ -6427,81 +6438,493 @@ namespace CapriDesktop
                 BackColor = Ground;
                 ForeColor = White;
                 DoubleBuffered = true;
-                ClientSize = new Size(Wide, 356);
-                Heading(this, "BRAIN PROVIDER >", new Point(24, 15), Display(14f), Rose, 0);
-                Key close = Make("", 330, 20, 26, delegate { Close(); });
+                ClientSize = new Size(780, 476);
+                Heading(this, "CHANGE HER BRAIN >", new Point(24, 15), Display(14f), Rose, 0);
+                Key close = Make("", 726, 20, 26, delegate { Close(); });
                 close.Height = 22;
                 close.Glyph = 2;
                 close.AccessibleName = "Close";
                 CancelButton = close;
-                Caption("OpenAI-compatible server or provider.", 52, 20, Faint);
-                Caption("Address", 80, 18, Rose);
-                address = Input(100, "http://localhost:1234/v1", "Provider base URL");
-                Caption("Key", 136, 18, Rose);
-                key = Input(156, "Optional. Blank means no key.", "Provider API key, optional");
-                key.Box.UseSystemPasswordChar = true;
-                address.Box.TextChanged += delegate { key.Box.Clear(); Kept(); };
-                key.Box.TextChanged += delegate { Kept(); };
-                Caption("Keys go only to this address.\nThey stay encrypted on this computer.", 196, 36, Faint);
-                Key connect = Make("Connect", 28, 240, 104, delegate { Connect(); });
-                connect.Accent = Cyan;
-                connect.Loud = true;
-                saved = Make("Use saved", 140, 240, 104, delegate { key.Box.Clear(); owner.capri.UseSavedProvider(); });
-                Key forget = Make("Forget", 252, 240, 104, delegate { key.Box.Clear(); address.Box.Clear(); owner.capri.ForgetProvider(); });
-                forget.Accent = Hot;
-                note = Caption("", 280, 60, Faint);
-                AcceptButton = connect;
-                key.Box.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Connect(); } };
-                FormClosed += delegate { key.Box.Clear(); };
-                // Like the other sheets since #78: her Mainframe size first, then the screen it's on, and again on a move to
-                // a screen with different scaling. OnLoad still places it under the Mainframe's top edge.
+
+                Caption("PROVIDERS", 24, 52, 324, 18, Mainframe.Type(9f, true), Rose);
+                listHost = new Panel { Bounds = new Rectangle(24, 74, 324, 344), AutoScroll = true, BackColor = Ground };
+                Controls.Add(listHost);
+
+                Caption("DETAILS", 372, 52, 384, 18, Mainframe.Type(9f, true), Rose);
+                detailTitle = Caption("", 372, 74, 274, 22, Mainframe.Type(11f, true), White);
+                detailTitle.AutoEllipsis = true;
+                detailBadge = Caption("", 650, 76, 106, 18, Mainframe.Type(8.5f, true), Cyan);
+                detailBadge.TextAlign = ContentAlignment.MiddleRight;
+                detailSummary = Caption("", 372, 98, 384, 34, Mainframe.Type(9f), Faint);
+
+                modeFree = Make("Free tier", 372, 140, 188, delegate { SetDualTier(1); });
+                modePaid = Make("Paid", 568, 140, 188, delegate { SetDualTier(2); });
+
+                cloudKeyLabel = Caption("API key", 372, 176, 384, 18, Mainframe.Type(9f), Rose);
+                cloudKeyBox = Input(372, 196, 384, "Paste a brain API key", "Brain API key");
+                cloudKeyBox.Box.UseSystemPasswordChar = true;
+                cloudKeyBox.Box.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ConnectCloud(); } };
+                cloudConnect = Make("Connect", 372, 232, 114, delegate { ConnectCloud(); });
+                cloudConnect.Accent = Cyan;
+                cloudForget = Make("Forget", 494, 232, 114, delegate { ForgetCloud(); });
+                cloudForget.Accent = Hot;
+                cloudGetKey = Make("Get key", 616, 232, 140, delegate { OpenSignup(); });
+                cloudModelLabel = Caption("Model", 372, 272, 384, 18, Mainframe.Type(9f), Rose);
+                cloudModelMenu = owner.Dropdown();
+                cloudModelPicker = Make("", 372, 292, 292, delegate { cloudModelMenu.Show(cloudModelPicker, new Point(0, cloudModelPicker.Height)); });
+                cloudModelPicker.Chevron = true;
+                cloudRefresh = Make("Refresh", 672, 292, 84, delegate { owner.capri.FindBrain(); });
+
+                localUse = Make("Use Local", 372, 140, 188, delegate { owner.capri.SelectLocalBrain(); Sync(); });
+                localUse.Accent = Cyan;
+                localSetup = Make("Set up her brain", 568, 140, 188, delegate { owner.capri.SelectLocalBrain(); owner.capri.SetUpBrain(); });
+                localSetup.Accent = Cyan;
+                localModelLabel = Caption("Model", 372, 180, 384, 18, Mainframe.Type(9f), Rose);
+                localModelPicker = Make("", 372, 200, 292, delegate { if (owner.capri.BrainProviderId() != "local") owner.capri.SelectLocalBrain(); owner.modelMenu.Show(localModelPicker, new Point(0, localModelPicker.Height)); });
+                localModelPicker.Chevron = true;
+                localRefresh = Make("Refresh", 672, 200, 84, delegate { owner.capri.SelectLocalBrain(); owner.capri.FindBrain(); });
+
+                planUse = Make("Use plan", 372, 140, 188, delegate { ActivateSelectedPlan(); });
+                planUse.Accent = Cyan;
+                planStop = Make("Forget", 568, 140, 188, delegate { ForgetSelectedPlan(); });
+                planStop.Accent = Hot;
+                planModelLabel = Caption("Model", 372, 180, 384, 18, Mainframe.Type(9f), Rose);
+                planModelMenu = owner.Dropdown();
+                planModelPicker = Make("", 372, 200, 384, delegate { planModelMenu.Show(planModelPicker, new Point(0, planModelPicker.Height)); });
+                planModelPicker.Chevron = true;
+
+                customNameLabel = Caption("Name", 372, 138, 180, 18, Mainframe.Type(9f), Rose);
+                customNameBox = Input(372, 158, 186, "My server", "Custom provider name");
+                customAddressLabel = Caption("Address", 566, 138, 190, 18, Mainframe.Type(9f), Rose);
+                customAddressBox = Input(566, 158, 190, "http://localhost:1234/v1", "Provider base URL");
+                customKeyLabel = Caption("Key", 372, 192, 384, 18, Mainframe.Type(9f), Rose);
+                customKeyBox = Input(372, 212, 384, "Optional. Blank keeps or clears saved.", "Provider API key, optional");
+                customKeyBox.Box.UseSystemPasswordChar = true;
+                customAddressBox.Box.TextChanged += delegate { if (!syncingSheet) { customKeyBox.Box.Clear(); UpdateSavedEnabled(); } };
+                customKeyBox.Box.TextChanged += delegate { if (!syncingSheet) UpdateSavedEnabled(); };
+                customKeyBox.Box.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Connect(); } };
+                customSave = Make("Save", 372, 246, 72, delegate { SaveCustomOnly(); });
+                customSaveUse = Make("Save & use", 450, 246, 110, delegate { Connect(); });
+                customSaveUse.Accent = Cyan;
+                customUseSaved = Make("Use saved", 566, 246, 100, delegate { UseSavedCustom(); });
+                customRemove = Make("Remove", 672, 246, 84, delegate { RemoveCustom(); });
+                customRemove.Accent = Hot;
+                customModelLabel = Caption("Model", 372, 282, 384, 18, Mainframe.Type(9f), Rose);
+                customModelMenu = owner.Dropdown();
+                customModelPicker = Make("", 372, 302, 292, delegate { customModelMenu.Show(customModelPicker, new Point(0, customModelPicker.Height)); });
+                customModelPicker.Chevron = true;
+                customRefresh = Make("Refresh", 672, 302, 84, delegate { owner.capri.FindBrain(); });
+
+                noAiUse = Make("Use No AI", 372, 140, 188, delegate { owner.capri.SetNoAi(true); Sync(); });
+                noAiUse.Accent = Hot;
+
+                note = Caption("", 372, 354, 384, 52, Mainframe.Type(9f), Faint);
+                doneButton = Make("Close", 656, 428, 100, delegate { Close(); });
+                AcceptButton = cloudConnect;
+                FormClosed += delegate { cloudKeyBox.Box.Clear(); customKeyBox.Box.Clear(); };
                 if (zoom != 1f) { Grow(this, zoom); Scale(new SizeF(zoom, zoom)); }
                 owner.Fit(this);
             }
 
+            internal void SelectProvider(string id)
+            {
+                if (string.IsNullOrEmpty(id)) return;
+                selectedId = id;
+                pendingCloudKind = null;
+                lastCloudProblem = null;
+                Sync();
+            }
+
             internal void Fill()
             {
-                address.Box.Text = owner.capri.ProviderAddress;
-                key.Box.Clear();
-                Say(owner.capri.ProviderKeySaved ? "Address and key saved. Use saved to reconnect." : "Blank key means no key.");
+                selectedId = BrainProviders.ResolveSheetSelection(selectedId, owner.capri.BrainProviderId(), pendingCloudKind, selectedId == "new-custom", null);
+                Sync();
             }
 
             internal void Say(string text)
             {
-                note.Text = text;
-                Kept();
+                lastCloudProblem = string.IsNullOrEmpty(text) ? null : text;
+                note.Text = text ?? "";
+                UpdateSavedEnabled();
             }
 
-            private void Kept()
+            internal void CloudConnected()
             {
-                if (saved == null) return;
-                string kept = owner.capri.ProviderAddress;
-                saved.Enabled = kept.Length > 0 && kept == Brain.ServerAddress(address.Box.Text) && key.Box.Text.Length == 0;
+                pendingCloudKind = null;
+                lastCloudProblem = null;
+            }
+
+            internal void TypeKey(string secret)
+            {
+                cloudKeyBox.Box.Text = secret ?? "";
+            }
+
+            internal void Type(string url, string secret)
+            {
+                SelectProvider("new-custom");
+                syncingSheet = true;
+                customAddressBox.Box.Text = url ?? "";
+                customKeyBox.Box.Text = secret ?? "";
+                syncingSheet = false;
+                UpdateSavedEnabled();
+            }
+
+            internal void Connect()
+            {
+                if (busy) return;
+                busy = true;
+                try
+                {
+                    lastCloudProblem = null;
+                    string epId = BrainProviders.EndpointIdOf(selectedId);
+                    string url = customAddressBox.Box.Text;
+                    string secret = customKeyBox.Box.Text;
+                    customKeyBox.Box.Clear();
+                    if (epId != null)
+                    {
+                        string problem;
+                        string savedId = owner.capri.SaveNamedEndpoint(epId, customNameBox.Box.Text, url, secret, out problem);
+                        if (savedId == null) { Say(problem); return; }
+                    }
+                    else if (!string.IsNullOrEmpty(customNameBox.Box.Text.Trim()))
+                    {
+                        string problem;
+                        owner.capri.SaveNamedEndpoint(null, customNameBox.Box.Text, url, secret, out problem);
+                    }
+                    owner.capri.UseProvider(url, secret);
+                }
+                finally { busy = false; }
             }
 
             internal string Status { get { return note.Text; } }
 
-            internal bool MaskedAndEmpty { get { return key.Box.UseSystemPasswordChar && key.Box.Text.Length == 0; } }
+            internal bool MaskedAndEmpty { get { return customKeyBox.Box.UseSystemPasswordChar && customKeyBox.Box.Text.Length == 0; } }
 
-            internal bool SavedEnabled { get { return saved.Enabled; } }
+            internal bool SavedEnabled { get { return customUseSaved.Enabled; } }
 
             internal void Press(string button)
             {
+                if (button == "Forget" && customRemove.Visible) { RemoveCustom(); return; }
                 foreach (Control control in Controls)
                 {
                     Key key = control as Key;
-                    if (key != null && key.Text == button) { key.PerformClick(); return; }
+                    if (key != null && key.Visible && key.Text == button) { key.PerformClick(); return; }
                 }
-                throw new Exception("That provider button was not found.");
+                throw new Exception("That brain sheet button was not found: " + button);
             }
 
-            internal void Type(string url, string secret) { address.Box.Text = url; key.Box.Text = secret; }
-
-            internal void Connect()
+            internal void Sync()
             {
-                string url = address.Box.Text, secret = key.Box.Text;
-                key.Box.Clear();
-                owner.capri.UseProvider(url, secret);
+                if (IsDisposed) return;
+                syncingSheet = true;
+                try
+                {
+                    ProviderEndpointEntry[] endpoints = owner.capri.CustomEndpoints;
+                    string active = owner.capri.BrainProviderId();
+                    selectedId = BrainProviders.ResolveSheetSelection(selectedId, active, pendingCloudKind, selectedId == "new-custom", null);
+                    RebuildRows(endpoints, active);
+
+                    bool isCloud = BrainProviders.ValidCloudKind(selectedId);
+                    bool isDual = selectedId == "google" || selectedId == "openrouter";
+                    bool isLocal = selectedId == "local";
+                    bool isPlan = selectedId == "claude-plan" || selectedId == "chatgpt-plan";
+                    string epId = BrainProviders.EndpointIdOf(selectedId);
+                    bool isCustom = epId != null || selectedId == "new-custom";
+                    bool isNoAi = selectedId == "no-ai";
+
+                    ProviderEndpointEntry ep = null;
+                    if (epId != null)
+                    {
+                        for (int i = 0; i < endpoints.Length; i++) if (endpoints[i] != null && endpoints[i].Id == epId) { ep = endpoints[i]; break; }
+                    }
+                    if (epId != null && ep == null) { selectedId = active ?? "local"; isCustom = false; isLocal = selectedId == "local"; }
+
+                    BrainProviderSpec spec = BrainProviders.FindSpec(selectedId);
+                    detailTitle.Text = ep != null ? ep.Name : isCustom ? "Custom provider" : (spec != null ? spec.Label : "Local");
+                    int dualTier = isDual ? CurrentDualTier(selectedId) : (isCloud ? (Cloud.MediumKind(selectedId) ? 1 : 2) : 0);
+                    detailBadge.Text = ep != null || isCustom ? "Your server" : isDual ? (dualTier == 2 ? "Paid" : "Free") : (spec != null ? spec.Badge : "Local");
+                    detailSummary.Text = ep != null ? ep.Address : isCustom ? "OpenAI-compatible server or local endpoint." : (spec != null ? spec.Summary : "");
+
+                    modeFree.Visible = modePaid.Visible = isDual;
+                    modeFree.Accent = dualTier == 1 ? Cyan : Rose;
+                    modePaid.Accent = dualTier == 2 ? Cyan : Rose;
+
+                    cloudKeyLabel.Visible = cloudKeyBox.Visible = cloudConnect.Visible = cloudForget.Visible = cloudGetKey.Visible = cloudModelLabel.Visible = cloudModelPicker.Visible = cloudRefresh.Visible = isCloud;
+                    if (isCloud)
+                    {
+                        cloudForget.Enabled = owner.capri.HasSavedCloudKey(selectedId);
+                        cloudGetKey.Visible = spec != null && spec.SignupUrl != null;
+                        cloudChoices = owner.capri.CloudModelChoices(selectedId, dualTier);
+                        PopulateMenu(cloudModelMenu, cloudChoices, owner.capri.ActiveBrainModel);
+                        cloudModelPicker.Text = owner.capri.ActiveBrainProviderMatch(selectedId) && !string.IsNullOrEmpty(owner.capri.ActiveBrainModel) ? owner.capri.ActiveBrainModel : "Connect to pick a model";
+                        cloudModelPicker.Enabled = owner.capri.ActiveBrainProviderMatch(selectedId) && cloudChoices.Length > 0;
+                        cloudRefresh.Enabled = owner.capri.ActiveBrainProviderMatch(selectedId);
+                        note.Text = string.IsNullOrEmpty(lastCloudProblem) ? owner.capri.SavedCloudStatus(selectedId, dualTier) : lastCloudProblem;
+                    }
+
+                    localUse.Visible = localSetup.Visible = localModelLabel.Visible = localModelPicker.Visible = localRefresh.Visible = isLocal;
+                    if (isLocal)
+                    {
+                        localModelPicker.Text = owner.capri.BrainProviderId() == "local" && !string.IsNullOrEmpty(owner.capri.ActiveBrainModel) ? owner.capri.ActiveBrainModel : "No local model active";
+                    }
+
+                    planUse.Visible = planStop.Visible = planModelLabel.Visible = planModelPicker.Visible = isPlan;
+                    if (isPlan)
+                    {
+                        string planKind = selectedId == "chatgpt-plan" ? "codex" : "claudecode";
+                        planUse.Text = "Use " + Plans.Plan(planKind);
+                        planStop.Enabled = owner.capri.HasSavedPlan(planKind);
+                        planChoices = owner.capri.PlanModelChoices(planKind);
+                        PopulateMenu(planModelMenu, planChoices, owner.capri.ActiveBrainModel);
+                        planModelPicker.Text = owner.capri.BrainProviderId() == selectedId && !string.IsNullOrEmpty(owner.capri.ActiveBrainModel) ? Plans.Shown(planKind, owner.capri.ActiveBrainModel, true) : "Select model after connecting";
+                        planModelPicker.Enabled = owner.capri.BrainProviderId() == selectedId && planChoices.Length > 0;
+                    }
+
+                    customNameLabel.Visible = customNameBox.Visible = customAddressLabel.Visible = customAddressBox.Visible = customKeyLabel.Visible = customKeyBox.Visible = customSave.Visible = customSaveUse.Visible = customUseSaved.Visible = customRemove.Visible = customModelLabel.Visible = customModelPicker.Visible = customRefresh.Visible = isCustom;
+                    if (isCustom)
+                    {
+                        if (ep != null)
+                        {
+                            customNameBox.Box.Text = ep.Name ?? "";
+                            customAddressBox.Box.Text = ep.Address ?? "";
+                            customKeyBox.Box.Clear();
+                            string epSaved = !string.IsNullOrEmpty(ep.Key) ? "Address and key saved. Use saved to reconnect." : "Blank key means no key.";
+                            note.Text = string.IsNullOrEmpty(lastCloudProblem) ? epSaved : lastCloudProblem;
+                        }
+                        else if (string.IsNullOrEmpty(customAddressBox.Box.Text))
+                        {
+                            customNameBox.Box.Text = "";
+                            customAddressBox.Box.Text = owner.capri.ProviderAddress;
+                            customKeyBox.Box.Clear();
+                            string epSaved = owner.capri.ProviderKeySaved ? "Address and key saved. Use saved to reconnect." : "Blank key means no key.";
+                            note.Text = string.IsNullOrEmpty(lastCloudProblem) ? epSaved : lastCloudProblem;
+                        }
+                        customRemove.Enabled = ep != null || !string.IsNullOrEmpty(owner.capri.ProviderAddress);
+                        customChoices = ep != null ? owner.capri.CustomModelChoices(selectedId) : new string[0];
+                        PopulateMenu(customModelMenu, customChoices, owner.capri.ActiveBrainModel);
+                        customModelPicker.Text = ep != null && owner.capri.BrainProviderId() == selectedId && !string.IsNullOrEmpty(owner.capri.ActiveBrainModel) ? owner.capri.ActiveBrainModel : "Connect to pick a model";
+                        customModelPicker.Enabled = ep != null && owner.capri.BrainProviderId() == selectedId && customChoices.Length > 0;
+                        customRefresh.Enabled = ep != null && owner.capri.BrainProviderId() == selectedId;
+                        UpdateSavedEnabled();
+                    }
+
+                    noAiUse.Visible = isNoAi;
+                    AcceptButton = isCloud ? (IButtonControl)cloudConnect : isCustom ? (IButtonControl)customSaveUse : (IButtonControl)doneButton;
+                }
+                finally { syncingSheet = false; }
+            }
+
+            private void RebuildRows(ProviderEndpointEntry[] endpoints, string active)
+            {
+                System.Text.StringBuilder sig = new System.Text.StringBuilder();
+                if (endpoints != null)
+                {
+                    for (int i = 0; i < endpoints.Length; i++) if (endpoints[i] != null) sig.Append(endpoints[i].Id).Append('|').Append(endpoints[i].Name).Append(';');
+                }
+                string nextSig = sig.ToString();
+                if (nextSig != customSignature)
+                {
+                    customSignature = nextSig;
+                    foreach (Rung old in rows) { listHost.Controls.Remove(old); old.Dispose(); }
+                    rows.Clear();
+                    rowIds.Clear();
+                    for (int i = 0; i < BrainProviders.Catalog.Length; i++)
+                    {
+                        BrainProviderSpec spec = BrainProviders.Catalog[i];
+                        if (spec.Id == "no-ai") continue;
+                        AddProviderRow(spec.Id, spec.Label, spec.Badge);
+                    }
+                    if (endpoints != null)
+                    {
+                        for (int i = 0; i < endpoints.Length; i++)
+                        {
+                            ProviderEndpointEntry ep = endpoints[i];
+                            if (ep != null) AddProviderRow(BrainProviders.EndpointProviderId(ep.Id), ep.Name, "Your server");
+                        }
+                    }
+                    AddProviderRow("new-custom", "+ Custom provider", "Your server");
+                    AddProviderRow("no-ai", "No AI", "No AI");
+                }
+                for (int i = 0; i < rows.Count; i++) rows[i].Checked = rowIds[i] == selectedId;
+            }
+
+            private void AddProviderRow(string id, string label, string hintText)
+            {
+                int index = rows.Count;
+                float s = ScaleOf(this);
+                Rung row = new Rung();
+                row.AutoCheck = false;
+                row.TabStop = true;
+                row.Text = label;
+                row.Hint = hintText;
+                row.Font = Mainframe.Type(9f * s, true);
+                row.HintFont = Mainframe.Type(8.5f * s);
+                row.Bounds = new Rectangle(0, (int)(index * 26 * s), (int)(300 * s), (int)(24 * s));
+                row.AccessibleName = label + ", " + hintText;
+                row.Click += delegate { SelectProvider(id); };
+                row.KeyDown += delegate(object sender, KeyEventArgs e)
+                {
+                    if (e.KeyCode == Keys.Down && index + 1 < rows.Count) { rows[index + 1].Focus(); SelectProvider(rowIds[index + 1]); e.Handled = true; }
+                    else if (e.KeyCode == Keys.Up && index > 0) { rows[index - 1].Focus(); SelectProvider(rowIds[index - 1]); e.Handled = true; }
+                    else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { SelectProvider(id); e.Handled = true; }
+                };
+                listHost.Controls.Add(row);
+                rows.Add(row);
+                rowIds.Add(id);
+            }
+
+            private int CurrentDualTier(string kind)
+            {
+                int overrideTier;
+                int? explicitTier = dualModes.TryGetValue(kind, out overrideTier) ? (int?)overrideTier : null;
+                return owner.capri.CloudDualTier(kind, explicitTier);
+            }
+
+            private void SetDualTier(int tier)
+            {
+                bool activeMatch = owner.capri.ActiveBrainProviderMatch(selectedId);
+                int currentTier = CurrentDualTier(selectedId);
+                bool hasPendingKey = !string.IsNullOrWhiteSpace(cloudKeyBox.Box.Text);
+                dualModes[selectedId] = tier;
+                if (BrainProviders.ShouldSwitchDualTier(owner.capri.HasSavedCloudKey(selectedId), activeMatch, currentTier, tier, hasPendingKey))
+                    owner.capri.SelectCloudProvider(selectedId, tier);
+                Sync();
+            }
+
+            private void ConnectCloud()
+            {
+                if (!BrainProviders.ValidCloudKind(selectedId)) return;
+                lastCloudProblem = null;
+                string typed = (cloudKeyBox.Box.Text ?? "").Trim();
+                cloudKeyBox.Box.Text = "";
+                int tier = (selectedId == "google" || selectedId == "openrouter") ? CurrentDualTier(selectedId) : (Cloud.MediumKind(selectedId) ? 1 : 2);
+                if (typed.Length > 0)
+                {
+                    pendingCloudKind = selectedId;
+                    owner.capri.ConnectCloudKey(typed, tier);
+                    return;
+                }
+                if (owner.capri.HasSavedCloudKey(selectedId))
+                {
+                    pendingCloudKind = null;
+                    owner.capri.SelectCloudProvider(selectedId, tier);
+                    Sync();
+                }
+                else Say("Paste a brain API key first.");
+            }
+
+            private void ForgetCloud()
+            {
+                if (!BrainProviders.ValidCloudKind(selectedId)) return;
+                lastCloudProblem = null;
+                pendingCloudKind = null;
+                cloudKeyBox.Box.Clear();
+                owner.capri.ForgetCloudProvider(selectedId);
+                Say("Forgot " + Cloud.CompanyOf(selectedId) + " key.");
+                Sync();
+            }
+
+            private void OpenSignup()
+            {
+                owner.capri.OpenCloudSignup(selectedId);
+            }
+
+            private void ActivateSelectedPlan()
+            {
+                string kind = selectedId == "chatgpt-plan" ? "codex" : "claudecode";
+                owner.capri.SelectPlan(kind);
+                Sync();
+            }
+
+            private void ForgetSelectedPlan()
+            {
+                string kind = selectedId == "chatgpt-plan" ? "codex" : "claudecode";
+                if (owner.capri.HasSavedPlan(kind))
+                {
+                    owner.capri.SelectPlan(kind);
+                    owner.capri.ForgetText();
+                    Sync();
+                }
+            }
+
+            private void SaveCustomOnly()
+            {
+                if (busy) return;
+                busy = true;
+                try
+                {
+                    lastCloudProblem = null;
+                    string problem;
+                    string epId = BrainProviders.EndpointIdOf(selectedId);
+                    string savedId = owner.capri.SaveNamedEndpoint(epId, customNameBox.Box.Text, customAddressBox.Box.Text, customKeyBox.Box.Text, out problem);
+                    if (savedId == null) { Say(problem); return; }
+                    customKeyBox.Box.Clear();
+                    selectedId = BrainProviders.EndpointProviderId(savedId);
+                    Say("Provider saved.");
+                    Sync();
+                }
+                finally { busy = false; }
+            }
+
+            private void UseSavedCustom()
+            {
+                if (busy) return;
+                busy = true;
+                try
+                {
+                    lastCloudProblem = null;
+                    customKeyBox.Box.Clear();
+                    string epId = BrainProviders.EndpointIdOf(selectedId);
+                    if (epId != null) owner.capri.UseEndpoint(epId);
+                    else owner.capri.UseSavedProvider();
+                }
+                finally { busy = false; }
+            }
+
+            private void RemoveCustom()
+            {
+                if (busy) return;
+                busy = true;
+                try
+                {
+                    lastCloudProblem = null;
+                    customKeyBox.Box.Clear();
+                    string epId = BrainProviders.EndpointIdOf(selectedId);
+                    if (epId != null)
+                    {
+                        if (owner.capri.RemoveNamedEndpoint(epId)) Say("Provider forgotten.");
+                    }
+                    else
+                    {
+                        customAddressBox.Box.Clear();
+                        owner.capri.ForgetProvider();
+                    }
+                    Sync();
+                }
+                finally { busy = false; }
+            }
+
+            private void PopulateMenu(ContextMenuStrip menu, string[] items, string activeModel)
+            {
+                menu.Items.Clear();
+                if (items == null) return;
+                for (int i = 0; i < items.Length; i++)
+                {
+                    string model = items[i];
+                    ToolStripMenuItem row = new ToolStripMenuItem(model, null, delegate { owner.capri.PickSheetModel(model); Sync(); });
+                    row.Checked = model == activeModel;
+                    menu.Items.Add(row);
+                }
+            }
+
+            private void UpdateSavedEnabled()
+            {
+                if (customUseSaved == null) return;
+                string kept = owner.capri.ProviderAddress;
+                string typed = Brain.ServerAddress(customAddressBox.Box.Text);
+                string epId = BrainProviders.EndpointIdOf(selectedId);
+                bool hasNamed = epId != null && typed != null;
+                customUseSaved.Enabled = (hasNamed || (kept.Length > 0 && kept == typed)) && customKeyBox.Box.Text.Length == 0;
             }
 
             internal string Crowded()
@@ -6509,30 +6932,37 @@ namespace CapriDesktop
                 for (int first = 0; first < Controls.Count; first++)
                 {
                     Control a = Controls[first];
-                    if (!ClientRectangle.Contains(a.Bounds)) return "a provider row leaves the panel";
+                    if (!a.Visible) continue;
+                    if (!ClientRectangle.Contains(a.Bounds)) return "a brain sheet row leaves the panel: " + (a.AccessibleName ?? a.Text);
                     for (int second = first + 1; second < Controls.Count; second++)
-                        if (a.Bounds.IntersectsWith(Controls[second].Bounds)) return "provider rows overlap";
-                    using (Bitmap paper = new Bitmap(1, 1))
-                    using (Graphics graphics = Graphics.FromImage(paper))
                     {
-                        string problem = CheckText(graphics, a, Point.Empty, null, a.Visible);
-                        if (problem != null) return problem;
+                        Control b = Controls[second];
+                        if (b.Visible && a.Bounds.IntersectsWith(b.Bounds)) return "brain sheet rows overlap: " + (a.AccessibleName ?? a.Text) + " and " + (b.AccessibleName ?? b.Text);
+                    }
+                    if (a != listHost)
+                    {
+                        using (Bitmap paper = new Bitmap(1, 1))
+                        using (Graphics graphics = Graphics.FromImage(paper))
+                        {
+                            string problem = CheckText(graphics, a, Point.Empty, null, a.Visible);
+                            if (problem != null) return problem;
+                        }
                     }
                 }
-                if (!key.Box.UseSystemPasswordChar) return "the provider key is visible";
+                if (!cloudKeyBox.Box.UseSystemPasswordChar || !customKeyBox.Box.UseSystemPasswordChar) return "a brain sheet key box is visible";
                 return null;
             }
 
-            private Label Caption(string text, int y, int height, Color colour)
+            private Label Caption(string text, int x, int y, int width, int height, Font font, Color colour)
             {
-                Label made = new Note { Text = text, ForeColor = colour, BackColor = Ground, Bounds = new Rectangle(28, y, 328, height) };
+                Label made = new Note { Text = text, Font = font, ForeColor = colour, BackColor = Ground, Bounds = new Rectangle(x, y, width, height) };
                 Controls.Add(made);
                 return made;
             }
 
-            private Entry Input(int y, string cue, string name)
+            private Entry Input(int x, int y, int width, string cue, string name)
             {
-                Entry made = new Entry { Bounds = new Rectangle(28, y, 328, 28), Cue = cue };
+                Entry made = new Entry { Bounds = new Rectangle(x, y, width, 26), Cue = cue };
                 made.Box.AccessibleName = made.AccessibleName = name;
                 Controls.Add(made);
                 return made;
@@ -8498,6 +8928,8 @@ namespace CapriDesktop
                 finally { entering = false; }
             }
 
+            internal void Press() { OnClick(EventArgs.Empty); }
+
             protected override void OnClick(EventArgs e) { if (!entering) base.OnClick(e); }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -8594,6 +9026,8 @@ namespace CapriDesktop
             }
 
             protected override void OnMouseLeave(EventArgs e) { over = 2; Invalidate(); base.OnMouseLeave(e); }
+
+            internal void Press() { OnClick(EventArgs.Empty); }
 
             protected override void OnClick(EventArgs e)
             {

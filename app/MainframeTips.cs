@@ -113,15 +113,9 @@ namespace CapriDesktop
             Explain(advancedKey, "Advanced Settings", "Mainframe.cs", null, "Simple / Advanced Settings");
             Explain(models, "Brain model", "Mainframe.cs", null, "Brain model");
             Explain(refresh, "Refresh");
-            Explain(provider, "Provider", "Mainframe.cs", null, "Provider");
-            Explain(freeKey, "Free key", "Mainframe.cs", null, "Free key providers");
-            Explain(planKey, "API key, Claude plan or ChatGPT plan", "Mainframe.cs", null, "API key, Claude plan or ChatGPT plan");
+            Explain(changeBrain, "Change her brain", "Mainframe.cs", null, "Change her brain");
+            Explain(brainKind, "Change her brain", "Mainframe.cs", null, "Brain tier");
             Explain(setup, "Set up her brain", "Mainframe.cs", hint, "Set up her brain");
-            for (int i = 0; i < rungs.Length; i++) Explain(rungs[i], i == 2 ? "MAX INTELLIGENCE" : i == 1 ? "MEDIUM INTELLIGENCE" : "NORMAL");
-            Explain(offRung, "No AI");
-            Explain(textEntry, "NVIDIA, Google AI Studio (Gemini) or OpenRouter API key", "Mainframe.cs", null, "Brain API key");
-            Explain(textConnect, "NVIDIA, Google AI Studio (Gemini) or OpenRouter API key", "Mainframe.cs", null, "Connect / Forget brain key");
-            Explain(movePaid, "Move key to MAX INTELLIGENCE");
             for (int i = 0; i < voiceRungs.Length; i++) Explain(voiceRungs[i], i == 0 ? "OFF" : i == 1 ? "PREBUILT LOCAL" : i == 2 ? "CUSTOM LOCAL" : "Cloud voice service");
             Explain(setUpModel, "CUSTOM LOCAL", "Mainframe.cs", null, "Set up your voice model");
             Explain(customVoice, "CUSTOM LOCAL", "Mainframe.cs", null, "Your voice model");
@@ -342,7 +336,22 @@ namespace CapriDesktop
 
             internal static Font Ink(float scale)
             {
+                if (GlassLook.On) return (Font)GlassLook.Mono(12.5f * scale).Clone();
                 using (Font font = Type(9.5f)) return new Font(font.FontFamily, font.SizeInPoints * 96f / 72f * scale, font.Style, GraphicsUnit.Pixel);
+            }
+
+            private static Font Headline(float unit)
+            {
+                if (GlassLook.On) return (Font)GlassLook.Label(14f * unit).Clone();
+                return Neon.Type(10f * 96f / 72f * unit, true, GraphicsUnit.Pixel);
+            }
+
+            private void Cut(float unit)
+            {
+                if (!GlassLook.On) { Neon.Clip(this, 9 * unit, 3 * unit); return; }
+                Region old = Region;
+                using (System.Drawing.Drawing2D.GraphicsPath hull = GlassLook.Cut(new RectangleF(0, 0, Width, Height), 0, 9 * unit, 0, 0)) Region = new Region(hull);
+                if (old != null) old.Dispose();
             }
 
             private static Size Measure(string text, Font font, int width)
@@ -402,7 +411,7 @@ namespace CapriDesktop
                 if (titleFont != null) titleFont.Dispose();
                 if (bodyFont != null) bodyFont.Dispose();
                 bodyFont = Ink(unit);
-                using (Font font = Type(10f, true)) titleFont = new Font(font.FontFamily, font.SizeInPoints * 96f / 72f * unit, font.Style, GraphicsUnit.Pixel);
+                titleFont = Headline(unit);
                 int padding = (int)Math.Ceiling(14 * unit), gap = (int)Math.Ceiling(7 * unit);
                 int width = Math.Min((int)Math.Round(360 * unit), room.Width), inside = width - padding * 2;
                 if (inside < bodyFont.Height * 3) return false;
@@ -424,7 +433,7 @@ namespace CapriDesktop
                 ClientSize = new Size(headed ? width : Math.Min(width, Measure(Body, bodyFont, inside).Width + padding * 2), bodyBox.Bottom + padding);
                 AccessibleName = headed ? title : Body;
                 AccessibleDescription = Body;
-                Neon.Clip(this, 9 * unit, 3 * unit);
+                Cut(unit);
                 return true;
             }
 
@@ -457,7 +466,7 @@ namespace CapriDesktop
                 scale = unit;
                 if (titleFont != null) titleFont.Dispose();
                 if (bodyFont != null) bodyFont.Dispose();
-                titleFont = Neon.Type(10f * 96f / 72f * unit, true, GraphicsUnit.Pixel);
+                titleFont = Headline(unit);
                 bodyFont = Ink(unit);
                 name = Lingo.Of(name);
                 title = name;
@@ -474,7 +483,7 @@ namespace CapriDesktop
                 Location = new Point(x, Math.Max(area.Top, y));
                 AccessibleName = title;
                 AccessibleDescription = title;
-                Neon.Clip(this, 9 * unit, 3 * unit);
+                Cut(unit);
                 return area.Contains(Bounds) && !Bounds.IntersectsWith(control);
             }
 
@@ -487,6 +496,22 @@ namespace CapriDesktop
 
             protected override void OnPaint(PaintEventArgs e)
             {
+                if (GlassLook.On)
+                {
+                    Graphics g = e.Graphics;
+                    GlassLook.Quality(g);
+                    g.Clear(GlassLook.Wine);
+                    float half = Math.Max(1, scale) / 2f, cut = 9 * scale;
+                    RectangleF box = new RectangleF(half, half, Width - half * 2 - 0.5f, Height - half * 2 - 0.5f);
+                    using (System.Drawing.Drawing2D.GraphicsPath edge = GlassLook.Cut(box, 0, cut, 0, 0))
+                    using (Pen line = new Pen(Color.FromArgb(230, GlassLook.Edge), Math.Max(1, scale)))
+                        g.DrawPath(line, edge);
+                    using (Pen hot = new Pen(GlassLook.Red, 2 * scale))
+                        g.DrawLines(hot, new[] { new PointF(box.Right - cut - 18 * scale, box.Top + scale), new PointF(box.Right - cut, box.Top + scale), new PointF(box.Right - scale, box.Top + cut) });
+                    TextRenderer.DrawText(g, title, titleFont, titleBox, GlassLook.Ink, Wrap);
+                    TextRenderer.DrawText(g, Body, bodyFont, bodyBox, GlassLook.White, Wrap);
+                    return;
+                }
                 e.Graphics.Clear(Neon.Ground);
                 Neon.Frame(e.Graphics, ClientSize, scale, 9 * scale, 3 * scale, 12 * scale, 5 * scale);
                 TextRenderer.DrawText(e.Graphics, title, titleFont, titleBox, Neon.Rose, Wrap);

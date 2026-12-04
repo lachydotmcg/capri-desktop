@@ -943,7 +943,7 @@ namespace CapriDesktop
             int at = SelectedIndex;
             string id = endpoint.Id;
             Problem = null;
-            if (!pet.RemoveEndpoint(id)) { Problem = "Couldn't remove that provider."; return false; }
+            if (!pet.RemoveEndpoint(id, out string problem)) { Problem = problem ?? "Couldn't remove that provider."; return false; }
             List<ProviderEndpoint> left = Live();
             SelectedId = left.Count == 0 ? null : left[Math.Min(at, left.Count - 1)].Id;
             return true;
@@ -969,11 +969,12 @@ namespace CapriDesktop
         internal MainframeSheet(Pet owner, string title, string kind, string caption = null) : base(title)
         {
             pet = owner;
-            wide = kind == "layers" ? 760 : kind == "vault" ? 520 : 380;
+            wide = kind == "layers" || kind == "brain" ? 760 : kind == "vault" ? 520 : 380;
+            if (kind == "brain") { Steered = true; FitsScreen = true; }
             ShowInTaskbar = false;
             Put(Page, new NeonCaption { Text = caption ?? title, Size = 20, Bold = true, Display = true }, 24, 15, 288, 29);
             var close = Button("", (int)wide - 50, 20, 26, 22, Close); close.Glyph = 2;
-            double height = kind == "server" ? Server() : kind == "provider" ? Provider() : kind == "layers" ? Layers() : kind == "vault" ? Vault() : kind == "thinking" ? ThinkingExtra() : kind == "uninstall" ? Uninstalling() : kind == "spend" ? Spent() : SecurityRows();
+            double height = kind == "server" ? Server() : kind == "brain" ? BrainSheet() : kind == "provider" ? Provider() : kind == "layers" ? Layers() : kind == "vault" ? Vault() : kind == "thinking" ? ThinkingExtra() : kind == "uninstall" ? Uninstalling() : kind == "spend" ? Spent() : SecurityRows();
             Opened += (_, _) => { Fit(wide, height, Pet.FrameSize(pet.Saved.MainframeSize) == 0 ? 1 : pet.Saved.MainframeSize / 100.0); Sync(); status.Start(); };
             pet.SettingsChanged += Sync;
             status.Tick += (_, _) => Program.Guard(Sync);
@@ -1026,6 +1027,505 @@ namespace CapriDesktop
             foreach (var entry in new[] { address, model, voice }) entry.Box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Program.Guard(() => save()); } };
             return 300;
         }
+        internal string Crowded() { return ModsWindow.Crowded(Page, (int)Page.Width, (int)Page.Height); }
+
+        private static readonly (string Id, string Label, string Hint, string Summary)[] BrainProviders =
+        {
+            ("local", "Local", "Local", "Run models on your computer through Ollama."),
+            ("nvidia", "NVIDIA", "Free", "Free NVIDIA API key. Rate limited; good to try."),
+            ("google", "Google AI Studio", "Free / Paid", "Google Gemini models on Free tier or Paid credits."),
+            ("openrouter", "OpenRouter", "Free / Paid", "OpenRouter models on Free (:free) or Paid credits."),
+            ("openai", "OpenAI", "Paid", "OpenAI API key with paid credits."),
+            ("anthropic", "Anthropic", "Paid", "Anthropic Claude API key with paid credits."),
+            ("deepseek", "DeepSeek", "Paid", "DeepSeek API key with paid credits."),
+            ("xai", "xAI", "Paid", "xAI Grok API key with paid credits."),
+            ("chatgpt-plan", "ChatGPT plan", "Plan", "Use your retained ChatGPT plan sign-in.")
+        };
+
+        private double BrainSheet()
+        {
+            Put(Page, new NeonHead { Text = "PROVIDERS" }, 14, 52, 332, 24, "Providers");
+            Put(Page, new NeonHead { Text = "DETAILS" }, 382, 52, 350, 24, "Details");
+            var detailTitle = Put(Page, new NeonCaption { Ink = MainframeTheme.White, Size = 15, Bold = true, Ellipsis = true }, 396, 84, 232, 22, "Detail title"); Rows["Detail title"] = detailTitle;
+            var detailBadge = Put(Page, new NeonCaption { Ink = MainframeTheme.Cyan, Size = 34.0 / 3, Bold = true, Align = TextAlignment.Right, Ellipsis = true }, 636, 86, 96, 18, "Detail badge"); Rows["Detail badge"] = detailBadge;
+            var detailSummary = Put(Page, new NeonCaption { Ink = MainframeTheme.Faint, Wrap = true, Top = true }, 396, 110, 336, 36, "Detail summary"); Rows["Detail summary"] = detailSummary;
+
+            string selectedId = pet.MainframeBrainProviderId ?? "local";
+            var dualModes = new Dictionary<string, int>(StringComparer.Ordinal);
+            var list = new CustomProviderList(pet);
+            string pendingCloudKind = null;
+            bool customPending = false;
+            string[] cloudModelChoices = Array.Empty<string>(), localModelChoices = Array.Empty<string>(), planModelChoices = Array.Empty<string>(), customModelChoices = Array.Empty<string>();
+            var fixedRows = new Dictionary<string, NeonRung>(StringComparer.Ordinal);
+            var customRows = new List<(string Id, NeonRung Row)>();
+            string customSignature = null;
+            int closeY = 416;
+
+            Func<string, int> dualTierOf = kind =>
+            {
+                if (dualModes.TryGetValue(kind, out int mode)) return mode;
+                if ((pet.Brain.Remote?.Kind == kind || pet.Saved.BrainProvider == kind) && pet.MainframeTier == 2) return 2;
+                return 1;
+            };
+            Func<string, bool> isDual = id => id == "google" || id == "openrouter";
+
+            var note = Put(Page, new NeonCaption { Ink = MainframeTheme.Faint, Ellipsis = true }, 396, 384, 336, 20, "Note"); Rows["Note"] = note;
+            Action<string> say = text => { note.Text = text ?? ""; ToolTip.SetTip(note, note.Text); note.InvalidateVisual(); };
+
+            var modeFree = Button("Free tier", 396, 154, 164, 26, () =>
+            {
+                dualModes[selectedId] = 1;
+                if (pet.ReadProviderKey(selectedId) != null) pet.SelectCloudProvider(selectedId, 1);
+            });
+            var modePaid = Button("Paid", 568, 154, 164, 26, () =>
+            {
+                dualModes[selectedId] = 2;
+                if (pet.ReadProviderKey(selectedId) != null) pet.SelectCloudProvider(selectedId, 2);
+            });
+            var cloudKeyLabel = Put(Page, new NeonCaption { Text = "API key", Ink = MainframeTheme.Rose }, 396, 190, 336, 18);
+            var cloudKeyBox = Put(Page, new NeonEntry("Paste a brain API key", true), 396, 210, 336, 28, "Brain API key"); Rows["Brain API key"] = cloudKeyBox;
+            Action cloudConnectAction = () =>
+            {
+                if (!Pet.ValidCloudKind(selectedId)) return;
+                string typed = (cloudKeyBox.Box.Text ?? "").Trim();
+                cloudKeyBox.Box.Text = "";
+                int tier = isDual(selectedId) ? dualTierOf(selectedId) : Cloud.MediumKind(selectedId) ? 1 : 2;
+                if (typed.Length > 0)
+                {
+                    pendingCloudKind = selectedId;
+                    pet.SaveBrainKey(typed, tier);
+                    return;
+                }
+                if (pet.ReadProviderKey(selectedId) != null) pet.SelectCloudProvider(selectedId, tier);
+                else say("Paste a key first.");
+            };
+            cloudKeyBox.Box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Program.Guard(() => { cloudConnectAction(); Sync(); }); } };
+            var cloudConnect = Button("Connect", 396, 246, 108, 28, cloudConnectAction); cloudConnect.Accent = MainframeTheme.Cyan;
+            var cloudForget = Button("Forget", 510, 246, 108, 28, () =>
+            {
+                if (!Pet.ValidCloudKind(selectedId)) return;
+                cloudKeyBox.Box.Text = "";
+                pet.ForgetCloudProvider(selectedId);
+                say("Forgot " + Cloud.CompanyOf(selectedId) + " key.");
+            });
+            var cloudGetKey = Button("Get key", 624, 246, 108, 28, () =>
+            {
+                string url = Pet.CloudSignupUrl(selectedId);
+                if (url != null && Program.Smoke == null) Pet.Browse(url);
+            });
+            var cloudModelLabel = Put(Page, new NeonCaption { Text = "Model", Ink = MainframeTheme.Rose }, 396, 284, 336, 18);
+            var cloudModelPicker = Put(Page, new NeonPicker { Ellipsis = true }, 396, 304, 248, 28, "Model"); Rows["Model"] = cloudModelPicker;
+            var cloudRefresh = Button("Refresh", 652, 304, 80, 28, () => { if (pet.MainframeBrainProviderId == selectedId) pet.MainframeRefresh(); });
+            cloudModelPicker.Changed += i =>
+            {
+                if (!syncing && pet.MainframeBrainProviderId == selectedId && i >= 0 && i < cloudModelChoices.Length)
+                    pet.MainframePickListedModel(cloudModelChoices[i]);
+            };
+
+            var localUse = Button("Use Local", 396, 154, 164, 28, () => pet.SelectLocalBrain()); localUse.Accent = MainframeTheme.Cyan;
+            var localSetup = Button("Set up her brain", 568, 154, 164, 28, () => { if (pet.MainframeBrainProviderId != "local") pet.SelectLocalBrain(); pet.PullBrain(); }); localSetup.Accent = MainframeTheme.Cyan;
+            var localModelLabel = Put(Page, new NeonCaption { Text = "Model", Ink = MainframeTheme.Rose }, 396, 194, 336, 18);
+            var localModelPicker = Put(Page, new NeonPicker { Ellipsis = true }, 396, 214, 248, 28, "Local model"); Rows["Local model"] = localModelPicker;
+            var localRefresh = Button("Refresh", 652, 214, 80, 28, () => { if (pet.MainframeBrainProviderId != "local") pet.SelectLocalBrain(); pet.MainframeRefresh(); }); Rows["Local refresh"] = localRefresh;
+            localModelPicker.Changed += i =>
+            {
+                if (syncing || pet.MainframeBrainProviderId != "local" || i < 0 || i >= localModelChoices.Length) return;
+                if (i == localModelChoices.Length - 1 && pet.Brain.Server == null) pet.AskPull();
+                else pet.MainframePickListedModel(localModelChoices[i]);
+            };
+
+            var planUse = Button("Use ChatGPT plan", 396, 154, 164, 28, () =>
+            {
+                if (!string.IsNullOrEmpty(pet.Saved.PlanAccounts) && !string.IsNullOrEmpty(pet.Saved.PlanModel) && File.Exists(pet.Saved.PlanPython))
+                    pet.SelectPlanBrain();
+                else pet.UsePlan();
+            }); planUse.Accent = MainframeTheme.Cyan;
+            var planStop = Button("Stop", 568, 154, 164, 28, () => pet.StopNativeWork());
+            var planModelLabel = Put(Page, new NeonCaption { Text = "Model", Ink = MainframeTheme.Rose }, 396, 194, 336, 18);
+            var planModelPicker = Put(Page, new NeonPicker { Ellipsis = true }, 396, 214, 336, 28, "Plan model"); Rows["Plan model"] = planModelPicker;
+            planModelPicker.Changed += i =>
+            {
+                if (!syncing && pet.MainframeBrainProviderId == "chatgpt-plan" && i >= 0 && i < planModelChoices.Length)
+                    pet.MainframePickListedModel(planModelChoices[i]);
+            };
+
+            var customNameLabel = Put(Page, new NeonCaption { Text = "Provider name", Ink = MainframeTheme.Rose }, 396, 154, 164, 18);
+            var customNameBox = Put(Page, new NeonEntry("My server"), 396, 174, 164, 28, "Provider name"); Rows["Provider name"] = customNameBox;
+            var customAddrLabel = Put(Page, new NeonCaption { Text = "Address", Ink = MainframeTheme.Rose }, 568, 154, 164, 18);
+            var customAddrBox = Put(Page, new NeonEntry("https://api.example.com/v1"), 568, 174, 164, 28, "Address"); Rows["Address"] = customAddrBox;
+            var customKeyLabel = Put(Page, new NeonCaption { Text = "API key", Ink = MainframeTheme.Rose }, 396, 210, 336, 18);
+            var customKeyBox = Put(Page, new NeonEntry("Optional", true), 396, 230, 336, 28, "API key"); Rows["API key"] = customKeyBox;
+            var customHint = Put(Page, new NeonCaption { Text = "A key needs HTTPS unless the server is on this PC.", Ink = MainframeTheme.Faint, Size = 34.0 / 3 }, 396, 262, 336, 18);
+            Action<string, Action<Action<string>>> customApply = (checking, change) =>
+            {
+                if (customPending) return;
+                customPending = true;
+                say(checking);
+                Sync();
+                change(result =>
+                {
+                    if (closed) return;
+                    customPending = false;
+                    say(result);
+                    Sync();
+                });
+            };
+            Action<bool, bool> customNamed = (add, connect) =>
+            {
+                customApply(connect || list.SelectedActive ? "Checking the provider..." : "", done =>
+                    list.Save(customNameBox.Box.Text, customAddrBox.Box.Text, customKeyBox.Box.Text, add, connect, problem =>
+                    {
+                        if (problem != null) { done(problem); return; }
+                        customKeyBox.Box.Text = "";
+                        if (list.Selected != null)
+                        {
+                            selectedId = Pet.EndpointProviderId(list.Selected.Id);
+                            customNameBox.Box.Text = list.Selected.Name;
+                            customAddrBox.Box.Text = list.Selected.Address;
+                        }
+                        done((add ? "Added " : connect ? "Connected to " : "Saved ") + list.Selected.Name + ".");
+                    }));
+            };
+            var customAdd = Button("Add", 396, 286, 78, 28, () => customNamed(true, false));
+            var customSave = Button("Save", 482, 286, 78, 28, () => customNamed(false, false));
+            Action customConnectAction = () =>
+            {
+                if (list.Selected == null) customApply("Checking the provider...", done =>
+                {
+                    string secret = customKeyBox.Box.Text;
+                    customKeyBox.Box.Text = "";
+                    pet.UseServer(customAddrBox.Box.Text, secret, done);
+                });
+                else customNamed(false, true);
+            };
+            var customConnect = Button("Connect", 568, 286, 78, 28, customConnectAction); customConnect.Accent = MainframeTheme.Cyan; Rows["Custom connect"] = customConnect;
+            var customForget = Button("Forget", 654, 286, 78, 28, () =>
+            {
+                if (customPending) return;
+                customKeyBox.Box.Text = "";
+                if (list.Selected == null) { pet.LeaveServer(say); return; }
+                string removed = list.Selected.Name;
+                if (!list.Forget()) { say(list.Problem); return; }
+                selectedId = list.Selected == null ? "new-custom" : Pet.EndpointProviderId(list.Selected.Id);
+                customNameBox.Box.Text = list.Selected?.Name ?? "";
+                customAddrBox.Box.Text = list.Selected?.Address ?? pet.Brain.Server ?? "";
+                say("Forgot " + removed + ".");
+                Sync();
+            }); Rows["Custom forget"] = customForget;
+            var customModelLabel = Put(Page, new NeonCaption { Text = "Model", Ink = MainframeTheme.Rose }, 396, 324, 336, 18);
+            var customModelPicker = Put(Page, new NeonPicker { Ellipsis = true }, 396, 344, 248, 28, "Custom model"); Rows["Custom model"] = customModelPicker;
+            var customRefresh = Button("Refresh", 652, 344, 80, 28, () => { if (list.SelectedActive || (selectedId == "new-custom" && pet.Brain.Server != null && Pet.EndpointIdOf(pet.Saved.BrainProvider) == null)) pet.MainframeRefresh(); }); Rows["Custom refresh"] = customRefresh;
+            customModelPicker.Changed += i => { if (!syncing && !customPending && i >= 0 && i < customModelChoices.Length) pet.MainframePickListedModel(customModelChoices[i]); };
+            foreach (var entry in new[] { customNameBox, customAddrBox, customKeyBox })
+                entry.Box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Program.Guard(() => customConnectAction()); } };
+
+            var noAiUse = Button("Use No AI", 396, 154, 164, 28, () => pet.SetNoAi(true)); noAiUse.Accent = MainframeTheme.Cyan;
+            var closeButton = Button("Close", 628, closeY, 104, 28, Close);
+            Rows["Connect"] = cloudConnect;
+            Rows["Forget"] = cloudForget;
+            Rows["Refresh"] = cloudRefresh;
+
+            Action<string> pickRow = id =>
+            {
+                if (customPending) return;
+                selectedId = id;
+                pendingCloudKind = null;
+                cloudKeyBox.Box.Text = "";
+                customKeyBox.Box.Text = "";
+                say("");
+                string endpointId = Pet.EndpointIdOf(id);
+                if (endpointId != null)
+                {
+                    var listed = pet.Saved.ProviderEndpoints ?? Array.Empty<ProviderEndpoint>();
+                    int idx = Array.FindIndex(listed, item => item != null && item.Id == endpointId);
+                    list.Select(idx >= 0 ? idx + 1 : 0);
+                    customNameBox.Box.Text = list.Selected?.Name ?? "";
+                    customAddrBox.Box.Text = list.Selected?.Address ?? "";
+                }
+                else if (id == "new-custom")
+                {
+                    list.Select(0);
+                    customNameBox.Box.Text = "";
+                    customAddrBox.Box.Text = Pet.EndpointIdOf(pet.Saved.BrainProvider) == null ? pet.Brain.Server ?? "" : "";
+                }
+                Sync();
+            };
+
+            foreach (var spec in BrainProviders)
+            {
+                if (spec.Id == "chatgpt-plan" && !TerminalJobs.Supported) continue;
+                string id = spec.Id;
+                var row = Put(Page, new NeonRung { Text = spec.Label, Hint = spec.Hint }, 28, 82, 312, 24, spec.Label);
+                row.Click += (_, _) => pickRow(id);
+                Rows[spec.Label] = row;
+                fixedRows[id] = row;
+            }
+            var newCustomRow = Put(Page, new NeonRung { Text = "+ Custom provider", Hint = "Your server" }, 28, 82, 312, 24, "+ Custom provider");
+            newCustomRow.Click += (_, _) => pickRow("new-custom");
+            Rows["+ Custom provider"] = newCustomRow;
+            var noAiRow = Put(Page, new NeonRung { Text = "No AI", Hint = "No AI" }, 28, 82, 312, 24, "No AI");
+            noAiRow.Click += (_, _) => pickRow("no-ai");
+            Rows["No AI"] = noAiRow;
+
+            Func<double> arrangeProviderList = () =>
+            {
+                ProviderEndpoint[] endpoints = pet.Saved.ProviderEndpoints ?? Array.Empty<ProviderEndpoint>();
+                var parts = new List<string>();
+                foreach (ProviderEndpoint ep in endpoints) if (ep != null) parts.Add(ep.Id + "=" + ep.Name);
+                string sig = string.Join("|", parts);
+                if (sig != customSignature)
+                {
+                    customSignature = sig;
+                    foreach (var old in customRows) { Page.Children.Remove(old.Row); Rows.Remove(old.Row.Text); }
+                    customRows.Clear();
+                    foreach (ProviderEndpoint ep in endpoints)
+                    {
+                        if (ep == null) continue;
+                        string providerId = Pet.EndpointProviderId(ep.Id);
+                        var row = Put(Page, new NeonRung { Text = ep.Name, Hint = "Your server" }, 28, 82, 312, 24, ep.Name);
+                        row.Click += (_, _) => pickRow(providerId);
+                        Rows[ep.Name] = row;
+                        customRows.Add((providerId, row));
+                    }
+                }
+                double y = 82;
+                foreach (var spec in BrainProviders)
+                {
+                    if (!fixedRows.TryGetValue(spec.Id, out NeonRung row)) continue;
+                    Canvas.SetTop(row, y);
+                    y += 26;
+                }
+                foreach (var custom in customRows)
+                {
+                    Canvas.SetTop(custom.Row, y);
+                    y += 26;
+                }
+                Canvas.SetTop(newCustomRow, y); y += 26;
+                Canvas.SetTop(noAiRow, y); y += 26;
+                int nextCloseY = Math.Max(416, (int)y + 6);
+                Canvas.SetTop(closeButton, nextCloseY);
+                double totalHeight = nextCloseY + 46;
+                if (closeY != nextCloseY)
+                {
+                    closeY = nextCloseY;
+                    if (!double.IsNaN(Page.Width)) Fit(wide, totalHeight, Pet.FrameSize(pet.Saved.MainframeSize) == 0 ? 1 : pet.Saved.MainframeSize / 100.0);
+                }
+                return totalHeight;
+            };
+
+            Control[] cloudControls = { modeFree, modePaid, cloudKeyLabel, cloudKeyBox, cloudConnect, cloudForget, cloudGetKey, cloudModelLabel, cloudModelPicker, cloudRefresh };
+            Control[] localControls = { localUse, localSetup, localModelLabel, localModelPicker, localRefresh };
+            Control[] planControls = { planUse, planStop, planModelLabel, planModelPicker };
+            Control[] customControls = { customNameLabel, customNameBox, customAddrLabel, customAddrBox, customKeyLabel, customKeyBox, customHint, customAdd, customSave, customConnect, customForget, customModelLabel, customModelPicker, customRefresh };
+
+            Action<Control[], bool> showGroup = (controls, visible) => { foreach (Control c in controls) c.IsVisible = visible; };
+
+            double initialHeight = arrangeProviderList();
+            pickRow(selectedId);
+
+            readers.Add(() =>
+            {
+                arrangeProviderList();
+                if (pendingCloudKind != null && !pet.MainframeConnecting)
+                {
+                    if (pet.MainframeProblem == null && pet.Brain.Remote != null && pet.Brain.Remote.Kind == pendingCloudKind)
+                        selectedId = pet.Brain.Remote.Kind;
+                    pendingCloudKind = null;
+                }
+                string activeId = pet.MainframeBrainProviderId;
+                if (Pet.EndpointIdOf(selectedId) != null && Pet.EndpointFor(pet.Saved, Pet.EndpointIdOf(selectedId)) == null)
+                    selectedId = activeId ?? "local";
+
+                foreach (var spec in BrainProviders)
+                {
+                    if (!fixedRows.TryGetValue(spec.Id, out NeonRung row)) continue;
+                    bool act = activeId == spec.Id && (spec.Id != "local" || !pet.MainframeNoAi);
+                    row.Checked = act;
+                    row.Flag = act ? "Active" : selectedId == spec.Id ? "Selected" : null;
+                    row.InvalidateVisual();
+                }
+                foreach (var custom in customRows)
+                {
+                    bool act = activeId == custom.Id;
+                    custom.Row.Checked = act;
+                    custom.Row.Flag = act ? "Active" : selectedId == custom.Id ? "Selected" : null;
+                    custom.Row.InvalidateVisual();
+                }
+                bool newAct = activeId == "new-custom";
+                newCustomRow.Checked = newAct;
+                newCustomRow.Flag = newAct ? "Active" : selectedId == "new-custom" ? "Selected" : null;
+                newCustomRow.InvalidateVisual();
+                bool noAiAct = activeId == "no-ai";
+                noAiRow.Checked = noAiAct;
+                noAiRow.Flag = noAiAct ? "Active" : selectedId == "no-ai" ? "Selected" : null;
+                noAiRow.InvalidateVisual();
+
+                bool isCloud = Pet.ValidCloudKind(selectedId);
+                bool isLocal = selectedId == "local";
+                bool isPlan = selectedId == "chatgpt-plan";
+                bool isCustom = selectedId == "new-custom" || Pet.EndpointIdOf(selectedId) != null;
+                bool isNoAi = selectedId == "no-ai";
+
+                showGroup(cloudControls, isCloud);
+                showGroup(localControls, isLocal);
+                showGroup(planControls, isPlan);
+                showGroup(customControls, isCustom);
+                noAiUse.IsVisible = isNoAi;
+
+                if (isCloud)
+                {
+                    var spec = Array.Find(BrainProviders, p => p.Id == selectedId);
+                    bool dual = isDual(selectedId);
+                    int tier = dual ? dualTierOf(selectedId) : Cloud.MediumKind(selectedId) ? 1 : 2;
+                    bool isActive = activeId == selectedId && pet.Brain.Remote != null && pet.MainframeTier == tier;
+                    bool isProviderActive = activeId == selectedId && pet.Brain.Remote != null;
+                    string savedKey = pet.ReadProviderKey(selectedId);
+                    detailTitle.Text = spec.Label;
+                    detailBadge.Text = tier == 1 ? "Free" : "Paid";
+                    detailSummary.Text = spec.Summary;
+                    modeFree.IsVisible = modePaid.IsVisible = dual;
+                    modeFree.Picked = tier == 1;
+                    modePaid.Picked = tier == 2;
+                    modeFree.InvalidateVisual(); modePaid.InvalidateVisual();
+                    double keyY = dual ? 190 : 154;
+                    Canvas.SetTop(cloudKeyLabel, keyY);
+                    Canvas.SetTop(cloudKeyBox, keyY + 20);
+                    Canvas.SetTop(cloudConnect, keyY + 56);
+                    Canvas.SetTop(cloudForget, keyY + 56);
+                    Canvas.SetTop(cloudGetKey, keyY + 56);
+                    Canvas.SetTop(cloudModelLabel, keyY + 94);
+                    Canvas.SetTop(cloudModelPicker, keyY + 114);
+                    Canvas.SetTop(cloudRefresh, keyY + 114);
+
+                    cloudKeyBox.Cue = savedKey != null ? "Key saved, ends " + Voice.Tail(savedKey) : "Paste your " + spec.Label + " key";
+                    bool hasTyped = !string.IsNullOrWhiteSpace(cloudKeyBox.Box.Text);
+                    cloudConnect.Text = savedKey != null && !hasTyped && !isActive ? "Use" : "Connect";
+                    cloudConnect.IsEnabled = !pet.MainframeConnecting && (hasTyped || savedKey != null && !isActive);
+                    cloudForget.IsEnabled = !pet.MainframeConnecting && savedKey != null;
+                    cloudGetKey.IsVisible = Pet.CloudSignupUrl(selectedId) != null;
+
+                    cloudModelChoices = isProviderActive ? pet.MainframeModels : Array.Empty<string>();
+                    cloudModelPicker.Options(cloudModelChoices);
+                    cloudModelPicker.IsEnabled = isProviderActive && cloudModelChoices.Length > 0;
+                    cloudRefresh.IsEnabled = isProviderActive && !pet.MainframeConnecting;
+                    if (isProviderActive)
+                    {
+                        cloudModelPicker.Selected = Array.IndexOf(cloudModelChoices, pet.Brain.Model);
+                        if (cloudModelPicker.Selected < 0) cloudModelPicker.Text = pet.Brain.Model ?? "Loading models...";
+                    }
+                    else
+                    {
+                        cloudModelPicker.Selected = -1;
+                        cloudModelPicker.Text = Pet.ProviderModel(pet.Saved, selectedId, tier) ?? "Not connected";
+                    }
+                    if (isProviderActive || pet.MainframeConnecting || !string.IsNullOrEmpty(pet.MainframeProblem))
+                        say(pet.MainframeConnecting ? "Checking the key..." : pet.MainframeProblem ?? pet.MainframeBrainNote);
+                }
+                else if (isLocal)
+                {
+                    bool active = activeId == "local" && !pet.MainframeNoAi;
+                    detailTitle.Text = "Local";
+                    detailBadge.Text = "Local";
+                    detailSummary.Text = BrainProviders[0].Summary;
+                    localUse.IsEnabled = !active;
+                    localSetup.IsVisible = !pet.MainframeNoAi;
+                    var choices = new List<string>(active ? pet.MainframeModels : Array.Empty<string>());
+                    if (active && pet.Brain.Server == null) choices.Add("Download a model...");
+                    localModelChoices = choices.ToArray();
+                    localModelPicker.Options(localModelChoices);
+                    localModelPicker.IsEnabled = active && localModelChoices.Length > 0;
+                    localRefresh.IsEnabled = !pet.MainframePulling;
+                    if (active)
+                    {
+                        localModelPicker.Selected = Array.IndexOf(localModelChoices, pet.Brain.Model);
+                        if (localModelPicker.Selected < 0) localModelPicker.Text = pet.Brain.Model ?? "Model";
+                        say(pet.MainframeBrainNote);
+                    }
+                    else
+                    {
+                        localModelPicker.Selected = -1;
+                        localModelPicker.Text = pet.Saved.Model ?? "Ollama model";
+                    }
+                }
+                else if (isPlan)
+                {
+                    bool active = activeId == "chatgpt-plan";
+                    detailTitle.Text = "ChatGPT plan";
+                    detailBadge.Text = "Plan";
+                    detailSummary.Text = "Use your retained ChatGPT plan sign-in.";
+                    planUse.IsEnabled = !active;
+                    planStop.IsEnabled = active;
+                    planModelChoices = active ? pet.MainframeModels : Array.Empty<string>();
+                    planModelPicker.Options(planModelChoices);
+                    planModelPicker.IsEnabled = active && planModelChoices.Length > 0;
+                    if (active)
+                    {
+                        planModelPicker.Selected = Array.IndexOf(planModelChoices, pet.Brain.Model);
+                        if (planModelPicker.Selected < 0) planModelPicker.Text = pet.Brain.Model ?? "Plan model";
+                        say(pet.MainframeBrainNote);
+                    }
+                    else
+                    {
+                        planModelPicker.Selected = -1;
+                        planModelPicker.Text = pet.Saved.PlanModel ?? "Not connected";
+                        if (!string.IsNullOrEmpty(pet.MainframeProblem)) say(pet.MainframeProblem);
+                    }
+                }
+                else if (isCustom)
+                {
+                    string endpointId = Pet.EndpointIdOf(selectedId);
+                    ProviderEndpoint ep = endpointId == null ? null : Pet.EndpointFor(pet.Saved, endpointId);
+                    int idx = ep == null ? 0 : Array.FindIndex(pet.Saved.ProviderEndpoints ?? Array.Empty<ProviderEndpoint>(), item => item?.Id == ep.Id) + 1;
+                    list.Select(idx);
+                    detailTitle.Text = ep == null ? "+ Custom provider" : ep.Name;
+                    detailBadge.Text = "Your server";
+                    detailSummary.Text = "OpenAI-compatible server with its own address.";
+                    customAdd.IsEnabled = customConnect.IsEnabled = !customPending;
+                    customNameBox.Box.IsEnabled = customAddrBox.Box.IsEnabled = customKeyBox.Box.IsEnabled = !customPending;
+                    customSave.IsEnabled = !customPending && ep != null;
+                    customForget.IsEnabled = !customPending && (ep != null || (selectedId == "new-custom" && pet.Brain.Server != null && Pet.EndpointIdOf(pet.Saved.BrainProvider) == null));
+                    bool active = ep != null ? list.SelectedActive : (activeId == "new-custom");
+                    customModelChoices = active ? pet.MainframeModels : Array.Empty<string>();
+                    customModelPicker.Options(customModelChoices);
+                    customModelPicker.IsEnabled = !customPending && active && customModelChoices.Length > 0;
+                    customRefresh.IsEnabled = !customPending && active;
+                    if (active)
+                    {
+                        customModelPicker.Selected = Array.IndexOf(customModelChoices, pet.Brain.Model);
+                        if (customModelPicker.Selected < 0) customModelPicker.Text = pet.Brain.Model ?? "Model";
+                    }
+                    else
+                    {
+                        customModelPicker.Selected = -1;
+                        customModelPicker.Text = ep == null ? "Model" : Pet.ProviderModel(pet.Saved, Pet.EndpointProviderId(ep.Id), 0) ?? "Not connected";
+                    }
+                }
+                else
+                {
+                    bool active = activeId == "no-ai";
+                    detailTitle.Text = "No AI";
+                    detailBadge.Text = "No AI";
+                    detailSummary.Text = "No brain runs. Saved keys, models and providers stay.";
+                    noAiUse.IsEnabled = !active;
+                    say(active ? "No AI is active." : "Nothing is sent anywhere while No AI is on.");
+                }
+                detailTitle.InvalidateVisual(); detailBadge.InvalidateVisual(); detailSummary.InvalidateVisual();
+            });
+            Opened += (_, _) =>
+            {
+                if (fixedRows.TryGetValue(selectedId, out NeonRung row)) HoldRow(row);
+                else if (selectedId == "new-custom") HoldRow(newCustomRow);
+                else if (selectedId == "no-ai") HoldRow(noAiRow);
+                else
+                {
+                    var found = customRows.Find(item => item.Id == selectedId);
+                    if (found.Row != null) HoldRow(found.Row);
+                    else Land();
+                }
+            };
+            return initialHeight;
+        }
+
         private double Provider()
         {
             Caption("Use an OpenAI-compatible chat endpoint.", 28, 52, 328, 18, MainframeTheme.Faint, 34.0 / 3);
@@ -1060,6 +1560,7 @@ namespace CapriDesktop
             };
             Action<bool, bool> named = (add, connect) =>
             {
+                if (pet.ProviderBusy) { say(Pet.BusyProviderNote); return; }
                 apply(connect || list.SelectedActive ? "Checking the provider..." : "", done =>
                     list.Save(name.Box.Text, address.Box.Text, key.Box.Text, add, connect, problem =>
                     {
@@ -1074,6 +1575,7 @@ namespace CapriDesktop
             var save = Button("Save", 112, 256, 76, 28, () => named(false, false));
             Action connectAction = () =>
             {
+                if (pet.ProviderBusy) { say(Pet.BusyProviderNote); return; }
                 if (list.Selected == null) apply("Checking the provider...", done =>
                 {
                     string secret = key.Box.Text;
@@ -1087,6 +1589,7 @@ namespace CapriDesktop
             var forget = Button("Forget", 280, 256, 76, 28, () =>
             {
                 if (pending) return;
+                if (pet.ProviderBusy) { say(Pet.BusyProviderNote); return; }
                 key.Box.Text = "";
                 if (list.Selected == null) { pet.LeaveServer(say); return; }
                 string removed = list.Selected.Name;

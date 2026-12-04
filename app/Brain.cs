@@ -154,36 +154,7 @@ namespace CapriDesktop
     {
         [DataMember(Name = "choices")] public CompletionChoice[] Choices;
         [DataMember(Name = "model")] public string Model;
-        internal CloudUsage Usage;
-    }
-
-    [DataContract]
-    internal sealed class CompletionUsage
-    {
-        [DataMember(Name = "usage")] public CloudUsage Usage;
-    }
-
-    [DataContract]
-    internal sealed class CloudUsage
-    {
-        [DataMember(Name = "prompt_tokens")] public long Asked;
-        [DataMember(Name = "completion_tokens")] public long Written;
-        [DataMember(Name = "prompt_tokens_details")] public CloudTokenDetails Details;
-        [DataMember(Name = "prompt_cache_hit_tokens")] public long Hit;
-        [DataMember(Name = "cost")] public double? Cost;
-    }
-
-    [DataContract]
-    internal sealed class CloudTokenDetails
-    {
-        [DataMember(Name = "cached_tokens")] public long Cached;
-    }
-
-    [DataContract]
-    internal sealed class UsageOnly
-    {
-        [DataMember(Name = "model")] public string Model;
-        [DataMember(Name = "usage")] public ClaudeUsage Usage;
+        internal TokenUsage Usage;
     }
 
     [DataContract]
@@ -246,6 +217,19 @@ namespace CapriDesktop
         [DataMember(Name = "thinking", EmitDefaultValue = false)] public CloudThinking Thinking;
         [DataMember(Name = "chat_template_kwargs", EmitDefaultValue = false)] public CloudTemplate Template;
         [DataMember(Name = "stream", EmitDefaultValue = false)] public bool Stream;
+        internal bool StreamUsage;
+        // Most brains only put usage on a streamed reply's last chunk when asked, and some refuse stream_options without stream.
+        [DataMember(Name = "stream_options", EmitDefaultValue = false)] private CloudStreamOptions StreamOptions
+        {
+            get { return Stream && StreamUsage ? new CloudStreamOptions() : null; }
+            set { }
+        }
+    }
+
+    [DataContract]
+    internal sealed class CloudStreamOptions
+    {
+        [DataMember(Name = "include_usage")] public bool Usage = true;
     }
 
     [DataContract]
@@ -310,31 +294,9 @@ namespace CapriDesktop
     {
         [DataMember(Name = "content")] public ClaudeBlock[] Content;
         [DataMember(Name = "stop_reason")] public string StopReason;
-        [DataMember(Name = "usage")] public ClaudeUsage Usage;
         [DataMember(Name = "model")] public string Model;
+        internal TokenUsage Usage;
         internal string Raw;
-    }
-
-    [DataContract]
-    internal sealed class ClaudeUsage
-    {
-        [DataMember(Name = "input_tokens")] public long Fresh;
-        [DataMember(Name = "output_tokens")] public long Written;
-        [DataMember(Name = "cache_read_input_tokens")] public long Cached;
-        [DataMember(Name = "cache_creation_input_tokens")] public long Stored;
-        [DataMember(Name = "iterations")] public ClaudeIteration[] Iterations;
-    }
-
-    // What one model did inside a turn, like the advisor she asked.
-    [DataContract]
-    internal sealed class ClaudeIteration
-    {
-        [DataMember(Name = "type")] public string Type;
-        [DataMember(Name = "model")] public string Model;
-        [DataMember(Name = "input_tokens")] public long Fresh;
-        [DataMember(Name = "output_tokens")] public long Written;
-        [DataMember(Name = "cache_read_input_tokens")] public long Cached;
-        [DataMember(Name = "cache_creation_input_tokens")] public long Stored;
     }
 
     [DataContract]
@@ -502,7 +464,7 @@ namespace CapriDesktop
         internal static readonly string[] Names = { "Default", "Off", "Low", "Medium", "High" };
         private static readonly string[] Efforts = { null, "none", "low", "medium", "high" };
         private static readonly int[] OmniBudgets = { 0, 0, 1024, 4096, 16384 };
-        private static readonly string[] Reserved = { "model", "messages", "system", "tools", "stream" };
+        private static readonly string[] Reserved = { "model", "messages", "system", "tools", "stream", "stream_options" };
         private const string AlwaysThinks = "always thinks", NoLevels = "no thinking levels", OffAlready = "off by default", LowOrHigh = "Low or High only", OnOrOff = "on or off only", MediumOrHigh = "Medium or High only", NotKnown = "use Extra JSON", Declined = "turned down by this model";
         private const string Super = "nvidia/nemotron-3.5-super-vl-120b-a12b", Bolt = "nvidia/nemotron-3.5-bolt-e4b", Omni = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
         // A level a model turned down this session.
@@ -712,12 +674,12 @@ namespace CapriDesktop
         internal const string DailyStart = "Your Gemini key has used up today's requests.";
         internal static string DailyGone { get { return DailyStart + " They reset tomorrow, or add another key " + BrainMenu + "."; } }
         internal const string NewKey = "Key rejected. Make a new Google AI Studio key and paste it.";
-        internal const string Unserved = "Google doesn't serve Gemini where you are. Press Free key for a free NVIDIA key.";
-        internal const string NoCredits = "No credits on this key. Add credits on the service's site, or press Free key for a free NVIDIA key.";
+        internal const string Unserved = "Google doesn't serve Gemini where you are. Open Change -> NVIDIA for a free key.";
+        internal const string NoCredits = "No credits on this key. Add credits on the service's site, or open Change -> NVIDIA for a free key.";
         internal const string PlusRejected = "Key rejected. ChatGPT Plus doesn't include API use, so make a key with credits at platform.openai.com.";
         // OpenAI sends 429 for walls as well as for going too fast: no credits, a spend or usage limit, one request bigger than
         // the key's per-minute limit, or a day's requests used up. Waiting gets past none of them.
-        internal const string OpenAiNoCredits = "No credits on your OpenAI key. ChatGPT Plus doesn't include API use, so add a payment method and credits under Billing at platform.openai.com, or press Free key for a free NVIDIA key.";
+        internal const string OpenAiNoCredits = "No credits on your OpenAI key. ChatGPT Plus doesn't include API use, so add a payment method and credits under Billing at platform.openai.com, or open Change -> NVIDIA for a free key.";
         internal const string OpenAiCapped = "Your OpenAI key hit a monthly spend or usage limit. Raise it under Limits at platform.openai.com, or wait for it to reset next month.";
         internal const string TooLargeStart = "My requests are too big for your OpenAI key's per-minute limit";
         internal const string DailyLimitStart = "Your OpenAI key hit its daily limit";
@@ -740,10 +702,15 @@ namespace CapriDesktop
         // No AI (Lachy, 12 Nov): with it on, nothing at all is asked of a model, a provider, Ollama, her own engine, Claude Code
         // or Codex. Every request to one is made in Create or PlanBrain's Start, and both turn it away here.
         internal static volatile bool Off;
+#if CROSS
+        // The one request No AI lets through: listing the models of a provider they're connecting, on that probe's own thread.
+        [ThreadStatic] internal static bool Probing;
+#endif
         internal const string OffLine = "My brain's switched off, so that one's beyond me. Turn one on under Mainframe > BRAIN.";
         internal static volatile bool Lite;
         internal const string LiteLine = "Lite mode keeps my brain on your PC switched off, so I can't think right now. A free key lets me think in the cloud instead. Want me to open the free key page?";
-        internal const string LiteNote = "Lite mode is on. Press Free key for a cloud brain.";
+        internal const string LiteNote = "Lite mode is on. Open Change for a cloud brain.";
+        internal const string SlowLocalHint = "Slow? Open Change -> NVIDIA for a free key.";
         private static readonly List<string> ollamaLoaded = new List<string>();
         // The smoke test's stand-in: told about anything No AI turned away, which means something still tried to ask.
         internal static Action<string> TurnedAway;
@@ -756,10 +723,10 @@ namespace CapriDesktop
         }
 
         internal const string NotAKey = "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek or xAI key.";
-        internal const string NoFreeModels = "OpenRouter has no free chat models on this key. Try Refresh or MAX INTELLIGENCE.";
+        internal const string NoFreeModels = "OpenRouter has no free chat models on this key. Try Refresh or switch to Paid.";
         // HTTP 451, or a block page where the API's answer should be: the service turns away their country or network, so every key
         // fails the same way (ticket 84, coshac1 on NVIDIA; ticket 88, Void on OpenRouter; both in Russia).
-        internal const string Blocked = "The service is blocked where you are, so a new key won't help. Pick another service under Free key, or Built-in under BRAIN, which runs on your PC.";
+        internal const string Blocked = "The service is blocked where you are, so a new key won't help. Open Change her brain to pick another provider or Local.";
         private static readonly Regex BlockPage = new Regex(@"security policy|access restricted|unsupported[_ ]country|country, region,? or territory|(not available|not supported|unavailable) in your (country|region|location)", RegexOptions.IgnoreCase);
         internal const string NoEyes = "I can't see your screen with this brain, and no seeing Ollama model is installed. Pick a model with vision under Mainframe > BRAIN, or install one with ollama pull gemma4:e4b so I can borrow its eyes.";
 
@@ -768,7 +735,7 @@ namespace CapriDesktop
         private const string Turned = "@capri-turn@";
         internal const string Declined = "[SIGNAL CORRUPTED] Lost that one in the static. Ask me something else?";
         internal const string Stuck = " If you're stuck, just join the Discord. It's under Help in my right-click menu.";
-        internal const string Offline = "My brain's offline. Right-click me, choose Open Mainframe and press Set up her brain, or press Free key there for a free NVIDIA key." + Stuck;
+        internal const string Offline = "My brain's offline. Right-click me, choose Open Mainframe and press Set up her brain, or press Change there for a free cloud key." + Stuck;
         private static readonly string[] Favourites = { "gemma4:e4b", "gemma4:e2b", "qwen3:4b-instruct-2507", "qwen3.5:4b", "qwen3:4b", "llama3.2:3b", "qwen3:1.7b", "llama3.2:1b", "gemma3:1b" };
         private readonly List<ChatMessage> history = new List<ChatMessage>();
         private readonly object gate = new object();
@@ -829,7 +796,7 @@ namespace CapriDesktop
         internal Func<bool, Hands.Kit> Kit = Hands.KitFor;
         internal readonly Files Attachments = new Files();
         private volatile string toolless;
-        private volatile string unstreamed;
+        private volatile string unstreamed, noStreamUsage;
         private volatile string thinker;
         private volatile string ollamaCpu;
         internal volatile Cloud Remote;
@@ -4175,7 +4142,8 @@ namespace CapriDesktop
                     Effort = effort,
                     Thinking = remote.Kind == "deepseek" ? new CloudThinking() : null,
                     Template = brief ? new CloudTemplate() : null,
-                    Stream = (screen || remote.Kind == "local") && unstreamed != remote.Source
+                    Stream = (screen || remote.Kind == "local") && unstreamed != remote.Source,
+                    StreamUsage = remote.Kind != "local" && noStreamUsage != remote.Source
                 };
                 CloudThinking usualThinking = body.Thinking;
                 CloudTemplate usualTemplate = body.Template;
@@ -4188,7 +4156,13 @@ namespace CapriDesktop
                 try { reply = Send<CompletionReply>(address, body, wait, listed, sign, parts, ticket); }
                 catch (BrainException error)
                 {
-                    if (body.Stream && Regex.IsMatch(error.Message, @"stream(?:ing)?.*(?:not supported|unsupported|not available|not allowed)|(?:not support|unsupported|unknown).*stream", RegexOptions.IgnoreCase))
+                    if (body.Stream && body.StreamUsage && error.Message.IndexOf("stream_options", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        noStreamUsage = remote.Source;
+                        body.StreamUsage = false;
+                        reply = Send<CompletionReply>(address, body, wait, listed, sign, parts, ticket);
+                    }
+                    else if (body.Stream && Regex.IsMatch(error.Message, @"stream(?:ing)?.*(?:not supported|unsupported|not available|not allowed)|(?:not support|unsupported|unknown).*stream", RegexOptions.IgnoreCase))
                     {
                         unstreamed = remote.Source;
                         body.Stream = false;
@@ -4756,6 +4730,7 @@ namespace CapriDesktop
         {
             ClaudeReply reply = Read(ReadableInputs(text));
             reply.Raw = Field(text, "content");
+            reply.Usage = TokenUsage.InReply(text);
             if (reply.Raw == null) throw new BrainException(Wordless, true);
             return reply;
         }
@@ -4996,7 +4971,7 @@ namespace CapriDesktop
         }
 
         internal static string BrainMenu = "under Mainframe > BRAIN";
-        internal static string FreeKeyHow = "right-click me, open the Mainframe and press Free key";
+        internal static string FreeKeyHow = "right-click me, open the Mainframe and press Change";
         internal static string Bin = "Recycle Bin";
         private static readonly Regex Needs = new Regex(@"requires (more system memory \()?(?<need>[\d.]+) ?GiB\)?.*?(but only |than is available \()(?<free>[\d.]+) ?GiB", RegexOptions.IgnoreCase | RegexOptions.Singleline);
         private static readonly Regex Spelled = new Regex(@"needs (?<need>[\d.]+) GB and only (?<free>[\d.]+) GB");
@@ -5044,22 +5019,22 @@ namespace CapriDesktop
             if (error == Blocked) return "Blocked where you are. Try another service or Built-in.";
             if (error == LiteLine) return LiteNote;
             // Key and credit lines keep their fix inside the note's 60 characters.
-            if (error.StartsWith("No credits on this key.", StringComparison.Ordinal)) return "No credits on this key. Add credits, or press Free key.";
+            if (error.StartsWith("No credits on this key.", StringComparison.Ordinal)) return "No credits. Add credits, or open Change for Free key.";
             if (error == PlusRejected) return "Key rejected. Make one with credits at platform.openai.com.";
             if (error == OpenAiNoCredits) return "No API credits. Add them in Billing at platform.openai.com.";
             if (error == OpenAiCapped) return "OpenAI's monthly limit hit. Raise it at platform.openai.com.";
             if (error.StartsWith(TooLargeStart, StringComparison.Ordinal)) return "Too big for the key's per-minute limit. Try a smaller model.";
             if (error.StartsWith(DailyLimitStart, StringComparison.Ordinal)) return "OpenAI's daily limit is used. Try later or add credits.";
-            if (error.EndsWith(". Press Forget " + BrainMenu + ", then paste it again.", StringComparison.Ordinal)) return "Key rejected. Press Forget, then paste it again.";
+            if (error.EndsWith(". Open Change her brain and press Forget, then paste it again.", StringComparison.Ordinal)) return "Key rejected. Press Forget, then paste it again.";
             if (error == NotAKey) return "Not a key she knows. Copy the whole key again and paste it.";
-            if (error == Unserved) return "Gemini isn't offered where you are. Press Free key instead.";
-            if (error == NoFreeModels) return "No free OpenRouter models. Try Refresh or MAX INTELLIGENCE.";
+            if (error == Unserved) return "Gemini isn't offered here. Open Change for Free key.";
+            if (error == NoFreeModels) return "No free OpenRouter models. Try Refresh or Paid.";
             if (error == BusyWatching) return "Too many requests. Wait, or glance less often.";
             if (error == TooBig) return "Too big for this key's per-minute limit. Wait a minute.";
             if (error.StartsWith(DailyStart, StringComparison.Ordinal)) return "Gemini's daily limit is used. Try tomorrow or another key.";
             if (error == Wordless) return "Empty reply. Try again or pick another model.";
             if (error.StartsWith("The download of ", StringComparison.Ordinal) && error.EndsWith(" keeps stopping. Check your connection and try again.", StringComparison.Ordinal)) return "Download keeps stopping. Check your connection and retry.";
-            if (error == Engine.Refused) return "Windows blocked llama-server.exe. Press Free key.";
+            if (error == Engine.Refused) return "Windows blocked llama-server.exe. Open Change for cloud.";
             return null;
         }
 
@@ -5309,18 +5284,16 @@ namespace CapriDesktop
                         T reply;
                         if (typeof(T) == typeof(string)) using (StreamReader text = new StreamReader(incoming, Encoding.UTF8)) reply = (T)(object)text.ReadToEnd();
                         else if (typeof(T) == typeof(CompletionReply) && (response.ContentType ?? "").StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase)) reply = (T)(object)ReadCompletion(incoming, secret);
-                        else if (typeof(T) == typeof(CompletionReply))
+                        else if (typeof(T) == typeof(CompletionReply) || typeof(T) == typeof(ClaudeReply))
                         {
                             byte[] whole;
                             using (MemoryStream copy = new MemoryStream()) { incoming.CopyTo(copy); whole = copy.ToArray(); }
-                            CompletionReply completion;
-                            using (MemoryStream buffer = new MemoryStream(whole)) completion = (CompletionReply)new DataContractJsonSerializer(typeof(CompletionReply)).ReadObject(buffer);
-                            if (completion != null) completion.Usage = UsageIn(whole);
-                            reply = (T)(object)completion;
+                            using (MemoryStream buffer = new MemoryStream(whole)) reply = (T)new DataContractJsonSerializer(typeof(T)).ReadObject(buffer);
+                            WithUsage(reply, UsageIn(whole));
                         }
                         else reply = (T)new DataContractJsonSerializer(typeof(T)).ReadObject(incoming);
                         if (System.Threading.Interlocked.CompareExchange(ref expired, 0, 0) != 0) throw new WebException("The reply took too long.", WebExceptionStatus.Timeout);
-                        Tally(url, payload, reply);
+                        Tally(url, payload, reply, took.ElapsedMilliseconds);
                         return reply;
                     }
                 }
@@ -5370,51 +5343,66 @@ namespace CapriDesktop
             return "other:" + where.Host;
         }
 
-        private static CloudUsage UsageIn(byte[] whole)
+        private static TokenUsage UsageIn(byte[] whole)
         {
-            try
-            {
-                using (MemoryStream buffer = new MemoryStream(whole)) return ((CompletionUsage)new DataContractJsonSerializer(typeof(CompletionUsage)).ReadObject(buffer)).Usage;
-            }
+            try { return TokenUsage.InReply(Encoding.UTF8.GetString(whole)); }
             catch (Exception) { return null; }
         }
 
-        private static void Tally(string url, byte[] payload, object reply)
+        private static void WithUsage(object reply, TokenUsage usage)
+        {
+            CompletionReply completion = reply as CompletionReply;
+            if (completion != null) completion.Usage = usage;
+            ClaudeReply claude = reply as ClaudeReply;
+            if (claude != null) claude.Usage = usage;
+        }
+
+        internal const string CacheFile = "cache.txt";
+
+        internal static string CacheLogPath { get { return LogPath == null ? null : Path.Combine(Path.GetDirectoryName(LogPath) ?? "", CacheFile); } }
+
+        // One line per brain reply in cache.txt beside errors.txt, so a busy chat can't push her errors out of their 200 lines.
+        internal static void LogCache(string url, long took, string kind, string model, TokenUsage usage)
+        {
+            LogAt(CacheLogPath, url, took, kind + " " + (string.IsNullOrEmpty(model) ? "?" : model) + " " + (usage == null ? "no usage" : usage.Line()));
+        }
+
+        private static void Tally(string url, byte[] payload, object reply, long took)
         {
             try
             {
-                string kind = SpendKind(url);
-                if (kind == null || reply == null) return;
-                string asked = Regex.Match(Encoding.UTF8.GetString(payload, 0, Math.Min(payload.Length, 4096)), "\"model\"\\s*:\\s*\"([^\"]{1,120})\"").Groups[1].Value;
+                if (reply == null) return;
+                string kind = SpendKind(url), model;
+                TokenUsage usage;
                 CompletionReply completion = reply as CompletionReply;
-                if (completion != null)
-                {
-                    CloudUsage used = completion.Usage;
-                    string model = string.IsNullOrEmpty(completion.Model) ? asked : completion.Model;
-                    if (used == null) { Spend.Add(kind, model, 0, 0, 0, 0); return; }
-                    long cached = Math.Max(used.Hit, used.Details == null ? 0 : used.Details.Cached);
-                    Spend.Add(kind, model, Math.Max(0, used.Asked - cached), cached, 0, used.Written, used.Cost.HasValue ? used.Cost.Value : -1);
-                    return;
-                }
                 ClaudeReply claude = reply as ClaudeReply;
                 string raw = reply as string;
-                if (claude == null && raw != null && kind == "anthropic")
-                    using (MemoryStream buffer = new MemoryStream(Encoding.UTF8.GetBytes(raw)))
-                    {
-                        UsageOnly only = (UsageOnly)new DataContractJsonSerializer(typeof(UsageOnly)).ReadObject(buffer);
-                        claude = new ClaudeReply { Model = only.Model, Usage = only.Usage };
-                    }
-                if (claude == null) return;
-                string claudeModel = string.IsNullOrEmpty(claude.Model) ? asked : claude.Model;
-                ClaudeUsage usage = claude.Usage;
-                if (usage == null) { Spend.Add(kind, claudeModel, 0, 0, 0, 0); return; }
-                if (usage.Iterations != null && usage.Iterations.Length > 0)
+                if (completion != null) { usage = completion.Usage; model = completion.Model; }
+                else if (claude != null) { usage = claude.Usage; model = claude.Model; }
+                else if (raw != null)
                 {
-                    foreach (ClaudeIteration step in usage.Iterations)
-                        if (step != null) Spend.Add(kind, string.IsNullOrEmpty(step.Model) ? claudeModel : step.Model, step.Fresh, step.Cached, step.Stored, step.Written);
+                    object parsed;
+                    usage = TokenUsage.InReply(raw);
+                    model = PluginJson.TryParse(raw, out parsed) ? PluginJson.Str(parsed, "model") : null;
+                    if (usage == null && model == null) return;
+                }
+                else return;
+                if (string.IsNullOrEmpty(model)) model = Regex.Match(Encoding.UTF8.GetString(payload, 0, Math.Min(payload.Length, 4096)), "\"model\"\\s*:\\s*\"([^\"]{1,120})\"").Groups[1].Value;
+                if (kind == null)
+                {
+                    Uri where;
+                    if (usage != null && usage.CacheReported && Uri.TryCreate(url, UriKind.Absolute, out where) && where.IsLoopback) LogCache(url, took, "local", model, usage);
                     return;
                 }
-                Spend.Add(kind, claudeModel, usage.Fresh, usage.Cached, usage.Stored, usage.Written);
+                LogCache(url, took, kind, model, usage);
+                if (usage == null) { Spend.Add(kind, model, 0, 0, 0, 0); return; }
+                if (usage.Iterations != null && usage.Iterations.Length > 0)
+                {
+                    foreach (TokenUsage step in usage.Iterations)
+                        Spend.Add(kind, string.IsNullOrEmpty(step.Model) ? model : step.Model, step.Fresh, step.Cached, step.Stored, step.Written);
+                    return;
+                }
+                Spend.Add(kind, model, usage.Fresh, usage.Cached, usage.Stored, usage.Written, usage.Cost);
             }
             catch (Exception error) { Log(url, -1, "spend: " + error.GetType().Name + ": " + error.Message); }
         }
@@ -5443,6 +5431,8 @@ namespace CapriDesktop
         {
             CompletionChoice choice = new CompletionChoice { Message = new CompletionMessage() };
             SortedDictionary<int, CompletionCall> calls = new SortedDictionary<int, CompletionCall>();
+            TokenUsage usage = null;
+            string model = null;
             bool ended = false;
             using (StreamReader reader = new StreamReader(incoming, Encoding.UTF8))
             {
@@ -5455,20 +5445,25 @@ namespace CapriDesktop
                     string chunk = data.ToString();
                     data.Length = 0;
                     if (chunk.Trim() == "[DONE]") { ended = true; break; }
-                    AddCompletion(chunk, choice, calls, secret);
+                    model = AddCompletion(chunk, choice, calls, secret) ?? model;
+                    usage = TokenUsage.InReply(chunk) ?? usage;
                 }
                 if (data.Length > 0)
                 {
                     if (data.ToString().Trim() == "[DONE]") ended = true;
-                    else AddCompletion(data.ToString(), choice, calls, secret);
+                    else
+                    {
+                        model = AddCompletion(data.ToString(), choice, calls, secret) ?? model;
+                        usage = TokenUsage.InReply(data.ToString()) ?? usage;
+                    }
                 }
             }
             if (!ended && choice.Stopped == null) throw new BrainException("My brain's reply stopped before it finished. Try again.", true);
             if (calls.Count > 0) choice.Message.Calls = new List<CompletionCall>(calls.Values).ToArray();
-            return new CompletionReply { Choices = new[] { choice } };
+            return new CompletionReply { Choices = new[] { choice }, Usage = usage, Model = model };
         }
 
-        private static void AddCompletion(string json, CompletionChoice choice, SortedDictionary<int, CompletionCall> calls, string secret = null)
+        private static string AddCompletion(string json, CompletionChoice choice, SortedDictionary<int, CompletionCall> calls, string secret = null)
         {
             string error = Field(json, "error");
             if (error != null && error != "null")
@@ -5484,7 +5479,7 @@ namespace CapriDesktop
             }
             CompletionReply chunk;
             using (MemoryStream buffer = new MemoryStream(Encoding.UTF8.GetBytes(json))) chunk = (CompletionReply)new DataContractJsonSerializer(typeof(CompletionReply)).ReadObject(buffer);
-            if (chunk.Choices == null) return;
+            if (chunk.Choices == null) return chunk.Model;
             foreach (CompletionChoice part in chunk.Choices)
             {
                 if (part == null || part.Index != 0) continue;
@@ -5504,6 +5499,7 @@ namespace CapriDesktop
                     call.Function.Arguments += piece.Function.Arguments;
                 }
             }
+            return chunk.Model;
         }
 
         // Signed requests don't follow redirects, so a key only ever reaches the address it's for.
@@ -5662,7 +5658,7 @@ namespace CapriDesktop
         internal static string Rejected(string company)
         {
             bool named = company != null && company != "That provider";
-            return (named ? company + " rejected the key for my brain" : "The key for my brain was rejected") + ". Press Forget " + BrainMenu + ", then paste it again.";
+            return (named ? company + " rejected the key for my brain" : "The key for my brain was rejected") + ". Open Change her brain and press Forget, then paste it again.";
         }
 
         internal static string Meaning(int status, string body, bool google = false, bool openai = false, string company = null)
@@ -5866,7 +5862,11 @@ namespace CapriDesktop
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             // Cancelled before it's sent: nothing goes out, and its caller gets the usual cancelled request it already handles.
+#if CROSS
+            if (Off && !Probing) { TurnAway(url); request.Abort(); }
+#else
             if (Off) { TurnAway(url); request.Abort(); }
+#endif
             if (request.RequestUri.IsLoopback) request.AllowAutoRedirect = false;
             request.ServicePoint.ConnectionLimit = Math.Max(request.ServicePoint.ConnectionLimit, 16);
             request.ServicePoint.Expect100Continue = false;
@@ -6972,6 +6972,8 @@ namespace CapriDesktop
     internal static class Lines
     {
         internal static readonly string[] OnIt = { "On it. Esc stops me.", "Hands on. Esc if you change your mind.", "Mine now. Esc pulls me off.", "Okay, driving. Esc to bail.", "Watch this. Esc if I get weird.", "Going in. Esc stops me any time.", "Leave it with me. Esc if it goes sideways.", "Say less. Esc takes it back." };
+        // A job asked for on a phone call: they aren't at the PC to press Esc, but they can tell her to stop.
+        internal static readonly string[] OnItCall = { "On it. Say stop if you change your mind.", "Hands on. Say stop any time.", "Leave it with me. Just say stop if you need me to.", "Going in. Say stop and I'll let go.", "Doing it now. Say stop to pull me off." };
         internal static readonly string[] GotIt = { "Got it.", "Yep.", "Heard you.", "Sure, folding that in.", "Okay, adding that.", "Mm-hm, on the list.", "Noted.", "Yeah, I can do that too." };
         internal static readonly string[] Changed = { "Okay, changing course.", "Switching it up.", "Sure, new plan.", "Yep, doing it that way.", "Fine, your way.", "Got it, scrapping that bit." };
         internal static readonly string[] Stopped = { "Stopped.", "Okay, hands off.", "Dropped it.", "Done, I've let go.", "Fine, leaving it there.", "Stopped where I was." };

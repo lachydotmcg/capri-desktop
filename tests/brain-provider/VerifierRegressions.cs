@@ -1,10 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using CapriDesktop;
 
 internal static class VerifierRegressions
@@ -231,8 +238,216 @@ internal static class VerifierRegressions
                 restoredOld.Nickname == "legacy-nick" && restoredOld.CloudModel == "google-live" && restoredOld.VoiceProvider == "off" &&
                 restoredOld.BrainTier == 1 && restoredOld.FreeModel == "google-live" && restoredOld.PaidModel == "paid-live" &&
                 restoredOld.RemoteHost == "wss://old.example" && restoredOld.BrainProvider == null && restoredOld.ProviderModels == null);
+
+            ProviderState(root);
         }
         finally { CapriDesktop.Program.Smoke = previous; }
         return failures;
+    }
+
+    private sealed class CatalogServer : IDisposable
+    {
+        private readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+        internal readonly string Address;
+        internal volatile int StatusCode = 200;
+        internal volatile string Body = "{\"data\":[{\"id\":\"m1\"}]}";
+
+        internal CatalogServer()
+        {
+            listener.Start();
+            Address = "http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port;
+            new Thread(Serve) { IsBackground = true }.Start();
+        }
+
+        private void Serve()
+        {
+            while (true)
+            {
+                TcpClient client;
+                try { client = listener.AcceptTcpClient(); }
+                catch { return; }
+                try
+                {
+                    using (client)
+                    using (NetworkStream stream = client.GetStream())
+                    {
+                        byte[] buffer = new byte[4096];
+                        int seen = 0;
+                        while (seen < buffer.Length)
+                        {
+                            int read = stream.Read(buffer, seen, buffer.Length - seen);
+                            if (read <= 0) break;
+                            seen += read;
+                            if (Encoding.ASCII.GetString(buffer, 0, seen).Contains("\r\n\r\n")) break;
+                        }
+                        string payload = Body;
+                        int code = StatusCode;
+                        string status = code == 401 ? "401 Unauthorized" : code == 403 ? "403 Forbidden" : "200 OK";
+                        byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                        string head = "HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: " + bytes.Length + "\r\nConnection: close\r\n\r\n";
+                        byte[] header = Encoding.ASCII.GetBytes(head);
+                        stream.Write(header, 0, header.Length);
+                        stream.Write(bytes, 0, bytes.Length);
+                        stream.Flush();
+                    }
+                }
+                catch { }
+            }
+        }
+
+        public void Dispose() { listener.Stop(); }
+    }
+
+    private static string SaveNamedAndWait(Pet pet, string id, string name, string address, string key, bool connect)
+    {
+        bool done = false;
+        string problem = null;
+        pet.SaveNamedProvider(id, name, address, key, connect, text => { problem = text; done = true; });
+        if (!SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return done; }, 5000))
+            throw new TimeoutException("provider save did not complete");
+        return problem;
+    }
+
+    private static MenuItem FindModelItem(MenuItem menu, string header)
+    {
+        foreach (object item in menu.Items)
+            if (item is MenuItem entry && entry.Header as string == header) return entry;
+        return null;
+    }
+
+    private static void ProviderState(string root)
+    {
+        string previous = CapriDesktop.Program.Smoke;
+        CapriDesktop.Program.Smoke = null;
+        try
+        {
+            using (CatalogServer server = new CatalogServer())
+            {
+                string home = Path.Combine(root, "provider-errors");
+                Directory.CreateDirectory(home);
+                Settings saved = new Settings { VoiceProvider = "off" };
+                string id = Pet.AddEndpoint(saved, "Local", server.Address);
+                Pet pet = Fixture(saved, home);
+                Set(pet, "brainMenu", new MenuItem());
+                Set(pet, "away", true);
+                Set(pet, "followUp", new FollowUp());
+                string initialProblem = SaveNamedAndWait(pet, id, "Local", server.Address, "good-key", true);
+                Check("active custom provider saves initial working key",
+                    initialProblem == null && pet.ReadEndpointKey(id) == "good-key" && pet.Brain.ServerKey == "good-key" && pet.IsActiveEndpoint(Pet.EndpointFor(saved, id)),
+                    "problem=" + (initialProblem ?? "null") + " key=" + (pet.ReadEndpointKey(id) ?? "null"));
+
+                server.StatusCode = 401;
+                server.Body = "{\"error\":{\"message\":\"unauthorized secret\"}}";
+                string p401 = SaveNamedAndWait(pet, id, "Local", server.Address, "bad-key-401", false);
+                Check("401 preserves rejection error without wiping working key",
+                    p401 != null && !p401.StartsWith("Can't reach ", StringComparison.Ordinal) && pet.ReadEndpointKey(id) == "good-key" && pet.Brain.ServerKey == "good-key",
+                    "problem=" + (p401 ?? "null") + " key=" + (pet.ReadEndpointKey(id) ?? "null"));
+
+                server.StatusCode = 403;
+                server.Body = "{\"error\":{\"message\":\"forbidden key\"}}";
+                string p403 = SaveNamedAndWait(pet, id, "Local", server.Address, "bad-key-403", false);
+                Check("403 preserves rejection error without wiping working key",
+                    p403 != null && !p403.StartsWith("Can't reach ", StringComparison.Ordinal) && pet.ReadEndpointKey(id) == "good-key" && pet.Brain.ServerKey == "good-key",
+                    "problem=" + (p403 ?? "null") + " key=" + (pet.ReadEndpointKey(id) ?? "null"));
+
+                server.StatusCode = 200;
+                server.Body = "{\"data\":[]}";
+                string emptyProblem = SaveNamedAndWait(pet, id, "Local", server.Address, "updated-empty-key", false);
+                Check("key-only save on active provider persists key when catalog is empty",
+                    emptyProblem != null && emptyProblem.Contains("lists no models", StringComparison.Ordinal) &&
+                    pet.ReadEndpointKey(id) == "updated-empty-key" && pet.Brain.ServerKey == "updated-empty-key",
+                    "problem=" + (emptyProblem ?? "null") + " key=" + (pet.ReadEndpointKey(id) ?? "null"));
+            }
+
+            string menuDir = Path.Combine(root, "menu-refresh");
+            Directory.CreateDirectory(menuDir);
+            Settings menuSaved = new Settings { VoiceProvider = "off" };
+            string menuId = Pet.AddEndpoint(menuSaved, "Alpha", "https://alpha.example");
+            Pet menuPet = Fixture(menuSaved, menuDir);
+            MenuItem brainMenu = new MenuItem();
+            Set(menuPet, "brainMenu", brainMenu);
+            menuSaved.BrainProvider = Pet.EndpointProviderId(menuId);
+            menuPet.Brain.SetServer("https://alpha.example", "k1");
+            menuPet.Brain.Model = "m1";
+            menuPet.ShowServer(new[] { "m1", "m2" });
+            MenuItem openM1 = FindModelItem(brainMenu, "m1");
+            MenuItem openM2 = FindModelItem(brainMenu, "m2");
+            menuPet.ShowServer(new[] { "m1", "m2", "m3" });
+            openM2.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            bool pickedAcrossRefresh = menuPet.Brain.Model == "m2";
+            menuPet.ShowServer(new[] { "m2", "m3" });
+            openM1.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            bool rejectedRemovedModel = menuPet.Brain.Model == "m2";
+            menuPet.Brain.SetServer("https://beta.example", "k2");
+            menuPet.Brain.Model = "beta-model";
+            menuPet.ShowServer(new[] { "m2", "beta-model" });
+            openM2.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            bool rejectedChangedServer = menuPet.Brain.Model == "beta-model";
+            Check("open server menu honors still-listed model across refresh and rejects removed or other-server picks",
+                pickedAcrossRefresh && rejectedRemovedModel && rejectedChangedServer,
+                "refresh=" + pickedAcrossRefresh + " removed=" + rejectedRemovedModel + " server=" + rejectedChangedServer);
+
+            string atomicDir = Path.Combine(root, "atomic-settings");
+            Directory.CreateDirectory(atomicDir);
+            Pet atomicPet = Fixture(new Settings { VoiceProvider = "off", ReplyLength = 2 }, atomicDir);
+            Call(atomicPet, "Save");
+            string mainPath = Path.Combine(atomicDir, "cross.json");
+            string sidePath = Path.Combine(atomicDir, "cross-new.json");
+            string priorMain = Hash(mainPath);
+            string priorSide = Hash(sidePath);
+            atomicPet.Saved.ReplyLength = 7;
+            MethodInfo writeSettings = typeof(Pet).GetMethod("WriteSettings", Fields, null, Type.EmptyTypes, null);
+            bool lockedWriteOk;
+            using (new FileStream(sidePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                lockedWriteOk = (bool)writeSettings.Invoke(atomicPet, null);
+            bool lockedIntact = !lockedWriteOk && Hash(mainPath) == priorMain && Hash(sidePath) == priorSide &&
+                Directory.GetFiles(atomicDir, "*.tmp").Length == 0;
+            File.Delete(sidePath);
+            Directory.CreateDirectory(sidePath);
+            atomicPet.Saved.ReplyLength = 9;
+            bool dirWriteOk = (bool)writeSettings.Invoke(atomicPet, null);
+            string readNotice;
+            bool readBlocked;
+            Settings reloaded = Pet.ReadSettings(mainPath, out readNotice, out readBlocked);
+            bool dirIntact = !dirWriteOk && Hash(mainPath) == priorMain && reloaded.ReplyLength == 2 &&
+                Directory.GetFiles(atomicDir, "*.tmp").Length == 0;
+            Check("atomic WriteSettings leaves prior valid settings intact on failed write",
+                lockedIntact && dirIntact,
+                "locked=" + lockedIntact + " dir=" + dirIntact);
+            Directory.Delete(sidePath);
+
+            string removeDir = Path.Combine(root, "remove-problem");
+            Directory.CreateDirectory(removeDir);
+            Settings removeSaved = new Settings { VoiceProvider = "off" };
+            string removeId = Pet.AddEndpoint(removeSaved, "ToRemove", "https://remove.example");
+            Pet removePet = Fixture(removeSaved, removeDir);
+            Call(removePet, "Save");
+            string removeSide = Path.Combine(removeDir, "cross-new.json");
+            bool missingOk = removePet.RemoveEndpoint("missing", out string missingProblem);
+            bool badOk = removePet.RemoveEndpoint("../evil", out string badProblem);
+            bool lockedRemoveOk;
+            string lockedProblem;
+            CustomProviderList providerList = new CustomProviderList(removePet);
+            providerList.Select(1);
+            bool listForgetOk;
+            using (new FileStream(removeSide, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                lockedRemoveOk = removePet.RemoveEndpoint(removeId, out lockedProblem);
+                listForgetOk = providerList.Forget();
+            }
+            Check("RemoveEndpoint returns actionable error string and CustomProviderList forwards it",
+                !missingOk && !string.IsNullOrWhiteSpace(missingProblem) &&
+                !badOk && !string.IsNullOrWhiteSpace(badProblem) &&
+                !lockedRemoveOk && !string.IsNullOrWhiteSpace(lockedProblem) &&
+                !listForgetOk && providerList.Problem == lockedProblem,
+                "missing=" + (missingProblem ?? "null") + " locked=" + (lockedProblem ?? "null") + " sheet=" + (providerList.Problem ?? "null"));
+        }
+        finally { CapriDesktop.Program.Smoke = previous; }
+    }
+
+    private static void Check(string name, bool ok, string detail)
+    {
+        Console.WriteLine("{0} {1} [{2}]", ok ? "PASS" : "FAIL", name, detail);
+        if (!ok) failures++;
     }
 }

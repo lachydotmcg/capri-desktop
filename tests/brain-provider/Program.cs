@@ -168,6 +168,10 @@ internal static class Program
         Check("the phone's medium state is unchanged", RemoteBrainKeys.State(1, "NVIDIA " + dot + " nvidia/a", "Key saved, ends 1234", true, true) == medium, RemoteBrainKeys.State(1, "NVIDIA " + dot + " nvidia/a", "Key saved, ends 1234", true, true));
         Check("the phone's max state is unchanged", RemoteBrainKeys.State(2, "OpenAI " + dot + " gpt-6", "Key saved, ends 1234", true, true) == max, RemoteBrainKeys.State(2, "OpenAI " + dot + " gpt-6", "Key saved, ends 1234", true, true));
 
+        string named = RemoteBrainKeys.State(1, "NVIDIA " + dot + " nvidia/a", "Key saved, ends 1234", true, false, "nvidia", "nvidia/a");
+        Check("the phone sees the provider and model when the PC sends them", named.Contains("\"provider\":\"nvidia\"") && named.Contains("\"model\":\"nvidia/a\""), named);
+        Check("a PC that sends no provider keeps the old state", RemoteBrainKeys.State(1, "NVIDIA " + dot + " nvidia/a", "Key saved, ends 1234", true, true) == medium, RemoteBrainKeys.State(1, "NVIDIA " + dot + " nvidia/a", "Key saved, ends 1234", true, true));
+
         foreach (string key in new[] { "nvapi-a", "AIza-a", "sk-or-a", "sk-proj-a", "sk-0123456789abcdef0123456789abcdef" })
         {
             string kind = Cloud.KindOf(key);
@@ -184,6 +188,36 @@ internal static class Program
             string after = RemoteBrainKeys.State(tier, cloud.Name + " " + dot + " " + Pet.TierModel(same, kind, tier), "Key saved, ends 1234", tier == 1, tier == 2);
             Check("provider memory leaves " + kind + "'s phone state alone", before == after, after);
         }
+    }
+
+    private static string RemoteProvider(Pet pet)
+    {
+        return (string)typeof(Pet).GetMethod("RemoteBrainProvider", Fields).Invoke(pet, null);
+    }
+
+    private static void RemoteProviderIds(string folder)
+    {
+        Pet cloud = Fixture(new Settings { VoiceProvider = "off", BrainProvider = "nvidia" }, folder);
+        cloud.Brain.Remote = new Cloud("nvapi-test", "nvidia/a");
+        Check("a cloud brain tells the phone its provider", RemoteProvider(cloud) == "nvidia", RemoteProvider(cloud) ?? "null");
+
+        Pet local = Fixture(new Settings { VoiceProvider = "off" }, folder);
+        local.Brain.Remote = new Cloud(11434, "gemma", "127.0.0.1");
+        Check("a local brain tells the phone it is local", RemoteProvider(local) == "local", RemoteProvider(local) ?? "null");
+
+        Pet custom = Fixture(new Settings { VoiceProvider = "off", BrainProvider = "custom:my-server" }, folder);
+        custom.Brain.SetServer("https://example.com/v1", "key");
+        Check("a named provider tells the phone its id", RemoteProvider(custom) == "custom:my-server", RemoteProvider(custom) ?? "null");
+
+        Pet none = Fixture(new Settings { VoiceProvider = "off" }, folder);
+        Check("a brain with no provider tells the phone nothing", RemoteProvider(none) == null, RemoteProvider(none) ?? "null");
+
+        Pet noAi = Fixture(new Settings { VoiceProvider = "off", BrainProvider = "custom:my-server", NoAi = true }, folder);
+        noAi.Brain.SetServer("https://example.com/v1", "key");
+        string noAiState = (string)typeof(Pet).GetMethod("RemoteBrainState", Fields).Invoke(noAi, null);
+        Check("No AI tells the phone no provider even when a custom server stays saved",
+            RemoteProvider(noAi) == null && !noAiState.Contains("\"provider\"") && !noAiState.Contains("\"model\"") && !noAiState.Contains("\"server\""),
+            (RemoteProvider(noAi) ?? "null") + " | " + noAiState);
     }
 
     private static void NullKeys(string folder)
@@ -391,10 +425,12 @@ internal static class Program
         {
             SettingsRoundTrip(folder);
             RetentionChecks.Run(folder);
+            failures += SettingsCopyForwardChecks.Run(folder);
             ProviderNames();
             ProviderMemory();
             DualWrite();
             RemoteTiers();
+            RemoteProviderIds(folder);
             failures += VerifierRegressions.Run(folder);
             failures += CustomSafetyChecks.Run(folder);
             failures += CustomSafetyChecks.B5Extra(folder);
@@ -407,6 +443,8 @@ internal static class Program
             AdoptedProvider(folder);
             SameTierProviders(folder);
             RecoveredProviderReturn(folder);
+            failures += ProviderFirstCoreChecks.Run(folder, Fixture);
+            failures += WindowsBrainProviderChecks.Run(folder);
         }
         finally
         {

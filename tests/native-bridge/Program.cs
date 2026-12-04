@@ -78,6 +78,53 @@ internal static class Program
         using (StreamReader reader = new StreamReader(bytes)) Check(Bridge.ReadLine(reader, 7) == "bounded" && Bridge.ReadLine(reader, 7) == "next", "bounded framing preserves message boundaries");
         using (MemoryStream bytes = new MemoryStream(Encoding.UTF8.GetBytes(new string('x', 10000))))
         using (StreamReader reader = new StreamReader(bytes)) Reject(() => Bridge.ReadLine(reader, 32), "oversized bridge line is rejected while reading");
+        Check(Bridge.ErrorTail(null) == null, "null process returns null stderr tail");
+        using (Process stderrChild = new Process
+        {
+            StartInfo = new ProcessStartInfo("/bin/sh")
+            {
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            }
+        })
+        {
+            stderrChild.StartInfo.ArgumentList.Add("-c");
+            stderrChild.StartInfo.ArgumentList.Add("i=1; while [ $i -le 15 ]; do echo \"err-line-$i\" >&2; i=$((i+1)); done; echo 'auth https://auth.openai.com/api/accounts/authorize?code=secret_token&state=xyz' >&2");
+            stderrChild.Start();
+            Bridge.WatchStderr(stderrChild);
+            if (!stderrChild.WaitForExit(5000)) throw new TimeoutException();
+            stderrChild.WaitForExit();
+            string tail = Bridge.ErrorTail(stderrChild);
+            Check(tail != null && !tail.Contains("err-line-1 |") && tail.Contains("err-line-15"), "bounded stderr tail keeps only newest diagnostic lines");
+            Check(tail != null && !tail.Contains("secret_token") && tail.Contains("https://auth.openai.com/api/accounts/authorize?[redacted]"), "stderr tail redacts URL query secrets");
+        }
+        string prevSmoke = CapriDesktop.Program.Smoke, prevLog = Brain.LogPath;
+        bool prevCatching = CapriDesktop.Program.Catching;
+        string guardDir = Path.Combine(Path.GetTempPath(), "capri-guard-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(guardDir);
+        string guardLog = Path.Combine(guardDir, "errors.txt");
+        try
+        {
+            CapriDesktop.Program.Smoke = guardDir;
+            CapriDesktop.Program.Catching = false;
+            bool rethrownAsync = false;
+            try { System.Threading.Tasks.Task.Run(() => CapriDesktop.Program.GuardAsync(async () => { await System.Threading.Tasks.Task.Yield(); throw new InvalidOperationException("async smoke fault"); })).GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { rethrownAsync = true; }
+            Check(rethrownAsync, "GuardAsync rethrows during smoke runs when Catching is false");
+            Brain.LogPath = guardLog;
+            CapriDesktop.Program.Catching = true;
+            System.Threading.Tasks.Task.Run(() => CapriDesktop.Program.GuardAsync(async () => { await System.Threading.Tasks.Task.Yield(); throw new FormatException("async runtime fault"); })).GetAwaiter().GetResult();
+            string written = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
+            Check(written.Contains("FormatException: async runtime fault"), "GuardAsync catches and logs runtime exceptions without crashing");
+        }
+        finally
+        {
+            CapriDesktop.Program.Smoke = prevSmoke;
+            CapriDesktop.Program.Catching = prevCatching;
+            Brain.LogPath = prevLog;
+            try { Directory.Delete(guardDir, true); } catch { }
+        }
         if (OperatingSystem.IsLinux())
         {
             string identity = LinuxProcess.Identity(Environment.ProcessId);
