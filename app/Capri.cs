@@ -15521,12 +15521,19 @@ namespace CapriDesktop
             if (!allowed || now > pillUntil) { if (pill.Visible) pill.Hide(); return; }
             float s = TalkScale();
             Point feet = Feet();
-            Rectangle area = Screen.FromPoint(feet).WorkingArea;
-            int top = Math.Min(feet.Y + (int)(2 * s), area.Bottom - TalkPill.Measure(s).Height - 2);
+            int top = feet.Y + (int)(2 * s);
             pill.Motion = preferences.Motion;
             Point at = new Point(feet.X - (int)(4 * s), top);
-            if (pill.Calls == null) pill.Place(at, s);
-            else pill.PlaceCalls(at, s, area, GlassCallsLive());
+            if (pill.Calls == null)
+            {
+                int bottom = Screen.FromPoint(feet).WorkingArea.Bottom;
+                pill.Place(new Point(at.X, Math.Min(top, bottom - TalkPill.Measure(s).Height - 2)), s);
+            }
+            else
+            {
+                Rectangle body = BodyOnScreen(anchor, seat != null ? PerchedBody : Body);
+                pill.PlaceCalls(at, body, s, Screen.FromRectangle(body).WorkingArea, GlassCallsLive());
+            }
         }
 
         private void OpenTyper()

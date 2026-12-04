@@ -1006,7 +1006,7 @@ namespace CapriDesktop
         private int level;
         private int tear;
         private int seed;
-        private Rectangle work;
+        private Rectangle work, callBody;
         private GlassCallEscape callEscape;
         internal GlassCallRow Calls;
         internal bool Motion = true;
@@ -1047,7 +1047,7 @@ namespace CapriDesktop
             Redraw();
         }
 
-        internal void PlaceCalls(Point topCentre, float value, Rectangle area, int active)
+        internal void PlaceCalls(Point topCentre, Rectangle body, float value, Rectangle area, int active)
         {
             bool changed = Calls.SetLive(active);
             if (Calls.Open && callEscape != null && !callEscape.Listening && (Native.GetAsyncKeyState((int)Keys.Escape) & 0x8001) != 0)
@@ -1055,8 +1055,14 @@ namespace CapriDesktop
                 changed = Calls.Close() || changed;
                 WatchEscape();
             }
-            if (Visible && !changed && topCentre == centre && value == scale && area == work) return;
+            if (Visible && value == scale && area == work &&
+                (topCentre == centre && body == callBody || Calls.Down != 0 || Calls.Open && Holds(Cursor.Position)))
+            {
+                if (changed) Redraw();
+                return;
+            }
             centre = topCentre;
+            callBody = body;
             scale = value;
             work = area;
             Redraw();
@@ -1106,9 +1112,9 @@ namespace CapriDesktop
             double now = GlassCallRow.Now;
             tear = 0;
             Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName));
-            float fitted, inset;
-            Point at = GlassCallRow.Place(centre, scale, work, out fitted, out inset);
-            Bitmap image = Calls.Render(fitted, now, inset);
+            float fitted;
+            Point at = GlassCallRow.Place(centre, callBody, scale, work, out fitted);
+            Bitmap image = Calls.Render(fitted, now);
             try { Present(image, at); }
             catch { image.Dispose(); throw; }
             WatchEscape();
@@ -1425,7 +1431,7 @@ namespace CapriDesktop
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (Calls != null) { HoverCalls(0); return; }
+            if (Calls != null) { HoverCalls(Calls.Hit(PointToClient(Cursor.Position))); return; }
             if (hover != 0) { hover = 0; Redraw(); }
         }
 
@@ -1476,6 +1482,13 @@ namespace CapriDesktop
 
         protected override void WndProc(ref Message message)
         {
+            if (message.Msg == 0x0084 && Calls != null)
+            {
+                long value = message.LParam.ToInt64();
+                Point point = PointToClient(new Point((short)(value & 65535), (short)((value >> 16) & 65535)));
+                message.Result = new IntPtr(!ClickThrough && Calls.Hit(point) > 0 ? 1 : -1);
+                return;
+            }
             if (message.Msg == GlassCallEscape.Message && Calls != null)
             {
                 if (Calls.Close()) { WatchEscape(); if (Visible) Redraw(); }

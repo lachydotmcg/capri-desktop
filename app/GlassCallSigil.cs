@@ -22,7 +22,7 @@ namespace CapriDesktop
 
     internal static class GlassCallSigil
     {
-        private const float Tip = 10, Lean = 5, Lens = 430, Yaw = 17, Pop = 26, Inset = 24, Gap = 8, Reach = 100;
+        private const float Tip = 10, Lean = 5, Lens = 430, Yaw = 17, Inset = 24, Gap = 8, Reach = 100;
         internal const float TailWide = 42;
         internal static readonly GlassRing Stack = new GlassRing(4, 20, 86, 26, 158), Modes = new GlassRing(5, 19.5f, 88, 26, 178);
         internal static readonly Color Wine = Color.FromArgb(34, 14, 20), Rose = Color.FromArgb(240, 96, 90), Ink = Color.FromArgb(245, 128, 120);
@@ -40,24 +40,24 @@ namespace CapriDesktop
             return new PointF(ox + wide * lens, oy + y * lens);
         }
 
-        private static PointF OnDrum(GlassRing ring, float ox, float oy, float x, float angle, float lift)
+        private static PointF OnDrum(GlassRing ring, float ox, float oy, float x, float angle)
         {
             double a = angle * Math.PI / 180;
-            return Project(ox, oy, x, (float)(ring.Radius * Math.Sin(a)), (float)(ring.Radius * (1 - Math.Cos(a))) - lift);
+            return Project(ox, oy, x, (float)(ring.Radius * Math.Sin(a)), (float)(ring.Radius * (1 - Math.Cos(a))));
         }
 
-        internal static PointF[] Plate(GlassRing ring, float x, float y, int index, float pop, float slide)
+        internal static PointF[] Plate(GlassRing ring, float x, float y, int index, float slide)
         {
             float ox = x + Gap, angle = (index - (ring.Count - 1) / 2f) * ring.Step;
             float half = (float)(ring.High / 2 / ring.Radius * 180 / Math.PI);
-            float shift = -(1 - slide) * (ring.Wide + Inset) + pop * 8, lift = pop * Pop, end = ring.Wide + shift;
+            float shift = -(1 - slide) * (ring.Wide + Inset), end = ring.Wide + shift;
             return new[]
             {
-                OnDrum(ring, ox, y, shift - Inset + Lean, angle - half, lift),
-                OnDrum(ring, ox, y, end - Tip, angle - half, lift),
-                OnDrum(ring, ox, y, end, angle, lift),
-                OnDrum(ring, ox, y, end - Tip, angle + half, lift),
-                OnDrum(ring, ox, y, shift - Inset, angle + half, lift)
+                OnDrum(ring, ox, y, shift - Inset + Lean, angle - half),
+                OnDrum(ring, ox, y, end - Tip, angle - half),
+                OnDrum(ring, ox, y, end, angle),
+                OnDrum(ring, ox, y, end - Tip, angle + half),
+                OnDrum(ring, ox, y, shift - Inset, angle + half)
             };
         }
 
@@ -91,25 +91,18 @@ namespace CapriDesktop
 
         internal static PointF Centre(GlassRing ring, float x, float y, int index)
         {
-            PointF[] shape = Plate(ring, x, y, index, 0, 1);
+            PointF[] shape = Plate(ring, x, y, index, 1);
             return new PointF((shape[0].X + shape[1].X + shape[3].X + shape[4].X) / 4, (shape[0].Y + shape[4].Y) / 2);
         }
 
         internal static PointF TailCentre(GlassRing ring, float x, float y, int index)
         {
-            using (Matrix plane = Plane(ring, Plate(ring, x, y, index, 0, 1)))
+            using (Matrix plane = Plane(ring, Plate(ring, x, y, index, 1)))
             {
                 PointF[] point = { new PointF(BoxWide(ring) - TailWide / 2, ring.High / 2) };
                 plane.TransformPoints(point);
                 return point[0];
             }
-        }
-
-        internal static float Right(GlassRing ring, float x, float y)
-        {
-            float right = x;
-            for (int i = 0; i < ring.Count; i++) foreach (PointF corner in Plate(ring, x, y, i, 1, 1)) right = Math.Max(right, corner.X);
-            return right;
         }
 
         private static PointF[] Blade(float top, float bottom, float wide, float grow)
@@ -220,11 +213,11 @@ namespace CapriDesktop
         {
             if (slide <= 0 || opacity <= 0) return;
             opacity *= Math.Min(1, slide * 1.6f);
-            light = Math.Max(0, Math.Min(1.3f, light));
+            light = Math.Max(0, Math.Min(1, light));
             PointF[] scaled = new PointF[shape.Length];
             for (int i = 0; i < shape.Length; i++) scaled[i] = new PointF(shape[i].X * k, shape[i].Y * k);
-            Color face = Mix(Wine, live ? Mix(Rose, Cyan, .5f) : Rose, light), rim = Mix(live ? Cyan : Rose, Bright, light * .6f);
-            Color words = Mix(tone, Wine, light);
+            Color face = Mix(Wine, live ? Cyan : Rose, light * .16f), rim = Mix(live ? Cyan : Rose, Bright, light * .6f);
+            Color words = Mix(tone, Bright, light * .42f);
             GraphicsState portal = g.Save();
             g.SetClip(new RectangleF(x * k, (y - 140) * k, 340 * k, 280 * k), CombineMode.Intersect);
             using (Brush fill = new SolidBrush(Color.FromArgb((int)Math.Round(Math.Min(255, 228 + 27 * light) * opacity), face)))
@@ -265,7 +258,7 @@ namespace CapriDesktop
                     if (hasTail)
                     {
                         float start = wide - TailWide;
-                        Color back = Color.FromArgb((int)Math.Round(255 * opacity), Mix(tailTone, Wine, tailLight));
+                        Color back = Color.FromArgb((int)Math.Round(255 * opacity), Mix(tailTone, Bright, tailLight * .45f));
                         if (tailLight > 0)
                             using (Brush wash = new SolidBrush(Color.FromArgb((int)Math.Round(70 * tailLight * opacity), tailTone)))
                                 g.FillPolygon(wash, new[] { new PointF(start + 2, 0), new PointF(wide + Tip, 0), new PointF(wide + Tip, ring.High), new PointF(start - 2, ring.High) });
