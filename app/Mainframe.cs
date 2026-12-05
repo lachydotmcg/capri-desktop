@@ -4581,7 +4581,18 @@ namespace CapriDesktop
             if (sheet != null && !sheet.IsDisposed && !sheet.Visible && sheet.Zoom != zoom) sheet.Close();
             if (sheet == null || sheet.IsDisposed) sheet = new ServerSheet(this, zoom);
             sheet.Fill(cloud, api);
-            if (!sheet.Visible) sheet.Show(this);
+            if (!sheet.Visible)
+            {
+                if (!Visible)
+                {
+                    Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+                    sheet.StartPosition = FormStartPosition.Manual;
+                    sheet.Location = new Point(
+                        area.Left + Math.Max(0, (area.Width - sheet.Width) / 2),
+                        area.Top + Math.Max(0, (area.Height - sheet.Height) / 2));
+                }
+                sheet.Show(Visible ? (IWin32Window)this : null);
+            }
             sheet.Activate();
         }
 

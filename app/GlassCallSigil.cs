@@ -229,26 +229,27 @@ namespace CapriDesktop
             using (GraphicsPath path = new GraphicsPath())
             {
                 path.AddPolygon(scaled);
-                using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb((int)Math.Round(34 * opacity), BubbleLook.Pink), Color.FromArgb((int)Math.Round(34 * opacity), BubbleLook.Cyan)))
+                Color rimA = Color.FromArgb(232, 66, 70), rimB = live ? BubbleLook.Cyan : Color.FromArgb(255, 95, 88);
+                using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb((int)Math.Round(34 * opacity), rimA), Color.FromArgb((int)Math.Round(34 * opacity), rimB)))
                 using (Pen outer = new Pen(haze, glow * 2) { LineJoin = LineJoin.Round }) g.DrawPath(outer, path);
-                using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb((int)Math.Round(70 * opacity), BubbleLook.Pink), Color.FromArgb((int)Math.Round(70 * opacity), BubbleLook.Cyan)))
+                using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb((int)Math.Round(70 * opacity), rimA), Color.FromArgb((int)Math.Round(70 * opacity), rimB)))
                 using (Pen near = new Pen(haze, glow) { LineJoin = LineJoin.Round }) g.DrawPath(near, path);
-                using (Brush fill = new SolidBrush(Color.FromArgb((int)Math.Round(246 * opacity), BubbleLook.Panel))) g.FillPath(fill, path);
+                using (Brush fill = new SolidBrush(Color.FromArgb((int)Math.Round(246 * opacity), 22, 9, 13))) g.FillPath(fill, path);
                 GraphicsState clip = g.Save();
                 g.SetClip(path, CombineMode.Intersect);
                 using (Pen lines = new Pen(Color.FromArgb((int)Math.Round(9 * opacity), 255, 255, 255), step))
                     for (float line = top; line < bottom; line += Math.Max(3, (int)Math.Round(3 * k))) g.DrawLine(lines, left - 40 * k, line, right + 4 * k, line);
                 if (light > 0)
-                    using (Brush wash = new SolidBrush(Color.FromArgb((int)Math.Round(40 * light * opacity), BubbleLook.Cyan))) g.FillPath(wash, path);
+                    using (Brush wash = new SolidBrush(Color.FromArgb((int)Math.Round(40 * light * opacity), live ? BubbleLook.Cyan : rimB))) g.FillPath(wash, path);
                 if (live)
                     using (Brush bar = new SolidBrush(Color.FromArgb((int)Math.Round(255 * opacity), BubbleLook.Cyan)))
                         g.FillPolygon(bar, new[] { scaled[0], Lerp(scaled[0], scaled[1], .035f), Lerp(scaled[4], scaled[3], .035f), scaled[4] });
                 g.Restore(clip);
-                using (LinearGradientBrush ink = new LinearGradientBrush(from, to, Color.FromArgb((int)Math.Round(255 * opacity), BubbleLook.Pink), Color.FromArgb((int)Math.Round(255 * opacity), BubbleLook.Cyan)))
+                using (LinearGradientBrush ink = new LinearGradientBrush(from, to, Color.FromArgb((int)Math.Round(255 * opacity), rimA), Color.FromArgb((int)Math.Round(255 * opacity), rimB)))
                 using (Pen edge = new Pen(ink, Math.Max(1, (int)Math.Round(1.5f * k))) { LineJoin = LineJoin.Miter })
                     g.DrawPath(edge, path);
             }
-            using (Brush sliver = new SolidBrush(Color.FromArgb((int)Math.Round(220 * opacity), BubbleLook.Cyan)))
+            using (Brush sliver = new SolidBrush(Color.FromArgb((int)Math.Round(220 * opacity), live ? BubbleLook.Cyan : Color.FromArgb(255, 95, 88))))
                 g.FillRectangle(sliver, scaled[2].X - 17 * k - 15 * k, top - 2 * k, 15 * k, step);
             using (Brush sliver = new SolidBrush(Color.FromArgb((int)Math.Round(220 * opacity), BubbleLook.Pink)))
                 g.FillRectangle(sliver, scaled[4].X + 12 * k, bottom + 2 * k - step, 11 * k, step);

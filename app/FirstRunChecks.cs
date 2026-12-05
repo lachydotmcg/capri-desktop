@@ -233,7 +233,7 @@ namespace CapriDesktop
                     throw new Exception("The first run card isn't 520 by 860.");
                 if (card.View.Screen != FirstRun.Get || preferences.FirstRunStep != FirstRun.Get)
                     throw new Exception("A new install didn't start on GET HER: " + card.View.Screen);
-                int expectedCount = DiscordCompanion.Included ? 10 : 9;
+                int expectedCount = 7;
                 if (card.View.Count != "1 OF " + expectedCount)
                     throw new Exception("The rail counts " + card.View.Count + " instead of 1 OF " + expectedCount);
                 passed("PASS first setup opens in its own 520x860 Glass window on GET HER with accurate route count");
@@ -248,10 +248,6 @@ namespace CapriDesktop
                 card.View.Next();
                 if (card.View.Screen != FirstRun.Alone || !preferences.NoAi) throw new Exception("NO AI didn't land on JUST ME: " + card.View.Screen);
                 card.View.Next();
-                if (card.View.Screen != FirstRun.Holo) throw new Exception("JUST ME went to " + card.View.Screen);
-                card.View.Next();
-                if (card.View.Screen != FirstRun.Lite) throw new Exception("HOLOGRAM went to " + card.View.Screen);
-                card.View.Next();
                 if (card.View.Screen != FirstRun.Done || card.View.Count != "") throw new Exception("The NO AI path didn't end on DONE: " + card.View.Screen);
                 card.View.Skip();
                 if (card.View.Screen != FirstRun.Get) throw new Exception("Set up again went to " + card.View.Screen);
@@ -262,10 +258,9 @@ namespace CapriDesktop
                 card = open(FirstRun.Pick, FirstRun.Local);
                 card.View.Next();
                 if (setups != 1) throw new Exception("ON THIS PC didn't start local brain setup.");
-                int[] expected = { FirstRun.Me, FirstRun.Voice, FirstRun.Ears, FirstRun.Discord, FirstRun.Holo, FirstRun.Lite, FirstRun.Extras, FirstRun.Job };
+                int[] expected = { FirstRun.Me, FirstRun.Voice, FirstRun.Ears, FirstRun.Extras, FirstRun.Job };
                 foreach (int want in expected)
                 {
-                    if (want == FirstRun.Discord && !DiscordCompanion.Included) continue;
                     if (card.View.Screen != want) throw new Exception("The this-PC path was on " + card.View.Screen + " instead of " + want + ": " + card.View.Trail);
                     if (want != FirstRun.Job) card.View.Next();
                 }

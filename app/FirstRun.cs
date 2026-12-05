@@ -353,9 +353,6 @@ namespace CapriDesktop
                 r.Add(FirstRun.Me);
                 r.Add(FirstRun.Voice);
                 r.Add(FirstRun.Ears);
-                if (discordIn) r.Add(FirstRun.Discord);
-                r.Add(FirstRun.Holo);
-                r.Add(FirstRun.Lite);
                 r.Add(FirstRun.Extras);
                 if (!BrainSkipped) r.Add(FirstRun.Job);
                 return r.ToArray();
@@ -706,7 +703,7 @@ namespace CapriDesktop
                 }
                 else if (Screen == FirstRun.Key || Screen == FirstRun.Plan) Connect();
                 else if (Screen == FirstRun.Online) { if (returnTo == FirstRun.None) Go(FirstRun.Done); else Go(returnTo); }
-                else if (Screen == FirstRun.Alone) Go(FirstRun.Holo);
+                else if (Screen == FirstRun.Alone) Go(FirstRun.Done);
                 else if (Screen == FirstRun.Wait) Finish(false, false);
                 else if (Screen == FirstRun.Job) DoJob();
                 else if (Screen == FirstRun.Done) Finish(false, true);
@@ -1440,9 +1437,9 @@ namespace CapriDesktop
                     float reserve = i >= 2 ? 62 : 0;
                     if (ui.BrainCard("fr.vm." + i, box, names[i], about[i], tags[i], on == i, reserve) && !Mock)
                     {
-                        if (i == 0) Voice(false);
+                        if (modes != null) modes.Pick(i);
+                        else if (i == 0) Voice(false);
                         else if (i == 1) Voice(true);
-                        else if (modes != null) modes.Pick(i);
                     }
                     if (i >= 2)
                     {
@@ -1488,7 +1485,7 @@ namespace CapriDesktop
                 int move = ui.Picker("fr.mic", R(0, 22, 318, 30), Cut(shown, 38));
                 if (move != 0 && mic != null && options.Length > 0 && mic.Pick != null) mic.Pick((index + move + options.Length) % options.Length);
                 bool testing = !Mock && owner.MicTesting;
-                if (ui.Button("fr.test", R(326, 22, 112, 30), testing ? "STOP" : "TEST", GlassButton.KSmall)) TestMic();
+                if (ui.Button("fr.test", R(326, 22, 112, 30), testing ? "STOP" : "TEST MIC", testing ? GlassButton.KRed : GlassButton.CtaSmall)) TestMic();
                 bool listen = !Mock && capri.ListenCapriOn;
                 if (ui.Check("fr.listen", R(0, 62, 0, 20), "Listen for Capri", listen) && !Mock) capri.FirstRunExtra(3);
                 ui.EndRise();

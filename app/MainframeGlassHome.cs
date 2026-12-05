@@ -200,7 +200,7 @@ namespace CapriDesktop
         internal static readonly int[] PassPrices = { 80, 290 }, PassReplies = { 150, 600 };
         internal static readonly PointsFollow[] Follows =
         {
-            new PointsFollow("Join the Capri Discord", Companion.DiscordPage, "the Capri Discord server", "Joined", 75, ServiceLogo.Discord),
+            new PointsFollow("Join the Capri Discord", Companion.DiscordPage, "the Capri Discord server (Dopamine Distributors)", "Joined", 75, ServiceLogo.Discord),
             new PointsFollow("Follow on TikTok", "https://www.tiktok.com/@lachysdev", "the TikTok profile @lachysdev", "Following", 25, ServiceLogo.TikTok),
             new PointsFollow("Follow on X", "https://x.com/lachysdev", "the X profile @lachysdev", "Following", 25, ServiceLogo.X),
             new PointsFollow("Follow Yoplaxs on Roblox", "https://www.roblox.com/users/239340982/profile", "the Roblox profile of Yoplaxs", "Following", 25, ServiceLogo.Roblox),
@@ -2618,14 +2618,15 @@ namespace CapriDesktop
                 string words = done ? "DONE" : checking ? "CHECK" : failed ? "TRY AGAIN" : "CHECK";
                 if (checking) words = "CHECKING";
                 float w = ui.ButtonFit(words, GlassButton.KSmall), left = edge - 6 - w;
+                float openW = ui.ButtonFit("OPEN", GlassButton.KSmall), openLeft = left - 6 - openW;
                 string pay = "+" + row.Pay;
                 float payW = Wide(g, pay, plusPay);
-                Put(g, pay, plusPay, cyan, left - 10 - payW, y + 23, payW + 4);
+                Put(g, pay, plusPay, cyan, openLeft - 8 - payW, y + 23, payW + 4);
                 string open = "points.follow.open." + i;
-                RectangleF name = new RectangleF(8, y + 4, left - 10 - payW - 18, 18);
+                RectangleF name = new RectangleF(8, y + 4, openLeft - 8 - payW - 14, 18);
                 if (ui.Hit(open, name) && Window != null) Window.OpenPointsFollow(i);
                 Put(g, row.Name.ToUpperInvariant(), followFont, done || ui.IsHot(open) ? (done ? dim : hotInk) : ink, 8, y + 14, name.Width, GlassAlign.Left, true);
-                string note = done ? "DONE" : checking ? "CHECKING THE PHOTO…" : ask == i ? "One photo of your front window goes to her brain. CHECK again." : failed ? state : "Open it, then CHECK";
+                string note = done ? "DONE" : checking ? "CHECKING THE PHOTO…" : ask == i ? "Keep the window open, then press CHECK again." : failed ? state : "Click OPEN, then CHECK";
                 Color noteInk = done || checking ? cyan : ask == i || failed ? gold : dim;
                 float noteX = 8;
                 if (checking)
@@ -2633,13 +2634,18 @@ namespace CapriDesktop
                     Spin(ui, 12.5f, y + 31);
                     noteX = 22;
                 }
-                Put(g, note, mono11, noteInk, noteX, y + 31, left - 18 - noteX, GlassAlign.Left, true);
+                Put(g, note, mono11, noteInk, noteX, y + 31, openLeft - 14 - noteX, GlassAlign.Left, true);
+                if (ui.Button("points.follow.openbtn." + i, new RectangleF(openLeft, y + 11, openW, 24), "OPEN", GlassButton.KSmall) && Window != null) Window.OpenPointsFollow(i);
                 g.PushOpacity(done || checking ? .4f : 1);
                 RectangleF button = new RectangleF(left, y + 11, w, 24);
                 if (done || checking ? ui.Button("points.follow.check." + i, button, words, GlassButton.KSmall) : ui.KTone("points.follow.check." + i, button, words, 1))
                 {
                     if (done || checking) ui.Cue("denied");
-                    else if (ask != i) ask = i;
+                    else if (ask != i)
+                    {
+                        ask = i;
+                        if (Window != null) Window.ExplainPointsFollow();
+                    }
                     else
                     {
                         ask = -1;

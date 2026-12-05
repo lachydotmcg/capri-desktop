@@ -4241,7 +4241,7 @@ namespace CapriDesktop
             callMode.Paint += delegate(object sender, PaintEventArgs paint) { PaintCallMode(paint.Graphics); };
             callNote = new Label { Text = jobEdit ? "Enter applies. Click away to cancel." : CallSession.Reminder, ForeColor = Neon.White, BackColor = Neon.Well, UseMnemonic = false, Visible = jobEdit };
             Controls.Add(callMode);
-            callMode.Visible = !jobEdit;
+            callMode.Visible = false;
             Controls.Add(callNote);
             Deactivate += delegate { Hide(); };
         }
@@ -4302,7 +4302,7 @@ namespace CapriDesktop
             input.Location = new Point(prompt.Right + (int)((glass ? 20 : 10) * s), ((int)(44 * s) - input.PreferredHeight) / 2 + (int)s);
             input.Width = Width - input.Left - (int)((glass ? 24 : 16) * s);
             callMode.SetBounds((int)(24 * s), (int)(44 * s), Width - (int)(48 * s), (int)(26 * s));
-            callNote.SetBounds((int)(24 * s), (int)((jobEdit ? 48 : 76) * s), Width - (int)(48 * s), (int)((jobEdit ? 20 : 38) * s));
+            callNote.SetBounds((int)(24 * s), (int)(48 * s), Width - (int)(48 * s), (int)((jobEdit ? 20 : 38) * s));
             callMode.Font = label;
             callNote.Font = glass ? GlassLook.Semi(11.5f * s) : label;
             if (glass) GlassLook.Clip(this, s); else Neon.Clip(this, 10 * s, 4 * s);
@@ -4323,7 +4323,7 @@ namespace CapriDesktop
                 if (oldTyped != null) { oldTyped.Dispose(); oldLabel.Dispose(); }
             }
             int width = (int)SpeechBox.PanelWidth(s);
-            int height = (int)((calling ? 122 : 76) * s);
+            int height = (int)((jobEdit ? 74 : calling ? 92 : 48) * s);
             bool below = head.Y - height - 20 * s < area.Top;
             int left = Math.Max(area.Left, Math.Min(area.Right - width, (int)(head.X - width * 0.7f)));
             int top = below ? feet.Y + (int)(8 * s) : head.Y - height - (int)(18 * s);

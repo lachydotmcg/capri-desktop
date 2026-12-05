@@ -556,6 +556,11 @@ namespace CapriDesktop
             if (Capri != null) Capri.OpenPointsFollow(id);
         }
 
+        internal void ExplainPointsFollow()
+        {
+            if (Capri != null) Capri.FirstRunSay("Make sure to have the window open - I'll take a photo, then verify it looks like you did it properly!");
+        }
+
         internal void CheckPointsFollow(int id)
         {
             if (Capri != null) Capri.CheckPointsFollow(this, id);
