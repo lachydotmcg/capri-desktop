@@ -1,0 +1,12 @@
+ALTER TABLE codes ADD COLUMN pool_day INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE codes ADD COLUMN pool_spent INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE code_flights ADD COLUMN who TEXT NOT NULL DEFAULT '';
+CREATE INDEX code_flights_code_who ON code_flights (code, who);
+CREATE TABLE code_people (
+  code INTEGER NOT NULL,
+  day INTEGER NOT NULL,
+  who TEXT NOT NULL,
+  spent INTEGER NOT NULL DEFAULT 0,
+  requests INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (code, day, who)
+) WITHOUT ROWID;
