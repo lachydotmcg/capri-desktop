@@ -245,7 +245,15 @@ namespace CapriDesktop
                 case "atlassian": return "atlassian";
                 case "monday": return "monday";
                 case "miro": return "miro";
-                case "mail": case "email": case "gmail": return "gmail";
+                case "mail":
+                case "email":
+                case "gmail":
+                    {
+                        ServiceLogo logo = Mods.PluginLogo(mod);
+                        if (logo == ServiceLogo.ICloud) return "icloud";
+                        if (logo == null && Mods.Builtin(mod, "mail") && MailTools.Ready) return "envelope";
+                        return "gmail";
+                    }
                 case "cloudflare-docs": return "cloudflare";
                 case "context7": return "context7";
                 default: return "mods";

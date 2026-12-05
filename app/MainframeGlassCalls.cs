@@ -185,6 +185,10 @@ namespace CapriDesktop
             ui.BeginRise("calls.in", 0, dir, GlassMoves.RiseX);
             if (portrait != null)
             {
+                string callName = string.IsNullOrEmpty(view.CallName) ? "" : " · " + view.CallName.ToUpperInvariant();
+                string text = (state.Live & 2) != 0 ? "FULL SIZE" + callName : (state.Live & 1) != 0 ? HoloInk.StatusOf(view) + callName : (state.Live & 4) != 0 ? "ON CAMERA IN YOUR CALLS" : (state.Live & 8) != 0 ? "IN YOUR ROOM" : "IDLE";
+                portrait.CallStatus = text;
+                portrait.CallStatusLive = text != "IDLE";
                 portrait.Hover(ui.Mouse, portraitBox, now);
                 portrait.Draw(ui.G, portraitBox, GlassCapriCrop.Portrait, view, now);
                 if (ui.Hit("calls.portrait", portraitBox)) portrait.Click(now);

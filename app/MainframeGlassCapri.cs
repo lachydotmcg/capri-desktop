@@ -389,6 +389,9 @@ namespace CapriDesktop
             g.Restore();
         }
 
+        internal string CallStatus;
+        internal bool CallStatusLive;
+
         private void Portrait(GlassCanvas g, RectangleF all, HoloView view)
         {
             g.Inset(all, callRed, 1);
@@ -402,11 +405,12 @@ namespace CapriDesktop
             g.Fill(strip, shade, strip);
             g.Text("HOLOCALL", sub, Color.FromArgb(232, 66, 63), 17, 146.9f);
             g.Text(name, title, callRed, new RectangleF(17, 164, 342, 24), GlassAlign.Left, 1, true);
-            string said = HoloInk.StatusOf(view);
-            Color saidInk = view.InCall ? GlassMoves.Cyan : Color.FromArgb(255, 93, 102);
-            if (view.InCall && seenCall == 0) anim.Play("glitch", paintNow);
-            seenCall = view.InCall ? 1 : 0;
-            float gt = view.InCall ? anim.Run("glitch", 0, GlassMoves.GlitchMs, paintNow) : -1;
+            bool liveNow = CallStatus != null ? CallStatusLive : view.InCall;
+            string said = CallStatus ?? HoloInk.StatusOf(view);
+            Color saidInk = liveNow ? GlassMoves.Cyan : Color.FromArgb(255, 93, 102);
+            if (liveNow && seenCall == 0) anim.Play("glitch", paintNow);
+            seenCall = liveNow ? 1 : 0;
+            float gt = liveNow ? anim.Run("glitch", 0, GlassMoves.GlitchMs, paintNow) : -1;
             if (gt >= 0 && gt < 1 && GlassMotion.Effective == GlassMotionMode.Full)
             {
                 GlassPose shake = GlassMoves.Glitch(gt);
