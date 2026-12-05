@@ -117,6 +117,8 @@ namespace CapriDesktop
 
         private static readonly GlassFont fSections = new GlassFont(GlassFace.Rajdhani, 700, 20, 0.08f, 26, true);
         private static readonly GlassFont fCount = new GlassFont(GlassFace.Rajdhani, 700, 14, 0.04f, 19, true);
+        private static readonly GlassFont fSecCount = new GlassFont(GlassFace.Rajdhani, 700, 15, 0.04f, 19, true);
+        private static readonly GlassFont fPlus = new GlassFont(GlassFace.Rajdhani, 700, 11, 0, 11, false);
         private static readonly GlassFont fName = new GlassFont(GlassFace.Rajdhani, 700, 22, 0.06f, 28, true);
         private static readonly GlassFont fStripTitle = new GlassFont(GlassFace.Rajdhani, 700, 17, 0.05f, 22, true);
         private static readonly GlassFont fStripValue = new GlassFont(GlassFace.Rajdhani, 700, 15, 0.06f, 19, true);
@@ -619,16 +621,16 @@ namespace CapriDesktop
         private string IndexLine(List<GlassSection> tiles, bool on)
         {
             string line = "Pick a section, or press Ctrl + F and type.";
-            if (on) return line;
             List<string> names = new List<string>();
             int extra = 0;
             foreach (GlassSection one in tiles)
             {
-                extra += CountOf(one, true) - CountOf(one, false);
+                extra += one.Advanced ? CountOf(one, true) : CountOf(one, true) - CountOf(one, false);
                 if (one.Advanced) names.Add(one.Name);
             }
+            if (on) return extra > 0 ? "Every row is showing. Untick ADVANCED to hide the " + extra + " rows most people never need." : line;
             if (names.Count == 0 && extra == 0) return line;
-            string list = names.Count > 1 ? string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " and " + names[names.Count - 1] : names.Count == 1 ? names[0] : "";
+            string list = string.Join(", ", names.ToArray());
             return line + " Dim ones are ADVANCED: it adds " + (list.Length > 0 ? list + " and " : "") + extra + " rows in all.";
         }
 
@@ -649,7 +651,7 @@ namespace CapriDesktop
         {
             int lines = hint != null && hint.Length > 0 && ui.G.Measure(hint, fMono, 412, 2).Height > 20 ? 2 : 1;
             float h = Math.Max(minHeight, 47 + lines * 15.6f), y = GlassUi.Page.Height - h;
-            ui.Card(new RectangleF(0, y, 438, h));
+            ui.MiniCard(new RectangleF(0, y, 438, h));
             float tw = Wide(ui, title, fStripTitle);
             ui.G.Text(title, fStripTitle, Red, new RectangleF(14, y + 10, 300, 22), GlassAlign.Left, 1, true);
             ui.G.Text(tag, fStripTag, Tag, new RectangleF(14 + Math.Min(tw, 300) + 9, y + 17, 200, 12), GlassAlign.Left, 1, true);
@@ -696,9 +698,10 @@ namespace CapriDesktop
             int count = 0;
             foreach (Item item in items) if (item.Row != null) count++;
             ui.BeginRise(scanKey, 0, scanDir, GlassMoves.RiseX);
-            DrawBack(ui);
-            ui.G.Text(section.Name, fName, Red, new RectangleF(110, 1, 230, 28), GlassAlign.Left, 1, false);
-            ui.G.Text("[" + count + "]", fCount, Cyan, new RectangleF(110 + Wide(ui, section.Name, fName) + 10, 5.5f, 60, 19), GlassAlign.Left, 1, false);
+            float backW = DrawBack(ui);
+            float titleX = backW + 10;
+            ui.G.Text(section.Name, fName, Red, new RectangleF(titleX, 1, 230, 28), GlassAlign.Left, 1, false);
+            ui.G.Text("[" + count + "]", fSecCount, Cyan, new RectangleF(titleX + Wide(ui, section.Name, fName) + 10, 5, 60, 19), GlassAlign.Left, 1, false);
             if (ui.Check("set.adv", new RectangleF(343, 7, 95, 16), "ADVANCED", on)) FlipAdvanced(ui, on);
             ui.EndRise();
             float top = 40;
@@ -710,10 +713,11 @@ namespace CapriDesktop
                 for (int i = 0; i < band.Count; i++)
                 {
                     GlassBandButton one = band[i];
-                    float w = Wide(ui, one.Label, fBandKey) + 18 + 2;
+                    string label = Upper(one.Label);
+                    float w = Wide(ui, label, fBandKey) + 18 + 2;
                     bool dim = one.Dimmed != null && one.Dimmed();
                     if (dim) ui.G.PushOpacity(.45f);
-                    if (ui.Button("set.band." + i, new RectangleF(x, 40, w, 24), one.Label, GlassButton.ObSmall)) PressBand(section, one);
+                    if (ui.Button("set.band." + i, new RectangleF(x, 40, w, 24), label, GlassButton.ObSmall)) PressBand(section, one);
                     if (dim) ui.G.Pop();
                     x += w + 6;
                 }
@@ -725,16 +729,22 @@ namespace CapriDesktop
             if (row == null) { foreach (Item item in items) if (item.Row != null) { row = item.Row; break; } }
             float stripH = StripHeight(ui, row == null ? "" : StripHint(row), section.Hint);
             RectangleF box = new RectangleF(0, top, 438, GlassUi.Page.Height - stripH - 10 - top);
+            ui.BeginRise(scanKey, 2, scanDir, GlassMoves.RiseX);
             DrawList(ui, now, items, "set.sc." + section.Id, box, section.Hint);
+            ui.EndRise();
             row = Selected() ?? row;
             string line = row == null ? "" : StripHint(row);
+            ui.BeginRise(scanKey, 3, scanDir, GlassMoves.RiseX);
             Strip(ui, row == null ? section.Name : row.Label, section.Name, row == null ? "" : Shorter(row), line);
+            ui.EndRise();
         }
 
         private static string Shorter(GlassRow row)
         {
+            if (row.Kind == "timer" && row.On != null && !row.On()) return "OFF";
+            if (row.Kind == "act" || row.Kind == "danger" || row.Kind == "pair" || row.Kind == "field" || row.Kind == "fieldw") return "";
             string v = row.Value();
-            if (row.Kind == "act" || row.Kind == "wide" || row.Kind == "danger" || row.Kind == "pair" || row.Kind == "field" || row.Kind == "fieldw") return row.Kind == "act" || row.Kind == "wide" ? v : "";
+            if (row.Kind == "wide") return row.Id == "security" ? v : "";
             return v;
         }
 
@@ -744,9 +754,11 @@ namespace CapriDesktop
             return 47 + lines * 15.6f;
         }
 
-        private void DrawBack(GlassUi ui)
+        private float DrawBack(GlassUi ui)
         {
-            if (ui.BackButton("set.back", new RectangleF(0, 3, 99, 24), "SETTINGS")) Leave();
+            float bw = Math.Max(89, ui.ButtonFit("SETTINGS", GlassButton.KSmall) + 12);
+            if (ui.BackButton("set.back", new RectangleF(0, 3, bw, 24), "SETTINGS")) Leave();
+            return bw;
         }
 
         private void PressBand(GlassSection section, GlassBandButton one)
@@ -766,7 +778,7 @@ namespace CapriDesktop
             foreach (Item item in items) content = item.Y + item.H;
             float hintH = 0;
             if (!string.IsNullOrEmpty(hint)) { hintH = 12 + 32.2f; content += hintH; }
-            float w = content > box.Height ? 422 : 432;
+            float w = content > box.Height ? 428 : 432;
             ui.BeginScroll(scrollId, box, content);
             int index = 0;
             foreach (Item item in items)
@@ -787,7 +799,7 @@ namespace CapriDesktop
             if (hintH > 0)
             {
                 float y = items.Count == 0 ? 12 : items[items.Count - 1].Y + items[items.Count - 1].H + 12;
-                ui.G.Text(hint, fMono, Mute, new RectangleF(10, y, w - 10, 32.2f), GlassAlign.Left, 2, true);
+                ui.G.Text(hint, GlassUi.Font(GlassText.Hint), Mute, new RectangleF(10, y, w - 10, 32.2f), GlassAlign.Left, 2, true);
             }
             ui.EndScroll();
         }
@@ -807,7 +819,13 @@ namespace CapriDesktop
             if (row.Busy())
             {
                 string words = row.Note();
-                if (words.Length > 0) ui.G.Text(words, fNote, Cyan, new RectangleF(x + 10 + Wide(ui, row.Label, fLabel) + 12, y + 12, Math.Max(40, w - 300), 12), GlassAlign.Left, 1, true);
+                if (words.Length > 0)
+                {
+                    float noteX = x + 10 + Wide(ui, row.Label, fLabel) + 12;
+                    float controlW = row.Kind == "slide" ? 220 : row.Kind == "pickbtn" ? 198 : 180;
+                    float noteW = right - controlW - 8 - noteX;
+                    if (noteW >= 24) ui.G.Text(words, fNote, Cyan, new RectangleF(noteX, y + 12, noteW, 12), GlassAlign.Left, 1, true);
+                }
             }
             switch (row.Kind)
             {
@@ -815,7 +833,7 @@ namespace CapriDesktop
                 case "act": DrawAct(ui, row, id, right, y, focused); break;
                 case "wide": DrawWide(ui, row, id, x, y, w, focused); break;
                 case "danger":
-                    if (ui.Button(id + ".c", new RectangleF(x + 10, y + 4, w - 14, 28), Upper(row.Button().Length > 0 ? row.Button() : row.Label), GlassButton.KRed)) PressRow(row, -1);
+                    if (ui.Button(id + ".c", new RectangleF(x + 10, y + 4, w - 14, 28), Upper(row.Button().Length > 0 ? row.Button() : row.Label), GlassButton.KRedWide)) PressRow(row, -1);
                     break;
                 case "pair": DrawPair(ui, row, id, x, y, w); break;
                 case "keys":
@@ -894,7 +912,8 @@ namespace CapriDesktop
             string[] options = row.Options();
             string button = btn ? Upper(row.Button()) : "";
             if (button.Length == 0) button = "TEST";
-            float pw = btn ? 134 : 180, bw = btn ? Math.Max(48.8f, Wide(ui, button, fSmall) + 18) : 0;
+            float pw = btn ? 134 : Math.Max(180, Math.Min(212, Wide(ui, row.Value(), fValue) + 60));
+            float bw = btn ? Math.Max(48.8f, Wide(ui, button, fSmall) + 18) : 0;
             float px = right - (btn ? bw + 8 : 0) - pw;
             if (options.Length == 0)
             {
@@ -930,7 +949,7 @@ namespace CapriDesktop
             string[] options = row.Options();
             int index = row.Index();
             float fraction = options.Length > 1 && index >= 0 ? (float)index / (options.Length - 1) : 0;
-            int by = ui.Slider(id + ".c", new RectangleF(right - 220, y + 6, 220, 24), fraction, row.Value());
+            int by = ui.Slider(id + ".c", new RectangleF(right - 220, y + 6, 220, 24), fraction, row.Value(), options.Length, focused);
             if (by != 0) Step(ui, row, by, now);
         }
 
@@ -940,29 +959,20 @@ namespace CapriDesktop
             string value = row.Value();
             if (button.Length == 0) button = value;
             if (button.Length == 0 || string.Equals(button, row.Label, StringComparison.OrdinalIgnoreCase)) button = "Open";
-            float bw = Math.Max(50, Wide(ui, Upper(button), fSmall) + 18 + 6);
+            string upper = Upper(button);
+            float bw = Math.Max(50, Wide(ui, upper, fSmall) + 18 + 12);
             RectangleF box = new RectangleF(right - bw, y + 6, bw, 24);
             string status = value.Length > 0 && value != row.Button() && !string.Equals(value, row.Label, StringComparison.OrdinalIgnoreCase) ? value : "";
             if (status.Length > 0) ui.G.Text(Upper(status), fSt, focused ? Cyan : Mute, new RectangleF(box.X - 8 - 190, y + 12, 190, 13), GlassAlign.Right, 1, true);
-            if (ui.Button(id + ".c", box, Upper(button), GlassButton.KSmall)) PressRow(row, -1);
+            if (ui.Button(id + ".c", box, upper + " >", GlassButton.KSmall)) PressRow(row, -1);
         }
 
         private void DrawWide(GlassUi ui, GlassRow row, string id, float x, float y, float w, bool focused)
         {
             RectangleF box = new RectangleF(x + 10, y + 4, w - 14, 28);
-            string cid = id + ".c";
-            if (ui.Hit(cid, box)) PressRow(row, -1);
-            float hover = ui.HoverT(cid, GlassMoves.LightMs);
-            ui.G.Fill(box, Color.FromArgb((int)(46 * hover), 232, 66, 70));
-            ui.G.Inset(box, Color.FromArgb(217, 232, 66, 70), 1);
-            ui.G.Text(Upper(row.Label), fWide, Face, new RectangleF(box.X + 10, box.Y + 8, box.Width - 120, 12), GlassAlign.Left, 1, true);
             string value = row.Value();
-            if (value.Length > 0 && !string.Equals(value, row.Label, StringComparison.OrdinalIgnoreCase) && !string.Equals(value, row.Button(), StringComparison.OrdinalIgnoreCase))
-                ui.G.Text(Upper(value), fWide, Cyan, new RectangleF(box.Right - 120, box.Y + 8, 100, 12), GlassAlign.Right, 1, true);
-            float cx = box.Right - 12, cy = box.Y + 14;
-            ui.G.Line(cx - 2, cy - 4.5f, cx + 3, cy, Cyan, 1.5f);
-            ui.G.Line(cx + 3, cy, cx - 2, cy + 4.5f, Cyan, 1.5f);
-            ui.FocusRing(cid, box);
+            string shown = value.Length > 0 && !string.Equals(value, row.Label, StringComparison.OrdinalIgnoreCase) && !string.Equals(value, row.Button(), StringComparison.OrdinalIgnoreCase) ? Upper(value) : "";
+            if (ui.WideButton(id + ".c", box, Upper(row.Label), shown)) PressRow(row, -1);
         }
 
         private void DrawPair(GlassUi ui, GlassRow row, string id, float x, float y, float w)
@@ -1004,7 +1014,7 @@ namespace CapriDesktop
                 if (i > 0)
                 {
                     cursor -= 3 + 7.1f;
-                    ui.G.Text("+", fTick, Mute, new RectangleF(cursor + 1.5f, y + 12, 7, 11), GlassAlign.Center, 1, false);
+                    ui.G.Text("+", fPlus, Mute, new RectangleF(cursor + 1.5f, y + 12.5f, 7, 11), GlassAlign.Center, 1, false);
                     cursor -= 3;
                 }
             }
@@ -1048,8 +1058,8 @@ namespace CapriDesktop
             Dictionary<string, GlassRow> by = new Dictionary<string, GlassRow>();
             foreach (GlassRow row in section.Rows) by[row.Id] = row;
             ui.BeginRise(scanKey, 0, scanDir, GlassMoves.RiseX);
-            DrawBack(ui);
-            ui.G.Text("SET ONCE", fName, Red, new RectangleF(110, 1, 230, 28), GlassAlign.Left, 1, false);
+            float backW = DrawBack(ui);
+            ui.G.Text("SET ONCE", fName, Red, new RectangleF(backW + 10, 1, 230, 28), GlassAlign.Left, 1, false);
             ui.EndRise();
             float h = 0;
             List<GlassRow> brain = new List<GlassRow>(), voice = new List<GlassRow>();
@@ -1173,7 +1183,7 @@ namespace CapriDesktop
                 if (i > 0)
                 {
                     cursor -= 9.2f;
-                    ui.G.Text("+", fTick, Mute, new RectangleF(cursor + 1.5f, y + 8, 7, 11), GlassAlign.Center, 1, false);
+                    ui.G.Text("+", fPlus, Mute, new RectangleF(cursor + 1.5f, y + 7.5f, 7, 11), GlassAlign.Center, 1, false);
                 }
             }
         }

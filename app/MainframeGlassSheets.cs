@@ -157,12 +157,13 @@ namespace CapriDesktop
                 string[] words = part.Key.Split(' ');
                 for (int i = 0; i < words.Length; i++)
                 {
+                    if (i > 0) cx += space;
                     string word = words[i];
-                    if (word.Length == 0) { cx += space; continue; }
+                    if (word.Length == 0) continue;
                     float w = Width(g, word, font);
                     if (cx > x && cx + w > x + width + .5f) { cx = x; cy += font.Line; }
                     Left(g, word, font, part.Value, cx, cy);
-                    cx += w + (i < words.Length - 1 ? space : 0);
+                    cx += w;
                 }
             }
             return cy + font.Line;
@@ -727,7 +728,7 @@ namespace CapriDesktop
 
     internal sealed class GlassUseRow
     {
-        internal string Name = "", Sub = "", Cpu = "", Ram = "", Gpu = "", Vram = "", Icon;
+        internal string Name = "", Sub = "", Cpu = "", Ram = "", Gpu = "", Vram = "", Icon, Off;
     }
 
     internal sealed class GlassUseModel
@@ -794,7 +795,7 @@ namespace CapriDesktop
             return (gpu ?? "").Replace("NVIDIA GeForce ", "").Replace("AMD Radeon ", "Radeon ").Replace("(R)", "").Replace("(TM)", "");
         }
 
-        internal static GlassUseModel Of(UseView view, string gpuName, long vram)
+        internal static GlassUseModel Of(UseView view, string gpuName, long vram, string stoppedBrain = null)
         {
             GlassUseModel m = new GlassUseModel();
             long vramTotal = view.VramTotal > 0 ? view.VramTotal : Math.Max(0, vram);
@@ -826,6 +827,8 @@ namespace CapriDesktop
                 m.OthersTotal[i] = Totals(view.OthersTotal, i);
             }
             foreach (UseRow row in view.Capri) m.Mine.Add(Row(row, true));
+            if (stoppedBrain != null && !m.Mine.Exists(delegate(GlassUseRow r) { return r.Icon == "brain"; }))
+                m.Mine.Add(new GlassUseRow { Name = "Brain", Sub = "llama-server", Icon = "brain", Off = stoppedBrain });
             foreach (UseRow row in view.Others) m.Others.Add(Row(row, false));
             if (view.RamTotal > 0)
             {
@@ -895,7 +898,8 @@ namespace CapriDesktop
 
         internal void Show(UseView view)
         {
-            model = GlassUseModel.Of(view, gpuName, vram);
+            string stopped = Capri != null && Capri.LocalBrainStopped ? Capri.BrainStoppedNote : null;
+            model = GlassUseModel.Of(view, gpuName, vram, stopped);
             Redraw();
         }
 
@@ -957,11 +961,13 @@ namespace CapriDesktop
             GlassIcons.Fill(g, icon, GlassSheetKit.R(box.X + 4.5f, box.Y + 4.5f, 15, 15), hue);
         }
 
-        private static float Rows(GlassCanvas g, float y, List<GlassUseRow> rows, int most, bool mine)
+        private static float Rows(GlassUi ui, GlassCanvas g, float y, List<GlassUseRow> rows, int most, bool mine)
         {
             for (int i = 0; i < rows.Count && i < most; i++)
             {
                 GlassUseRow row = rows[i];
+                RectangleF hit = GlassSheetKit.R(0, y, 438, 30);
+                if (ui.Over(hit)) g.Fill(hit, Color.FromArgb(15, 255, 95, 88));
                 float x = 0;
                 if (row.Icon != null)
                 {
@@ -970,8 +976,10 @@ namespace CapriDesktop
                 }
                 GlassSheetKit.Left(g, row.Name, GlassSheetKit.Pn, GlassSheetKit.Ink, x, y + 8);
                 float at = x + GlassSheetKit.Width(g, row.Name, GlassSheetKit.Pn) + 9;
-                GlassSheetKit.Wrap(g, row.Sub, GlassSheetKit.Ps, GlassSheetKit.Dim, at, y + 9.5f, Math.Max(20, 170 - at), 1);
-                Values(g, y + 8.8f, new[] { row.Cpu, row.Ram, row.Gpu, row.Vram }, mine ? GlassSheetKit.Cyan : GlassSheetKit.Val);
+                float subRight = row.Off != null ? 192 : 188;
+                GlassSheetKit.Wrap(g, row.Sub, GlassSheetKit.Ps, GlassSheetKit.Dim, at, y + 9.5f, Math.Max(20, subRight - at), 1);
+                if (row.Off != null) GlassSheetKit.Right(g, row.Off, GlassSheetKit.PvOff, GlassSheetKit.Dim, 438, y + 9.3f);
+                else Values(g, y + 8.8f, new[] { row.Cpu, row.Ram, row.Gpu, row.Vram }, mine ? GlassSheetKit.Cyan : GlassSheetKit.Val);
                 GlassSheetKit.RowLine(g, y + 30, 438, .14f);
                 y += 31;
             }
@@ -1029,13 +1037,13 @@ namespace CapriDesktop
             for (int i = 0; i < 4; i++) GlassSheetKit.Right(g, Heads[i], GlassSheetKit.PvHead, GlassSheetKit.Lbl, Columns[i] + 58, 4.3f);
             GlassSheetKit.Band(g, 18, 438, "CAPRI", "[" + m.Mine.Count + "]");
             Values(g, 25.8f, m.CapriTotal, GlassSheetKit.Cyan);
-            float y = Rows(g, 47, m.Mine, 5, true);
+            float y = Rows(ui, g, 47, m.Mine, 5, true);
             ui.EndRise();
             ui.BeginRise("sheet.in", 4, 1, 18);
             y += 14;
             GlassSheetKit.Band(g, y, 438, "OTHER PROGRAMS", "[" + m.Others.Count + "]");
             Values(g, y + 7.8f, m.OthersTotal, GlassSheetKit.Val);
-            Rows(g, y + 29, m.Others, 6, false);
+            Rows(ui, g, y + 29, m.Others, 6, false);
             ui.EndRise();
             ui.Mouse = new PointF(ui.Mouse.X + 422, ui.Mouse.Y);
             g.Restore();
@@ -1369,8 +1377,8 @@ namespace CapriDesktop
             else if (showing && !hidden)
             {
                 Qr(g, GlassSheetKit.R(0, 134.2f, 140, 140));
-                GlassSheetKit.Left(g, "SCAN WITH YOUR PHONE", GlassSheetKit.Label, GlassSheetKit.Lbl, 156, 171);
-                GlassSheetKit.Left(g, "EXPIRES " + expires.ToString("HH:mm", CultureInfo.CurrentCulture), GlassSheetKit.Label, GlassSheetKit.Lbl, 156, 186.2f);
+                GlassSheetKit.Left(g, "SCAN WITH YOUR PHONE", GlassSheetKit.Label, GlassSheetKit.Lbl, 156, 172.9f);
+                GlassSheetKit.Left(g, "EXPIRES " + expires.ToString("HH:mm", CultureInfo.CurrentCulture), GlassSheetKit.Label, GlassSheetKit.Lbl, 156, 188.1f);
                 if (GlassSheetKit.Key(ui, "sheet.remote.here", GlassSheetKit.R(156, 213.4f, 189.1f, 24), "OPEN REMOTE ON THIS PC", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), true, 1) && Live && Capri != null) Capri.RemoteOpenHere();
             }
             else
@@ -1412,7 +1420,10 @@ namespace CapriDesktop
             RectangleF wakeBox = GlassSheetKit.R(360 - ww, 433.2f, ww, 16.1f);
             bool wakeHit = ui.Hit("sheet.remote.wake", wakeBox);
             float wakeHover = ui.HoverT("sheet.remote.wake", 140);
-            GlassSheetKit.Right(g, wake, GlassSheetKit.Note, wakeHover > 0 ? Color.FromArgb(255, 179, 172) : GlassSheetKit.Dim, 360, 433.2f);
+            Color wakeInk = wakeHover > 0 ? Color.FromArgb(255, 179, 172) : GlassSheetKit.Dim;
+            GlassSheetKit.Right(g, wake, GlassSheetKit.Note, wakeInk, 360, 433.2f);
+            if (wakeHover > 0) g.Fill(GlassSheetKit.R(360 - ww, 447.8f, ww, 1), wakeInk);
+            ui.FocusRing("sheet.remote.wake", wakeBox);
             if (wakeHit) Wake();
             if (ui.Focus != "sheet.remote.host") host = v.Host == RemoteLink.DefaultHost ? "" : v.Host ?? "";
             bool submitted;
@@ -1617,9 +1628,11 @@ namespace CapriDesktop
             ui.BeginRise("sheet.in", 3, 1, 18);
             GlassSheetKit.Section(g, "BOT TOKEN", 293.5f);
             bool submitted;
-            RectangleF field = GlassSheetKit.R(0, 328.5f, 249.4f, 30);
+            string connectLabel = ConnectText(v.Saved, token);
+            float kw = GlassSheetKit.KeyWidth(g, ConnectText(v.Saved, ""));
+            RectangleF field = GlassSheetKit.R(0, 328.5f, 360 - 8 - kw, 30);
             token = ui.Field("sheet.discord.token", field, token, "Paste from Discord", false, out submitted);
-            bool connect = GlassSheetKit.Key(ui, "sheet.discord.connect", GlassSheetKit.R(257.4f, 331.5f, 102.6f, 24), ConnectText(v.Saved, token), GlassSheetKit.Cyan, GlassSheetKit.A(GlassSheetKit.Cyan, .8f), false, v.Running ? .45f : 1);
+            bool connect = GlassSheetKit.Key(ui, "sheet.discord.connect", GlassSheetKit.R(360 - kw, 331.5f, kw, 24), connectLabel, GlassSheetKit.Cyan, GlassSheetKit.A(GlassSheetKit.Cyan, .8f), false, v.Running ? .45f : 1);
             if ((connect || submitted) && !v.Running && Live && Bot != null)
             {
                 string value = token;
@@ -1757,7 +1770,11 @@ namespace CapriDesktop
                 }
                 string pitchWords = s == 0 ? PitchText(pitch) : PitchText(pitch);
                 GlassSheetKit.Centre(g, pitchWords, GlassSheetKit.Fv, GlassSheetKit.Cyan, GlassSheetKit.R(pitchX - 22, 125.4f + 235, 44, 14));
-                if (s == 0) GlassSheetKit.Centre(g, "—", GlassSheetKit.Fv, GlassSheetKit.Dim, GlassSheetKit.R(delayX - 22, 125.4f + 235, 44, 14));
+                if (s == 0)
+                {
+                    g.Fill(GlassSheetKit.R(delayX - 3, top, 6, 170), GlassSheetKit.A(GlassSheetKit.Red, .08f));
+                    GlassSheetKit.Centre(g, "—", GlassSheetKit.Fv, GlassSheetKit.Dim, GlassSheetKit.R(delayX - 22, 125.4f + 235, 44, 14));
+                }
                 else
                 {
                     double nextDelay;

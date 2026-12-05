@@ -15041,6 +15041,8 @@ namespace CapriDesktop
         internal const double BrainRest = 300, SpareBrainRest = 30;
 
         internal int BrainServerId { get { return engine.ServerId; } }
+        internal bool LocalBrainStopped { get { return !preferences.NoAi && brain.Remote == null && engine.ServerId == 0 && (preferences.LiteMode || !string.IsNullOrEmpty(brain.Model)); } }
+        internal string BrainStoppedNote { get { return preferences.LiteMode ? "STOPPED · LITE MODE" : "STOPPED · " + (int)(BrainRest / 60) + " MIN UNUSED"; } }
 
         internal string SmallJobs { get { return brain.SmallJobs; } }
 
