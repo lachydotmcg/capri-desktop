@@ -159,7 +159,7 @@ If your mouse moved by itself, your PC did things on its own, Capri came back af
 
 If you pressed Uninstall and she opened again, first check Settings > Apps > Installed apps for Capri or CapriAI. On some PCs Uninstall opens her instead of removing her; see "Clicking Uninstall opens her again". Deleting her shortcut or folder does not uninstall her. After a completed uninstall she has no way to reinstall herself.
 
-The real Capri uses your mouse or keys only while she is running: for a job you asked for (typed, spoken or sent from Capri Remote), in a game she plays, when Explore after is set to a time, or when her clones grab your cursor. While she does (0.8.5 and newer), a pink and cyan glow goes round that screen with a badge that says "Capri's using your mouse. Esc stops her." It shows even while she's hidden, so if your mouse moved with no glow, it wasn't her.
+This Capri uses your mouse or keys only while she is running: for a job you asked for (typed, spoken or sent from Capri Remote), in a game she plays, when Explore after is set to a time, or when her clones grab your cursor. While she does (0.8.5 and newer), a pink and cyan glow goes round that screen with a badge that says "Capri's using your mouse. Esc stops her." It shows even while she's hidden, so if your mouse moved with no glow, it wasn't her.
 
 Quit Capri closes her completely. Closing Mainframe only minimizes it. If her window freezes for a minute she closes herself and starts again, at most once every ten minutes. Before 0.8.7 the installed Capri turned Start with Windows on by herself, and that old entry can stay on after updates. If she opens when you sign in to Windows, check Mainframe > Settings > HABITS > Start with Windows.
 
@@ -2275,7 +2275,7 @@ If antivirus, Defender, SmartScreen or VirusTotal flags or blocks Capri, first d
 
 - "Windows protected your PC" with only an unrecognized-app or unknown-publisher warning: verify https://github.com/lachydotmcg/capri-desktop/releases/latest and its SHA256SUMS.txt before deciding whether to run it.
 - "Item Not Found", or the installer vanished: check browser downloads and antivirus history for the exact reason. Leave quarantined files alone and report their detection.
-- Antivirus says Trojan, Wacatac, Zusy, Gen:Suspicious or MachineLearning/Anomalous, or VirusTotal reports malware: do not run, restore or allow the file. Keep protection on and request human review of the exact detection, even for an official download.
+- Antivirus says Trojan, Wacatac, Zusy, Gen:Suspicious or MachineLearning/Anomalous, or VirusTotal reports malware: do not run, restore or allow the file. Keep protection on and request human review of the exact detection, even for a download from capriai.app or GitHub.
 - Opera "Insufficient permissions": use Chrome or Edge, or download from GitHub releases.
 - Phone says "dangerous download": download Capri-Setup.exe on your Windows PC. To use her from a phone, see "Capri Remote".
 - "Quit Capri from her tray menu, then install again.": quit Capri first.

@@ -32,6 +32,7 @@ namespace CapriDesktop
         [DataMember(EmitDefaultValue = false)] public int PointsStreakDay;
         [DataMember(EmitDefaultValue = false)] public int PointsSkin;
         [DataMember(EmitDefaultValue = false)] public int PointsSigil;
+        [DataMember(EmitDefaultValue = false)] public int PointsAboveMode;
     }
 
     internal sealed partial class Companion

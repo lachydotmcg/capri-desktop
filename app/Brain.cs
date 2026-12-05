@@ -27,13 +27,14 @@ namespace CapriDesktop
         internal static readonly string Line = "I just updated to " + Version + ": I have Lite mode, a Spend panel and support for your own chat server. Ask me what's new.";
 #else
         internal const string Version = "1.0.0";
-        internal const string Facts = "Capri " + Version + " on Windows.\n"
-            + "Holocall: right-click me and pick Size > Holocall for a compact portrait and call controls with art by Qewiw.\n"
-            + "Full size: choose it from Size to put my portrait across your current screen.\n"
-            + "Capri Camera: after setting it up in my Room, choose Size > Capri Camera and select the Capri Camera device in the Discord desktop app.\n"
-            + "Startup: Qewiw's Peek is my new default, with an arm reach and a pull-up. You can pick another intro in Mainframe.\n"
-            + "Menus: right-click and tray menus fit the screen where they open, including monitors with different scaling.";
-        internal const string Line = "I just updated to " + Version + ": try Holocall or Full size from my Size menu, and check out my new Peek startup. Ask me what's new.";
+        internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
+            + "Glass Mainframe: a new translucent Mainframe with HOME, CALLS, MODS and SETTINGS, motion settings (Auto, Full, Light, Off) and optional UI sounds.\n"
+            + "Points: earn points locally from daily and one-time missions, opt in to Double or nothing, and unlock ID card titles, a gold frame and coin looks.\n"
+            + "Quick tools: hold Alt+Q over games or desktop to pick tools without leaving what you're doing.\n"
+            + "Call sigil: hover over her for the radial TYPE, TALK, CALL and MORE ring, with live call timer and mic bars.\n"
+            + "Help: Settings > Help shows live status lights, what to try and a scrubbed Copy for Discord helpers summary.\n"
+            + "Startup: Plug in is my default startup intro, and you can pick another in Settings > MOVES.";
+        internal static readonly string Line = "I just updated to " + Version + ": check out my new Glass Mainframe, Points, Quick tools (hold Alt+Q), call sigil and Settings > Help. Ask me what's new.";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 

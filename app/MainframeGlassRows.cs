@@ -622,6 +622,16 @@ namespace CapriDesktop
             motion.Step = delegate(int by) { if (Enabled) capri.SetMainframeMotion(Math.Max(0, Math.Min(GlassMotionNames.Length - 1, capri.MainframeMotion + by))); };
             motion.Dimmed = delegate { return !Enabled; };
             section.Rows.Add(motion);
+            string[] pointsAboveNames = { "On", "Mainframe only", "Off" };
+            GlassRow ptsAbove = new GlassRow { Id = "points_above", Label = "Points above her", Kind = "pick", Hint = "Show the small points chip and coin above her when Mainframe is closed. Held back in calls, streams and jobs." };
+            ptsAbove.Options = delegate { return pointsAboveNames; };
+            ptsAbove.Index = delegate { return capri.PointsAboveMode; };
+            ptsAbove.Value = delegate { return pointsAboveNames[capri.PointsAboveMode]; };
+            ptsAbove.OptionEnabled = delegate(int at) { return at >= 0 && at < pointsAboveNames.Length && Enabled; };
+            ptsAbove.Pick = delegate(int at) { if (ptsAbove.OptionEnabled(at)) capri.SetPointsAboveMode(at); };
+            ptsAbove.Step = delegate(int by) { if (Enabled) capri.SetPointsAboveMode((capri.PointsAboveMode + pointsAboveNames.Length + by) % pointsAboveNames.Length); };
+            ptsAbove.Dimmed = delegate { return !Enabled; };
+            section.Rows.Add(ptsAbove);
             GlassSlide(section, "musicapp", "Music app", "pick", false, "Where she plays music when you don't name an app.", musicApp);
             GlassSwitch(section, "lite", "Lite mode", false, "For weak PCs: her brain on this PC stays off, she draws lighter and uses her free voice.", liteMode);
             GlassAction(section, "whyslow", "Why slow?", "act", false, "She checks what's slowing her down on this PC and tells you what would help.", whySlow);

@@ -2531,13 +2531,21 @@ namespace CapriDesktop
 
         private bool PointsBlocked()
         {
-            return hidden || Asleep || napping || ownNap || docked || !(HoloShowing ? holoWindow.Visible : Visible) || FullScreen();
+            return hidden || Hushed || CallModeOn || Computer.Streaming || working != null || job != null || docked || !(HoloShowing ? holoWindow.Visible : Visible) || FullScreen();
         }
+
+        internal int PointsAboveMode { get { return Math.Max(0, Math.Min(2, preferences.PointsAboveMode)); } }
+        internal void SetPointsAboveMode(int mode) { preferences.PointsAboveMode = Math.Max(0, Math.Min(2, mode)); SavePreferences(); }
 
         private void PointsPaid(PointsPay pay)
         {
             MainframeGlass window = MainframeGlass.VisibleWindow;
-            if (window != null) { window.PayPoints(pay); return; }
+            if (window != null)
+            {
+                if (PointsAboveMode != 2) window.PayPoints(pay);
+                return;
+            }
+            if (PointsAboveMode != 0) return;
             if (mainframeOpen)
             {
                 if (pay.Gain > 0) GlassSound.Play("points-land");
