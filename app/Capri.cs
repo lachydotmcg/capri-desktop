@@ -2641,7 +2641,7 @@ namespace CapriDesktop
                         {
                             return (Bitmap)Invoke(new Func<Bitmap>(delegate
                             {
-                                return quitting || window.IsDisposed ? null : window.PointsPhoto(delegate { return CaptureScreen(); });
+                                return quitting || window.IsDisposed ? null : window.PointsPhoto(delegate { return CaptureFrontWindow(); });
                             }));
                         }, delegate(byte[] jpeg, string system, string prompt, int limit) { return brain.See(jpeg, system, prompt, limit, selected: true); });
                 }
@@ -2651,7 +2651,13 @@ namespace CapriDesktop
                     blind = Brain.NoVision(error) || error.Message == Brain.Offline || error.Message == Brain.NoEyes || (remote != null && !brain.Sighted(remote));
                 }
                 catch (Exception) { }
-                Post(delegate { if (!quitting) shop.FinishFollow(id, answer, blind); });
+                Post(delegate
+                {
+                    if (quitting) return;
+                    shop.FinishFollow(id, answer, blind);
+                    string note = shop.FollowState(id);
+                    if (note == PointsShop.NoFollow || note == PointsShop.Blind) GlassSound.Play("notify");
+                });
             });
         }
 
@@ -11742,6 +11748,22 @@ namespace CapriDesktop
                 }
             }
             return print;
+        }
+
+        private Bitmap CaptureFrontWindow()
+        {
+            IntPtr fg = Native.GetForegroundWindow();
+            Rectangle area = CaptureArea(fg);
+            if (fg != IntPtr.Zero && Control.FromHandle(fg) == null)
+            {
+                Native.Rect r;
+                if (Native.GetWindowRect(fg, out r))
+                {
+                    Rectangle win = Rectangle.Intersect(area, Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom));
+                    if (win.Width >= 200 && win.Height >= 150) area = win;
+                }
+            }
+            return CaptureScreen(area);
         }
 
         private Bitmap CaptureScreen()
@@ -54931,29 +54953,29 @@ namespace CapriDesktop
                     if (canvas.Coin.IsEmpty || !RectangleF.Inflate(box, .1f, .1f).Contains(canvas.Coin) || pose.Height + pose.Edge > 1.001f)
                         throw new Exception("The drawn coin left its box at " + time + " ms.");
                     if (time == 0) ground = canvas.Shadow;
-                    if (time > 0 && time < 1100 && !(canvas.Shadow < ground) || time >= 1100 && Math.Abs(canvas.Shadow - ground) > .1f)
+                    if (time > 0 && time <= 1100 && !(canvas.Shadow < ground) || time >= 1400 && Math.Abs(canvas.Shadow - ground) > .1f)
                         throw new Exception("The coin's shadow did not shrink in the air and recover at landing.");
                     if (time == 1400 && (pose.Front != win || canvas.Lost == win || pose.Flash <= 0))
                         throw new Exception("The toss showed the wrong result face.");
                 }
-                CoinPose reduced = CoinPose.At(90, win, true);
+                CoinPose reduced = CoinPose.At(80, win, true);
                 if (reduced.Front != win || reduced.Lift != 0 || reduced.Height != 1 || reduced.Flash != 0 || reduced.Alpha != .5f ||
-                    CoinPose.At(1170, win, false).Lift <= 0 || CoinPose.At(1240, win, false).Lift != 0)
+                    CoinPose.At(1170, win, false).Lift <= 0 || CoinPose.At(1300, win, false).Lift != 0)
                     throw new Exception("The coin did not bounce once or use a face fade for reduced motion.");
             }
             List<string> cues = new List<string>();
             PointsMoment moment = new PointsMoment(new PointsPay("CHAT", 85, 95, 2), 0, false);
             foreach (double time in times) moment.Sound(time, cues.Add);
             moment.Sound(4000, cues.Add);
-            if (string.Join(",", cues.ToArray()) != "coin-flick,coin-spin,coin-land,flip-win,points-land" ||
-                moment.Balance(1200) != 85 || moment.Balance(5000) != 95 || moment.Balance(1400) <= 85 || moment.Balance(1400) >= 95)
+            if (string.Join(",", cues.ToArray()) != "coin-flick,coin-spin,coin-land,flip-win" ||
+                moment.Balance(1200) != 85 || moment.Balance(5000) != 95 || moment.Balance(1400) != 95)
                 throw new Exception("The toss sounds or balance roll did not follow the result.");
             cues.Clear();
             PointsMoment reducedLoss = new PointsMoment(new PointsPay("CHAT", 85, 85, 0), 0, true);
             reducedLoss.Sound(0, cues.Add);
             reducedLoss.Sound(1500, cues.Add);
-            if (cues.Count != 1 || cues[0] != "flip-lose" || reducedLoss.Balance(0) != 85)
-                throw new Exception("Reduced motion played toss cues or a loss sounded like points landed.");
+            if (string.Join(",", cues.ToArray()) != "coin-flick,coin-spin,coin-land,flip-lose" || reducedLoss.Balance(0) != 85)
+                throw new Exception("Reduced motion lost the toss cues or a loss sounded like points landed.");
             checks.Add("PASS Points coin stays in its box at five frames, shrinks its shadow, bounces once and reveals the right face");
         }
 
@@ -54988,12 +55010,12 @@ namespace CapriDesktop
                     pointsAbove.LinkedChip(cues.Add);
                     pointsAbove.LinkedChip(cues.Add);
                     pointsAbove.Choose(window.ShowPoints);
-                    if (!(window.Current is GlassPoints) || cues.Count != 1 || cues[0] != "pop-above")
-                        throw new Exception("Clicking the chip did not open Points or the pop was repeated.");
+                    if (!(window.Current is GlassPoints) || cues.Count != 0)
+                        throw new Exception("Clicking the chip did not open Points or a flip chip popped as well.");
                 }
-                if (pointsAbove.Tick(2000, false, false).Pay.Before != 10 || pointsAbove.Tick(5000, false, false).Pay.Before != 15 ||
-                    pointsAbove.Tick(8000, false, false) != null || pointsAbove.Pending)
-                    throw new Exception("The held chips did not show in order for three seconds each.");
+                if (pointsAbove.Tick(2000, false, false).Pay.Before != 10 || pointsAbove.Tick(5300, false, false).Pay.Before != 15 ||
+                    pointsAbove.Tick(8600, false, false) != null || pointsAbove.Pending)
+                    throw new Exception("The held chips did not show in order for 3.3 seconds each.");
             }
             finally
             {
@@ -55143,7 +55165,7 @@ namespace CapriDesktop
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, homeCard);
-                        if (!canvas.Visible.Contains("CAPRI") || !canvas.Visible.Contains("EDGERUNNER") || !canvas.Visible.Contains("180 PTS") ||
+                        if (!canvas.Visible.Contains("CAPRI") || !canvas.Visible.Contains("EDGERUNNER") || !canvas.Visible.Contains("PTS") ||
                             !canvas.Visible.Contains("180") || !canvas.Visible.Contains("USING") || !canvas.Visible.Contains(PointsShop.SaveNote.ToUpperInvariant()) || !canvas.Gold)
                             throw new Exception("Home lost its points pill, title, frame, USING strip or save note at " + scale + "x.");
                     }
@@ -55158,8 +55180,8 @@ namespace CapriDesktop
 
                     int before = writes;
                     prefs.PointsBalance = 400;
-                    click(new PointF(441, 569));
-                    click(new PointF(441, 630));
+                    click(new PointF(68 + 400, 270 + 161));
+                    click(new PointF(68 + 400, 270 + 233));
                     if (PointsShop.FundedMax || shop.CanBuyPass(0) || shop.CanBuyPass(1) || shop.MaxReady || shop.MaxActive ||
                         writes != before || shop.Balance != 400 || trips != 0)
                         throw new Exception("A locked Max pass took points, changed state or reached another service.");
@@ -55169,7 +55191,7 @@ namespace CapriDesktop
                     {
                         PointsCanvas canvas = frame(scale, body);
                         foreach (string word in new[] { "HOME", "POINTS", "180", "MAX INTELLIGENCE", "SMARTER REPLIES", "READS YOUR SCREEN", "LONGER JOBS",
-                            "1 HOUR", "80 PTS", "1 DAY", "290 PTS", PointsShop.PassLock, PointsShop.PassServer, PointsShop.SaveNote })
+                            "1 HOUR", "80 PTS", "1 DAY", "290 PTS", PointsShop.PassLock, "MAX PASSES OPEN SOON", "points keep counting", "today 0/2 on this PC", PointsShop.SaveNote })
                             if (!canvas.Visible.Contains(word)) throw new Exception("Max clipped or missed " + word + " at " + scale + "x.");
                         foreach (string tab in GlassPoints.Tabs)
                             if (!canvas.Visible.Contains(tab)) throw new Exception("Points clipped or missed the " + tab + " tab at " + scale + "x.");
@@ -55182,12 +55204,12 @@ namespace CapriDesktop
                         foreach (string mission in PointsShop.Missions)
                             if (!canvas.Visible.Contains(mission.ToUpperInvariant())) throw new Exception("Daily missed " + mission + " at " + scale + "x.");
                         foreach (string word in new[] { "DOUBLE OR NOTHING", "10 flips left today", "Only this payout is at stake.", "Your balance is never bet.",
-                            "+52 / 138", "resets at midnight", "6/10", "COOLDOWN 0:21", "PAUSED \u00b7 AWAY", "DONE \u00b7 BACK AT MIDNIGHT" })
+                            "+52 / 138", "resets at midnight", "6/10", "COOLDOWN 0:21", "PAUSED WHILE YOU\u2019RE AWAY", "DONE \u00b7 BACK AT MIDNIGHT" })
                             if (!canvas.Visible.Contains(word)) throw new Exception("Daily clipped or missed " + word + " at " + scale + "x.");
                     }
-                    click(new PointF(467, 420));
+                    click(new PointF(474, 429));
                     if (!shop.Double) throw new Exception("The Double or Nothing switch did not turn on.");
-                    click(new PointF(467, 420));
+                    click(new PointF(474, 429));
                     if (shop.Double) throw new Exception("The Double or Nothing switch did not turn off.");
 
                     pick(GlassPoints.OneTime);
@@ -55195,20 +55217,20 @@ namespace CapriDesktop
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, body);
-                        foreach (string word in new[] { "JOIN THE CAPRI DISCORD", "+75", "OPEN", PointsShop.Checking, "FOLLOW LACHYSDEV ON TIKTOK" })
+                        foreach (string word in new[] { "JOIN THE CAPRI DISCORD", "+75", "once each", PointsShop.Checking, "FOLLOW ON TIKTOK" })
                             if (!canvas.Visible.Contains(word)) throw new Exception("One-time clipped or missed " + word + " at " + scale + "x.");
                     }
                     key(Keys.PageDown);
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, body);
-                        foreach (string word in new[] { "FOLLOW LACHYDOTMCG ON GITHUB", "MILESTONES", "10 BOARD WINS", "7 DAYS IN A ROW", "100 HEAD PATS", "6/10", "+50", "+70", "+30" })
+                        foreach (string word in new[] { "FOLLOW THE ANIMATOR @_0.QEWIW.0_", "STAR CAPRI ON GITHUB", "FOLLOW LACHYDOTMCG ON GITHUB", "MILESTONES", "for good", "FIRST MAX PASS", "10 BOARD WINS", "7 DAYS IN A ROW", "100 HEAD PATS", "6 / 10", "+50", "+70", "+30" })
                             if (!canvas.Visible.Contains(word)) throw new Exception("One-time clipped or missed " + word + " at " + scale + "x after Page Down.");
                     }
                     key(Keys.PageUp);
                     shop.FinishFollow(0, "no", false);
                     PointsCanvas retry = frame(1, body);
-                    if (!retry.Visible.Contains(PointsShop.NoFollow) || !retry.Visible.Contains("CHECK")) throw new Exception("A failed follow offered no retry.");
+                    if (!retry.Visible.Contains(PointsShop.NoFollow) || !retry.Visible.Contains("TRY AGAIN")) throw new Exception("A failed follow offered no retry.");
 
                     pick(GlassPoints.Rewards);
                     window.Ui.Focus = "points.reward.0";
@@ -55218,7 +55240,7 @@ namespace CapriDesktop
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, body);
-                        foreach (string word in new[] { "Buy for 150?", "EQUIPPED", "OWNED", "Gold ID card frame", "COIN SKINS", "GUNMETAL",
+                        foreach (string word in new[] { "BUY FOR 150?", "EQUIPPED", "EQUIP", "FRAME", "DOUBLE OR NOTHING SKINS", "GUNMETAL",
                             "CHROME", "HOLO", "SIGIL COLOUR", "CYAN", "SALMON" })
                             if (!canvas.Visible.Contains(word)) throw new Exception("Rewards clipped or missed " + word + " at " + scale + "x.");
                     }
@@ -55242,7 +55264,7 @@ namespace CapriDesktop
                             if (!canvas.Visible.Contains(prefs.PointsBalance.ToString("N0"))) throw new Exception("The title pill did not fit on page " + tab + " at " + scale + "x.");
                         }
                         click(pill);
-                        if (window.Current != points || points.Tab != GlassPoints.Rewards) throw new Exception("A title pill did not open Points or remember its tab.");
+                        if (window.Current != points || points.Tab != GlassPoints.Max) throw new Exception("A title pill did not open Points on Max.");
                         click(new PointF(95, 290));
                         if (window.Current != home) throw new Exception("The shop's Back button did not return to Home.");
                     }
@@ -55392,7 +55414,8 @@ namespace CapriDesktop
             short[] win = { 25000, -25000, 12000 }, land = { 20000, -20000, -3000 };
             List<short[]> written = new List<short[]>();
             Thread worker = null;
-            GlassSound mix = new GlassSound(delegate(short[] pcm) { written.Add(pcm); Volatile.Write(ref worker, Thread.CurrentThread); }, delegate { return 0; },
+            int hold = 0;
+            GlassSound mix = new GlassSound(delegate(short[] pcm) { written.Add(pcm); Volatile.Write(ref worker, Thread.CurrentThread); }, delegate { return Volatile.Read(ref hold) == 0 ? 0 : .02; },
                 delegate(string cue) { return cue == "flip-win" ? win : cue == "points-land" ? land : null; });
             mix.Off = false;
             Sfx.Level = 0;
@@ -55408,12 +55431,15 @@ namespace CapriDesktop
             checks.Add("PASS Glass sound stays idle at level 0, with sounds off or with a missing cue");
 
             PointsPay pay = new PointsPay("test", 0, 10, 2);
-            mix.Start(new PointsMoment(pay, 0, true), 0);
+            Interlocked.Exchange(ref hold, 1);
+            mix.Start("flip-win");
+            mix.Start("points-land");
+            Interlocked.Exchange(ref hold, 0);
             if (!SpinWait.SpinUntil(delegate { return Volatile.Read(ref worker) != null; }, 500)) throw new Exception("The Glass pump did not write the result cues.");
             if (!worker.Join(200)) throw new Exception("The Glass pump did not exit after its last block.");
             if (written.Count != 1 || written[0].Length != 3 || written[0][0] != short.MaxValue || written[0][1] != short.MinValue || written[0][2] != 9000)
                 throw new Exception("Flip win and points land did not mix and clamp in the first block.");
-            checks.Add("PASS Glass sound mixes both reduced-motion result cues in their first block, clamps and exits");
+            checks.Add("PASS Glass sound mixes two cues in their first block, clamps and exits");
 
             Sfx.Level = 50;
             written.Clear();

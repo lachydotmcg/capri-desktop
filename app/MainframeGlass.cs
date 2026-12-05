@@ -537,11 +537,16 @@ namespace CapriDesktop
             PointsShop shop = LivePoints;
             if (shop == null) return;
             maxDot = false;
-            if (pointsPage != null && Current == pointsPage) return;
+            if (pointsPage != null && Current == pointsPage)
+            {
+                pointsPage.Select(GlassPoints.Max, GlassClock.Now);
+                return;
+            }
             if (pointsPage == null) pointsPage = new GlassPoints(shop);
+            pointsPage.Select(GlassPoints.Max, GlassClock.Now);
             Go(Home);
             Show(pointsPage);
-            if (Capri != null) Ui.Sound("page-open");
+            if (Capri != null) Ui.Cue("page-open");
         }
 
         internal void OpenPointsFollow(int id)
@@ -579,11 +584,19 @@ namespace CapriDesktop
             Changed();
         }
 
+        internal bool MaxUnseen { get { return maxDot; } }
+
+        internal int PointsShown(PointsShop shop, double now)
+        {
+            if (shop == null) return 0;
+            if (PointsLand == null) return shop.Balance;
+            return Math.Max(0, shop.Balance - (pointsLast - PointsLand.Balance(now)));
+        }
+
         internal string PointsText(PointsShop shop, double now)
         {
             if (shop == null) return "0";
-            if (PointsLand == null) return shop.BalanceText;
-            return Math.Max(0, shop.Balance - (pointsLast - PointsLand.Balance(now))).ToString("N0");
+            return PointsShown(shop, now).ToString("N0");
         }
 
         internal float MaxPulse(double now)
@@ -1123,13 +1136,29 @@ namespace CapriDesktop
             Ui.EnterPage(pageAt.X, pageAt.Y, new RectangleF(0, 0, GlassUi.Page.Width, GlassUi.Page.Height));
             g.Save();
             g.Translate(20, 140);
-            g.PushClip(new RectangleF(0, 0, GlassUi.Page.Width, GlassUi.Page.Height));
+            g.PushClip(new RectangleF(-6, -6, GlassUi.Page.Width + 12, GlassUi.Page.Height + 12));
             try { page.Draw(Ui, now); }
             finally
             {
                 g.Pop();
                 g.Restore();
                 Ui.LeavePage();
+            }
+            GlassPoints coinPage = page as GlassPoints;
+            if (coinPage != null)
+            {
+                g.Save();
+                g.Translate(20, 140);
+                coinPage.DrawOver(g, now);
+                g.Restore();
+            }
+            GlassHome homePage = page as GlassHome;
+            if (homePage != null)
+            {
+                g.Save();
+                g.Translate(20, 140);
+                homePage.DrawOver(g, now);
+                g.Restore();
             }
             if (showFps)
             {
@@ -1221,7 +1250,7 @@ namespace CapriDesktop
         {
             DrawTitleText(g, now, page.Title ?? "");
             PointsShop shop = LivePoints;
-            if (shop != null && GlassPoints.Pill(Ui, GlassPoints.TitleKey, GlassPoints.TitleBox, PointsText(shop, now), false, maxDot, PointsLand)) ShowPoints();
+            if (shop != null && GlassPoints.Pill(Ui, GlassPoints.TitleKey, GlassPoints.TitleBox, PointsText(shop, now), false, shop.MaxReady, PointsLand, shop.MaxActive, maxDot)) ShowPoints();
             if (Ui.IconButton("frame.min", new RectangleF(394, 18, 30, 30), "minimize")) WindowState = FormWindowState.Minimized;
             if (Ui.IconButton("frame.close", new RectangleF(428, 18, 30, 30), "close")) Dismiss();
         }
