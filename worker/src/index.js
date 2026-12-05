@@ -24,6 +24,16 @@ const codeWait = 840000;
 const codeFlightAge = 900000;
 const codeModel = 'claude-haiku-5-5';
 const codeLetters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const maxDay = 86400000;
+const maxTranche = 21600000;
+const maxPool = 2500000;
+const maxAge = 3600000;
+const maxProofAge = 120000;
+const maxWait = 300000;
+const maxAtOnce = 2;
+const maxUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const maxTiers = { hour: { life: 3600000, budget: 60000, requests: 150 }, day: { life: maxDay, budget: 240000, requests: 600 } };
+const maxClosed = 'Max is off for now.';
 
 const sha256 = async (text) => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -42,8 +52,7 @@ const normalCode = code => {
   return match ? { plain: 'CAPRI-' + match[2], tag: match[1] || '' } : null;
 };
 
-const makeCode = () => {
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
+const makeCode = (bytes = crypto.getRandomValues(new Uint8Array(10))) => {
   let bits = 0, value = 0, text = '';
   for (const byte of bytes) {
     value = (value << 8) | byte;
@@ -55,6 +64,155 @@ const makeCode = () => {
     value &= (1 << bits) - 1;
   }
   return 'CAPRI-' + text.match(/.{4}/g).join('-');
+};
+
+const maxDayText = now => new Date(now).toISOString().slice(0, 10);
+const maxOpened = now => (1 + Math.floor(now % maxDay / maxTranche)) * maxPool / 4;
+const maxRelease = now => new Date((Math.floor(now / maxTranche) + 1) * maxTranche).toISOString();
+const codeKey = (env, share) => share === 'staff' ? env.CODES_KEY_STAFF : env.CODES_KEY_GIVEAWAY;
+const codeKeysReady = env => env.CODES_KEY_STAFF && env.CODES_KEY_GIVEAWAY && env.CODES_KEY_STAFF !== env.CODES_KEY_GIVEAWAY;
+const maxBytes = text => new TextEncoder().encode(text);
+
+const maxText = async (request, limit) => {
+  if (!request.body) return '';
+  const reader = request.body.getReader(), decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  let size = 0, text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > limit) return null;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+};
+
+const maxBase64 = (text, length) => {
+  if (typeof text !== 'string' || text.length !== Math.ceil(length * 4 / 3) || /[^A-Za-z0-9_-]/.test(text)) return null;
+  const bytes = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), part => part.charCodeAt(0));
+  return btoa(String.fromCharCode(...bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_') === text ? bytes : null;
+};
+
+const maxPublicKey = bytes => crypto.subtle.importKey('raw', bytes, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+
+const maxProof = async (env, request, path, device, purpose, proof) => {
+  if (!proof || typeof proof !== 'object' || typeof proof.timestamp !== 'number' || !Number.isSafeInteger(proof.timestamp) ||
+      typeof proof.nonce !== 'string' || !maxUuid.test(proof.nonce) || proof.nonce.length !== 36 ||
+      Math.abs(Date.now() - proof.timestamp) > maxProofAge) return false;
+  const signature = maxBase64(proof.signature, 64);
+  if (!signature) return false;
+  const found = await env.DB.prepare('SELECT public_key FROM max_devices WHERE id = ?').bind(device).first();
+  if (!found) return false;
+  const key = await maxPublicKey(maxBase64(found.public_key, 65));
+  const text = ['capri-max-v1', request.method, path, device, proof.timestamp, proof.nonce, purpose].join('\n');
+  if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signature, maxBytes(text))) return false;
+  const now = Date.now();
+  if (Math.abs(now - proof.timestamp) > maxProofAge) return false;
+  const used = await env.DB.batch([
+    env.DB.prepare('DELETE FROM max_proofs WHERE expires < ?').bind(now),
+    env.DB.prepare('INSERT INTO max_proofs (device, nonce, expires) VALUES (?, ?, ?) ON CONFLICT (device, nonce) DO NOTHING').bind(device, proof.nonce, proof.timestamp + maxProofAge + maxWait)
+  ]);
+  return used[1].meta.changes === 1;
+};
+
+const maxIpv4 = parts => ({ address: parts.join('.'), network: parts.slice(0, 3).join('.') + '.0/24' });
+
+const maxPrefixes = address => {
+  if (!address) return null;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(address)) {
+    const parts = address.split('.').map(Number);
+    return parts.every(part => part <= 255) ? maxIpv4(parts) : null;
+  }
+  if (!address.includes(':') || /[^0-9a-f:.]/i.test(address)) return null;
+  let host;
+  try { host = new URL('http://[' + address + ']').hostname.slice(1, -1); } catch { return null; }
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(host);
+  if (mapped) {
+    const first = parseInt(mapped[1], 16), last = parseInt(mapped[2], 16);
+    return maxIpv4([first >> 8, first & 255, last >> 8, last & 255]);
+  }
+  const [head, tail] = host.split('::');
+  const front = head ? head.split(':') : [], back = tail ? tail.split(':') : [];
+  const full = tail === undefined ? front : [...front, ...Array(8 - front.length - back.length).fill('0'), ...back];
+  return { address: full.slice(0, 4).join(':') + '::/64', network: full.slice(0, 3).join(':') + '::/48' };
+};
+
+const maxHeld = share => `(SELECT COALESCE(SUM(budget), 0) FROM codes WHERE kind = 'max' AND day = args.day AND share = '${share}')`;
+const maxChoice = `SELECT CASE
+  WHEN NOT EXISTS (SELECT 1 FROM max_devices WHERE id = args.device AND created <= args.at - ${maxAge}) THEN 'too_new'
+  WHEN EXISTS (SELECT 1 FROM codes WHERE kind = 'max' AND device = args.device AND off = 0 AND expires > args.at) THEN 'one_active'
+  WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND device = args.device AND day = args.day) >= 2 THEN 'device_limit'
+  WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND address = args.address AND day = args.day) >= 4 THEN 'address_limit'
+  WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND network = args.network AND day = args.day) >= 20 THEN 'network_limit'
+  WHEN ${maxHeld('giveaway')} + args.budget <= args.opened THEN 'giveaway'
+  WHEN ${maxHeld('staff')} + args.budget <= args.opened THEN 'staff'
+  ELSE 'pool_empty' END AS result
+  FROM (SELECT ? AS device, ? AS day, ? AS address, ? AS network, ? AS at, ? AS budget, ? AS opened) args`;
+
+const maxRoute = async (request, env, path) => {
+  const reply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+  if (request.method !== 'POST' || !['/max/device', '/max/redeem'].includes(path)) return reply({ error: 'Not found' }, 404);
+  if (request.headers.has('Origin') || request.headers.get('capri-max') !== '1' ||
+      request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return reply({ error: 'Use the Capri app.' }, 403);
+  if (path === '/max/redeem' && env.MAX_OFF === '1') return reply({ error: 'max_off', message: maxClosed }, 503);
+  if (!env.SALT || !env.MAX_SECRET || !codeKeysReady(env)) return reply({ error: "Max isn't ready." }, 503);
+  let sent;
+  try { sent = JSON.parse(await maxText(request, 4096)); } catch { }
+  if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return reply({ error: 'Bad request' }, 400);
+  const prefixes = maxPrefixes(request.headers.get('CF-Connecting-IP'));
+  if (path === '/max/device') {
+    const bytes = maxBase64(sent.public_key, 65);
+    if (!bytes || bytes[0] !== 4 || !await maxPublicKey(bytes).catch(() => null)) return reply({ error: 'Give a P-256 public key.' }, 400);
+    const address = prefixes ? await sha256('max-device:' + prefixes.address + ':' + env.SALT) : null;
+    const now = Date.now();
+    const rows = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO max_devices (id, public_key, created, address)
+        SELECT ?, ?, ?, ? WHERE ? IS NOT NULL AND (SELECT COUNT(*) FROM max_devices WHERE address = ? AND created > ?) < 3
+        ON CONFLICT (public_key) DO NOTHING`).bind(crypto.randomUUID(), sent.public_key, now, address, address, address, now - maxDay),
+      env.DB.prepare('SELECT id FROM max_devices WHERE public_key = ?').bind(sent.public_key)
+    ]);
+    const row = rows[1].results[0];
+    if (row) return reply({ device: row.id });
+    if (!address) return reply({ error: "Couldn't check your network." }, 403);
+    return reply({ error: 'too_many_devices', message: 'Too many new devices from this connection today.' }, 429);
+  }
+  const { device, pass, redemption } = sent;
+  if (!['hour', 'day'].includes(pass) || typeof device !== 'string' || !maxUuid.test(device) || device.length !== 36 ||
+      typeof redemption !== 'string' || !maxUuid.test(redemption) || redemption.length !== 36) return reply({ error: 'Bad request' }, 400);
+  if (!prefixes) return reply({ error: "Couldn't check your network." }, 403);
+  if (!await maxProof(env, request, path, device, pass + '\n' + redemption, sent.proof)) return reply({ error: 'bad_proof', message: 'That device proof was refused.' }, 401);
+  const key = await crypto.subtle.importKey('raw', maxBytes(env.MAX_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signed = await crypto.subtle.sign('HMAC', key, maxBytes(redemption));
+  const plain = makeCode(new Uint8Array(signed, 0, 10));
+  const hash = await sha256(plain + ':' + env.SALT);
+  const now = Date.now(), day = maxDayText(now), tier = maxTiers[pass];
+  const address = await sha256('max:' + prefixes.address + ':' + day + ':' + env.SALT);
+  const network = await sha256('max:' + prefixes.network + ':' + day + ':' + env.SALT);
+  const check = [device, day, address, network, now, tier.budget, maxOpened(now)];
+  const rows = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO codes (hash, name, kind, tag, budget, expires, created, share, device, day, address, network, redemption, request_limit)
+      SELECT ?, 'Max pass', 'max', 'MAX', ?, ?, ?, result, ?, ?, ?, ?, ?, ? FROM (${maxChoice})
+      WHERE result IN ('giveaway', 'staff') AND NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)
+      ON CONFLICT (redemption) DO NOTHING`).bind(hash, tier.budget, now + tier.life, now, device, day, address, network, redemption, tier.requests, ...check, redemption),
+    env.DB.prepare('SELECT device, request_limit, expires, hash FROM codes WHERE redemption = ?').bind(redemption),
+    env.DB.prepare(`SELECT result FROM (${maxChoice}) WHERE NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)`).bind(...check, redemption)
+  ]);
+  const row = rows[1].results[0];
+  if (row) {
+    if (row.device !== device || row.request_limit !== tier.requests) return reply({ error: 'redemption_conflict', message: 'That redemption id was already used.' }, 409);
+    if (row.hash !== hash) return reply({ error: "Couldn't restore that Max pass." }, 503);
+    return reply({ code: 'CAPRI-MAX' + plain.slice(5), pass, expires: row.expires });
+  }
+  const result = rows[2].results[0]?.result;
+  if (result === 'too_new') return reply({ error: result, message: 'Wait an hour after registering.' }, 429);
+  if (result === 'one_active') return reply({ error: result, message: 'This device already has a Max pass.' }, 409);
+  if (result === 'device_limit') return reply({ error: result, message: 'This device has used its two passes today.' }, 429);
+  if (result === 'address_limit') return reply({ error: result, message: 'This connection has used its four passes today.' }, 429);
+  if (result === 'network_limit') return reply({ error: result, message: 'This network has used its passes today.' }, 429);
+  return reply({ error: 'pool_empty', message: 'Max is used up for now.', next_release: maxRelease(now) }, 429);
 };
 
 const codeStale = (env, old) => [
@@ -73,7 +231,7 @@ const codes = async (request, env, path) => {
   if (!env.SALT) return reply({ error: "Capri codes aren't ready." }, 503);
   if (path === '/codes' && request.method === 'GET') {
     await env.DB.batch(codeStale(env, Date.now() - codeFlightAge));
-    const { results } = await env.DB.prepare('SELECT id, name, kind, tag, budget, spent, expires, off, requests, used FROM codes ORDER BY id DESC').all();
+    const { results } = await env.DB.prepare("SELECT id, name, kind, tag, budget, spent, expires, off, requests, used FROM codes WHERE kind <> 'max' ORDER BY id DESC").all();
     return reply({ codes: results.map(row => ({ id: row.id, name: row.name, kind: row.kind, tag: row.tag, dollars: row.budget / 1000000, spent: row.spent / 1000000, left: row.kind === 'staff' && row.budget === 0 ? null : Math.max(0, row.budget - row.spent) / 1000000, expires: row.expires, off: row.off, requests: row.requests, used: row.used })) });
   }
   if (path === '/codes/stats-key' && request.method === 'POST') {
@@ -97,6 +255,7 @@ const codes = async (request, env, path) => {
       if (typeof sent.dollars !== 'number' || sent.dollars < 0 || !Number.isSafeInteger(budget) || (sent.dollars !== 0 && budget <= 0)) return reply({ error: 'Give a positive dollar limit.' }, 400);
       const found = await env.DB.prepare('SELECT kind FROM codes WHERE id = ?').bind(sent.id).first();
       if (!found) return reply({ error: 'No such code.' }, 404);
+      if (found.kind === 'max') return reply({ error: 'Max pass limits are fixed.' }, 403);
       if (budget === 0 && found.kind !== 'staff') return reply({ error: 'Give a positive dollar limit.' }, 400);
       const row = await env.DB.prepare('UPDATE codes SET budget = ? WHERE id = ? RETURNING spent').bind(budget, sent.id).first();
       return row ? reply({ id: sent.id, dollars: budget / 1000000, spent: row.spent / 1000000, left: budget === 0 ? null : Math.max(0, budget - row.spent) / 1000000 }) : reply({ error: 'No such code.' }, 404);
@@ -105,11 +264,11 @@ const codes = async (request, env, path) => {
       const days = sent.days;
       const expires = sent.never === true ? 0 : Math.round(Date.now() + days * 86400000);
       if ((sent.never === true && days !== undefined) || (sent.never !== true && (typeof days !== 'number' || !Number.isFinite(days) || days <= 0 || !Number.isSafeInteger(expires) || expires < 0 || expires > 8640000000000000))) return reply({ error: 'Give days above zero, or never.' }, 400);
-      const result = await env.DB.prepare('UPDATE codes SET expires = ? WHERE id = ?').bind(expires, sent.id).run();
+      const result = await env.DB.prepare("UPDATE codes SET expires = ? WHERE id = ? AND kind <> 'max'").bind(expires, sent.id).run();
       return result.meta.changes ? reply({ id: sent.id, expires }) : reply({ error: 'No such code.' }, 404);
     }
     const off = path === '/codes/off' ? 1 : 0;
-    const result = await env.DB.prepare('UPDATE codes SET off = ? WHERE id = ?').bind(off, sent.id).run();
+    const result = await env.DB.prepare("UPDATE codes SET off = ? WHERE id = ? AND (? = 1 OR kind <> 'max')").bind(off, sent.id, off).run();
     return result.meta.changes ? reply({ id: sent.id, off }) : reply({ error: 'No such code.' }, 404);
   }
   const name = typeof sent.name === 'string' ? sent.name.trim() : '';
@@ -164,6 +323,51 @@ const codeContent = (value, depth = 0) => {
   return Object.entries(value).every(([name, item]) => (value.type === 'tool_use' && name === 'input') || codeContent(item, depth + 1));
 };
 
+const codeClientTool = tool => tool && typeof tool === 'object' && !Array.isArray(tool) &&
+  typeof tool.name === 'string' && tool.input_schema && typeof tool.input_schema === 'object' &&
+  !Array.isArray(tool.input_schema) && (!('type' in tool) || tool.type === 'custom');
+
+const codeTool = tool => codeClientTool(tool) || (tool?.type === 'computer_toolset_20260801' && Object.keys(tool).length === 1);
+
+const maxToolChoice = (choice, tools) => {
+  if (!choice || typeof choice !== 'object' || Array.isArray(choice) || !['auto', 'any', 'tool', 'none'].includes(choice.type)) return false;
+  if (!Object.keys(choice).every(name => name === 'type' || (name === 'disable_parallel_tool_use' && typeof choice[name] === 'boolean') || (name === 'name' && choice.type === 'tool'))) return false;
+  return choice.type !== 'tool' || (typeof choice.name === 'string' && tools?.some(tool => tool.name === choice.name));
+};
+
+const maxCache = (value, depth = 0) => {
+  if (!value || typeof value !== 'object') return true;
+  if (depth > 40) return false;
+  if ('cache_control' in value && (value.cache_control?.type !== 'ephemeral' ||
+      (value.cache_control.ttl !== undefined && value.cache_control.ttl !== '5m'))) return false;
+  return Object.values(value).every(item => maxCache(item, depth + 1));
+};
+
+const maxInput = body => {
+  const images = new WeakSet();
+  let count = 0;
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  for (const content of [body.system, ...messages.map(message => message?.content)]) {
+    for (const block of Array.isArray(content) ? content : []) {
+      const parts = block?.type === 'tool_result' && Array.isArray(block.content) ? block.content : [block];
+      for (const part of parts) {
+        if (part?.type !== 'image') continue;
+        images.add(part.source);
+        count++;
+      }
+    }
+  }
+  const short = JSON.stringify(body, function (name, value) {
+    return name === 'data' && images.has(this) ? '' : value;
+  });
+  return { count, tokens: maxBytes(short).length + 2000 + 5000 * count };
+};
+
+const maxLimit = (env, share) => {
+  const limit = Number(share === 'staff' ? env.MAX_LIMIT_STAFF : env.MAX_LIMIT_GIVEAWAY);
+  return Number.isFinite(limit) && limit > 0 ? limit : null;
+};
+
 const codeRefused = (status, error) => {
   if ([401, 402, 403].includes(status)) return true;
   if (!error) return false;
@@ -191,8 +395,10 @@ const codeBrain = async (request, env, ctx, path) => {
   const code = normalCode(request.headers.get('x-api-key'));
   if (!code) return fail(401, 'authentication_error', "That Capri code isn't right.");
   const hash = await sha256(code.plain + ':' + env.SALT);
-  const row = await env.DB.prepare('SELECT id, kind, tag, budget, spent, expires, off FROM codes WHERE hash = ?').bind(hash).first();
+  const row = await env.DB.prepare('SELECT id, kind, tag, budget, spent, expires, off, share, device, requests, request_limit FROM codes WHERE hash = ?').bind(hash).first();
   if (!row || (code.tag && code.tag !== row.tag)) return fail(401, 'authentication_error', "That Capri code isn't right.");
+  const max = row.kind === 'max';
+  if (max && env.MAX_OFF === '1') return fail(503, 'api_error', maxClosed);
   const limited = row.kind !== 'staff' || row.budget > 0;
   headers.set('capri-code-left', limited ? (Math.max(0, row.budget - row.spent) / 1000000).toFixed(2) : '');
   headers.set('capri-code-expires', row.expires ? new Date(row.expires).toISOString() : '');
@@ -200,22 +406,44 @@ const codeBrain = async (request, env, ctx, path) => {
   if (unavailable) return fail(403, 'permission_error', unavailable);
   const models = path === '/brain/v1/models' && request.method === 'GET';
   if (!models && (path !== '/brain/v1/messages' || request.method !== 'POST')) return fail(404, 'not_found_error', 'Not found');
-  const kinds = row.kind === 'staff' ? ['staff', 'giveaway'] : ['giveaway', 'staff'];
-  if (!env.CODES_KEY_STAFF || !env.CODES_KEY_GIVEAWAY || env.CODES_KEY_STAFF === env.CODES_KEY_GIVEAWAY) return fail(503, 'api_error', "Capri codes aren't ready.");
+  if (max && !models && row.requests >= row.request_limit) return fail(429, 'rate_limit_error', 'That Max pass has reached its request limit.');
+  const kinds = max ? [row.share] : row.kind === 'staff' ? ['staff', 'giveaway'] : ['giveaway', 'staff'];
+  if (!codeKeysReady(env)) return fail(503, 'api_error', "Capri codes aren't ready.");
+  let raw;
+  if (max) {
+    if (request.headers.has('Origin')) return fail(403, 'permission_error', 'Use the Capri app.');
+    const proof = {
+      timestamp: Number(request.headers.get('capri-max-time')),
+      nonce: request.headers.get('capri-max-nonce'),
+      signature: request.headers.get('capri-max-signature')
+    };
+    try { raw = models ? '' : await maxText(request, 16 * 1024 * 1024); }
+    catch { return fail(400, 'invalid_request_error', 'Bad request'); }
+    if (raw === null) return fail(413, 'request_too_large', 'That Max request is too large.');
+    if (!await maxProof(env, request, path, row.device, code.plain + '\n' + await sha256(raw), proof)) return fail(401, 'authentication_error', 'That device proof was refused.');
+  }
   if (models) return Response.json({ data: [{ type: 'model', id: codeModel, display_name: 'Claude Haiku 5.5' }], has_more: false, first_id: codeModel, last_id: codeModel }, { headers });
-  const keys = kinds.map(kind => [kind, kind === 'staff' ? env.CODES_KEY_STAFF : env.CODES_KEY_GIVEAWAY]);
-  const sent = await request.json().catch(() => null);
+  const keys = kinds.map(kind => [kind, codeKey(env, kind)]);
+  let sent;
+  try { sent = max ? JSON.parse(raw) : await request.json(); } catch { }
   if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return fail(400, 'invalid_request_error', 'Bad request');
   if (sent.stream === true) return fail(400, 'invalid_request_error', 'Capri codes answer in one piece. Leave stream off.');
-  if (!Number.isSafeInteger(sent.max_tokens) || sent.max_tokens <= 0 || sent.max_tokens > codeMostOut) return fail(400, 'invalid_request_error', 'Give a valid max_tokens value.');
+  if (!Number.isSafeInteger(sent.max_tokens) || sent.max_tokens <= 0 || sent.max_tokens > (max ? 16000 : codeMostOut)) return fail(400, 'invalid_request_error', 'Give a valid max_tokens value.');
   if (!codeContent(sent.system) || !codeContent(sent.messages)) return fail(400, 'invalid_request_error', 'Capri codes accept text and images sent directly.');
+  if (max) {
+    if (sent.model !== codeModel) return fail(400, 'invalid_request_error', 'Max uses Claude Haiku 5.5.');
+    if ('thinking' in sent && !['adaptive', 'disabled'].includes(sent.thinking?.type)) return fail(400, 'invalid_request_error', 'Max accepts adaptive or disabled thinking.');
+    if ('tools' in sent && (!Array.isArray(sent.tools) || !sent.tools.every(codeTool))) return fail(400, 'invalid_request_error', 'Max accepts local tools and the computer toolset.');
+    if ('tool_choice' in sent && !maxToolChoice(sent.tool_choice, sent.tools)) return fail(400, 'invalid_request_error', 'Give a valid tool choice.');
+    if (sent.cache_control?.ttl === '1h') return fail(400, 'invalid_request_error', 'Max only accepts five-minute caching.');
+  }
   const body = { model: codeModel }, dropped = new Set();
-  const drop = (name, fallback) => dropped.add(/^[a-z][a-z0-9_.-]{0,79}$/.test(name) && name.trim() === name && !/capri-|sk-ant-/i.test(name) && ![env.CODES_SECRET, env.SALT, env.ANTHROPIC_API_KEY, env.CODES_KEY_STAFF, env.CODES_KEY_GIVEAWAY].some(secret => secret && name.toLowerCase().includes(secret.toLowerCase())) ? name : fallback);
+  const drop = (name, fallback) => dropped.add(/^[a-z][a-z0-9_.-]{0,79}$/.test(name) && name.trim() === name && !/capri-|sk-ant-/i.test(name) && ![env.CODES_SECRET, env.SALT, env.MAX_SECRET, env.ANTHROPIC_API_KEY, env.CODES_KEY_STAFF, env.CODES_KEY_GIVEAWAY].some(secret => secret && name.toLowerCase().includes(secret.toLowerCase())) ? name : fallback);
   for (const name of Object.keys(sent)) if (!['model', 'max_tokens', 'system', 'messages', 'stop_sequences', 'tool_choice', 'tools', 'thinking', 'output_config'].includes(name)) drop(name, 'body');
   for (const name of ['max_tokens', 'system', 'messages', 'stop_sequences', 'tool_choice']) if (name in sent) body[name] = sent[name];
   if ('tools' in sent) {
     const tools = Array.isArray(sent.tools) ? sent.tools.filter(tool => {
-      if (tool && typeof tool === 'object' && !Array.isArray(tool) && ((typeof tool.name === 'string' && tool.input_schema && typeof tool.input_schema === 'object' && !Array.isArray(tool.input_schema) && (!('type' in tool) || tool.type === 'custom')) || (tool.type === 'computer_toolset_20260801' && Object.keys(tool).length === 1))) return true;
+      if (codeTool(tool)) return true;
       drop(tool && typeof tool.type === 'string' ? tool.type : 'tools', 'tools');
       return false;
     }) : [];
@@ -239,6 +467,14 @@ const codeBrain = async (request, env, ctx, path) => {
     if (!Object.keys(sent.output_config).length) dropped.add('output_config');
     for (const name of Object.keys(sent.output_config)) if (name !== 'effort') drop('output_config.' + name, 'output_config');
   } else if ('output_config' in sent) dropped.add('output_config');
+  let guess = codeGuess(body.max_tokens);
+  if (max) {
+    if (!maxCache(body)) return fail(400, 'invalid_request_error', 'Max only accepts five-minute caching.');
+    const input = maxInput(body);
+    if (input.count > 12) return fail(400, 'invalid_request_error', 'Max accepts up to 12 images.');
+    if (input.tokens >= codeLongPrompt) return fail(413, 'request_too_large', 'That Max prompt is too large.');
+    guess = Math.ceil(input.tokens * codeInput * codeWrite5 + body.max_tokens * codeOutput);
+  }
   const version = request.headers.get('anthropic-version') || '';
   const upstream = new Headers({ 'Content-Type': 'application/json', 'anthropic-version': /^\d{4}-\d{2}-\d{2}$/.test(version) ? version : '2023-06-01' });
   for (const beta of (request.headers.get('anthropic-beta') || '').split(',').map(name => name.trim()).filter(Boolean)) {
@@ -246,23 +482,26 @@ const codeBrain = async (request, env, ctx, path) => {
     else drop(beta, 'anthropic-beta');
   }
   if (dropped.size) console.log([...dropped].join(', '));
+  const atOnce = max ? maxAtOnce : codeAtOnce, wait = max ? maxWait : codeWait;
+  const countLimit = max ? ` AND requests + ${codeCount} < request_limit` : '';
   const work = (async () => {
-    const started = Date.now(), flight = crypto.randomUUID(), guess = codeGuess(body.max_tokens), wire = JSON.stringify(body);
+    const started = Date.now(), flight = crypto.randomUUID(), wire = JSON.stringify(body);
     const taken = await env.DB.batch([
       ...codeStale(env, started - codeFlightAge),
-      env.DB.prepare(`INSERT INTO code_flights (id, code, started, guess) SELECT ?, id, ?, ? FROM codes WHERE id = ? AND ${codeLive} AND ((${codeUnlimited}) OR (${codeCount} < ? AND budget - spent - ${codeReserved} >= ?))`).bind(flight, started, guess, row.id, started, codeAtOnce, guess),
-      env.DB.prepare(`SELECT id, kind, off, expires, budget, spent, ${codeCount} AS flights FROM codes WHERE id = ?`).bind(row.id)
+      env.DB.prepare(`INSERT INTO code_flights (id, code, started, guess) SELECT ?, id, ?, ? FROM codes WHERE id = ? AND ${codeLive} AND ((${codeUnlimited}) OR (${codeCount} < ? AND budget - spent - ${codeReserved} >= ?${countLimit}))`).bind(flight, started, guess, row.id, started, atOnce, guess),
+      env.DB.prepare(`SELECT id, kind, off, expires, budget, spent, requests, request_limit, ${codeCount} AS flights FROM codes WHERE id = ?`).bind(row.id)
     ]);
     const current = taken[3].results[0];
     const blocked = fresh => {
       const reason = codeUnavailable(fresh, Date.now());
       if (reason) return fail(403, 'permission_error', reason);
-      if (fresh.flights >= codeAtOnce) return fail(429, 'rate_limit_error', 'That Capri code is busy. Try again in a moment.');
+      if (max && fresh.requests >= fresh.request_limit) return fail(429, 'rate_limit_error', 'That Max pass has reached its request limit.');
+      if (fresh.flights >= atOnce || (max && fresh.requests + fresh.flights >= fresh.request_limit)) return fail(429, 'rate_limit_error', 'That Capri code is busy. Try again in a moment.');
       return fail(403, 'permission_error', 'That Capri code has too little budget left for this request.');
     };
     if (!taken[2].meta.changes) return blocked(current);
-    const signal = AbortSignal.timeout(Math.max(1, started + codeWait - Date.now()));
-    let cost = 0;
+    const signal = AbortSignal.timeout(Math.max(1, started + wait - Date.now()));
+    let cost = 0, share;
     try {
       if (current.expires && current.expires <= Date.now()) return blocked(current);
       for (const [index, [name, key]] of keys.entries()) {
@@ -270,14 +509,15 @@ const codeBrain = async (request, env, ctx, path) => {
           const fresh = await env.DB.prepare(`SELECT id, kind, off, expires, budget, spent, ${codeCount} AS flights FROM codes WHERE id = ? AND ${codeLive} AND EXISTS (SELECT 1 FROM code_flights WHERE id = ?) AND ((${codeUnlimited}) OR budget - spent >= ${codeReserved})`).bind(row.id, Date.now(), flight).first();
           if (!fresh || (fresh.expires && fresh.expires <= Date.now())) return fail(403, 'permission_error', 'That Capri code can no longer start this request.');
         }
-        if (signal.aborted || Date.now() >= started + codeWait) return fail(502, 'api_error', "Couldn't reach Claude. Try again.");
+        if (signal.aborted || Date.now() >= started + wait) return fail(502, 'api_error', "Couldn't reach Claude. Try again.");
         const asked = new Headers(upstream);
         asked.set('x-api-key', key);
         let response, bytes, reply;
         cost = guess;
+        share = name;
         try {
           response = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: asked, body: wire, redirect: 'manual', signal });
-          if ([401, 402, 403].includes(response.status)) {
+          if (!max && [401, 402, 403].includes(response.status)) {
             if (response.body) response.body.cancel().catch(() => {});
           } else {
             bytes = await response.arrayBuffer();
@@ -285,26 +525,36 @@ const codeBrain = async (request, env, ctx, path) => {
           }
         } catch { return fail(502, 'api_error', "Couldn't reach Claude. Try again."); }
         const refusal = reply?.type === 'error' ? reply.error : null;
+        const usage = reply?.usage;
+        const metered = usage && [usage.input_tokens, usage.output_tokens].every(value => Number.isSafeInteger(value) && value >= 0);
         if (codeRefused(response.status, refusal)) {
-          cost = 0;
+          cost = max && metered ? codeCost(usage) : 0;
           console.log('codes ' + name + ' ' + response.status);
           continue;
         }
-        const usage = reply?.usage;
-        if (usage && [usage.input_tokens, usage.output_tokens].every(value => Number.isSafeInteger(value) && value >= 0)) cost = codeCost(usage);
-        else if ((response.status === 429 && refusal?.type === 'rate_limit_error') || response.status === 413) cost = 0;
+        if (metered) cost = codeCost(usage);
+        else if ((max && reply?.type === 'error' && !usage) || (response.status === 429 && refusal?.type === 'rate_limit_error') || response.status === 413) cost = 0;
         const returned = new Headers();
         for (const name of ['content-type', 'request-id', 'retry-after']) if (response.headers.has(name)) returned.set(name, response.headers.get(name));
         for (const [name, value] of headers) returned.set(name, value);
         return new Response(response.status === 204 || response.status === 205 || response.status === 304 ? null : bytes, { status: response.status, statusText: response.statusText, headers: returned });
       }
-      console.log('codes all refused');
-      return fail(402, 'billing_error', 'Capri codes have run out for now.');
+      if (!max) console.log('codes all refused');
+      return fail(402, 'billing_error', max ? 'Max is used up for now.' : 'Capri codes have run out for now.');
     } finally {
-      await env.DB.batch([
+      const changes = [
         env.DB.prepare('UPDATE codes SET spent = MAX(0, spent + ? - CASE WHEN EXISTS (SELECT 1 FROM code_flights WHERE id = ?) THEN 0 ELSE ? END), requests = requests + CASE WHEN EXISTS (SELECT 1 FROM code_flights WHERE id = ?) THEN 1 ELSE 0 END, used = MAX(used, ?) WHERE id = ?').bind(cost, flight, guess, flight, started, row.id),
         env.DB.prepare('DELETE FROM code_flights WHERE id = ?').bind(flight)
-      ]);
+      ];
+      if (cost && share) changes.push(env.DB.prepare('INSERT INTO max_spend (month, share, spent, max_spent) VALUES (?, ?, ?, ?) ON CONFLICT (month, share) DO UPDATE SET spent = spent + excluded.spent, max_spent = max_spent + excluded.max_spent').bind(maxDayText(started).slice(0, 7), share, cost, max ? cost : 0));
+      if (changes.length > 2) {
+        const limit = maxLimit(env, share);
+        if (limit) changes.push(env.DB.prepare('SELECT spent FROM max_spend WHERE month = ? AND share = ?').bind(maxDayText(started).slice(0, 7), share));
+        const done = await env.DB.batch(changes);
+        const total = done[3]?.results[0].spent;
+        const alarm = limit * 800000;
+        if (total > alarm && total - cost <= alarm) console.warn('Max ' + share + ' workspace above 80% of its monthly limit.');
+      } else await env.DB.batch(changes);
     }
   })();
   ctx.waitUntil(work);
@@ -1011,18 +1261,21 @@ const stats = async (request, env) => {
   if (!allowed) return reply({ error: 'Not authorised.' }, 401);
   const asked = Number(new URL(request.url).searchParams.get('days') || 60);
   const days = Number.isInteger(asked) && asked >= 1 && asked <= 366 ? asked : 60;
-  const today = Math.floor(Date.now() / 86400000);
+  const now = Date.now();
+  const today = Math.floor(now / 86400000);
   const since = today + 1 - days;
   const sinceText = new Date(since * 86400000).toISOString().slice(0, 10);
   const dayText = day => new Date(day * 86400000).toISOString().slice(0, 10);
-  const [downloads, stars, mods, phones, helps, frees, codeRows] = await env.DB.batch([
+  const [downloads, stars, mods, phones, helps, frees, codeRows, maxRows, maxMonth] = await env.DB.batch([
     env.DB.prepare('SELECT count FROM downloads'),
     env.DB.prepare('SELECT count FROM stars'),
     env.DB.prepare('SELECT d.folder AS folder, d.count AS installs, ROUND(AVG(r.stars), 2) AS rating, COUNT(r.stars) AS votes FROM mod_downloads d LEFT JOIN mod_ratings r ON r.folder = d.folder GROUP BY d.folder ORDER BY d.count DESC'),
     env.DB.prepare('SELECT day, phones, first_time, also_paired FROM phone_days WHERE day >= ? ORDER BY day').bind(sinceText),
     env.DB.prepare('SELECT day, count FROM help_days WHERE ABS(day) >= ? ORDER BY ABS(day)').bind(since),
     env.DB.prepare("SELECT day, SUM(CASE WHEN key <> 'pool' THEN 1 ELSE 0 END) AS phones, SUM(CASE WHEN key <> 'pool' THEN count ELSE 0 END) AS messages FROM free_days GROUP BY day ORDER BY day"),
-    env.DB.prepare('SELECT c.id AS id, c.name AS name, c.kind AS kind, c.tag AS tag, c.budget AS budget, c.spent AS spent, c.expires AS expires, c.off AS off, c.requests AS requests, c.used AS used, (SELECT COUNT(*) FROM code_flights f WHERE f.code = c.id) AS in_flight FROM codes c ORDER BY c.id DESC')
+    env.DB.prepare("SELECT c.id AS id, c.name AS name, c.kind AS kind, c.tag AS tag, c.budget AS budget, c.spent AS spent, c.expires AS expires, c.off AS off, c.requests AS requests, c.used AS used, (SELECT COUNT(*) FROM code_flights f WHERE f.code = c.id) AS in_flight FROM codes c WHERE c.kind <> 'max' ORDER BY c.id DESC"),
+    env.DB.prepare("SELECT share, COUNT(*) AS passes, SUM(budget) AS held, SUM(spent) AS spent, SUM(requests) AS requests FROM codes WHERE kind = 'max' AND day = ? GROUP BY share").bind(dayText(today)),
+    env.DB.prepare('SELECT share, spent, max_spent FROM max_spend WHERE month = ?').bind(dayText(today).slice(0, 7))
   ]);
   const [crashDays, crashTop, crashLatest] = await env.DB.batch([
     env.DB.prepare('SELECT day, version, platform, COUNT(*) AS count FROM crashes WHERE day >= ? GROUP BY day, version, platform ORDER BY day, version, platform').bind(sinceText),
@@ -1039,6 +1292,20 @@ const stats = async (request, env) => {
     help_days: helps.results.map(row => ({ day: dayText(Math.abs(row.day)), place: row.day < 0 ? 'discord' : 'site', count: row.count })),
     free_days: frees.results.map(row => ({ day: dayText(row.day), phones: row.phones, messages: row.messages })),
     codes: codeRows.results.map(row => ({ id: row.id, name: row.name, kind: row.kind, tag: row.tag, dollars: row.budget / 1000000, spent: row.spent / 1000000, left: row.kind === 'staff' && row.budget === 0 ? null : Math.max(0, row.budget - row.spent) / 1000000, expires: row.expires || null, off: row.off, requests: row.requests, used: row.used || null, in_flight: row.in_flight })),
+    max: {
+      day: dayText(today), off: env.MAX_OFF === '1', next_release: maxRelease(now),
+      shares: ['giveaway', 'staff'].map(share => {
+        const day = maxRows.results.find(row => row.share === share);
+        const month = maxMonth.results.find(row => row.share === share);
+        return {
+          share, passes: day?.passes || 0, requests: day?.requests || 0,
+          spent: (day?.spent || 0) / 1000000, held: (day?.held || 0) / 1000000,
+          pool: maxPool / 1000000, released: maxOpened(now) / 1000000,
+          left: Math.max(0, maxOpened(now) - (day?.held || 0)) / 1000000,
+          month_max_spent: (month?.max_spent || 0) / 1000000, month_spent: (month?.spent || 0) / 1000000, month_limit: maxLimit(env, share)
+        };
+      })
+    },
     crashes: {
       days: crashDays.results,
       top: crashTop.results,
@@ -1257,6 +1524,7 @@ export default {
     if (path === '/codes' || path.startsWith('/codes/')) return codes(request, env, path);
     if (path === '/stats') return stats(request, env);
     if (path === '/brain' || path.startsWith('/brain/')) return codeBrain(request, env, ctx, path);
+    if (path === '/max' || path.startsWith('/max/')) return maxRoute(request, env, path);
     const cors = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',

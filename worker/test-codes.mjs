@@ -22,7 +22,7 @@ class Database {
   updates = [];
   statements = [];
   batches = [];
-  constructor(files = ['0007_codes.sql', '0012_code_kinds.sql']) {
+  constructor(files = ['0007_codes.sql', '0012_code_kinds.sql', '0015_max_passes.sql']) {
     for (const file of files) this.sqlite.exec(readFileSync(join(here, 'migrations', file), 'utf8'));
   }
   get rows() { return this.sqlite.prepare('SELECT * FROM codes ORDER BY id').all().map(row => ({ ...row })); }
@@ -530,7 +530,8 @@ try {
   const stale = batch => batch[0].sql.startsWith('UPDATE codes SET spent = spent + (SELECT COALESCE(SUM(guess)') && batch[1].sql === 'DELETE FROM code_flights WHERE started <= ?';
   assert.ok(env.DB.batches.every(batch => batch.length === 4
     ? stale(batch) && batch[2].sql.startsWith('INSERT INTO code_flights')
-    : batch.length === 2 && (stale(batch) || (batch[0].sql.startsWith('UPDATE codes SET spent = MAX(0,') && batch[1].sql === 'DELETE FROM code_flights WHERE id = ?'))));
+    : (batch.length === 2 && stale(batch)) || ([2, 3].includes(batch.length) && batch[0].sql.startsWith('UPDATE codes SET spent = MAX(0,') &&
+      batch[1].sql === 'DELETE FROM code_flights WHERE id = ?' && (batch.length === 2 || batch[2].sql.startsWith('INSERT INTO max_spend')))));
 
   for (const age of [flightAge, flightAge + 1]) {
     for (let i = 0; i < 4; i++) env.DB.sqlite.prepare('INSERT INTO code_flights (id, code, started) VALUES (?, ?, ?)').run('old-' + i, id, i === 0 ? now - age : now);
@@ -811,6 +812,319 @@ try {
   for (const message of ['You have reached your specified', 'credit balance', 'enforced_spend_limit_reached']) assert.ok(!logs.join('\n').includes(message));
   for (const line of logs) assert.ok(!/[\r\n\u2028\u2029]/.test(line));
 
+  const migration = new Database(['0007_codes.sql', '0012_code_kinds.sql']);
+  migration.sqlite.exec("INSERT INTO codes (hash, name, budget, created, spent, requests) VALUES ('old', 'Old', 50000, 1, 200, 3)");
+  const oldRow = migration.row(1);
+  migration.sqlite.exec(readFileSync(join(here, 'migrations', '0015_max_passes.sql'), 'utf8'));
+  assert.deepEqual(Object.fromEntries(Object.keys(oldRow).map(key => [key, migration.row(1)[key]])), oldRow);
+  assert.equal(migration.row(1).share, null);
+  const invalidMax = migration.sqlite.prepare("INSERT INTO codes (hash, name, kind, budget, expires, created, share, device, day, address, network, redemption, request_limit) VALUES ('bad', 'Max', 'max', ?, ?, 1, 'staff', 'device', '2026-12-06', ?, 'network', 'id', 150)");
+  assert.throws(() => invalidMax.run(0, 2, 'address'), /Invalid Max pass/);
+  assert.throws(() => invalidMax.run(60000, 0, 'address'), /Invalid Max pass/);
+  assert.throws(() => invalidMax.run(60000, 2, null), /Invalid Max pass/);
+  migration.sqlite.close();
+
+  const maxEnv = { ...env, DB: new Database(readdirSync(join(here, 'migrations')).filter(name => name.endsWith('.sql')).sort()), MAX_SECRET: 'local-max-secret', STATS_KEY: 'local-stats', MAX_LIMIT_GIVEAWAY: '0.000010', MAX_LIMIT_STAFF: '200' };
+  const db = maxEnv.DB;
+  const midnight = Date.UTC(2026, 11, 6);
+  const hour = 3600000;
+  const maxHeaders = { 'capri-max': '1', 'CF-Connecting-IP': '192.0.2.1' };
+  const makeDevice = async () => {
+    const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const public_key = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey)).toString('base64url');
+    return { key: keys.privateKey, public_key };
+  };
+  const postDevice = (public_key, ip) => call('/max/device', 'POST', { public_key }, { ...maxHeaders, 'CF-Connecting-IP': ip }, maxEnv);
+  const register = async ip => {
+    const who = await makeDevice();
+    const response = await postDevice(who.public_key, ip);
+    assert.equal(response.status, 200);
+    noCors(response);
+    const { device } = await response.json();
+    assert.match(device, /^[0-9a-f-]{36}$/);
+    return { ...who, device };
+  };
+  const sign = async ({ device, key }, method, path, purpose, timestamp = now, nonce = crypto.randomUUID()) => {
+    const text = ['capri-max-v1', method, path, device, timestamp, nonce, purpose].join('\n');
+    const bytes = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(text));
+    return { timestamp, nonce, signature: Buffer.from(bytes).toString('base64url') };
+  };
+  const redeemBody = async (who, pass, redemption = crypto.randomUUID(), timestamp = now) => ({
+    device: who.device, pass, redemption, proof: await sign(who, 'POST', '/max/redeem', pass + '\n' + redemption, timestamp)
+  });
+  const redeem = (body, ip = '192.0.2.1', config = maxEnv) => call('/max/redeem', 'POST', body, { ...maxHeaders, 'CF-Connecting-IP': ip }, config);
+  const mint = async (who, pass, ip) => {
+    const response = await redeem(await redeemBody(who, pass), ip);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const todayPasses = () => db.sqlite.prepare("SELECT * FROM codes WHERE kind = 'max' AND day = '2026-12-06' ORDER BY id").all();
+  const getStats = async () => (await call('/stats', 'GET', undefined, { Authorization: 'Bearer ' + maxEnv.STATS_KEY }, maxEnv)).json();
+  const smallPrompt = { model: 'claude-haiku-5-5', max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] };
+  const maxPath = '/brain/v1/messages';
+  const proofHeaders = async (who, pass, body, path = maxPath, method = 'POST') => {
+    const proof = await sign(who, method, path, pass.code.replace('CAPRI-MAX-', 'CAPRI-') + '\n' + createHash('sha256').update(body === undefined ? '' : JSON.stringify(body)).digest('hex'));
+    return { 'x-api-key': pass.code, 'capri-max-time': String(proof.timestamp), 'capri-max-nonce': proof.nonce, 'capri-max-signature': proof.signature };
+  };
+  const sendMax = async (who, pass, body = smallPrompt, config = maxEnv) => call(maxPath, 'POST', body, await proofHeaders(who, pass, body), config);
+  const maxError = async (response, status, code) => {
+    assert.equal(response.status, status);
+    noCors(response);
+    assert.equal((await response.json()).error, code);
+  };
+  const allowance = config => config.max.shares.map(share => [share.share, share.held, share.released, share.left]);
+
+  now = midnight - hour;
+  const [first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth, thirteenth] =
+    await Promise.all(Array.from({ length: 13 }, (_, i) => register('192.0.2.' + (i + 1))));
+  const again = await call('/max/device', 'POST', { public_key: first.public_key }, maxHeaders, maxEnv);
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).device, first.device);
+  await maxError(await call('/max/device', 'POST', { public_key: 'invalid' }, maxHeaders, maxEnv), 400, 'Give a P-256 public key.');
+  now = midnight - 1;
+  await error(await redeem(await redeemBody(first, 'hour')), 429, { error: 'too_new', message: 'Wait an hour after registering.' });
+  now = midnight;
+  const initial = await redeemBody(first, 'hour');
+  const proofsBefore = db.sqlite.prepare('SELECT COUNT(*) AS count FROM max_proofs').get().count;
+  await maxError(await call('/max/redeem', 'POST', initial, { ...maxHeaders, Origin: 'https://local.test' }, maxEnv), 403, 'Use the Capri app.');
+  await maxError(await call('/max/device', 'POST', { public_key: first.public_key }, { ...maxHeaders, Origin: 'null' }, maxEnv), 403, 'Use the Capri app.');
+  await maxError(await call('/max/redeem', 'OPTIONS', undefined, { Origin: 'https://local.test' }, maxEnv), 404, 'Not found');
+  await maxError(await redeem(initial, undefined, { ...maxEnv, MAX_OFF: '1' }), 503, 'max_off');
+  await maxError(await redeem(await redeemBody(first, 'hour', undefined, now - 120001)), 401, 'bad_proof');
+  await maxError(await redeem({ ...initial, pass: 'day' }), 401, 'bad_proof');
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS count FROM max_proofs').get().count, proofsBefore);
+
+  const contested = await Promise.all([redeem(initial), redeem(await redeemBody(first, 'hour'))]);
+  assert.deepEqual(contested.map(response => response.status).sort(), [200, 409]);
+  const pass = await contested.find(response => response.status === 200).json();
+  assert.deepEqual(await contested.find(response => response.status === 409).json(), { error: 'one_active', message: 'This device already has a Max pass.' });
+  const firstRow = todayPasses()[0];
+  assert.equal(firstRow.share, 'giveaway');
+  assert.equal(firstRow.budget, 60000);
+  assert.throws(() => db.set(firstRow.id, { budget: 0 }), /Invalid Max pass/);
+  assert.throws(() => db.set(firstRow.id, { address: null }), /Invalid Max pass/);
+  assert.equal(firstRow.address, createHash('sha256').update('max:192.0.2.1:2026-12-06:' + maxEnv.SALT).digest('hex'));
+  assert.equal(firstRow.hash, createHash('sha256').update(pass.code.replace('CAPRI-MAX-', 'CAPRI-') + ':' + maxEnv.SALT).digest('hex'));
+  assert.ok(!JSON.stringify(todayPasses()).includes(pass.code));
+  await maxError(await redeem(initial), 401, 'bad_proof');
+  const retry = await redeem(await redeemBody(first, 'hour', firstRow.redemption), '198.51.100.10');
+  assert.deepEqual(await retry.json(), pass);
+  await maxError(await redeem(await redeemBody(first, 'day', firstRow.redemption)), 409, 'redemption_conflict');
+  await maxError(await redeem(await redeemBody(second, 'hour', firstRow.redemption)), 409, 'redemption_conflict');
+  assert.equal(todayPasses().length, 1);
+  assert.deepEqual(allowance(await getStats()), [['giveaway', 0.06, 0.625, 0.565], ['staff', 0, 0.625, 0.625]]);
+
+  const listed = '/brain/v1/models';
+  const listProof = await proofHeaders(first, pass, undefined, listed, 'GET');
+  assert.equal((await call(listed, 'GET', undefined, { 'x-api-key': pass.code }, maxEnv)).status, 401);
+  assert.equal((await call(listed, 'GET', undefined, listProof, maxEnv)).status, 200);
+  assert.equal((await call(listed, 'GET', undefined, listProof, maxEnv)).status, 401);
+  assert.equal((await sendMax(first, pass, smallPrompt, { ...maxEnv, MAX_OFF: '1' })).status, 503);
+  assert.equal((await sendMax(second, pass)).status, 401);
+  const changed = await proofHeaders(first, pass, smallPrompt);
+  assert.equal((await call(maxPath, 'POST', { ...smallPrompt, max_tokens: 2 }, changed, maxEnv)).status, 401);
+  assert.equal((await call(maxPath, 'POST', smallPrompt, { ...changed, Origin: 'https://local.test' }, maxEnv)).status, 403);
+
+  const beforeMax = forwarded.length;
+  const longPrompt = { ...smallPrompt, messages: [{ role: 'user', content: 'x '.repeat(900000) }] };
+  const huge = await Promise.all(Array.from({ length: 4 }, () => sendMax(first, pass, longPrompt)));
+  assert.deepEqual(huge.map(response => response.status), [413, 413, 413, 413]);
+  const image = { type: 'image', source: { type: 'base64', data: 'AAAA'.repeat(30000), media_type: 'image/png' } };
+  const computerTools = [{ type: 'computer_toolset_20260801' }, { name: 'local', input_schema: {} }];
+  for (const invalid of [
+    { thinking: { type: 'bogus' } }, { thinking: { type: 'enabled' } }, { model: 'other' }, { max_tokens: 16001 },
+    { tools: [{ type: 'advisor_20260301' }] }, { tools: [{ type: 'web_search_20260209' }] }, { tools: [{ ...computerTools[0], name: 'computer' }] },
+    { tools: [{ name: 'local', input_schema: {}, cache_control: { type: 'ephemeral', ttl: '1h' } }] },
+    { tool_choice: { type: 'tool', name: 'missing' } }, { cache_control: { type: 'ephemeral', ttl: '1h' } },
+    { tools: computerTools, tool_choice: { type: 'tool' } },
+    { messages: [{ role: 'user', content: [{ type: 'tool_result', content: [{ ...image, cache_control: { type: 'ephemeral', ttl: '1h' } }] }] }] },
+    { messages: [{ role: 'user', content: Array(13).fill(image) }] }
+  ]) assert.equal((await sendMax(first, pass, { ...smallPrompt, ...invalid })).status, 400);
+  assert.equal(forwarded.length, beforeMax);
+  assert.equal(db.row(firstRow.id).requests, 0);
+
+  upstream = async () => Response.json({ usage: { input_tokens: 0, output_tokens: 0 } });
+  const computer = { ...smallPrompt, tools: computerTools, thinking: { type: 'disabled' }, output_config: { effort: 'max' }, messages: [{ role: 'user', content: Array(4).fill(image) }] };
+  assert.equal((await sendMax(first, pass, computer)).status, 200);
+  assert.deepEqual(forwarded.at(-1).body, { ...computer, output_config: { effort: 'high' } });
+
+  const loaded = { ...smallPrompt, max_tokens: 16000, messages: [{ role: 'user', content: Array(12).fill(image) }], thinking: { type: 'adaptive' } };
+  const both = deferred(), holds = [];
+  upstream = async () => {
+    const hold = deferred();
+    holds.push(hold);
+    if (holds.length === 2) both.resolve();
+    return hold.promise;
+  };
+  const pendingMax = [sendMax(first, pass, loaded), sendMax(first, pass, loaded)];
+  await both.promise;
+  assert.equal(db.flights.length, 2);
+  const bytesWithoutImages = Buffer.byteLength(JSON.stringify(loaded).replaceAll(image.source.data, ''));
+  const expectedGuess = Math.ceil((bytesWithoutImages + 2000 + 12 * 5000) * 0.125 + 16000 * 0.5);
+  assert.ok(db.flights.every(flight => flight.guess === expectedGuess));
+  assert.equal((await sendMax(first, pass)).status, 429);
+  db.set(firstRow.id, { spent: 60000 - expectedGuess + 1 });
+  holds[0].resolve(Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }));
+  assert.equal((await sendMax(first, pass, loaded)).status, 403);
+  holds[1].resolve(Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }));
+  assert.deepEqual((await Promise.all(pendingMax)).map(response => response.status), [200, 200]);
+  await settle();
+  assert.equal(db.flights.length, 0);
+  db.set(firstRow.id, { spent: 0 });
+
+  const warning = console.warn;
+  const warnings = [];
+  console.warn = line => warnings.push(line);
+  upstream = async () => Response.json({ type: 'error', error: { type: 'overloaded_error' } }, { status: 529 });
+  assert.deepEqual((await Promise.all([sendMax(first, pass), sendMax(first, pass)])).map(response => response.status), [529, 529]);
+  for (let i = 0; i < 5; i++) assert.equal((await sendMax(first, pass)).status, 529);
+  assert.equal(db.row(firstRow.id).spent, 0);
+  upstream = async () => Response.json({ type: 'error', error: { type: 'overloaded_error' }, usage: { input_tokens: 45, output_tokens: 1 } }, { status: 529 });
+  assert.equal((await sendMax(first, pass)).status, 529);
+  assert.equal(db.row(firstRow.id).spent, 5);
+  assert.deepEqual(warnings, []);
+  assert.equal((await sendMax(first, pass)).status, 529);
+  assert.deepEqual(warnings, ['Max giveaway workspace above 80% of its monthly limit.']);
+  assert.equal((await sendMax(first, pass)).status, 529);
+  assert.equal(warnings.length, 1);
+  console.warn = warning;
+  assert.equal((await getStats()).max.shares[0].month_spent, 0.000017);
+
+  const refusedKey = forwarded.length;
+  upstream = async () => Response.json({ type: 'error', error: { type: 'rate_limit_error', details: { error_code: 'enforced_spend_limit_reached' } } }, { status: 429 });
+  assert.equal((await sendMax(first, pass)).status, 402);
+  assert.deepEqual(forwarded.slice(refusedKey).map(sent => sent.headers.get('x-api-key')), [maxEnv.CODES_KEY_GIVEAWAY]);
+  assert.equal(db.row(firstRow.id).spent, 15);
+
+  const beforeEsc = db.row(firstRow.id);
+  const abort = new AbortController(), sentToUpstream = deferred(), stopped = deferred();
+  upstream = async () => { sentToUpstream.resolve(); return stopped.promise; };
+  const withAbort = new Request('https://local.test' + maxPath, { method: 'POST', headers: await proofHeaders(first, pass, smallPrompt), body: JSON.stringify(smallPrompt), signal: abort.signal });
+  const interrupted = worker.fetch(withAbort, maxEnv, ctx);
+  await sentToUpstream.promise;
+  const beforeGuess = db.flights[0].guess;
+  abort.abort();
+  stopped.reject(new Error('Connection lost'));
+  assert.equal((await interrupted).status, 502);
+  assert.equal(db.row(firstRow.id).spent, beforeEsc.spent + beforeGuess);
+  assert.equal(db.flights.length, 0);
+
+  upstream = async () => Response.json({ usage: { input_tokens: 1, output_tokens: 1 } });
+  for (let i = db.row(firstRow.id).requests; i < 149; i++) assert.equal((await sendMax(first, pass)).status, 200);
+  const lastAnswer = deferred(), lastStarted = deferred();
+  upstream = async () => { lastStarted.resolve(); return lastAnswer.promise; };
+  const lastRequest = sendMax(first, pass);
+  await lastStarted.promise;
+  assert.equal((await sendMax(first, pass)).status, 429);
+  lastAnswer.resolve(Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }));
+  assert.equal((await lastRequest).status, 200);
+  const exhausted = await sendMax(first, pass);
+  assert.equal(exhausted.status, 429);
+  assert.match((await exhausted.json()).error.message, /request limit/);
+  assert.equal(db.row(firstRow.id).requests, 150);
+  await settle();
+
+  const dayPass = await mint(second, 'day', '192.0.2.27');
+  const dayRow = todayPasses()[1];
+  assert.equal(dayRow.request_limit, 600);
+  assert.equal(dayRow.expires, midnight + 24 * hour);
+  assert.equal(dayRow.network, firstRow.network);
+  assert.notEqual(dayRow.address, firstRow.address);
+  await mint(third, 'day', '192.0.2.30');
+  await mint(fourth, 'day', '::ffff:192.0.2.90');
+  assert.equal(todayPasses()[3].network, firstRow.network);
+  const staffPos = forwarded.length;
+  upstream = async () => Response.json({ type: 'error', error: { type: 'invalid_request_error' } }, { status: 403 });
+  assert.equal(todayPasses()[3].share, 'staff');
+  const staffPass = await mint(fifth, 'day', '2001:0DB8:0008:2222::1');
+  assert.equal((await sendMax(fifth, staffPass)).status, 402);
+  assert.deepEqual(forwarded.slice(staffPos).map(sent => sent.headers.get('x-api-key')), [maxEnv.CODES_KEY_STAFF]);
+  await mint(sixth, 'hour', '2001:db8:8:ab12::2');
+  assert.equal(todayPasses()[4].network, todayPasses()[5].network);
+  assert.notEqual(todayPasses()[4].address, todayPasses()[5].address);
+  db.set(dayRow.id, { requests: 599 });
+  upstream = async () => Response.json({ usage: { input_tokens: 1, output_tokens: 1 } });
+  assert.equal((await sendMax(second, dayPass)).status, 200);
+  assert.equal((await sendMax(second, dayPass)).status, 429);
+  assert.equal(db.row(dayRow.id).requests, 600);
+  await settle();
+
+  now = midnight + hour;
+  await mint(first, 'hour', '198.51.100.1');
+  now = midnight + 2 * hour;
+  await maxError(await redeem(await redeemBody(first, 'hour'), '198.51.100.1'), 429, 'device_limit');
+  const lastRoom = await Promise.all([
+    redeem(await redeemBody(seventh, 'hour'), '198.51.100.2'),
+    redeem(await redeemBody(eighth, 'hour'), '198.51.201.2')
+  ]);
+  assert.deepEqual(lastRoom.map(response => response.status).sort(), [200, 429]);
+  await maxError(lastRoom.find(response => response.status === 429), 429, 'pool_empty');
+  assert.deepEqual(allowance(await getStats()), [['giveaway', 0.6, 0.625, 0.025], ['staff', 0.6, 0.625, 0.025]]);
+  const empty = await redeem(await redeemBody(ninth, 'hour'), '198.51.101.2');
+  assert.equal(empty.status, 429);
+  assert.deepEqual(await empty.json(), { error: 'pool_empty', message: 'Max is used up for now.', next_release: '2026-12-06T06:00:00.000Z' });
+  now = midnight + 6 * hour;
+  await mint(ninth, 'day', '198.51.101.2');
+  assert.deepEqual(allowance(await getStats()), [['giveaway', 0.84, 1.25, 0.41], ['staff', 0.6, 1.25, 0.65]]);
+  now = midnight + 12 * hour;
+  await mint(tenth, 'day', '198.51.101.3');
+  assert.deepEqual(allowance(await getStats()), [['giveaway', 1.08, 1.875, 0.795], ['staff', 0.6, 1.875, 1.275]]);
+  now = midnight + 18 * hour;
+  await mint(eleventh, 'day', '198.51.101.3');
+  assert.deepEqual(allowance(await getStats()), [['giveaway', 1.32, 2.5, 1.18], ['staff', 0.6, 2.5, 1.9]]);
+  assert.deepEqual((await getStats()).codes, []);
+  assert.deepEqual((await (await call('/codes', 'GET', undefined, admin, maxEnv)).json()).codes, []);
+  now = midnight + 24 * hour;
+  await mint(twelfth, 'hour', '192.0.2.1');
+  await mint(thirteenth, 'hour', '192.0.2.1');
+  assert.notEqual(db.rows.at(-1).network, firstRow.network);
+  assert.notEqual(db.rows.at(-1).address, firstRow.address);
+  assert.deepEqual(allowance(await getStats()), [['giveaway', 0.12, 0.625, 0.505], ['staff', 0, 0.625, 0.625]]);
+
+  now = midnight + 47 * hour;
+  const registeredAt = now;
+  const sameAddress = '2001:db8:10:20::1';
+  const one = await register(sameAddress);
+  await register('2001:0DB8:0010:0020:0:0:0:2');
+  const keys = await Promise.all([makeDevice(), makeDevice()]);
+  const registrations = await Promise.all(keys.map((key, i) => postDevice(key.public_key, '2001:db8:10:20::' + (i + 3))));
+  assert.deepEqual(registrations.map(response => response.status).sort(), [200, 429]);
+  const denied = registrations.findIndex(response => response.status === 429);
+  const deviceLimit = { error: 'too_many_devices', message: 'Too many new devices from this connection today.' };
+  await error(registrations[denied], 429, deviceLimit);
+  const deviceRow = () => ({ ...db.sqlite.prepare('SELECT address, created FROM max_devices WHERE id = ?').get(one.device) });
+  const addressHash = createHash('sha256').update('max-device:2001:db8:10:20::/64:' + maxEnv.SALT).digest('hex');
+  assert.deepEqual(deviceRow(), { address: addressHash, created: registeredAt });
+  now += hour;
+  assert.deepEqual(await (await postDevice(one.public_key, sameAddress)).json(), { device: one.device });
+  assert.deepEqual(deviceRow(), { address: addressHash, created: registeredAt });
+  await error(await postDevice(keys[denied].public_key, sameAddress), 429, deviceLimit);
+  await register('2001:db8:10:21::1');
+  now = registeredAt + 24 * hour - 1;
+  await error(await postDevice(keys[denied].public_key, sameAddress), 429, deviceLimit);
+  now++;
+  assert.equal((await postDevice(keys[denied].public_key, sameAddress)).status, 200);
+  for (let i = 0; i < 3; i++) await register('203.0.113.1');
+  const extra = await makeDevice();
+  await error(await postDevice(extra.public_key, '::ffff:203.0.113.1'), 429, deviceLimit);
+  assert.equal((await postDevice(extra.public_key, '203.0.113.2')).status, 200);
+
+  now = midnight + 77 * hour;
+  const devices = await Promise.all(Array.from({ length: 26 }, (_, i) => register('198.51.100.' + (i + 1))));
+  now += hour;
+  const addressLimit = { error: 'address_limit', message: 'This connection has used its four passes today.' };
+  for (let i = 0; i < 4; i++) await mint(devices[i], 'hour', i === 3 ? '::ffff:203.0.113.1' : '203.0.113.1');
+  await error(await redeem(await redeemBody(devices[4], 'hour'), '203.0.113.1'), 429, addressLimit);
+  for (let i = 4; i < 20; i++) await mint(devices[i], 'hour', '203.0.113.' + (i - 2));
+  await error(await redeem(await redeemBody(devices[20], 'hour'), '203.0.113.240'), 429, { error: 'network_limit', message: 'This network has used its passes today.' });
+  await mint(devices[20], 'hour', '203.0.114.1');
+  for (let i = 21; i < 25; i++) await mint(devices[i], 'hour', '2001:db8:10:20::' + i);
+  await error(await redeem(await redeemBody(devices[25], 'hour'), sameAddress), 429, addressLimit);
+  await mint(devices[25], 'hour', '2001:db8:10:21::1');
+  now = midnight + 96 * hour;
+  await mint(devices[20], 'hour', '203.0.113.1');
+  db.sqlite.close();
+
   if (process.platform === 'win32') {
     copyFileSync(join(here, 'codes.ps1'), join(room, 'codes.ps1'));
     writeFileSync(join(room, 'check-cli.ps1'), `
@@ -882,3 +1196,4 @@ if ($script:output.Contains('local-cli-secret')) { throw 'Secret printed.' }
 }
 
 console.log('PASS code admin, tags, staff limits, key failover, request allowlists, safe costs, stale guesses, late charges, disconnect accounting, atomic flight limits, reply headers, migrations and CLI');
+console.log('PASS Max device proofs, redemption limits, daily shares, request limits, key isolation, billing and Stats');
