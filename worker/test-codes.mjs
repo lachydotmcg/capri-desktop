@@ -22,7 +22,7 @@ class Database {
   updates = [];
   statements = [];
   batches = [];
-  constructor(files = ['0007_codes.sql', '0012_code_kinds.sql']) {
+  constructor(files = ['0007_codes.sql', '0012_code_kinds.sql', '0016_shared_code.sql']) {
     for (const file of files) this.sqlite.exec(readFileSync(join(here, 'migrations', file), 'utf8'));
   }
   get rows() { return this.sqlite.prepare('SELECT * FROM codes ORDER BY id').all().map(row => ({ ...row })); }
@@ -144,7 +144,7 @@ try {
       [{ ...env, SALT: '' }, admin, 503, "Capri codes aren't ready."]
     ]) await error(await call(path, 'POST', {}, headers, config), status, { error: message });
   }
-  for (const kind of [null, 'STAFF', 'person', 0, {}, []]) await error(await call('/codes', 'POST', { name: 'Fadie', dollars: 5, kind }, admin), 400, { error: 'Give a code kind of giveaway or staff.' });
+  for (const kind of [null, 'STAFF', 'person', 0, {}, []]) await error(await call('/codes', 'POST', { name: 'Fadie', dollars: 5, kind }, admin), 400, { error: 'Give a code kind of giveaway, staff or shared.' });
   for (const tag of [null, '', 'A', 'a-b', ' abc ', '1234567890123', 'Løst', 'ß', 'ſx', 'AB\n', 'AB\r', 'AB\u2028', 123, {}]) await error(await call('/codes', 'POST', { name: 'Fadie', dollars: 5, tag }, admin), 400, { error: 'Give a tag of 2 to 12 letters or numbers.' });
   for (const kind of ['giveaway', 'staff']) {
     for (const dollars of [null, '5', true, {}, [], -1, -0.0000001, 0.00000049, Number.MAX_VALUE, Number.MAX_SAFE_INTEGER / 1000000 + 1, ...(kind === 'giveaway' ? [undefined, 0] : [])]) await error(await call('/codes', 'POST', { name: 'Fadie', kind, dollars }, admin), 400, { error: 'Give a positive dollar limit.' });
