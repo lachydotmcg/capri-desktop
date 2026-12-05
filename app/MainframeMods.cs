@@ -495,7 +495,8 @@ namespace CapriDesktop
         {
             if (mod.Plugin) return Question.Ask(this, Mods.Consent(mod, hash), "Turn on this plug-in?");
             if (!Question.Ask(this, Mods.Consent(mod, hash), mod.Recipe != null ? "Use this tool mod?" : "Run this code mod?")) return false;
-            return !mod.AskTwice || Question.Ask(this, Mods.Unclear(mod), "Run code you can't read?");
+            if (mod.AskTwice && !Question.Ask(this, Mods.Unclear(mod), "Run code you can't read?")) return false;
+            return !mod.AskAgain || Question.Ask(this, Mods.Risky(mod), "Run code that reaches this far?");
         }
 
         private void RemoveMod(int row)

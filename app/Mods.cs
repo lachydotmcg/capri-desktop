@@ -39,6 +39,8 @@ namespace CapriDesktop
         internal string Unreadable;
         internal string Tidy;
         internal bool AskTwice;
+        // Readable code that still reaches further than the line it matched says it does.
+        internal bool AskAgain;
         internal bool Plugin;
         internal string[] Servers = new string[0];
         internal string[] SkillNames = new string[0];
