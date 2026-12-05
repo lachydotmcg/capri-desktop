@@ -41,6 +41,8 @@ namespace CapriDesktop
         private static readonly GlassFont clock = new GlassFont(GlassFace.Mono, 400, 14, 0, 15, false);
         private static readonly HoloView idleView = new HoloView();
         private readonly GlassAnim anim = new GlassAnim();
+        private int seenCall = -1;
+        private double paintNow;
         private Random random = new Random();
         private readonly GlassCapriPlate[] plates = new GlassCapriPlate[2];
         private readonly Func<int> wearVersion;
@@ -299,6 +301,7 @@ namespace CapriDesktop
             if (!Shown() || !ReadPointer(g, box, shown, now)) { Hide(); return; }
             GlassCapriPlate plate = Plate(crop, box, g.Scale);
             view = view ?? idleView;
+            paintNow = now;
             Paint(g, box, crop, plate, view, Frame(plate, box, view, now), award);
         }
 
@@ -399,7 +402,30 @@ namespace CapriDesktop
             g.Fill(strip, shade, strip);
             g.Text("HOLOCALL", sub, Color.FromArgb(232, 66, 63), 17, 146.9f);
             g.Text(name, title, callRed, new RectangleF(17, 164, 342, 24), GlassAlign.Left, 1, true);
-            g.Text(HoloInk.StatusOf(view), status, view.InCall ? GlassMoves.Cyan : Color.FromArgb(255, 93, 102), 17, 194);
+            string said = HoloInk.StatusOf(view);
+            Color saidInk = view.InCall ? GlassMoves.Cyan : Color.FromArgb(255, 93, 102);
+            if (view.InCall && seenCall == 0) anim.Play("glitch", paintNow);
+            seenCall = view.InCall ? 1 : 0;
+            float gt = view.InCall ? anim.Run("glitch", 0, GlassMoves.GlitchMs, paintNow) : -1;
+            if (gt >= 0 && gt < 1 && GlassMotion.Effective == GlassMotionMode.Full)
+            {
+                GlassPose shake = GlassMoves.Glitch(gt);
+                g.PushOpacity(shake.Opacity);
+                if (shake.SplitX != 0)
+                {
+                    g.Text(said, status, GlassMoves.GlitchPink, 17 + shake.X + shake.SplitX, 194);
+                    g.Text(said, status, GlassMoves.Cyan, 17 + shake.X - shake.SplitX, 194);
+                }
+                g.Text(said, status, saidInk, 17 + shake.X, 194);
+                g.Pop();
+            }
+            else if (gt >= 0 && gt < 1 && GlassMotion.Effective == GlassMotionMode.Reduced)
+            {
+                g.PushOpacity(GlassMoves.FadeIn(gt));
+                g.Text(said, status, saidInk, 17, 194);
+                g.Pop();
+            }
+            else g.Text(said, status, saidInk, 17, 194);
             long second = (long)view.Elapsed.TotalSeconds;
             if (view.InCall && (second != clockSecond || clockText == null)) { clockSecond = second; clockText = HoloInk.Clock(view.Elapsed); }
             g.Text(view.InCall ? clockText : "--:--", clock, Color.FromArgb(244, 214, 70), new RectangleF(309, 190, 112, 15), GlassAlign.Right, 1, false);

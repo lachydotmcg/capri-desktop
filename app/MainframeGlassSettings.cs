@@ -506,6 +506,7 @@ namespace CapriDesktop
 
         private bool BeginUp(GlassUi ui, double now, float delay)
         {
+            if (!GlassUi.Full) return false;
             float t = ui.Anim.Run(view == View.Index && query.Trim().Length > 0 ? resKey : scanKey, delay, GlassMoves.UpMs, now);
             if (t < 0 || t >= 1) return false;
             GlassPose pose = GlassMoves.Up(t);
@@ -584,9 +585,10 @@ namespace CapriDesktop
             if (searching) { DrawResults(ui, now); return; }
             GlassSection setup = sections.Find(delegate(GlassSection one) { return one.Id == "setup"; });
             ui.BeginRise(scanKey, 2, scanDir, GlassMoves.RiseX);
-            if (setup != null && ui.Setup("set.tile.setup", new RectangleF(0, 86, 438, 58), "SET ONCE", Summary(setup))) Enter(setup);
+            if (setup != null && ui.Setup("set.tile.setup", new RectangleF(0, 86, 438, 58), "SET ONCE", Summary(setup))) { ui.PageSound(); Enter(setup); }
             ui.EndRise();
             hoverSection = null;
+            ui.BeginRise(scanKey, 3, scanDir, GlassMoves.RiseX);
             for (int i = 0; i < tiles.Count; i++)
             {
                 GlassSection one = tiles[i];
@@ -594,11 +596,12 @@ namespace CapriDesktop
                 bool up = BeginUp(ui, now, GlassMoves.RowDelay(i));
                 bool dim = one.Advanced && !on;
                 string id = "set.tile." + one.Id;
-                if (ui.SectionTile(id, box, one.Icon, HueOf(one.Hue), one.Name, CountOf(one, one.Advanced || on), one.Advanced, dim)) Enter(one);
+                if (ui.SectionTile(id, box, one.Icon, HueOf(one.Hue), one.Name, CountOf(one, one.Advanced || on), one.Advanced, dim)) { ui.PageSound(); Enter(one); }
                 EndUp(ui, up);
                 if (ui.IsHot(id) || ui.Focus == id) hoverSection = one.Id;
             }
-            ui.BeginRise(scanKey, 3, scanDir, GlassMoves.RiseX);
+            ui.EndRise();
+            ui.BeginRise(scanKey, 5, scanDir, GlassMoves.RiseX);
             GlassSection hovered = hoverSection == null ? null : tiles.Find(delegate(GlassSection one) { return one.Id == hoverSection; });
             string line;
             string title = "Settings", tag = tiles.Count + " SECTIONS";
@@ -839,10 +842,12 @@ namespace CapriDesktop
             if (row.Step == null) return;
             int at = row.Kind == "slide" ? row.Index() : -1;
             bool on = row.On != null && row.On();
+            string was = row.Kind == "slide" || row.On != null ? null : row.Value();
             sel = row.Id;
             sides[row.Id] = by;
             ui.Anim.Play("set.v." + row.Id, now);
             row.Step(by);
+            if (was != null && row.Value() != was) ui.PickSound();
             if (row.On != null && row.On() != on) ui.SwitchSound(!on);
             if (row.Kind == "slide" && row.Index() != at) ui.SliderSound();
             Ask();
@@ -868,13 +873,13 @@ namespace CapriDesktop
         private void PickValue(GlassUi ui, GlassRow row, RectangleF area, bool focused, double now)
         {
             string value = row.Value();
-            float t = ui.Anim.Run("set.v." + row.Id, 0, GlassMoves.FromSideMs, now);
+            float t = ui.Anim.Run("set.v." + row.Id, 0, GlassUi.Full ? GlassMoves.FromSideMs : GlassMoves.ReducedInMs, now);
             bool slide = t >= 0 && t < 1;
             if (slide)
             {
                 int side;
                 sides.TryGetValue(row.Id, out side);
-                GlassPose pose = side < 0 ? GlassMoves.FromLeft(t) : GlassMoves.FromRight(t);
+                GlassPose pose = !GlassUi.Full ? new GlassPose(GlassMoves.FadeIn(t)) : side < 0 ? GlassMoves.FromLeft(t) : GlassMoves.FromRight(t);
                 ui.G.Save();
                 ui.G.Translate(pose.X, pose.Y);
                 ui.G.PushOpacity(pose.Opacity);
@@ -1061,7 +1066,7 @@ namespace CapriDesktop
             ui.BeginScroll("set.sc.setup", box, h);
             float y = 6;
             int index = 0;
-            bool up = BeginUp(ui, now, GlassMoves.RowDelay(index++));
+            bool up = BeginUp(ui, now, GlassMoves.RowDelay(index));
             ui.G.Text("BRAIN", fSub, Red, new RectangleF(0, y + 4, 120, 18), GlassAlign.Left, 1, false);
             ui.G.Text("Pick one. Only one brain runs at a time.", fNote, Mute, new RectangleF(150, y + 7, width - 150, 12), GlassAlign.Right, 1, false);
             EndUp(ui, up);
@@ -1080,6 +1085,7 @@ namespace CapriDesktop
                 y += 46;
             }
             y += 6;
+            index = 0;
             foreach (GlassRow row in brain)
             {
                 bool upRow = BeginUp(ui, now, GlassMoves.RowDelay(index++));
@@ -1088,12 +1094,14 @@ namespace CapriDesktop
                 y += RowH;
             }
             y += 12;
-            up = BeginUp(ui, now, GlassMoves.RowDelay(index++));
+            index = 0;
+            up = BeginUp(ui, now, GlassMoves.RowDelay(index));
             ui.G.Text("VOICE", fSub, Red, new RectangleF(0, y + 4, 120, 18), GlassAlign.Left, 1, false);
             DrawTalkKeys(ui, y, width);
             EndUp(ui, up);
             y += 34;
             if (voiceCards != null) y = DrawCards(ui, now, voiceCards, y, width, 36, 42, VoiceNames, VoiceAbout, false, ref index, by);
+            index = 0;
             foreach (GlassRow row in voice)
             {
                 bool upRow = BeginUp(ui, now, GlassMoves.RowDelay(index++));

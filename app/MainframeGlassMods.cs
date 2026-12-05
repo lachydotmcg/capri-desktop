@@ -37,6 +37,7 @@ namespace CapriDesktop
         private GlassAnim anim;
         private List<Mod> installed = new List<Mod>(), plugs = new List<Mod>(), seen;
         private string search = "", selected, armed;
+        private bool wantSearch;
         private int signature = int.MinValue, plugFirst;
         private double enterAt = double.NaN, armedUntil = double.NegativeInfinity, pollUntil = double.NegativeInfinity;
         private float enterDir = 1;
@@ -159,10 +160,18 @@ namespace CapriDesktop
             if (Window != null) Window.Changed();
         }
 
+        internal void FocusSearch()
+        {
+            wantSearch = true;
+            if (Window != null) Window.Changed();
+        }
+
         internal void Start(GlassAnim to, double now, float dir)
         {
             anim = to;
             to.Play("mods.in", now);
+            Refresh();
+            for (int i = 0; i < installed.Count; i++) to.Play("mods.in.r" + i, now);
             enterDir = dir;
         }
 
@@ -220,7 +229,7 @@ namespace CapriDesktop
 
         internal static string About(Mod mod)
         {
-            string flag = mod.Changed ? "CHANGED, approve it again. " : mod.Code ? "RUNS CODE. " : mod.Tool && mod.File.Recipe != null ? "TOOL, reads from " + string.Join(", ", mod.File.Recipe.Domains) + ". " : mod.Skin ? "SKIN. " : mod.Skill ? (mod.Own ? "YOUR SKILL. " : "SKILL. ") : Mods.CompanionLabel(mod);
+            string flag = mod.Changed ? "CHANGED, approve it again. " : mod.Code ? "RUNS CODE. " : mod.Tool && mod.File.Recipe != null ? "TOOL, reads from " + string.Join(", ", mod.File.Recipe.Domains) + ". " : mod.Skin || mod.Skill ? "" : Mods.CompanionLabel(mod);
             string names = mod.Code || mod.File.WakeNames == null || mod.File.WakeNames.Length == 0 ? "" : " Names: " + string.Join(", ", mod.File.WakeNames);
             return (flag + (mod.File.Description ?? "") + names).Trim();
         }
@@ -237,6 +246,8 @@ namespace CapriDesktop
                 case "monday": return "monday";
                 case "miro": return "miro";
                 case "mail": case "email": case "gmail": return "gmail";
+                case "cloudflare-docs": return "cloudflare";
+                case "context7": return "context7";
                 default: return "mods";
             }
         }
@@ -251,14 +262,26 @@ namespace CapriDesktop
             float dir = enterDir;
             string key = "mods.in";
 
+            int plugRows = Math.Min(2, Math.Max(1, (plugs.Count + 3) / 4));
+            float installedY = 105.5f + plugRows * 64 + 7;
+
             ui.BeginRise(key, 0, dir, GlassMoves.RiseX);
-            if (ui.Button("mods.import", new RectangleF(0, 0, 102.2f, 30), "IMPORT MOD", GlassButton.Ob)) { h.Import(); Done(now); }
-            if (ui.Button("mods.browse", new RectangleF(110.2f, 0, 115.3f, 30), "BROWSE MODS", GlassButton.Ob)) { h.Browse(); Done(now); }
-            if (ui.Button("mods.folder", new RectangleF(233.5f, 0, 109.9f, 30), "MODS FOLDER", GlassButton.Ob)) { h.Folder(); Done(now); }
             bool busy = h.UpdateBusy();
-            string update = (busy ? "WAIT" : h.UpdateText()).ToUpperInvariant();
-            float updateW = Math.Max(90.6f, ui.ButtonFit(update, GlassButton.Ob));
-            if (ui.Button("mods.update", new RectangleF(438 - updateW, 0, updateW, 30), update, GlassButton.Ob) && !busy) { h.Update(); Done(now); }
+            string[] labels = { "IMPORT MOD", "BROWSE MODS", "MODS FOLDER", (busy ? "WAIT" : h.UpdateText()).ToUpperInvariant() };
+            string[] ids = { "mods.import", "mods.browse", "mods.folder", "mods.update" };
+            float bx = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                float bw = ui.ButtonFit(labels[i], GlassButton.ObSmall);
+                if (ui.Button(ids[i], new RectangleF(bx, 0, bw, 30), labels[i], GlassButton.ObSmall))
+                {
+                    if (i == 0) { h.Import(); Done(now); }
+                    else if (i == 1) { h.Browse(); Done(now); }
+                    else if (i == 2) { h.Folder(); Done(now); }
+                    else if (!busy) { h.Update(); Done(now); }
+                }
+                bx += bw + 8;
+            }
             ui.EndRise();
 
             ui.BeginRise(key, 1, dir, GlassMoves.RiseX);
@@ -279,16 +302,19 @@ namespace CapriDesktop
             ui.EndRise();
 
             ui.BeginRise(key, 4, dir, GlassMoves.RiseX);
-            g.Text("INSTALLED", head, red, 0, 240.5f);
-            g.Text("[" + installed.Count + "]", count, cyan, 119.9f, 245);
+            g.Text("INSTALLED", head, red, 0, installedY);
+            g.Text("[" + installed.Count + "]", count, cyan, 119.9f, installedY + 4.5f);
             bool submitted;
-            string typed = ui.Field("mods.search", new RectangleF(200, 241.5f, 238, 26), search, "Search by name or author", true, out submitted);
+            if (wantSearch) { ui.Focus = "mods.search"; wantSearch = false; }
+            string typed = ui.Field("mods.search", new RectangleF(200, installedY + 1, 238, 26), search, "Search mods", true, out submitted);
             if (typed != search) { search = typed ?? ""; signature = int.MinValue; }
             ui.EndRise();
 
-            DrawList(ui, g, now, key, dir);
-
             ui.BeginRise(key, 5, dir, GlassMoves.RiseX);
+            DrawList(ui, g, now, installedY);
+            ui.EndRise();
+
+            ui.BeginRise(key, 6, dir, GlassMoves.RiseX);
             DrawStrip(ui, g, now);
             DrawColours(ui, g, now);
             ui.EndRise();
@@ -302,15 +328,20 @@ namespace CapriDesktop
                 return;
             }
             int shown = Math.Min(Tiles, plugs.Count - plugFirst);
+            bool full = GlassUi.Full;
             for (int i = 0; i < shown; i++)
             {
                 Mod mod = plugs[plugFirst + i];
                 RectangleF box = new RectangleF((i % 4) * 111.5f, 105.5f + (i / 4) * 64, 103.5f, 56);
                 string id = "mods.plug." + mod.File.Id;
                 bool hit = ui.Hit(id, box);
-                float hover = ui.HoverT(id, GlassMoves.RowLightMs), press = ui.PressT(id);
+                float hover = ui.HoverT(id, GlassMoves.LightMs);
+                float press = full ? ui.PressT(id) : 0;
+                float lift = full ? GlassMoves.HoverY * (1 - press) * ui.Anim.Value(id + ".l", ui.IsHot(id) ? 1f : 0f, GlassMoves.BounceMs, GlassEase.Back, GlassKind.Move, now) : 0;
+                float scale = 1 - (1 - GlassMoves.SmallPunch) * press;
                 g.Save();
-                if (press > 0) g.ScaleAt(1 - (1 - GlassMoves.TilePunch) * press, 1 - (1 - GlassMoves.TilePunch) * press, box.X + box.Width / 2, box.Y + box.Height / 2);
+                if (lift != 0) g.Translate(0, lift);
+                if (scale != 1) g.ScaleAt(scale, scale, box.X + box.Width / 2, box.Y + box.Height / 2);
                 g.Fill(box, Color.FromArgb(140, 30, 6, 10));
                 g.Fill(box, stripes, box);
                 Color rim = mod.On ? Color.FromArgb((int)(153 + 102 * hover), cyan) : Color.FromArgb((int)(77 + 100 * hover), red);
@@ -324,26 +355,33 @@ namespace CapriDesktop
                 plugFirst = plugFirst + Tiles >= plugs.Count ? 0 : plugFirst + Tiles;
         }
 
-        private void DrawList(GlassUi ui, GlassCanvas g, double now, string key, float dir)
+        private static GlassHue HueFor(Mod mod)
         {
-            RectangleF box = new RectangleF(0, 279.5f, 438, 294);
+            return mod.Code ? GlassHue.Blue : mod.Skill ? GlassHue.Gold : mod.Tool ? GlassHue.Cyan : GlassHue.Pink;
+        }
+
+        private void DrawList(GlassUi ui, GlassCanvas g, double now, float installedY)
+        {
+            RectangleF box = new RectangleF(-6, installedY + 33, 450, 573.5f - (installedY + 33));
             if (installed.Count == 0)
             {
-                g.Text(search.Length > 0 ? "No mods match." : "No mods yet. Import a " + Mods.Extension + " file.", mono, faint, new RectangleF(0, 285, 438, 15.5f), GlassAlign.Left, 1, true);
+                g.Text(search.Length > 0 ? "No mods match." : "No mods yet. Import a " + Mods.Extension + " file.", mono, faint, new RectangleF(0, installedY + 44.5f, 438, 15.5f), GlassAlign.Left, 1, true);
                 return;
             }
-            float total = installed.Count * 50 - 6;
+            bool full = GlassUi.Full;
+            float total = installed.Count * 50;
             float scroll = ui.BeginScroll("mods.list", box, Math.Max(total, box.Height));
             for (int i = 0; i < installed.Count; i++)
             {
                 Mod mod = installed[i];
-                float y = i * 50;
+                float y = 6 + i * 50;
                 if (y - scroll > box.Height || y + 44 - scroll < 0) continue;
-                ui.BeginRise(key, 6 + Math.Min(i, 10), dir, GlassMoves.UpY);
-                RectangleF row = new RectangleF(0, y, 438, 44);
-                if (ui.MenuRow("mods.row." + mod.File.Id, row, IconOf(mod), (mod.File.Name ?? "") + (string.IsNullOrEmpty(mod.File.Version) ? "" : " v" + mod.File.Version), "", mod.File.Id == selected)) selected = mod.File.Id;
-                g.Text(By(mod), mono, faint, new RectangleF(190, y + 14, 178, 16), GlassAlign.Right, 1, true);
-                RectangleF check = new RectangleF(mod.On ? 382.1f : 376.5f, y + 14, mod.On ? 43.9f : 49.6f, 16);
+                RectangleF row = new RectangleF(6, y, 438, 44);
+                float r = full ? ui.Anim.Run("mods.in.r" + i, GlassMoves.RowDelay(i, ui.Booting), GlassMoves.UpMs, now) : 1;
+                bool posed = r >= 0 && r < 1;
+                if (posed) ui.BeginPose(GlassMoves.Up(r), row);
+                if (ui.ModRow("mods.row." + mod.File.Id, row, IconOf(mod), HueFor(mod), (mod.File.Name ?? "") + (string.IsNullOrEmpty(mod.File.Version) ? "" : " v" + mod.File.Version), By(mod), mod.File.Id == selected)) selected = mod.File.Id;
+                RectangleF check = new RectangleF((mod.On ? 382.1f : 376.5f) + 6, y + 14, mod.On ? 43.9f : 49.6f, 16);
                 if (ui.Check("mods.on." + mod.File.Id, check, mod.On ? "ON" : "OFF", mod.On))
                 {
                     bool on = mod.On;
@@ -352,7 +390,7 @@ namespace CapriDesktop
                     Mod after = Host.All().Find(delegate(Mod one) { return one.File.Id == selected; });
                     if (after != null && after.On != on) ui.SwitchSound(!on);
                 }
-                ui.EndRise();
+                if (posed) ui.EndPose();
             }
             ui.EndScroll();
         }
@@ -375,8 +413,12 @@ namespace CapriDesktop
             float publishW = ui.ButtonFit("PUBLISH", GlassButton.KSmall), optionsW = options ? ui.ButtonFit("OPTIONS", GlassButton.KSmall) : 0;
             float removeX = 430 - removeW, publishX = removeX - (starter ? 0 : 4) - publishW, optionsX = publishX - 4 - optionsW;
             float at = 14 + width + 8;
-            g.Text(By(mod).ToUpperInvariant(), tag, HueOf(mod), new RectangleF(at, 601.5f, Math.Max(10, (options ? optionsX : publishX) - 8 - at), 11), GlassAlign.Left, 1, true);
-            g.Text(About(mod), mono, ink, new RectangleF(14, 619.5f, 412, 31.2f), GlassAlign.Left, 2, true);
+            string type = By(mod).ToUpperInvariant();
+            float room = (options ? optionsX : publishX) - 8 - at;
+            bool under = g.Measure(type, tag, 100000, 1).Width > room;
+            if (under) g.Text(type, tag, HueOf(mod), new RectangleF(14, 614.5f, 412, 11), GlassAlign.Left, 1, true);
+            else g.Text(type, tag, HueOf(mod), new RectangleF(at, 601.5f, Math.Max(10, room), 11), GlassAlign.Left, 1, true);
+            g.Text(About(mod), mono, ink, new RectangleF(14, under ? 627.5f : 619.5f, 412, 31.2f), GlassAlign.Left, 2, true);
             if (!starter && ui.Button("mods.remove", new RectangleF(removeX, 591, removeW, 22), sure ? "SURE?" : "REMOVE", GlassButton.KRed)) Remove(now);
             if (ui.Button("mods.publish", new RectangleF(publishX, 591, publishW, 22), "PUBLISH", GlassButton.KSmall)) { Host.Publish(mod); Done(now); }
             if (options && ui.Button("mods.options", new RectangleF(optionsX, 591, optionsW, 22), "OPTIONS", GlassButton.KSmall)) { Host.Options(mod); Done(now); }

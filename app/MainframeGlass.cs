@@ -103,7 +103,7 @@ namespace CapriDesktop
         private static readonly float[] outline = { .75f, .75f, 461.69f, .75f, 483.25f, 22.31f, 483.25f, 335.69f, 475.25f, 343.69f, 475.25f, 839.69f, 455.69f, 859.25f, .75f, 859.25f };
         private static readonly GlassPath panelPath = GlassPath.Poly(0, 0, 462, 0, 484, 22, 484, 336, 476, 344, 476, 840, 456, 860, 0, 860);
         private static readonly GlassPath spinePath = GlassPath.Poly(0, 10, 10, 0, 30, 0, 30, 860, 0, 860);
-        private static readonly GlassPath frostPath = GlassPath.Poly(0, 0, 462, 0, 476, 14, 476, 840, 456, 860, 0, 860);
+        private static readonly GlassPath frostPath = GlassPath.Poly(0, 0, 462, 0, 484, 22, 484, 336, 476, 344, 476, 840, 456, 860, 0, 860);
         private static readonly GlassPath gripPath = GlassPath.Poly(510, 1002, 544, 968, 544, 1002);
         internal const float SmallestScale = .6f, BiggestScale = 2f;
         private static readonly RectangleF headBox = new RectangleF(12, 12, 400, 96);
@@ -657,6 +657,8 @@ namespace CapriDesktop
 
         internal void FocusSearch()
         {
+            GlassMods mods = Current as GlassMods;
+            if (mods != null) { mods.FocusSearch(); Redraw(); return; }
             Go(Settings);
             GlassSettings settings = Tabs[Settings] as GlassSettings;
             if (settings != null) settings.FocusSearch();
@@ -669,6 +671,7 @@ namespace CapriDesktop
             if (!GlassUi.Full && GlassMotion.Effective == GlassMotionMode.Off) { Stow(); return; }
             closing = true;
             closeDone = false;
+            if (Capri != null && announced) { Ui.Cue("mf-close"); closeCued = true; }
             Anim.Play("close", GlassClock.Now);
             Redraw();
         }
@@ -727,7 +730,7 @@ namespace CapriDesktop
             if (Visible && WindowState == FormWindowState.Normal) lastLocation = Location;
         }
 
-        private bool announced;
+        private bool announced, closeCued;
 
         private void Announce()
         {
@@ -736,7 +739,8 @@ namespace CapriDesktop
             if (Capri != null)
             {
                 Capri.GlassOpenState(shown);
-                if (shown != announced && (Old == null || !Old.Quitting)) Ui.Sound(shown ? "mf-open" : "mf-close");
+                if (shown != announced && (Old == null || !Old.Quitting) && (shown || !closeCued)) Ui.Sound(shown ? "mf-open" : "mf-close");
+                if (shown != announced) closeCued = false;
             }
             announced = shown;
             if (!shown) { PointsLand = null; pointPayouts.Clear(); }
@@ -956,6 +960,7 @@ namespace CapriDesktop
             }
             PointsFrame(now);
             Ui.Begin(g, Anim, now);
+            if (boot && !double.IsNaN(bootAt) && now - bootAt >= GlassMoves.BootEndMs) boot = false;
             Ui.Booting = boot;
             DrawAll(g, now, page);
             Ui.End();
@@ -1257,7 +1262,6 @@ namespace CapriDesktop
             for (int i = 1; i <= 6; i++)
             {
                 if (booting && full) { float r = Anim.Run("boot", GlassMoves.BootNavDelay(i), GlassMoves.BootNavMs, now); t[i] = r < 0 ? 1 : r; }
-                else if (booting) { float r = Anim.Run("boot", 0, GlassMoves.ReducedInMs, now); t[i] = r < 0 ? 1 : r; }
                 else t[i] = 1;
             }
             for (int i = 1; i <= 6; i++)

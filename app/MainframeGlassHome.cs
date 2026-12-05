@@ -1225,6 +1225,7 @@ namespace CapriDesktop
             if (ui.Button("home.setup", setup, "SETUP", GlassButton.KSmall))
             {
                 if (face != null) face.Click(now);
+                ui.PageSound();
                 h.Act("setup");
             }
             g.Save();
@@ -1262,9 +1263,9 @@ namespace CapriDesktop
                 float wipe = 1, roll = 1;
                 if (Full && anim != null)
                 {
-                    float t = anim.Run(UseKey, GlassMoves.MeterDelay(i), GlassMoves.WipeMs, now);
+                    float t = anim.Run(UseKey, GlassMoves.MeterDelay(i, ui.Booting), GlassMoves.WipeMs, now);
                     wipe = t < 0 ? 1 : GlassMoves.Wipe(t);
-                    float r = anim.Run(UseKey, GlassMoves.MeterDelay(i), GlassMoves.RollMs, now);
+                    float r = anim.Run(UseKey, GlassMoves.MeterDelay(i, ui.Booting), GlassMoves.RollMs, now);
                     roll = r < 0 ? 1 : r;
                 }
                 g.PushClip(new RectangleF(meter.X, meter.Y, meter.Width * wipe, meter.Height));
@@ -1315,6 +1316,7 @@ namespace CapriDesktop
             {
                 sort = chosen;
                 Start(Deal, now);
+                Start(Count, now);
             }
             ui.EndRise();
         }
@@ -1350,7 +1352,7 @@ namespace CapriDesktop
             {
                 GlassTool tool = shown[i];
                 RectangleF box = new RectangleF(inset + (i % 4) * 112, top + (i / 4) * 102, 102, 92);
-                float t = reduced ? Progress(Deal, 0, GlassMoves.ReducedInMs, now) : Progress(Deal, GlassMoves.TileDelay(Math.Min(i, 11)), GlassMoves.DealMs, now);
+                float t = reduced ? Progress(Deal, 0, GlassMoves.ReducedInMs, now) : Progress(Deal, GlassMoves.TileDelay(Math.Min(i, 11), ui.Booting), GlassMoves.DealMs, now);
                 bool posed = t < 1;
                 if (posed) Place(g, reduced ? new GlassPose(GlassMoves.FadeIn(t)) : GlassMoves.Deal(t), box);
                 bool clicked = ui.Tile("home.tile." + tool.Id, box, tool.Icon, Hues[tool.Cat], Cats[tool.Cat], tool.Name, tool.Id == picked);
@@ -1360,7 +1362,13 @@ namespace CapriDesktop
                 Pick(tool, now);
                 if (open) Open(tool);
             }
-            if (scroll) ui.EndScroll();
+            if (scroll)
+            {
+                float t0 = reduced ? Progress(Deal, 0, GlassMoves.ReducedInMs, now) : Progress(Deal, GlassMoves.TileDelay(0, ui.Booting), GlassMoves.DealMs, now);
+                ui.ScrollAlpha = t0 >= 1 ? 1 : (reduced ? GlassMoves.FadeIn(t0) : GlassMoves.Deal(t0).Opacity);
+                ui.EndScroll();
+                ui.ScrollAlpha = 1;
+            }
         }
 
         private void DrawStrip(GlassUi ui, GlassCanvas g, GlassHomeHost h, GlassTool tool, double now)
@@ -1372,37 +1380,37 @@ namespace CapriDesktop
             g.Fill(GlassPath.RimTopLeft(strip, 10, 1), Color.FromArgb(140, 255, 95, 88));
             Color hue = hueColours[tool.Cat];
             RectangleF ib = new RectangleF(12, 587, 42, 42);
+            RectangleF glyph = new RectangleF(20, 595, 26, 26);
+            float pt = Reduced ? Progress(Pop, 0, GlassMoves.ReducedInMs, now) : Full ? Progress(Pop, 0, GlassMoves.PopMs, now) : 1;
+            g.Save();
+            if (pt < 1 && Full) g.ScaleAt(GlassMoves.Pop(pt), GlassMoves.Pop(pt), 33, 608);
+            g.PushOpacity(pt < 1 && Reduced ? GlassMoves.FadeIn(pt) : 1);
             g.Fill(ib, Color.FromArgb(153, 40, 8, 14));
             g.Fill(ib, stripHatch, ib);
             g.Inset(ib, Color.FromArgb(140, hue), 1);
-            RectangleF glyph = new RectangleF(20, 595, 26, 26);
-            float pt = Reduced ? Progress(Pop, 0, GlassMoves.ReducedInMs, now) : Full ? Progress(Pop, 0, GlassMoves.PopMs, now) : 1;
-            if (pt < 1)
-            {
-                g.Save();
-                if (Full) g.ScaleAt(GlassMoves.Pop(pt), GlassMoves.Pop(pt), glyph.X + 13, glyph.Y + 13);
-                g.PushOpacity(Reduced ? GlassMoves.FadeIn(pt) : 1);
-                GlassIcons.Rich(g, tool.Icon, glyph, Hues[tool.Cat], .7f);
-                g.Pop();
-                g.Restore();
-            }
-            else GlassIcons.Rich(g, tool.Icon, glyph, Hues[tool.Cat], .7f);
-            float nw = g.Measure(tool.Name, nameFont, 400, 1).Width;
-            g.Text(tool.Name, nameFont, red, new RectangleF(66, 580.4f, nw + 6, 21), GlassAlign.Left, 1, false);
-            g.Text("TOOL · " + Cats[tool.Cat], typeFont, hue, new RectangleF(66 + nw + 8, 587.4f, 120, 11), GlassAlign.Left, 1, false);
-            RectangleF cap = new RectangleF(66, 604.4f, 259, 31.2f);
+            GlassIcons.Rich(g, tool.Icon, glyph, Hues[tool.Cat], .7f);
+            g.Pop();
+            g.Restore();
             float tt = Reduced ? Progress(Type, 0, GlassMoves.ReducedInMs, now) : Full ? Progress(Type, 0, GlassMoves.TypeMs, now) : 1;
             if (tt < 1)
             {
-                g.PushClip(Full ? new RectangleF(cap.X, cap.Y, cap.Width * GlassMoves.Type(tt), cap.Height) : cap);
+                g.PushClip(Full ? new RectangleF(66, 580.4f, 259 * GlassMoves.Type(tt), 55) : new RectangleF(66, 580.4f, 259, 55));
                 g.PushOpacity(Full ? GlassMoves.Flick(tt) : GlassMoves.FadeIn(tt));
-                g.Text(tool.Caption, capFont, ink, cap, GlassAlign.Left, 2, true);
+                Info(g, tool, hue);
                 g.Pop();
                 g.Pop();
             }
-            else g.Text(tool.Caption, capFont, ink, cap, GlassAlign.Left, 2, true);
+            else Info(g, tool, hue);
             if (ui.Button("home.open", new RectangleF(337, 591, 91, 34), "OPEN", GlassButton.CtaSmall, "F", true)) Open(tool);
             ui.EndRise();
+        }
+
+        private void Info(GlassCanvas g, GlassTool tool, Color hue)
+        {
+            float nw = g.Measure(tool.Name, nameFont, 400, 1).Width;
+            g.Text(tool.Name, nameFont, red, new RectangleF(66, 580.4f, nw + 6, 21), GlassAlign.Left, 1, false);
+            g.Text("TOOL · " + Cats[tool.Cat], typeFont, hue, new RectangleF(66 + nw + 8, 587.4f, 120, 11), GlassAlign.Left, 1, false);
+            g.Text(tool.Caption, capFont, ink, new RectangleF(66, 604.4f, 259, 31.2f), GlassAlign.Left, 2, true);
         }
 
         private static void Lit(GlassCanvas g, RectangleF box)
