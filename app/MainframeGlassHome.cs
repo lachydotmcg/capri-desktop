@@ -1214,7 +1214,7 @@ namespace CapriDesktop
             }
             string balance = Window != null ? Window.PointsText(shop, now) : shop == null ? "0" : shop.BalanceText;
             PointsMoment moment = Window == null ? null : Window.PointsLand;
-            RectangleF points = new RectangleF(291, 11, 137, 26);
+            RectangleF points = new RectangleF(291, 9, 137, 25);
             bool active = shop != null && shop.MaxActive, ready = shop != null && shop.MaxReady, unseen = Window != null && Window.MaxUnseen;
             homeCoinX = points.Right - GlassPoints.PillWidth(g, balance, true, false) - 12 - 15;
             if (GlassPoints.Pill(ui, PointsKey, points, balance, true, ready, moment, active) && Window != null) Window.ShowPoints();
