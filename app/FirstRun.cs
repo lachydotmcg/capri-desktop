@@ -1002,8 +1002,16 @@ namespace CapriDesktop
                     RectangleF num = R(box.X + (bw - 20) / 2, box.Y + 8, 20, 20);
                     g.Save();
                     g.ScaleAt(press * pop, press * pop, num.X + 10, num.Y + 10);
-                    if (finished) g.Fill(num, GlassSheetKit.A(GlassSheetKit.Edge, .9f)); else g.Inset(num, current ? GlassSheetKit.Cyan : GlassSheetKit.Dim, 1);
-                    GlassSheetKit.Centre(g, finished ? "v" : (i + 1).ToString(), fNum, finished ? GlassSheetKit.Dark : current ? GlassSheetKit.Cyan : GlassSheetKit.Dim, num);
+                    if (finished)
+                    {
+                        g.Fill(num, GlassSheetKit.A(GlassSheetKit.Edge, .9f));
+                        GlassIcons.Plain(g, "tick", R(num.X + 4, num.Y + 4, 12, 12), GlassSheetKit.Dark);
+                    }
+                    else
+                    {
+                        g.Inset(num, current ? GlassSheetKit.Cyan : GlassSheetKit.Dim, 1);
+                        GlassSheetKit.Centre(g, (i + 1).ToString(), fNum, current ? GlassSheetKit.Cyan : GlassSheetKit.Dim, num);
+                    }
                     g.Restore();
                     GlassSheetKit.Centre(g, StageName(route[i]), fRail, current ? GlassSheetKit.Cyan : finished ? GlassSheetKit.Val : GlassSheetKit.Dim, R(box.X, box.Y + 30, bw, 14));
                     if (ui.Focus == id && ui.KeyboardUsed) ui.FocusRing(id, box);
@@ -1201,7 +1209,7 @@ namespace CapriDesktop
 
             private string FitLine()
             {
-                if (Mock) return "Free, private and offline. Best fit for this PC.";
+                if (Mock) return "Free and offline. Best fit for this PC.";
                 string fit = capri.FitName, size = capri.FitSize;
                 return fit == null ? "Free, private and offline." : "Free and offline. " + fit + " (" + size + ", " + capri.FitMinutes + ").";
             }
@@ -1211,7 +1219,7 @@ namespace CapriDesktop
                 GlassCanvas g = ui.G;
                 int[] order = { FirstRun.Local, FirstRun.Free, FirstRun.Own, FirstRun.NoAi };
                 string[] names = { "ON THIS PC", "FREE KEY", "MY PLAN OR KEY", "NO AI" };
-                string[] about = { FitLine(), "Google AI Studio, NVIDIA or OpenRouter key.", "A Claude or ChatGPT plan, a paid key or Ollama.", "No download, nothing sent. No replies." };
+                string[] about = { FitLine(), "Google AI Studio, NVIDIA or OpenRouter key.", "Claude or ChatGPT plan, key or Ollama.", "No download, nothing sent. No replies." };
                 string[] tags = { "START HERE", Mock ? "1 MIN" : "ABOUT 1 MIN", Mock ? "1 MIN" : "ABOUT 1 MIN", null };
                 for (int i = 0; i < 4; i++)
                 {
@@ -1422,7 +1430,7 @@ namespace CapriDesktop
                 GlassCanvas g = ui.G;
                 GlassRow modes = Row("voice_mode");
                 string[] names = { "OFF", "PREBUILT LOCAL", "CUSTOM LOCAL", "CLOUD VOICE" };
-                string[] about = { "Text only. She stays quiet.", "Her own voices, on this PC. No key.", "A voice model you set up on this PC.", "Fish Audio, ElevenLabs or OpenAI." };
+                string[] about = { "Text only. She stays quiet.", "Her own voices, offline.", "A local voice model on this PC.", "Fish Audio, ElevenLabs or OpenAI." };
                 string[] tags = { null, "START HERE", null, null };
                 int on = Mock ? 1 : modes != null ? modes.Index() : capri.Silent ? 0 : 1;
                 for (int i = 0; i < 4; i++)
@@ -1576,9 +1584,11 @@ namespace CapriDesktop
                 {
                     Bitmap art = CompanionArt.Sprite("Capri.Sprite.idle.png");
                     if (art == null) return null;
-                    Bitmap tinted = new Bitmap(art.Width, art.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    int cellW = Mods.MoveCell.Width;
+                    int frameW = cellW > 0 && cellW <= art.Width ? cellW : Math.Min(art.Width, art.Height);
+                    Bitmap tinted = new Bitmap(frameW, art.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                     for (int y = 0; y < art.Height; y++)
-                        for (int x = 0; x < art.Width; x++)
+                        for (int x = 0; x < frameW; x++)
                         {
                             Color c = art.GetPixel(x, y);
                             if (c.A == 0) continue;
@@ -1650,7 +1660,7 @@ namespace CapriDesktop
                 GlassRow lite = Row("lite");
                 bool on = lite != null && lite.On != null && lite.On();
                 RectangleF box = R(0, 0, 438, 64);
-                if (ui.BrainCard("fr.lite", box, on ? "LITE MODE ON" : "LITE MODE OFF", "Her brain stays off here. She draws lighter.", null, on) && lite != null && lite.Flip != null) lite.Flip();
+                if (ui.BrainCard("fr.lite", box, on ? "LITE MODE ON" : "LITE MODE OFF", "Her brain stays off. Lighter drawing.", null, on) && lite != null && lite.Flip != null) lite.Flip();
                 ui.EndRise();
                 ui.BeginRise(playKey, 1, dir, GlassMoves.RiseX);
                 string[] facts = { "Her brain on this PC stays off", "She draws lighter", "She uses her free voice" };
@@ -1663,6 +1673,7 @@ namespace CapriDesktop
                 float[] her = new float[3], rest = new float[3];
                 UseView view = use;
                 if (view != null) GlassHome.Numbers(view, text, her, rest);
+                else if (Mock) { text[0] = "1.6%"; text[1] = "500 MB"; text[2] = "2%"; her[0] = 1.6f; rest[0] = 20.4f; her[1] = 3.1f; rest[1] = 46.9f; her[2] = 2f; rest[2] = 9f; }
                 else { text[0] = text[1] = text[2] = "-"; }
                 string[] names = { "CPU", "RAM", "GPU" };
                 for (int i = 0; i < 3; i++)
