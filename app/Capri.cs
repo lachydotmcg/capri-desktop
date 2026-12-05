@@ -2669,6 +2669,33 @@ namespace CapriDesktop
             });
         }
 
+        internal void RedeemPointsPass(MainframeGlass window, int id)
+        {
+            PointsShop shop = Points;
+            if (!shop.BeginRedeem(id)) return;
+            string dir = Path.GetDirectoryName(settingsPath);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                MaxRedeemResult res = MaxPass.Redeem(dir, id);
+                Post(delegate
+                {
+                    if (quitting) return;
+                    if (res.Ok)
+                    {
+                        shop.FinishRedeem(id, res.Expires);
+                        ConnectText(res.Code, 2);
+                        GlassSound.Play("max-ready");
+                        FirstRunSay("Max pass active! My Claude brain is switched on.");
+                    }
+                    else
+                    {
+                        shop.FailRedeem(res.Message);
+                        GlassSound.Play("notify");
+                    }
+                });
+            });
+        }
+
         private void PointsReply(int ticket, string said, TalkState state)
         {
             if (ticket != pointsReply) return;
@@ -3600,7 +3627,12 @@ namespace CapriDesktop
             if (callItem != null)
             {
                 pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); }, GlassCallView);
-                pill.Calls.Sound = Sfx.Play;
+                pill.Calls.Sound = delegate(Cue cue)
+                {
+                    string mapped = cue == Cue.Open ? "mf-open" : cue == Cue.Glitch ? "hover" : cue == Cue.Pop ? "press" : cue == Cue.Shut ? "mf-close" : null;
+                    if (mapped != null) GlassSound.Play(mapped);
+                    else Sfx.Play(cue);
+                };
                 pill.Calls.Act = delegate(int what)
                 {
                     if (what == GlassCallRow.OpenMainframe) mainframe.Restore();
@@ -3926,7 +3958,12 @@ namespace CapriDesktop
             anchor = KeepOnScreen(anchor);
             Location = anchor;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaysChanged;
-            if (!smoke) StartNews(hadSettings);
+            if (!smoke)
+            {
+                StartNews(hadSettings);
+                string maxDir = Path.GetDirectoryName(settingsPath);
+                ThreadPool.QueueUserWorkItem(delegate { MaxPass.RegisterInBackground(maxDir); });
+            }
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -55193,19 +55230,22 @@ namespace CapriDesktop
                     draw();
 
                     int before = writes;
-                    prefs.PointsBalance = 400;
+                    prefs.PointsBalance = 40;
                     click(new PointF(68 + 400, 270 + 161));
                     click(new PointF(68 + 400, 270 + 233));
-                    if (PointsShop.FundedMax || shop.CanBuyPass(0) || shop.CanBuyPass(1) || shop.MaxReady || shop.MaxActive ||
-                        writes != before || shop.Balance != 400 || trips != 0)
-                        throw new Exception("A locked Max pass took points, changed state or reached another service.");
+                    if (!PointsShop.FundedMax || shop.CanBuyPass(0) || shop.CanBuyPass(1) || shop.MaxReady || shop.MaxActive ||
+                        writes != before || shop.Balance != 40 || trips != 0)
+                        throw new Exception("An unaffordable Max pass took points, changed state or reached another service.");
+                    prefs.PointsBalance = 400;
+                    if (!shop.MaxReady || !shop.CanBuyPass(0) || !shop.CanBuyPass(1))
+                        throw new Exception("Funded Max did not unlock passes at 400 points.");
                     prefs.PointsBalance = 180;
 
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, body);
                         foreach (string word in new[] { "HOME", "POINTS", "180", "MAX INTELLIGENCE", "SMARTER REPLIES", "READS YOUR SCREEN", "LONGER JOBS",
-                            "1 HOUR", "80 PTS", "1 DAY", "290 PTS", PointsShop.PassLock, "MAX PASSES OPEN SOON", "points keep counting", "today 0/2 on this PC", PointsShop.SaveNote })
+                            "1 HOUR", "80 PTS", "1 DAY", "290 PTS", "Need 110 more points", "MAX PASSES OPEN", "shared daily pool", "today 0/2 on this PC", PointsShop.SaveNote })
                             if (!canvas.Visible.Contains(word)) throw new Exception("Max clipped or missed " + word + " at " + scale + "x.");
                         foreach (string tab in GlassPoints.Tabs)
                             if (!canvas.Visible.Contains(tab)) throw new Exception("Points clipped or missed the " + tab + " tab at " + scale + "x.");

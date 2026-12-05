@@ -185,7 +185,7 @@ namespace CapriDesktop
 
     internal sealed class PointsShop
     {
-        internal static readonly bool FundedMax = false;
+        internal static readonly bool FundedMax = true;
         internal const int Company = 0, Chat = 1, Pats = 2, Finish = 3, Win = 4, Computer = 5;
         internal const int Frame = 4, Gunmetal = 5, Chrome = 6, GoldCoin = 7, Holo = 8, Cyan = 9, Salmon = 10, GoldSigil = 11;
         internal const int BoardWins = 0, Streak = 1, HeadPats = 2, FirstPass = 3, DailyMax = 138, DailyFlips = 10;
@@ -251,9 +251,47 @@ namespace CapriDesktop
         internal int LastFlip = -1, LastGain;
         internal DateTimeOffset Now { get { return time(); } }
         internal DateTimeOffset MaxEnds { get; set; }
+        internal bool Redeeming { get; private set; }
+        internal string MaxNote { get; private set; }
         internal bool MaxActive { get { return FundedMax && MaxEnds > Now; } }
-        internal bool MaxReady { get { return FundedMax && !MaxActive && Balance >= PassPrices[0]; } }
+        internal bool MaxReady { get { return FundedMax && !MaxActive && !Redeeming && Balance >= PassPrices[0]; } }
         internal bool CanBuyPass(int id) { return MaxReady && id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id]; }
+
+        internal bool BeginRedeem(int id)
+        {
+            if (!CanBuyPass(id)) return false;
+            Redeeming = true;
+            MaxNote = "Redeeming Max pass...";
+            Changed();
+            return true;
+        }
+
+        internal void FinishRedeem(int id, DateTimeOffset expires)
+        {
+            Redeeming = false;
+            Snapshot before = new Snapshot(prefs);
+            int price = id >= 0 && id < PassPrices.Length ? PassPrices[id] : 0;
+            if (price > 0 && prefs.PointsBalance >= price) prefs.PointsBalance -= price;
+            MaxEnds = expires;
+            MaxNote = "Max pass active!";
+            List<PointsPay> pays = new List<PointsPay>();
+            if ((prefs.PointsMilestones & (1 << FirstPass)) == 0)
+            {
+                prefs.PointsMilestones |= 1 << FirstPass;
+                int beforeBal = Balance;
+                prefs.PointsBalance = beforeBal + MilePay[FirstPass];
+                prefs.PointsLifetime += MilePay[FirstPass];
+                pays.Add(new PointsPay("FIRST MAX PASS", beforeBal, Balance, -1));
+            }
+            Commit(before, pays.Count > 0 ? pays : null);
+        }
+
+        internal void FailRedeem(string message)
+        {
+            Redeeming = false;
+            MaxNote = string.IsNullOrEmpty(message) ? "Couldn't redeem right now." : message;
+            Changed();
+        }
 
         private static int Day(DateTimeOffset now) { return Day(now.Date); }
         private static int Day(DateTime date) { return date.Year * 10000 + date.Month * 100 + date.Day; }
@@ -2413,6 +2451,7 @@ namespace CapriDesktop
         private static string PassWhy(PointsShop shop, int i)
         {
             if (!PointsShop.FundedMax) return PointsShop.PassLock;
+            if (shop.Redeeming) return "Redeeming...";
             if (shop.MaxActive) return "One pass at a time";
             int need = PointsShop.PassPrices[i] - shop.Balance;
             return need > 0 ? "Need " + need + " more points" : null;
@@ -2466,7 +2505,11 @@ namespace CapriDesktop
                 string price = PointsShop.PassPrices[i] + " PTS";
                 float w = 12 + 6 + Wide(g, price, kLabel) + 18;
                 string key = "points.pass." + i;
-                if (IconKey(ui, key, new RectangleF(428 - w, y + 9, w, 24), price, why != null)) ui.Cue("denied");
+                if (IconKey(ui, key, new RectangleF(428 - w, y + 9, w, 24), price, why != null))
+                {
+                    if (why != null) ui.Cue("denied");
+                    else if (Window != null) Window.RedeemPointsPass(i);
+                }
                 if (why != null)
                 {
                     bool soon = !PointsShop.FundedMax;
@@ -2480,10 +2523,13 @@ namespace CapriDesktop
             RectangleF pool = new RectangleF(0, y, 438, 32);
             g.Fill(pool, Color.FromArgb(31, 90, 18, 28));
             g.Inset(pool, Color.FromArgb(61, 255, 95, 88), 1);
+            bool openPool = PointsShop.FundedMax;
             GlassPath light = GlassPath.Poly(16.5f, y + 11.5f, 21.5f, y + 16, 16.5f, y + 20.5f, 11.5f, y + 16);
-            g.Stroke(light, dim, 1);
-            Put(g, "MAX PASSES OPEN SOON", statFont, dim, 30, y + 16, 240);
-            string sub = "points keep counting";
+            if (openPool) g.Fill(light, cyan); else g.Stroke(light, dim, 1);
+            string poolLabel = !openPool ? "MAX PASSES OPEN SOON" : !string.IsNullOrEmpty(shop.MaxNote) ? shop.MaxNote.ToUpperInvariant() : "MAX PASSES OPEN";
+            Color poolInk = !openPool ? dim : !string.IsNullOrEmpty(shop.MaxNote) && !shop.MaxActive && !shop.Redeeming ? gold : cyan;
+            Put(g, poolLabel, statFont, poolInk, 30, y + 16, 260, GlassAlign.Left, true);
+            string sub = openPool ? "shared daily pool" : "points keep counting";
             Put(g, sub, mono115, dim, 428 - Wide(g, sub, mono115), y + 16, Wide(g, sub, mono115) + 4);
             ui.EndRise();
             y += 42;

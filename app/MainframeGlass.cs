@@ -566,6 +566,11 @@ namespace CapriDesktop
             if (Capri != null) Capri.CheckPointsFollow(this, id);
         }
 
+        internal void RedeemPointsPass(int id)
+        {
+            if (Capri != null) Capri.RedeemPointsPass(this, id);
+        }
+
         internal Bitmap PointsPhoto(Func<Bitmap> photo)
         {
             if (!Visible || WindowState == FormWindowState.Minimized || closing) return null;
