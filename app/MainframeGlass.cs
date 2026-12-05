@@ -125,6 +125,12 @@ namespace CapriDesktop
         private int returnTab, pendingDir, enteredTab = -1;
         private bool boot, bootStarted, closing, closeDone, docked, showFps, shotRest, backdropAsked, offscreen, hiding, sizeApplied;
         private double bootAt = double.NaN;
+        private GlassPoints pointsPage;
+        private readonly Queue<PointsPay> pointPayouts = new Queue<PointsPay>();
+        private int pointsLast;
+        private bool maxReady, maxActive, maxDot, pointsPicture;
+        private double maxChanged = double.NegativeInfinity;
+        internal PointsMoment PointsLand { get; private set; }
         private int pendingBoot;
         private float[] lengths;
         private float perimeter;
@@ -202,6 +208,13 @@ namespace CapriDesktop
             if (old.Visible) old.Hide();
             window.Present(page);
             return true;
+        }
+
+        internal static void OpenPoints(Mainframe old)
+        {
+            if (old == null || !GlassGpu.Available || ForceOff) return;
+            if (old.Visible) old.Hide();
+            Find(old).Present("points");
         }
 
         internal static bool Dock(Mainframe old)
@@ -354,6 +367,7 @@ namespace CapriDesktop
             switch (key)
             {
                 case "main": Go(Home); return;
+                case "points": ShowPoints(); return;
                 case "mods":
                 case "plugins": Go(Mods); return;
                 case "settings": Go(Settings); return;
@@ -508,6 +522,106 @@ namespace CapriDesktop
             Redraw();
         }
 
+        private PointsShop LivePoints
+        {
+            get
+            {
+                if (Capri != null) return Capri.Points;
+                GlassHome home = Tabs[Home] as GlassHome;
+                return home == null || home.Host == null ? null : home.Host.Points;
+            }
+        }
+
+        internal void ShowPoints()
+        {
+            PointsShop shop = LivePoints;
+            if (shop == null) return;
+            maxDot = false;
+            if (pointsPage != null && Current == pointsPage) return;
+            if (pointsPage == null) pointsPage = new GlassPoints(shop);
+            Go(Home);
+            Show(pointsPage);
+        }
+
+        internal void OpenPointsFollow(int id)
+        {
+            if (Capri != null) Capri.OpenPointsFollow(id);
+        }
+
+        internal void CheckPointsFollow(int id)
+        {
+            if (Capri != null) Capri.CheckPointsFollow(this, id);
+        }
+
+        internal Bitmap PointsPhoto(Func<Bitmap> photo)
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized || closing) return null;
+            pointsPicture = true;
+            try
+            {
+                Hide();
+                GlassWindowNative.DwmFlush();
+                return photo();
+            }
+            finally
+            {
+                Show();
+                Activate();
+                pointsPicture = false;
+            }
+        }
+
+        internal void PayPoints(PointsPay pay)
+        {
+            pointPayouts.Enqueue(pay);
+            pointsLast = pay.After;
+            Changed();
+        }
+
+        internal string PointsText(PointsShop shop, double now)
+        {
+            if (shop == null) return "0";
+            if (PointsLand == null) return shop.BalanceText;
+            return Math.Max(0, shop.Balance - (pointsLast - PointsLand.Balance(now))).ToString("N0");
+        }
+
+        internal float MaxPulse(double now)
+        {
+            if (GlassMotion.PointsReduced || Capri != null && Capri.PointsReduced) return 0;
+            return (float)Math.Max(0, 1 - (now - maxChanged) / 480);
+        }
+
+        private void PointsFrame(double now)
+        {
+            if (PointsLand != null && PointsLand.Age(now) >= PointsLand.End)
+            {
+                PointsLand.Sound(now, GlassSound.Play);
+                PointsLand = null;
+            }
+            if (PointsLand == null && pointPayouts.Count > 0)
+                PointsLand = new PointsMoment(pointPayouts.Dequeue(), now, Capri == null ? GlassMotion.PointsReduced : Capri.PointsReduced);
+            if (PointsLand != null) PointsLand.Sound(now, GlassSound.Play);
+
+            PointsShop shop = LivePoints;
+            if (shop == null) return;
+            bool ready = shop.MaxReady, active = shop.MaxActive;
+            if (ready == maxReady && active == maxActive) return;
+            if (ready && !maxReady)
+            {
+                maxDot = !(Current is GlassPoints);
+                GlassSound.Play("max-ready");
+            }
+            if (!ready) maxDot = false;
+            maxReady = ready;
+            maxActive = active;
+            maxChanged = now;
+        }
+
+        private bool PointsMoving(double now)
+        {
+            return PointsLand != null || pointPayouts.Count > 0 || MaxPulse(now) > 0;
+        }
+
         internal void Back()
         {
             if (outside == null) return;
@@ -614,15 +728,18 @@ namespace CapriDesktop
 
         private void Announce()
         {
-            if (Capri != null) Capri.GlassOpenState(Visible && WindowState != FormWindowState.Minimized);
+            if (pointsPicture) return;
+            bool shown = Visible && WindowState != FormWindowState.Minimized;
+            if (Capri != null) Capri.GlassOpenState(shown);
+            if (!shown) { PointsLand = null; pointPayouts.Clear(); }
         }
 
         protected override int HitTest(PointF p)
         {
             if (headBox.Contains(p)) return 2;
             if (new RectangleF(spineAt.X, spineAt.Y, 30, 860).Contains(p)) return 2;
-            RectangleF title = new RectangleF(panelAt.X + 20, panelAt.Y + 16, 438 - 70, 34);
-            if (title.Contains(p) && !(Current is GlassPoints && GlassPoints.BackBox.Contains(p.X - panelAt.X, p.Y - panelAt.Y))) return 2;
+            RectangleF title = new RectangleF(panelAt.X + 20, panelAt.Y + 16, GlassPoints.TitleBox.X - 26, 34);
+            if (title.Contains(p)) return 2;
             return 1;
         }
 
@@ -769,8 +886,9 @@ namespace CapriDesktop
         public int Pace(double now)
         {
             if (Anim.Moving(now) || boot || closing || Ui.NeedsFrame || Ui.MenuOpen) return 0;
-            if (Current.Moving(now)) return 0;
+            if (Current.Moving(now) || PointsMoving(now)) return 0;
             float fps = Current.AmbientFps(now);
+            if (maxActive) fps = Math.Max(fps, 1);
             if (Ui.EditingText) fps = Math.Max(fps, 4);
             if (showFps) fps = Math.Max(fps, 2);
             return (int)Math.Round(fps);
@@ -783,8 +901,8 @@ namespace CapriDesktop
             if (Anim.Moving(now) || Ui.NeedsFrame || Ui.MenuOpen) return true;
             if (closing && !closeDone) return true;
             GlassPage page = Current;
-            if (page.Moving(now)) return true;
-            if (page.AmbientFps(now) > 0) return true;
+            if (page.Moving(now) || PointsMoving(now)) return true;
+            if (maxActive || page.AmbientFps(now) > 0) return true;
             return showFps;
         }
 
@@ -826,6 +944,7 @@ namespace CapriDesktop
                 page.Entered(dir, now);
                 Anim.Play("title", now);
             }
+            PointsFrame(now);
             Ui.Begin(g, Anim, now);
             Ui.Booting = boot;
             DrawAll(g, now, page);
@@ -1085,9 +1204,9 @@ namespace CapriDesktop
 
         private void DrawTitle(GlassCanvas g, double now, GlassPage page)
         {
-            GlassPoints points = page as GlassPoints;
-            if (points != null) points.DrawHeader(Ui);
-            else DrawTitleText(g, now, page.Title ?? "");
+            DrawTitleText(g, now, page.Title ?? "");
+            PointsShop shop = LivePoints;
+            if (shop != null && GlassPoints.Pill(Ui, GlassPoints.TitleKey, GlassPoints.TitleBox, PointsText(shop, now), false, maxDot, PointsLand)) ShowPoints();
             if (Ui.IconButton("frame.min", new RectangleF(394, 18, 30, 30), "minimize")) WindowState = FormWindowState.Minimized;
             if (Ui.IconButton("frame.close", new RectangleF(428, 18, 30, 30), "close")) Dismiss();
         }
@@ -1099,7 +1218,7 @@ namespace CapriDesktop
             if (boot && !closing) t = full ? Anim.Run("boot", GlassMoves.TitleDelay(true), GlassMoves.TitleMs, now) : Anim.Run("boot", 0, GlassMoves.ReducedInMs, now);
             else t = full ? Anim.Run("title", 0, GlassMoves.TitleMs, now) : Anim.Run("title", 0, GlassMoves.ReducedInMs, now);
             if (t < 0) t = 1;
-            RectangleF box = new RectangleF(20, 16 + (34 - fTitle.Line) / 2, 380, fTitle.Line);
+            RectangleF box = new RectangleF(20, 16 + (34 - fTitle.Line) / 2, 250, fTitle.Line);
             if (full && t < 1)
             {
                 GlassPose pose = GlassMoves.Glitch(t);
@@ -1141,11 +1260,11 @@ namespace CapriDesktop
                 else
                 {
                     int index = i - 2;
-                    if (Ui.Tab("frame.tab." + index, box, tabIcons[index], tabNames[index], outside == null && tab == index)) Go(index);
+                    if (Ui.Tab("frame.tab." + index, box, tabIcons[index], tabNames[index], (outside == null || outside is GlassPoints) && tab == index)) Go(index);
                 }
                 if (t[i] < 1) Ui.EndPose();
             }
-            if (outside != null) return;
+            if (outside != null && !(outside is GlassPoints)) return;
             float x = Anim.Value("navbar", NavX(tab), GlassMoves.NavSnapMs, GlassEase.Snap, GlassKind.Move, now);
             float width = 54;
             float bt = 1;

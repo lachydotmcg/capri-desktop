@@ -20,6 +20,18 @@ namespace CapriDesktop
         [DataMember(EmitDefaultValue = false)] public int PointsOwned;
         [DataMember(EmitDefaultValue = false)] public int PointsTitle;
         [DataMember(EmitDefaultValue = false)] public bool PointsFrame;
+        [DataMember(EmitDefaultValue = false)] public bool PointsDouble;
+        [DataMember(EmitDefaultValue = false)] public int PointsFlips;
+        [DataMember(EmitDefaultValue = false)] public long PointsPayouts;
+        [DataMember(EmitDefaultValue = false)] public int? PointsEarned;
+        [DataMember(EmitDefaultValue = false)] public int PointsFollows;
+        [DataMember(EmitDefaultValue = false)] public int PointsMilestones;
+        [DataMember(EmitDefaultValue = false)] public int PointsWins;
+        [DataMember(EmitDefaultValue = false)] public int PointsPats;
+        [DataMember(EmitDefaultValue = false)] public int PointsStreak;
+        [DataMember(EmitDefaultValue = false)] public int PointsStreakDay;
+        [DataMember(EmitDefaultValue = false)] public int PointsSkin;
+        [DataMember(EmitDefaultValue = false)] public int PointsSigil;
     }
 
     internal sealed partial class Companion
@@ -94,35 +106,129 @@ namespace CapriDesktop
         }
     }
 
+    internal struct PointsPay
+    {
+        internal readonly string Source;
+        internal readonly int Before, After, Flip;
+        internal int Gain { get { return After - Before; } }
+
+        internal PointsPay(string source, int before, int after, int flip)
+        {
+            Source = source;
+            Before = before;
+            After = after;
+            Flip = flip;
+        }
+
+        internal string Result { get { return Flip == 0 ? "\u00d70" : "\u00d72"; } }
+        internal string Chip { get { return (Flip < 0 ? "+" + Gain + " \u00b7 " : Result + " \u00b7 +" + Gain + " ") + Source; } }
+    }
+
+    internal sealed class PointsFollow
+    {
+        internal readonly string Name, Url, Target, State;
+        internal readonly int Pay;
+        internal readonly ServiceLogo Logo;
+        private GlassPath shape;
+
+        internal PointsFollow(string name, string url, string target, string state, int pay, ServiceLogo logo)
+        {
+            Name = name;
+            Url = url;
+            Target = target;
+            State = state;
+            Pay = pay;
+            Logo = logo;
+        }
+
+        internal GlassPath Shape
+        {
+            get
+            {
+                if (shape != null || Logo == null) return shape;
+                GlassPath path = new GlassPath();
+                foreach (ServiceLogo.Figure figure in Logo.Figures)
+                {
+                    path.Move((float)figure.X, (float)figure.Y);
+                    foreach (double[] step in figure.Steps)
+                    {
+                        if (step.Length == 6) path.Cubic((float)step[0], (float)step[1], (float)step[2], (float)step[3], (float)step[4], (float)step[5]);
+                        else path.Line((float)step[step.Length - 2], (float)step[step.Length - 1]);
+                    }
+                    if (figure.Closed) path.Close();
+                }
+                shape = path;
+                return shape;
+            }
+        }
+
+        internal Color Ink
+        {
+            get
+            {
+                Color brand = Logo == null ? Color.White : ColorTranslator.FromHtml(Logo.Hex);
+                return brand.R + brand.G + brand.B < 120 ? GlassUi.White : brand;
+            }
+        }
+
+        internal string Question
+        {
+            get { return "Does the screenshot clearly show " + Target + " (" + Url + ") and a " + State + " state for that same account or server? Answer yes only if both are visible and the state belongs to the signed-in viewer. An invite or a button to follow or join is not enough. Otherwise answer no."; }
+        }
+    }
+
     internal sealed class PointsShop
     {
-        internal const bool FundedMax = false;
+        internal static readonly bool FundedMax = false;
         internal const int Company = 0, Chat = 1, Pats = 2, Finish = 3, Win = 4, Computer = 5;
-        internal const int Frame = 4;
+        internal const int Frame = 4, Gunmetal = 5, Chrome = 6, GoldCoin = 7, Holo = 8, Cyan = 9, Salmon = 10, GoldSigil = 11;
+        internal const int BoardWins = 0, Streak = 1, HeadPats = 2, DailyMax = 138, DailyFlips = 10;
         internal const string SaveNote = "Couldn't save your points. Nothing changed.";
+        internal const string PassLock = "Max passes open soon", PassServer = "The pass server isn't live yet";
+        internal const string Checking = "CHECKING", Done = "DONE", NoFollow = "Couldn't see a follow. Try again", Blind = "Her brain can't see your screen yet";
         private const int Away = 5 * 60 * 1000, Gap = 5000, SaveEvery = 60000;
 
         internal static readonly string[] Missions = { "Keep her company", "Chat", "Head pats", "Finish a board game", "Win a board game", "Her Computer" };
+        internal static readonly string[] Sources = { "COMPANY", "CHAT", "HEAD PATS", "BOARD GAME", "BOARD WIN", "HER COMPUTER" };
         internal static readonly int[] Pay = { 5, 5, 3, 4, 3, 6 };
         internal static readonly int[] Goals = { 3600000, 10, 5, 1, 1, 1 };
         internal static readonly int[] Limits = { 8, 6, 3, 5, 5, 4 };
-        internal static readonly string[] Rewards = { "CHOOM", "NETRUNNER", "EDGERUNNER", "LEGEND", "Gold ID card frame" };
-        internal static readonly int[] Prices = { 150, 300, 500, 900, 1200 };
+        internal static readonly string[] Rewards = { "CHOOM", "NETRUNNER", "EDGERUNNER", "LEGEND", "Gold ID card frame", "GUNMETAL", "CHROME", "GOLD", "HOLO", "CYAN", "SALMON", "GOLD" };
+        internal static readonly int[] Prices = { 150, 300, 500, 900, 1200, 0, 300, 600, 900, 0, 300, 500 };
+        internal static readonly string[] Passes = { "1 HOUR", "1 DAY" };
+        internal static readonly int[] PassPrices = { 80, 290 }, PassReplies = { 150, 600 };
+        internal static readonly PointsFollow[] Follows =
+        {
+            new PointsFollow("Join the Capri Discord", Companion.DiscordPage, "the Capri Discord server", "Joined", 75, ServiceLogo.Discord),
+            new PointsFollow("Follow lachysdev on TikTok", "https://www.tiktok.com/@lachysdev", "the TikTok profile @lachysdev", "Following", 25, ServiceLogo.TikTok),
+            new PointsFollow("Follow lachysdev on X", "https://x.com/lachysdev", "the X profile @lachysdev", "Following", 25, ServiceLogo.X),
+            new PointsFollow("Follow Yoplaxs on Roblox", "https://www.roblox.com/users/239340982/profile", "the Roblox profile of Yoplaxs", "Following", 25, ServiceLogo.Roblox),
+            new PointsFollow("Follow the animator on TikTok", "https://www.tiktok.com/@_0.qewiw.0_", "the TikTok profile @_0.qewiw.0_", "Following", 25, ServiceLogo.TikTok),
+            new PointsFollow("Star Capri on GitHub", "https://github.com/lachydotmcg/capri-desktop", "the GitHub repository lachydotmcg/capri-desktop", "Starred", 25, ServiceLogo.GitHub),
+            new PointsFollow("Follow lachydotmcg on GitHub", "https://github.com/lachydotmcg", "the GitHub profile lachydotmcg", "Following", 25, ServiceLogo.GitHub)
+        };
+        internal static readonly string[] Milestones = { "10 board wins", "7 days in a row", "100 head pats" };
+        internal static readonly int[] MileGoals = { 10, 7, 100 }, MilePay = { 50, 70, 30 };
 
         private readonly Preferences prefs;
         private readonly Func<DateTimeOffset> time;
         private readonly Func<bool> save;
         private readonly Action changed;
+        private readonly Action<PointsPay> paid;
+        private readonly Random random;
+        private readonly string[] followNotes = new string[Follows.Length];
         private long last = -1, idle = -1;
         private int lastDay, sinceSave;
         private bool awake;
 
-        internal PointsShop(Preferences prefs, Func<DateTimeOffset> time, Func<bool> save, Action changed = null)
+        internal PointsShop(Preferences prefs, Func<DateTimeOffset> time, Func<bool> save, Action changed = null, Action<PointsPay> paid = null, Random random = null)
         {
             this.prefs = prefs;
             this.time = time;
             this.save = save;
             this.changed = changed;
+            this.paid = paid;
+            this.random = random;
             Array.Resize(ref prefs.PointsProgress, Missions.Length);
             Array.Resize(ref prefs.PointsToday, Missions.Length);
         }
@@ -131,19 +237,41 @@ namespace CapriDesktop
         internal string BalanceText { get { return Balance.ToString("N0"); } }
         internal string Title { get { int id = prefs.PointsTitle - 1; return id >= 0 && id < Frame && Equipped(id) ? Rewards[id] : null; } }
         internal bool GoldFrame { get { return Equipped(Frame); } }
+        internal int Skin { get { return BoughtLook(prefs.PointsSkin, Gunmetal, Holo); } }
+        internal int Sigil { get { return BoughtLook(prefs.PointsSigil, Cyan, GoldSigil); } }
+        internal bool Double { get { return prefs.PointsDouble; } }
         internal string Note { get; private set; }
         internal DateTimeOffset Now { get { return time(); } }
+        internal DateTimeOffset MaxEnds { get; set; }
+        internal bool MaxActive { get { return FundedMax && MaxEnds > Now; } }
+        internal bool MaxReady { get { return FundedMax && !MaxActive && Balance >= PassPrices[0]; } }
+        internal bool CanBuyPass(int id) { return MaxReady && id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id]; }
 
-        private static int Day(DateTimeOffset now) { return now.Year * 10000 + now.Month * 100 + now.Day; }
+        private static int Day(DateTimeOffset now) { return Day(now.Date); }
+        private static int Day(DateTime date) { return date.Year * 10000 + date.Month * 100 + date.Day; }
+        private static int Yesterday(int day) { return Day(new DateTime(day / 10000, day / 100 % 100, day % 100).AddDays(-1)); }
 
         private int Count(int mission, int day) { return prefs.PointsDay == day ? prefs.PointsToday[mission] : 0; }
         internal int Today(int mission, DateTimeOffset now) { return Count(mission, Day(now)); }
         internal int Progress(int mission) { return prefs.PointsProgress[mission]; }
 
+        private int Earned()
+        {
+            if (prefs.PointsEarned.HasValue) return prefs.PointsEarned.Value;
+            int sum = 0;
+            for (int i = 0; i < Pay.Length; i++) sum += Math.Max(0, Math.Min(Limits[i], prefs.PointsToday[i])) * Pay[i];
+            return sum;
+        }
+
+        internal int TodayTotal(DateTimeOffset now) { return prefs.PointsDay == Day(now) ? Math.Min(DailyMax, Earned()) : 0; }
+        internal int FlipsLeft(DateTimeOffset now) { return prefs.PointsDay == Day(now) ? Math.Max(0, DailyFlips - prefs.PointsFlips) : DailyFlips; }
+
         private void NewDay(int day)
         {
             if (prefs.PointsDay == day) return;
             prefs.PointsDay = day;
+            prefs.PointsEarned = 0;
+            prefs.PointsFlips = 0;
             Array.Clear(prefs.PointsToday, 0, prefs.PointsToday.Length);
         }
 
@@ -169,14 +297,41 @@ namespace CapriDesktop
             return null;
         }
 
-        private void Step(int mission, int add)
+        internal bool SetDouble(bool on)
+        {
+            if (on == Double) return true;
+            Snapshot before = new Snapshot(prefs);
+            prefs.PointsDouble = on;
+            return Commit(before);
+        }
+
+        private void Credit(List<PointsPay> pays, string source, int amount, int flip = -1)
+        {
+            int before = Balance;
+            prefs.PointsBalance = (int)Math.Min(int.MaxValue, (long)before + amount);
+            prefs.PointsLifetime = (int)Math.Min(int.MaxValue, (long)prefs.PointsLifetime + amount);
+            pays.Add(new PointsPay(source, before, Balance, flip));
+        }
+
+        private void Step(int mission, int add, DateTimeOffset now, List<PointsPay> pays)
         {
             int progress = prefs.PointsProgress[mission] + add;
             if (progress < Goals[mission]) { prefs.PointsProgress[mission] = progress; return; }
+            int total = Earned(), amount = Pay[mission], flip = -1;
             prefs.PointsToday[mission]++;
             prefs.PointsProgress[mission] = prefs.PointsToday[mission] < Limits[mission] ? progress - Goals[mission] : 0;
-            prefs.PointsBalance = (int)Math.Min(int.MaxValue, (long)Balance + Pay[mission]);
-            prefs.PointsLifetime = (int)Math.Min(int.MaxValue, (long)prefs.PointsLifetime + Pay[mission]);
+            long roll = ++prefs.PointsPayouts;
+            if (Double && prefs.PointsFlips < DailyFlips)
+            {
+                prefs.PointsFlips++;
+                long tick = now.UtcDateTime.Ticks;
+                int seed = unchecked((int)(tick ^ (tick >> 32) ^ (roll * 16777619)));
+                flip = (random ?? new Random(seed)).Next(2) == 0 ? 0 : 2;
+                amount *= flip;
+            }
+            Credit(pays, Sources[mission], amount, flip);
+            prefs.PointsEarned = Math.Min(DailyMax, total + amount);
+            if (amount > 0) CountStreak(pays);
         }
 
         private bool Earn(int first, int second = -1)
@@ -185,13 +340,18 @@ namespace CapriDesktop
             int day = Day(now);
             bool a = Count(first, day) < Limits[first];
             bool b = second >= 0 && Count(second, day) < Limits[second];
-            if ((!a && !b) || (first == Pats && Cooldown(now) > 0)) return false;
+            bool pat = first == Pats, win = second == Win;
+            bool mile = (pat && !MileDone(HeadPats)) || (win && !MileDone(BoardWins));
+            if ((!a && !b && !mile) || (pat && Cooldown(now) > 0)) return false;
             Snapshot before = new Snapshot(prefs);
+            List<PointsPay> pays = new List<PointsPay>();
             NewDay(day);
-            if (first == Pats) prefs.PointsPatUntil = now.UtcDateTime.AddSeconds(30).Ticks;
-            if (a) Step(first, 1);
-            if (b) Step(second, 1);
-            return Commit(before);
+            if (pat) prefs.PointsPatUntil = now.UtcDateTime.AddSeconds(30).Ticks;
+            if (a) Step(first, 1, now, pays);
+            if (b) Step(second, 1, now, pays);
+            if (mile && pat) CountMile(HeadPats, ++prefs.PointsPats, pays);
+            if (mile && win) CountMile(BoardWins, ++prefs.PointsWins, pays);
+            return Commit(before, pays);
         }
 
         internal bool Reply() { return Earn(Chat); }
@@ -224,39 +384,112 @@ namespace CapriDesktop
             lastDay = day;
             idle = idleMs;
             awake = active;
-            if (before > 0 && prefs.PointsDay != day) Keep(before, previousDay);
-            if (after > 0) Keep(after, day);
+            if (before > 0 && prefs.PointsDay != day) Keep(before, previousDay, now);
+            if (after > 0) Keep(after, day, now);
             else if (prefs.PointsDay != 0) NewDay(day);
         }
 
-        private void Keep(int add, int day)
+        private void Keep(int add, int day, DateTimeOffset now)
         {
             if (Count(Company, day) >= Limits[Company]) return;
-            bool write = sinceSave + add >= SaveEvery || Progress(Company) + add >= Goals[Company];
+            bool paysNow = Progress(Company) + add >= Goals[Company];
+            bool write = sinceSave + add >= SaveEvery || paysNow;
             Snapshot before = write ? new Snapshot(prefs) : default(Snapshot);
+            List<PointsPay> pays = paysNow ? new List<PointsPay>() : null;
             NewDay(day);
-            Step(Company, add);
-            if (write) Commit(before);
+            Step(Company, add, now, pays);
+            if (write) Commit(before, pays);
             else sinceSave += add;
         }
 
-        internal static PointsShop Sample()
+        internal bool MileDone(int id) { return (prefs.PointsMilestones & (1 << id)) != 0; }
+
+        internal int MileProgress(int id, DateTimeOffset now)
+        {
+            if (MileDone(id)) return MileGoals[id];
+            if (id == BoardWins) return prefs.PointsWins;
+            if (id == HeadPats) return prefs.PointsPats;
+            int day = Day(now);
+            return prefs.PointsStreakDay == day || prefs.PointsStreakDay == Yesterday(day) ? prefs.PointsStreak : 0;
+        }
+
+        private void CountStreak(List<PointsPay> pays)
+        {
+            int day = prefs.PointsDay;
+            if (MileDone(Streak) || prefs.PointsStreakDay >= day) return;
+            prefs.PointsStreak = prefs.PointsStreakDay == Yesterday(day) ? prefs.PointsStreak + 1 : 1;
+            prefs.PointsStreakDay = day;
+            CountMile(Streak, prefs.PointsStreak, pays);
+        }
+
+        private void CountMile(int id, int progress, List<PointsPay> pays)
+        {
+            if (progress < MileGoals[id]) return;
+            prefs.PointsMilestones |= 1 << id;
+            Credit(pays, Milestones[id].ToUpperInvariant(), MilePay[id]);
+        }
+
+        private bool FollowDone(int id) { return (prefs.PointsFollows & (1 << id)) != 0; }
+        internal string FollowState(int id) { return FollowDone(id) ? Done : followNotes[id]; }
+
+        internal bool BeginFollow(int id)
+        {
+            if (id < 0 || id >= Follows.Length || FollowDone(id) || followNotes[id] == Checking) return false;
+            followNotes[id] = Checking;
+            Changed();
+            return true;
+        }
+
+        internal bool FinishFollow(int id, string answer, bool blind)
+        {
+            if (id < 0 || id >= Follows.Length || FollowDone(id) || followNotes[id] != Checking) return false;
+            if (blind || !string.Equals((answer ?? "").Trim(), "yes", StringComparison.OrdinalIgnoreCase))
+            {
+                followNotes[id] = blind ? Blind : NoFollow;
+                Changed();
+                return false;
+            }
+            Snapshot before = new Snapshot(prefs);
+            List<PointsPay> pays = new List<PointsPay>();
+            prefs.PointsFollows |= 1 << id;
+            followNotes[id] = null;
+            Credit(pays, Follows[id].Name.ToUpperInvariant(), Follows[id].Pay);
+            return Commit(before, pays);
+        }
+
+        internal static PointsShop Sample(bool rewards = false)
         {
             Preferences prefs = new Preferences();
             DateTimeOffset at = new DateTimeOffset(2026, 12, 5, 14, 0, 0, TimeSpan.Zero);
             PointsShop shop = new PointsShop(prefs, delegate { return at; }, delegate { return true; });
-            prefs.PointsBalance = 340;
+            prefs.PointsBalance = rewards ? 340 : 85;
             prefs.PointsLifetime = 490;
             prefs.PointsDay = Day(at);
-            prefs.PointsToday = new[] { 3, 2, 1, 1, 0, 1 };
-            prefs.PointsProgress = new[] { 1500000, 6, 2, 0, 0, 0 };
-            prefs.PointsOwned = 1;
-            prefs.PointsTitle = 1;
+            prefs.PointsToday = new[] { 3, 2, 1, 1, 0, 4 };
+            prefs.PointsEarned = 52;
+            prefs.PointsProgress = new[] { 2280000, 6, 3, 0, 0, 0 };
+            prefs.PointsOwned = 3;
+            prefs.PointsTitle = 2;
+            prefs.PointsWins = 6;
+            prefs.PointsPats = 62;
+            prefs.PointsStreak = 3;
+            prefs.PointsStreakDay = Day(at);
+            prefs.PointsPatUntil = at.UtcDateTime.AddSeconds(21).Ticks;
+            shop.idle = 0;
+            shop.awake = true;
             return shop;
         }
 
-        internal bool Owned(int id) { return id >= 0 && id < Rewards.Length && (prefs.PointsOwned & (1 << id)) != 0; }
-        internal bool Equipped(int id) { return Owned(id) && (id == Frame ? prefs.PointsFrame : prefs.PointsTitle == id + 1); }
+        private int BoughtLook(int id, int first, int last) { return id >= first && id <= last && Owned(id) ? id : first; }
+        internal bool Owned(int id) { return id >= 0 && id < Rewards.Length && (Prices[id] == 0 || (prefs.PointsOwned & (1 << id)) != 0); }
+
+        internal bool Equipped(int id)
+        {
+            if (!Owned(id)) return false;
+            if (id >= Cyan) return Sigil == id;
+            if (id >= Gunmetal) return Skin == id;
+            return id == Frame ? prefs.PointsFrame : prefs.PointsTitle == id + 1;
+        }
 
         internal string BuyReason(int id)
         {
@@ -279,8 +512,11 @@ namespace CapriDesktop
         internal bool Equip(int id)
         {
             if (!Owned(id)) return false;
+            if (id >= Gunmetal && Equipped(id)) return true;
             Snapshot before = new Snapshot(prefs);
-            if (id == Frame) prefs.PointsFrame = !prefs.PointsFrame;
+            if (id >= Cyan) prefs.PointsSigil = id;
+            else if (id >= Gunmetal) prefs.PointsSkin = id;
+            else if (id == Frame) prefs.PointsFrame = !prefs.PointsFrame;
             else prefs.PointsTitle = Equipped(id) ? 0 : id + 1;
             return Commit(before);
         }
@@ -295,21 +531,25 @@ namespace CapriDesktop
             return ok;
         }
 
+        private void Changed() { if (changed != null) changed(); }
         internal bool Flush() { return Write(); }
 
-        private bool Commit(Snapshot before)
+        private bool Commit(Snapshot before, List<PointsPay> pays = null)
         {
             bool ok = Write();
             if (!ok) before.Restore(prefs);
-            if (changed != null) changed();
+            else if (pays != null && paid != null)
+                foreach (PointsPay pay in pays) paid(pay);
+            Changed();
             return ok;
         }
 
         private struct Snapshot
         {
-            private readonly int balance, lifetime, day, owned, title;
-            private readonly long pat;
-            private readonly bool frame;
+            private readonly int balance, lifetime, day, owned, title, flips, follows, miles, wins, pats, streak, streakDay, skin, sigil;
+            private readonly int? earned;
+            private readonly long pat, payouts;
+            private readonly bool frame, doubling;
             private readonly int[] progress, today;
 
             internal Snapshot(Preferences prefs)
@@ -323,6 +563,18 @@ namespace CapriDesktop
                 owned = prefs.PointsOwned;
                 title = prefs.PointsTitle;
                 frame = prefs.PointsFrame;
+                doubling = prefs.PointsDouble;
+                flips = prefs.PointsFlips;
+                payouts = prefs.PointsPayouts;
+                earned = prefs.PointsEarned;
+                follows = prefs.PointsFollows;
+                miles = prefs.PointsMilestones;
+                wins = prefs.PointsWins;
+                pats = prefs.PointsPats;
+                streak = prefs.PointsStreak;
+                streakDay = prefs.PointsStreakDay;
+                skin = prefs.PointsSkin;
+                sigil = prefs.PointsSigil;
             }
 
             internal void Restore(Preferences prefs)
@@ -336,6 +588,18 @@ namespace CapriDesktop
                 prefs.PointsOwned = owned;
                 prefs.PointsTitle = title;
                 prefs.PointsFrame = frame;
+                prefs.PointsDouble = doubling;
+                prefs.PointsFlips = flips;
+                prefs.PointsPayouts = payouts;
+                prefs.PointsEarned = earned;
+                prefs.PointsFollows = follows;
+                prefs.PointsMilestones = miles;
+                prefs.PointsWins = wins;
+                prefs.PointsPats = pats;
+                prefs.PointsStreak = streak;
+                prefs.PointsStreakDay = streakDay;
+                prefs.PointsSkin = skin;
+                prefs.PointsSigil = sigil;
             }
         }
     }
@@ -599,7 +863,6 @@ namespace CapriDesktop
         private static string picked = "computer";
 
         internal const string PointsKey = "home.points";
-        private GlassPoints points;
         private GlassHomeHost host;
         private GlassAnim anim;
         private bool clockAllowed = true, entered;
@@ -915,13 +1178,13 @@ namespace CapriDesktop
             if (face != null)
             {
                 face.Hover(ui.Mouse, pic, now);
-                face.Draw(g, pic, GlassCapriCrop.Card, null, now, title);
+                face.Draw(g, pic, GlassCapriCrop.Card, null, now);
             }
             else
             {
                 g.Save();
                 g.Translate(pic.X, pic.Y);
-                GlassCapri.CardTag(g, "CAPRI", title);
+                GlassCapri.CardTag(g, "CAPRI", null);
                 g.Restore();
             }
             if (ui.Hit("home.pic", pic))
@@ -929,16 +1192,26 @@ namespace CapriDesktop
                 if (face != null) face.Click(now);
                 Hello(now);
             }
-            Cell(g, "BRAIN", h.Brain, 124, 10);
-            Cell(g, "VOICE", h.Voice, 282, 10);
-            Cell(g, "HEARING", h.Hearing, 124, 54.9f);
-            Cell(g, "SECURITY", h.Security, 282, 54.9f);
-            string balance = shop == null ? "0" : shop.BalanceText;
-            if (ui.KeyCap(PointsKey, new RectangleF(124, 100.9f, 148, 24), "POINTS  " + balance) && shop != null && Window != null)
+            ui.Label("CAPRI", GlassText.Cm, red, new RectangleF(124, 12, 56, 16), GlassAlign.Left);
+            if (title != null)
             {
-                if (points == null) points = new GlassPoints(shop);
-                Window.Show(points);
+                float width = g.Measure(title, GlassUi.Font(GlassText.Adv), 180, 1).Width + 12;
+                RectangleF badge = new RectangleF(183, 12, width, 16);
+                g.Inset(badge, rule, 1);
+                ui.Label(title, GlassText.Adv, valInk, new RectangleF(badge.X, 15.5f, badge.Width, 9), GlassAlign.Center);
             }
+            string balance = Window != null ? Window.PointsText(shop, now) : shop == null ? "0" : shop.BalanceText;
+            PointsMoment moment = Window == null ? null : Window.PointsLand;
+            RectangleF points = new RectangleF(291, 10, 137, 24);
+            if (GlassPoints.Pill(ui, PointsKey, points, balance, true, shop != null && shop.MaxReady, moment) && Window != null) Window.ShowPoints();
+            bool active = shop != null && shop.MaxActive, ready = shop != null && shop.MaxReady;
+            GlassPoints.Charge(g, shop, new RectangleF(124, 39, active || ready ? 200 : 304, 2), Window == null ? 0 : Window.MaxPulse(now));
+            if (active || ready)
+                ui.Label(active ? "MAX ACTIVE" : "MAX READY", GlassText.Adv, GlassUi.Cyan, new RectangleF(329, 35, 99, 9), GlassAlign.Right);
+            Cell(g, "BRAIN", h.Brain, 124, 44);
+            Cell(g, "VOICE", h.Voice, 282, 44);
+            Cell(g, "HEARING", h.Hearing, 124, 75);
+            Cell(g, "SECURITY", h.Security, 282, 75);
             g.Text("Set once:", dimFont, dimInk, new RectangleF(282, 105.1f, 72, 15.5f), GlassAlign.Left, 1, true);
             RectangleF setup = new RectangleF(358.7f, 100.9f, 69.3f, 24);
             if (ui.Button("home.setup", setup, "SETUP", GlassButton.KSmall))
@@ -957,8 +1230,8 @@ namespace CapriDesktop
         private static void Cell(GlassCanvas g, string label, string value, float x, float y)
         {
             g.Text(label, lblFont, lblRed, new RectangleF(x, y, 146, 11.4f), GlassAlign.Left, 1, false);
-            g.Text(value, valFont, valInk, new RectangleF(x, y + 14.4f, 146, 17.55f), GlassAlign.Left, 1, true);
-            g.Fill(new RectangleF(x, y + 36.9f, 146, 1), rule);
+            g.Text(value, valFont, valInk, new RectangleF(x, y + 11.4f, 146, 17.55f), GlassAlign.Left, 1, true);
+            g.Fill(new RectangleF(x, y + 29, 146, 1), rule);
         }
 
         private void DrawUsing(GlassUi ui, GlassCanvas g, GlassHomeHost h, double now)
@@ -1174,10 +1447,13 @@ namespace CapriDesktop
 
         internal static IGlassScene Shot(string name)
         {
-            if (name == "home") return new GlassHomeScene(false);
-            if (name == "home-sort") return new GlassHomeScene(true);
-            if (name == "points") return new GlassPointsScene(false);
-            if (name == "points-rewards") return new GlassPointsScene(true);
+            if (name == "home") return new GlassPointsScene(-1);
+            if (name == "home-sort") return new GlassPointsScene(-1, menu: true);
+            if (name == "points" || name == "points-max") return new GlassPointsScene(GlassPoints.Max);
+            if (name == "points-daily") return new GlassPointsScene(GlassPoints.Daily);
+            if (name == "points-onetime") return new GlassPointsScene(GlassPoints.OneTime);
+            if (name == "points-rewards") return new GlassPointsScene(GlassPoints.Rewards);
+            if (name == "points-toss") return new GlassPointsScene(GlassPoints.Daily, toss: true);
             return null;
         }
 
@@ -1231,21 +1507,440 @@ namespace CapriDesktop
         }
     }
 
+    internal sealed class PointsMoment
+    {
+        internal const double Land = 1100, Bounce = 140, Reveal = 1300, Roll = 440, Fade = 180;
+        internal readonly PointsPay Pay;
+        internal readonly bool Reduced;
+        private double start, held = -1;
+        private int stage;
+
+        internal PointsMoment(PointsPay pay, double now, bool reduced)
+        {
+            Pay = pay;
+            start = now;
+            Reduced = reduced;
+        }
+
+        internal double Age(double now) { return (held >= 0 ? held : now) - start; }
+        internal double ResultAt { get { return Pay.Flip < 0 || Reduced ? 0 : Reveal; } }
+        internal double ChipAt { get { return Pay.Flip < 0 ? 0 : Reduced ? Fade : Reveal + 230; } }
+        internal double End { get { return ResultAt + (Reduced ? Fade : Roll); } }
+
+        internal void Hold(double now, bool on)
+        {
+            if (on && held < 0) held = now;
+            if (!on && held >= 0) { start += now - held; held = -1; }
+        }
+
+        internal void Sound(double now, Action<string> play)
+        {
+            if (play == null) return;
+            double age = Age(now);
+            if (Pay.Flip >= 0 && !Reduced)
+            {
+                if (stage == 0) { play("coin-flick"); stage = 1; }
+                if (stage == 1 && age >= 80) { play("coin-spin"); stage = 2; }
+                if (stage == 2 && age >= Land) { play("coin-land"); stage = 3; }
+            }
+            else if (stage < 3) stage = 3;
+            if (stage == 3 && age >= ResultAt)
+            {
+                stage = 4;
+                if (Pay.Flip >= 0) play(Pay.Flip == 2 ? "flip-win" : "flip-lose");
+                if (Pay.Gain > 0) play("points-land");
+            }
+        }
+
+        internal int Balance(double now)
+        {
+            double t = Math.Max(0, Math.Min(1, (Age(now) - ResultAt) / Roll));
+            return Reduced ? Pay.After : Pay.Before + (int)Math.Round(Pay.Gain * (1 - (1 - t) * (1 - t)));
+        }
+    }
+
+    internal struct CoinPose
+    {
+        internal float Height, Edge, Lift, Shadow, Alpha, Flash;
+        internal bool Front;
+
+        internal static CoinPose At(double ms, bool win, bool reduced)
+        {
+            if (reduced) return new CoinPose { Height = 1, Front = win, Alpha = (float)Math.Max(0, Math.Min(1, ms / PointsMoment.Fade)) };
+            double p = Math.Max(0, Math.Min(1, ms / PointsMoment.Land));
+            double bounce = (ms - PointsMoment.Land) / PointsMoment.Bounce;
+            double hop = bounce > 0 && bounce < 1 ? Math.Sin(Math.PI * bounce) : 0;
+            double tilt = (1 - Math.Pow(1 - p, 1.24)) * Math.PI * (win ? 4 : 5) + hop * .24;
+            float height = (float)Math.Max(.001, Math.Abs(Math.Cos(tilt)));
+            float lift = (float)(4 * p * (1 - p) + .12 * hop);
+            return new CoinPose
+            {
+                Front = Math.Cos(tilt) >= 0,
+                Height = height,
+                Edge = Math.Min(1 - height, .115f * (float)Math.Abs(Math.Sin(tilt))),
+                Lift = lift,
+                Shadow = 1 - .62f * lift,
+                Alpha = 1,
+                Flash = ms < PointsMoment.Reveal ? 0 : (float)Math.Max(0, 1 - (ms - PointsMoment.Reveal) / 310)
+            };
+        }
+    }
+
+    internal static class GlassCoin
+    {
+        private static readonly RectangleF disk = new RectangleF(-50, -50, 100, 100), markBox = new RectangleF(-32, -33, 64, 64);
+        private static readonly GlassPath rim = GlassPath.Ellipse(disk), plate = Ring(45), inset = Ring(35.5f), inner = Ring(33), ticks = Ticks(45.5f, 49, 96), marks = Ticks(38, 41, 60);
+        private static readonly GlassPath sigil = Sigil(), skull = Skull();
+        private static readonly GlassFont stamp = new GlassFont(GlassFace.Rajdhani, 700, 12, .04f, 12, false);
+        private static readonly Color salmon = Color.FromArgb(255, 138, 132), cyan = GlassUi.Cyan, pink = Color.FromArgb(255, 46, 136);
+        private static readonly GlassGradient shine = GlassGradient.Linear(155, new GlassStop(0, Color.Transparent),
+            new GlassStop(.36f, Color.Transparent), new GlassStop(.50f, Color.FromArgb(117, Color.White)),
+            new GlassStop(.64f, Color.Transparent), new GlassStop(1, Color.Transparent));
+        private static readonly GlassGradient shade = GlassGradient.Ellipse(new GlassStop(0, Color.FromArgb(168, 6, 6, 9)), new GlassStop(1, Color.FromArgb(0, 6, 6, 9)));
+        private static readonly GlassGradient burst = GlassGradient.Ellipse(new GlassStop(0, Color.FromArgb(130, cyan)), new GlassStop(1, Color.FromArgb(0, cyan)));
+        private static readonly GlassGradient[] faces =
+        {
+            Paint(140, 0x4E5A66, 0x262D35, 0x101318),
+            Paint(140, 0xF7FAFC, 0xAEB8C2, 0x384048),
+            Paint(140, 0xFFF3C2, 0xE9BB45, 0x4A2E06),
+            Paint(115, 0x2B4A5C, 0x5C2448, 0x1E4E52, 0x141826)
+        };
+        private static readonly GlassGradient[] rims =
+        {
+            Paint(135, 0xFFD6B8, 0xF29A78, 0xC26A4E, 0x6A2C20),
+            Paint(135, 0xFFFFFF, 0xC9D1D8, 0x6A737C, 0x2E3338),
+            Paint(135, 0xFFF8D6, 0xF4D646, 0xB4840E, 0x5A3A06),
+            Paint(105, 0x7DF9FF, 0xC38BFF, 0xFF7DD1, 0xFFE27A)
+        };
+        private static readonly GlassGradient[] ink =
+        {
+            Paint(180, 0xF2FFFF, 0x5EF0F6, 0x1497A6),
+            Paint(180, 0xFFE4E0, 0xFF8A84, 0xB83A36),
+            Paint(180, 0xFFF8D6, 0xF4D646, 0xA97E10)
+        };
+        private static readonly GlassGradient red = Paint(180, 0xFFD8D4, 0xFF5F58, 0x9C1E2A);
+
+        private static GlassGradient Paint(float angle, params int[] colours)
+        {
+            GlassStop[] stops = new GlassStop[colours.Length];
+            for (int i = 0; i < colours.Length; i++) stops[i] = new GlassStop((float)i / (colours.Length - 1), Color.FromArgb(unchecked((int)0xff000000) | colours[i]));
+            return GlassGradient.Linear(angle, stops);
+        }
+
+        private static GlassPath Ring(float r) { return GlassPath.Ellipse(new RectangleF(-r, -r, r * 2, r * 2)); }
+
+        private static GlassPath Ticks(float inner, float outer, int count)
+        {
+            GlassPath path = new GlassPath();
+            for (int i = 0; i < count; i++)
+            {
+                double angle = i * Math.PI * 2 / count;
+                float x = (float)Math.Cos(angle), y = (float)Math.Sin(angle);
+                path.Move(x * inner, y * inner).Line(x * outer, y * outer);
+            }
+            return path;
+        }
+
+        private static GlassPath Sigil()
+        {
+            GlassPath path = new GlassPath();
+            foreach (PointF[] shape in GlassCallSigil.Shapes(1))
+            {
+                path.Move(shape[0].X * .315f, shape[0].Y * .315f - 2);
+                for (int i = 1; i < shape.Length; i++) path.Line(shape[i].X * .315f, shape[i].Y * .315f - 2);
+                path.Close();
+            }
+            return path;
+        }
+
+        private static GlassPath Skull()
+        {
+            GlassPath p = new GlassPath { EvenOdd = true };
+            p.Move(0, -25).Cubic(11, -25, 20, -17, 20, -7).Cubic(20, 0, 17, 5, 12, 8)
+                .Line(12, 17).Line(7, 17).Line(7, 12).Line(3, 12).Line(3, 17).Line(-3, 17)
+                .Line(-3, 12).Line(-7, 12).Line(-7, 17).Line(-12, 17).Line(-12, 8)
+                .Cubic(-17, 5, -20, 0, -20, -7).Cubic(-20, -17, -11, -25, 0, -25).Close();
+            p.Add(GlassPath.Ellipse(new RectangleF(-13, -9, 10, 10)));
+            p.Add(GlassPath.Ellipse(new RectangleF(3, -9, 10, 10)));
+            return p.Add(GlassPath.Poly(0, 2, -3, 7, 3, 7));
+        }
+
+        internal static void Preview(GlassCanvas g, float x, float y, float size, int skin, int colour)
+        {
+            Face(g, x, y, size, skin, colour, new CoinPose { Height = 1, Alpha = 1, Front = true }, 0);
+        }
+
+        internal static CoinPose Toss(GlassCanvas g, RectangleF box, double ms, bool win, bool reduced, int skin, int colour)
+        {
+            CoinPose pose = CoinPose.At(ms, win, reduced);
+            float size = Math.Min(box.Width * .77f, box.Height * .51f);
+            float x = box.X + box.Width / 2, ground = box.Bottom - 4, y = ground - size / 2 - pose.Lift * (box.Height - size - 5);
+            if (!reduced)
+            {
+                RectangleF shadow = new RectangleF(x - .48f * size * pose.Shadow, ground - 3, .96f * size * pose.Shadow, 6);
+                g.PushOpacity(.35f + .6f * pose.Shadow);
+                g.Fill(GlassPath.Ellipse(shadow), shade, shadow);
+                g.Pop();
+            }
+            Face(g, x, y, size, skin, colour, pose, reduced ? 0 : (float)Math.Min(1, ms / PointsMoment.Land));
+            if (pose.Flash > 0) Flash(g, box, x, y, size, win, pose.Flash);
+            return pose;
+        }
+
+        private static void Face(GlassCanvas g, float x, float y, float size, int skin, int colour, CoinPose pose, float travel)
+        {
+            if (pose.Alpha <= 0) return;
+            int kind = skin - PointsShop.Gunmetal;
+            float unit = size / 100, edge = pose.Edge * 100;
+            bool fade = pose.Alpha < 1;
+            if (fade) g.PushOpacity(pose.Alpha);
+            g.Save();
+            g.Translate(x, y);
+            g.ScaleAt(unit, unit, 0, 0);
+            if (edge > .01f)
+            {
+                RectangleF low = new RectangleF(-50, (edge - 100 * pose.Height) / 2, 100, 100 * pose.Height);
+                RectangleF side = new RectangleF(-50, -edge / 2, 100, edge);
+                g.Fill(side, rims[kind], side);
+                g.Fill(GlassPath.Ellipse(low), rims[kind], low);
+                for (int i = -49; i < 50; i += 3)
+                {
+                    float line = 50 * pose.Height * (float)Math.Sqrt(1 - i * i / 2500f);
+                    g.Line(i, line - edge / 2, i, line + edge / 2, Color.FromArgb(130, 36, 16, 18), 1.1f);
+                }
+            }
+            g.Translate(0, -edge / 2);
+            g.ScaleAt(1, pose.Height, 0, 0);
+            g.Fill(rim, rims[kind], disk);
+            g.Stroke(ticks, Color.FromArgb(116, 72, 25, 20), .68f);
+            g.Fill(plate, faces[kind], disk);
+            g.Stroke(marks, Color.FromArgb(138, 169, 180, 192), .76f);
+            g.Stroke(inset, salmon, 1.05f);
+            g.Stroke(inner, Color.FromArgb(93, salmon), .46f);
+            if (pose.Front)
+            {
+                g.Save();
+                g.Translate(-.8f, -.7f);
+                g.Fill(sigil, Color.FromArgb(232, 3, 7, 10));
+                g.Restore();
+                GlassGradient tint = ink[colour - PointsShop.Cyan];
+                g.Fill(sigil, tint, markBox);
+                g.Text("\u00d72", stamp, tint.Stops[1].Color, new RectangleF(-17, 29, 34, 12), GlassAlign.Center, 1, false);
+            }
+            else
+            {
+                g.Save();
+                g.Translate(-1.6f, 0);
+                g.Fill(skull, Color.FromArgb(182, cyan));
+                g.Translate(3.2f, 0);
+                g.Fill(skull, Color.FromArgb(175, pink));
+                g.Restore();
+                g.Fill(skull, red, markBox);
+                g.Fill(new RectangleF(-24, -10, 30, 1.5f), Color.FromArgb(150, cyan));
+                g.Fill(new RectangleF(-6, 5.5f, 32, 1.4f), Color.FromArgb(143, pink));
+                g.Text("\u00d70", stamp, Color.FromArgb(255, 217, 212), new RectangleF(-17, 18, 34, 12), GlassAlign.Center, 1, false);
+            }
+            RectangleF band = new RectangleF(-90 + 65 * travel, -108 + 30 * travel, 180, 114);
+            g.Fill(plate, shine, band);
+            g.Restore();
+            if (fade) g.Pop();
+        }
+
+        private static void Flash(GlassCanvas g, RectangleF box, float x, float y, float size, bool win, float flash)
+        {
+            g.PushClip(box);
+            g.PushOpacity(flash);
+            if (win)
+            {
+                RectangleF glow = new RectangleF(x - size, y - size, size * 2, size * 2);
+                g.Fill(glow, burst, glow);
+                for (int i = 0; i < 8; i++)
+                {
+                    double angle = i * Math.PI / 4;
+                    float dx = (float)Math.Cos(angle) * size, dy = (float)Math.Sin(angle) * size;
+                    g.Line(x + dx * .48f, y + dy * .48f, x + dx * (.66f + .21f * (1 - flash)), y + dy * (.66f + .21f * (1 - flash)), cyan, 1);
+                }
+            }
+            else
+            {
+                g.Fill(new RectangleF(x - size * .65f, y - size * .26f, size * 1.20f, 2), cyan);
+                g.Fill(new RectangleF(x - size * .39f, y, size * 1.03f, 3), pink);
+                g.Fill(new RectangleF(x - size * .49f, y + size * .25f, size * .86f, 1.5f), salmon);
+            }
+            g.Pop();
+            g.Pop();
+        }
+    }
+
+    internal sealed class PointsAbove
+    {
+        internal const double Shown = 3000;
+        private readonly Queue<PointsPay> waiting = new Queue<PointsPay>();
+        internal PointsMoment Active { get; private set; }
+        internal bool Linked { get; private set; }
+        internal int Waiting { get { return waiting.Count; } }
+        internal bool Pending { get { return Active != null || Waiting > 0; } }
+
+        internal void Add(PointsPay pay, bool blocked)
+        {
+            waiting.Enqueue(pay);
+            if (blocked) Trim();
+        }
+
+        private void Trim()
+        {
+            while (waiting.Count > 3) waiting.Dequeue();
+            if (waiting.Count == 3 && !Linked) Active = null;
+        }
+
+        internal PointsMoment Tick(double now, bool blocked, bool reduced)
+        {
+            if (blocked)
+            {
+                Trim();
+                if (Active != null) Active.Hold(now, true);
+                return null;
+            }
+            if (Active != null)
+            {
+                Active.Hold(now, false);
+                if (Active.Age(now) >= Active.ChipAt + Shown) Clear();
+            }
+            if (Active == null && waiting.Count > 0) Active = new PointsMoment(waiting.Dequeue(), now, reduced);
+            return Active;
+        }
+
+        internal void LinkedChip(Action<string> play)
+        {
+            if (Linked || Active == null) return;
+            Linked = true;
+            if (play != null) play("pop-above");
+        }
+
+        private void Clear() { Active = null; Linked = false; }
+
+        internal void Choose(Action open)
+        {
+            if (!Linked || Active == null) return;
+            Clear();
+            open();
+        }
+    }
+
+    internal sealed class GlassPointsAbove : Overlay, IGlassScene
+    {
+        private static readonly GlassFont chipFont = new GlassFont(GlassFace.Mono, 400, 12, 0, 16, false);
+        private PointsMoment last;
+        private float scale;
+        private int skin, sigil;
+        private bool chip, steady;
+        private readonly Action open;
+
+        internal GlassPointsAbove(Action open) : base("Capri points")
+        {
+            this.open = open;
+            ClickThrough = true;
+            Look.UsePointer(this);
+        }
+
+        SizeF IGlassScene.Size { get { return chip ? new SizeF(Math.Max(98, 33 + last.Pay.Chip.Length * 7.3f), 29) : new SizeF(122, 94); } }
+        bool IGlassScene.Moving(double now) { return false; }
+
+        internal void Place(PointsMoment moment, double now, Point head, Rectangle area, float k, PointsShop shop)
+        {
+            double age = moment.Age(now);
+            bool link = age >= moment.ChipAt;
+            bool settled = link && age >= moment.ChipAt + 135 && age < moment.ChipAt + PointsAbove.Shown - 350;
+            bool paint = !Visible || !steady || !settled || last != moment || chip != link || scale != k || skin != shop.Skin || sigil != shop.Sigil;
+            last = moment;
+            chip = link;
+            steady = settled;
+            scale = k;
+            skin = shop.Skin;
+            sigil = shop.Sigil;
+            if (ClickThrough == link)
+            {
+                ClickThrough = !link;
+                if (IsHandleCreated)
+                {
+                    int style = Native.GetWindowLong(Handle, -20);
+                    Native.SetWindowLong(Handle, -20, ClickThrough ? style | 0x20 : style & ~0x20);
+                }
+            }
+            SizeF size = ((IGlassScene)this).Size;
+            int w = (int)Math.Ceiling(size.Width * k), h = (int)Math.Ceiling(size.Height * k);
+            int x = Math.Max(area.Left, Math.Min(head.X - w / 2, area.Right - w));
+            int y = Math.Max(area.Top, Math.Min(head.Y - h - (int)(10 * k), area.Bottom - h));
+            Point at = new Point(x, y);
+            if (!paint && at == Location) return;
+            Bitmap bitmap = paint ? GlassGpu.FrameBitmap(this, now, k) : Image;
+            try { Present(bitmap, at); }
+            catch { if (paint) bitmap.Dispose(); throw; }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left && chip && Visible && ClientRectangle.Contains(e.Location)) open();
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == 0x21) { message.Result = new IntPtr(3); return; }
+            base.WndProc(ref message);
+        }
+
+        void IGlassScene.Draw(GlassCanvas g, double now)
+        {
+            SizeF size = ((IGlassScene)this).Size;
+            RectangleF box = new RectangleF(0, 0, size.Width, size.Height);
+            double age = last.Age(now);
+            if (!chip)
+            {
+                GlassCoin.Toss(g, box, age, last.Pay.Flip == 2, last.Reduced, skin, sigil);
+                return;
+            }
+            double shown = age - last.ChipAt;
+            float alpha = (float)Math.Max(0, Math.Min(1, Math.Min(shown / 135, (PointsAbove.Shown - shown) / 350)));
+            g.PushOpacity(alpha);
+            box.Inflate(-.6f, -.6f);
+            GlassPath shape = GlassPath.Poly(box.Left + 8, box.Top, box.Right, box.Top, box.Right, box.Bottom, box.Left, box.Bottom, box.Left, box.Top + 8);
+            Color ink = last.Pay.Flip == 0 ? GlassUi.Ink : GlassUi.Cyan;
+            g.Fill(shape, Color.FromArgb(249, 13, 24, 32));
+            g.Stroke(shape, Color.FromArgb(187, ink), 1);
+            GlassPoints.Diamond(g, 15, 15, 3, ink);
+            g.Text(last.Pay.Chip, chipFont, ink, new RectangleF(24, 6.5f, size.Width - 29, 16), GlassAlign.Left, 1, false);
+            g.Pop();
+        }
+    }
+
     internal sealed class GlassPoints : GlassPage
     {
-        internal static readonly RectangleF BackBox = new RectangleF(20, 20, 76, 26);
-        internal const string BackKey = "points.back";
-        private const string In = "points.in";
-        private const int MissionStep = 105, RewardStep = 120;
-        private static readonly GlassFont heading = new GlassFont(GlassFace.Title, 700, 26, .05f, 29, true);
+        internal const int Max = 0, Daily = 1, OneTime = 2, Rewards = 3;
+        internal const string BackKey = "points.back", TitleKey = "frame.points", DoubleKey = "points.double";
+        internal static readonly RectangleF BackBox = new RectangleF(0, 8, 66, 24), TitleBox = new RectangleF(284, 20, 103, 26);
+        internal static readonly string[] Tabs = { "MAX", "DAILY", "ONE-TIME", "REWARDS" };
+        internal static readonly string[] TabKeys = { "points.max", "points.daily", "points.onetime", "points.rewards" };
+        private const string In = "points.in", Change = "points.change";
+        private static readonly RectangleF View = new RectangleF(0, 104, 438, 544);
+        private static readonly GlassFont heading = new GlassFont(GlassFace.Title, 700, 20, .05f, 25, true);
+        private static readonly GlassFont count = new GlassFont(GlassFace.Rajdhani, 700, 27, .05f, 30, false);
+        private static readonly GlassFont small = new GlassFont(GlassFace.Mono, 400, 10.5f, 0, 14, false);
+        private static readonly GlassFont pillFont = new GlassFont(GlassFace.Mono, 400, 11, 0, 14, false);
+        private static readonly GlassFont smallPill = new GlassFont(GlassFace.Mono, 400, 9.5f, 0, 14, false);
+        private static readonly GlassFont compactCount = new GlassFont(GlassFace.Rajdhani, 700, 18, .01f, 24, false);
+        private static readonly GlassFont hero = new GlassFont(GlassFace.Rajdhani, 700, 28, .06f, 31, true);
+        private static readonly string[] labels = { "SMARTER REPLIES", "READS YOUR SCREEN", "LONGER JOBS" };
+        private static readonly string[] dailyPay = { "+5 / HOUR", "+5 / 10 REPLIES", "+3 / 5 PATS", "+4 EACH", "+3 EACH", "+6 A JOB" };
+        private static readonly Color cyan = GlassUi.Cyan, ink = GlassUi.Ink, red = GlassUi.Red, dim = Color.FromArgb(201, 116, 111);
+        private static readonly Color rule = Color.FromArgb(115, GlassUi.Red), track = Color.FromArgb(41, 255, 238, 237);
         private readonly PointsShop shop;
-        private int confirm = -1;
-        private bool rewards;
-        private int dir = 1;
-        private string Scroll { get { return rewards ? "points.rewards.scroll" : "points.missions.scroll"; } }
+        private int confirm = -1, dir = 1;
+        internal int Tab { get; private set; }
+        internal double ShotToss = -1;
+        private string Scroll { get { return TabKeys[Tab] + ".scroll"; } }
 
-        internal GlassPoints(PointsShop shop) { this.shop = shop; }
-        internal GlassPoints(PointsShop shop, bool rewards) : this(shop) { this.rewards = rewards; }
+        internal GlassPoints(PointsShop shop, int tab = Max) { this.shop = shop; Tab = tab; }
 
         public override string Title { get { return "POINTS"; } }
 
@@ -1258,15 +1953,14 @@ namespace CapriDesktop
         }
 
         public override void Left() { confirm = -1; }
-        public override float AmbientFps(double now) { return rewards ? 0 : 1; }
+        public override float AmbientFps(double now) { return Tab == Daily || shop.MaxActive ? 1 : 0; }
 
         public override bool Key(Keys key)
         {
             if (Window == null) return false;
             if (key == Keys.PageUp || key == Keys.PageDown)
             {
-                int end = rewards ? RewardStep * PointsShop.Rewards.Length : MissionStep * PointsShop.Missions.Length;
-                Window.Ui.ScrollTo(Scroll, key == Keys.PageUp ? 0 : end);
+                Window.Ui.ScrollTo(Scroll, key == Keys.PageUp ? 0 : 1000);
                 return true;
             }
             int step = key == Keys.Left || key == Keys.Up ? -1 : key == Keys.Right || key == Keys.Down ? 1 : 0;
@@ -1275,202 +1969,441 @@ namespace CapriDesktop
             return true;
         }
 
-        internal void DrawHeader(GlassUi ui)
+        internal static void Diamond(GlassCanvas g, float x, float y, float r, Color colour)
+        {
+            GlassPath diamond = GlassPath.Poly(x, y - r, x + r, y, x, y + r, x - r, y);
+            g.Stroke(diamond, colour, 1);
+            g.Fill(new RectangleF(x - .75f, y - .75f, 1.5f, 1.5f), colour);
+        }
+
+        internal static bool Pill(GlassUi ui, string id, RectangleF box, string number, bool home, bool ready, PointsMoment moment)
+        {
+            bool open = ui.Hit(id, box);
+            GlassCanvas g = ui.G;
+            g.Fill(GlassPath.CutBottomRight(box, 6), Color.FromArgb(ui.IsDown(id) ? 65 : ui.IsHot(id) ? 44 : 21, cyan));
+            g.Fill(GlassPath.RimBottomRight(box, 6, 1), Color.FromArgb(ui.IsHot(id) ? 255 : 173, cyan));
+            string line = home ? number + " PTS" : number;
+            float pad = ready ? 29 : 16;
+            GlassFont font = pillFont;
+            float wide = g.Measure(line, font, 200, 1).Width;
+            if (wide + pad > box.Width - 2)
+            {
+                font = smallPill;
+                wide = g.Measure(line, font, 200, 1).Width;
+            }
+            float x = box.X + (box.Width - wide - pad) / 2;
+            Diamond(g, x + 4, box.Y + box.Height / 2, 4, cyan);
+            DrawCount(g, line, font, cyan, new RectangleF(x + 15, box.Y + (box.Height - 14) / 2, box.Right - x - 15, 14), moment, ui.Now);
+            if (ready)
+            {
+                float right = box.Right - 9, y = box.Y + box.Height / 2;
+                g.Blur(GlassPath.Ellipse(new RectangleF(right - 3, y - 3, 6, 6)), cyan, 3);
+                g.Fill(GlassPath.Poly(right, y - 3, right + 3, y, right, y + 3, right - 3, y), cyan);
+            }
+            ui.FocusRing(id, box);
+            Land(g, box, home, moment, ui.Now);
+            return open;
+        }
+
+        private static void DrawCount(GlassCanvas g, string words, GlassFont font, Color colour, RectangleF box, PointsMoment moment, double now)
+        {
+            double age = moment == null ? -1 : moment.Age(now) - moment.ResultAt;
+            if (age >= 0 && age < PointsMoment.Roll && !moment.Reduced && moment.Pay.Gain > 0)
+            {
+                GlassPose pose = GlassMoves.Roll((float)(age / PointsMoment.Roll), box.Height * .44f);
+                g.PushClip(box);
+                g.PushOpacity(pose.Opacity);
+                box.Y += pose.Y;
+                g.Text(words, font, colour, box, GlassAlign.Left, 1, false);
+                g.Pop();
+                g.Pop();
+                return;
+            }
+            g.Text(words, font, colour, box, GlassAlign.Left, 1, false);
+        }
+
+        private static void Land(GlassCanvas g, RectangleF box, bool home, PointsMoment moment, double now)
+        {
+            if (moment == null) return;
+            double age = moment.Age(now) - moment.ResultAt;
+            if (age < 0 || age >= PointsMoment.Roll) return;
+            float t = (float)(age / PointsMoment.Roll);
+            float alpha = moment.Reduced ? Math.Min(1, (float)age / 70) * Math.Max(0, 1 - (float)age / (float)PointsMoment.Fade) : (1 - t) * Math.Min(1, (float)age / 60);
+            string label = moment.Pay.Gain > 0 ? "+" + moment.Pay.Gain : moment.Pay.Result;
+            float y = home ? 19 : 10;
+            float x = home ? box.X - 33 : box.X, width = home ? 30 : box.Width;
+            if (alpha <= 0) return;
+            g.PushOpacity(alpha);
+            g.Text(label, pillFont, moment.Pay.Flip == 0 ? red : cyan, new RectangleF(x, y - (moment.Reduced ? 0 : 12 * t), width, 14), GlassAlign.Center, 1, false);
+            g.Pop();
+        }
+
+        internal static void Charge(GlassCanvas g, PointsShop shop, RectangleF bar, float pulse)
+        {
+            g.Fill(bar, track);
+            if (shop == null) return;
+            DateTimeOffset now = shop.Now;
+            float progress = Math.Min(1, (float)shop.Balance / PointsShop.PassPrices[0]);
+            Color colour = shop.MaxReady || shop.MaxActive ? cyan : red;
+            g.Fill(new RectangleF(bar.X, bar.Y, bar.Width * progress, bar.Height), colour);
+            if (pulse > 0)
+                g.Fill(new RectangleF(bar.X, bar.Y, bar.Width * progress, bar.Height), Color.FromArgb((int)(pulse * 145), Color.White));
+        }
+
+        private void Header(GlassUi ui, double now)
         {
             ui.BeginRise(In, 0, dir, GlassMoves.RiseX);
             if (ui.BackButton(BackKey, BackBox, "HOME") && Window != null) Window.Back();
-            ui.G.Text(Title, heading, GlassUi.Ink, new RectangleF(110, 18.5f, 140, 29), GlassAlign.Left, 1, false);
-            ui.Label(shop.BalanceText + " pts", GlassText.Mono, GlassUi.Cyan, new RectangleF(252, 24.5f, 130, 17), GlassAlign.Right);
+            ui.G.Text(Title, heading, ink, new RectangleF(77, 7, 125, 25), GlassAlign.Left, 1, false);
+            string balance = Window == null ? shop.BalanceText : Window.PointsText(shop, now);
+            PointsMoment moment = Window == null ? null : Window.PointsLand;
+            GlassFont digits = count;
+            float wide = ui.G.Measure(balance, digits, 200, 1).Width;
+            if (wide > 124)
+            {
+                digits = compactCount;
+                wide = ui.G.Measure(balance, digits, 200, 1).Width;
+            }
+            float left = 402 - wide;
+            Diamond(ui.G, left - 12, 21, 4.5f, ink);
+            DrawCount(ui.G, balance, digits, ink, new RectangleF(left, 20 - digits.Line / 2, wide + 1, digits.Line), moment, now);
+            ui.Label("PTS", GlassText.Lbl, dim, new RectangleF(406, 15, 32, 11.4f), GlassAlign.Right);
+            if (ShotToss >= 0 || moment != null && moment.Pay.Flip >= 0)
+            {
+                double age = ShotToss >= 0 ? ShotToss : moment.Age(now);
+                GlassCoin.Toss(ui.G, new RectangleF(208, 1, Math.Max(50, left - 228), 56), age,
+                    ShotToss >= 0 || moment.Pay.Flip == 2, ShotToss >= 0 ? GlassMotion.PointsReduced : moment.Reduced, shop.Skin, shop.Sigil);
+            }
+            string state = shop.MaxActive ? "MAX ACTIVE" : shop.MaxReady ? "MAX READY" : null;
+            Charge(ui.G, shop, new RectangleF(0, 44, state == null ? 438 : 326, 3), Window == null ? 0 : Window.MaxPulse(now));
+            if (state != null) ui.Label(state, GlassText.Lbl, cyan, new RectangleF(332, 40, 106, 11.4f), GlassAlign.Right);
             ui.EndRise();
         }
 
         public override void Draw(GlassUi ui, double now)
         {
+            Header(ui, now);
             ui.BeginRise(In, 1, dir, GlassMoves.RiseX);
-            RectangleF missionsTab = new RectangleF(0, 0, 104, 46), rewardsTab = new RectangleF(112, 0, 104, 46);
-            if (ui.Chip("points.missions", missionsTab, "apps", "MISSIONS", -1, !rewards)) Pick(false);
-            if (ui.Chip("points.rewards", rewardsTab, "spark", "REWARDS", -1, rewards)) Pick(true);
-            ui.ChipRing("points.tabs", rewards ? rewardsTab : missionsTab);
+            for (int i = 0; i < Tabs.Length; i++)
+            {
+                RectangleF box = TabBox(i);
+                bool on = Tab == i;
+                if (ui.Hit(TabKeys[i], box)) Pick(ui, i);
+                ui.G.Fill(box, Color.FromArgb(on ? 26 : ui.IsHot(TabKeys[i]) ? 33 : 12, on ? cyan : red));
+                ui.G.Inset(box, Color.FromArgb(85, red), 1);
+                ui.Label(Tabs[i], GlassText.Sec, on ? cyan : ink, new RectangleF(box.X, box.Y + 11, box.Width, 11), GlassAlign.Center);
+                ui.FocusRing(TabKeys[i], box);
+            }
+            ui.ChipRing("points.tabs", TabBox(Tab));
             ui.EndRise();
 
-            int count = rewards ? PointsShop.Rewards.Length : PointsShop.Missions.Length;
-            int step = rewards ? RewardStep : MissionStep;
-            ui.BeginScroll(Scroll, new RectangleF(0, 60, 438, 540), count * step - 8);
-            DateTimeOffset today = shop.Now;
-            for (int i = 0; i < count; i++)
-            {
-                ui.BeginRise(In, 2 + i, dir, GlassMoves.RiseX);
-                int y = i * step;
-                ui.Card(new RectangleF(0, y, 426, step - 8));
-                if (rewards) Reward(ui, i, y);
-                else Mission(ui, i, y, today);
-                ui.EndRise();
-            }
+            float height = Tab == Rewards ? 530 : Tab == OneTime ? 230 + 57 * PointsShop.Follows.Length : 544;
+            ui.BeginScroll(Scroll, View, height);
+            ui.BeginRise(Change, 0, dir, GlassMoves.RiseX);
+            if (Tab == Max) DrawMax(ui);
+            else if (Tab == Daily) DrawDaily(ui);
+            else if (Tab == OneTime) DrawOneTime(ui);
+            else DrawRewards(ui);
+            ui.EndRise();
             ui.EndScroll();
 
-            ui.BeginRise(In, 2 + count, dir, GlassMoves.RiseX);
-            if (shop.Note != null) ui.Label(shop.Note, GlassText.Dim, GlassUi.Red, new RectangleF(0, 621, 438, 15.5f), GlassAlign.Left);
-            ui.G.Fill(new RectangleF(0, 674, 438, 1), Color.FromArgb(128, GlassUi.Red));
-            ui.Label("Points unlock looks. Capri is free without them.", GlassText.Hint, GlassUi.Ink, new RectangleF(0, 682, 438, 16.1f), GlassAlign.Left);
-            ui.EndRise();
+            if (shop.Note != null) Text(ui, shop.Note, ink, 0, 650, 438);
+            ui.G.Fill(new RectangleF(0, 674, 438, 1), rule);
+            Text(ui, "Points stay on this PC. Max passes come from a shared daily pool.", dim, 0, 682, 438);
         }
 
-        private void Pick(bool next)
+        internal static RectangleF TabBox(int id) { return new RectangleF(id * 111, 61, 105, 32); }
+
+        private void Pick(GlassUi ui, int next)
         {
-            if (rewards == next) return;
-            rewards = next;
+            if (Tab == next) return;
+            dir = next > Tab ? 1 : -1;
+            Tab = next;
             confirm = -1;
+            ui.Anim.Play(Change, ui.Now);
             if (Window != null) Window.Changed();
         }
 
-        private static string Minutes(int ms)
+        private static void Text(GlassUi ui, string words, Color colour, float x, float y, float w, GlassAlign align = GlassAlign.Left)
         {
-            int seconds = ms / 1000;
-            return seconds / 60 + ":" + (seconds % 60).ToString("00");
+            ui.G.Text(words, small, colour, new RectangleF(x, y, w, small.Line), align, 1, false);
+        }
+
+        private static void Section(GlassUi ui, int y, string name, string note = null, string total = null)
+        {
+            ui.Label(name, GlassText.Sec, red, new RectangleF(0, y + 7, 246, 11), GlassAlign.Left);
+            if (note != null) Text(ui, note, dim, 228, y + 4, total == null ? 210 : 128, GlassAlign.Right);
+            if (total != null) Text(ui, total, cyan, 364, y + 4, 74, GlassAlign.Right);
+            ui.G.Fill(new RectangleF(0, y + 24, 438, 1), rule);
+        }
+
+        private static void Bar(GlassCanvas g, float x, float y, float width, float progress, Color colour)
+        {
+            g.Fill(new RectangleF(x, y, width, 3), track);
+            if (progress > 0) g.Fill(new RectangleF(x, y, width * Math.Min(1, progress), 3), colour);
+        }
+
+        private void DrawMax(GlassUi ui)
+        {
+            GlassCanvas g = ui.G;
+            ui.Card(new RectangleF(0, 0, 438, 126), shop.MaxActive ? (Color?)cyan : null);
+            g.Fill(new RectangleF(14, 14, 48, 48), Color.FromArgb(30, cyan));
+            GlassIcons.Rich(g, "brain", new RectangleF(21, 21, 34, 34), GlassHue.Cyan, 0);
+            g.Text("MAX INTELLIGENCE", hero, ink, new RectangleF(76, 13, 346, 31), GlassAlign.Left, 1, false);
+            ui.Label("HER CLAUDE BRAIN", GlassText.Lbl, red, new RectangleF(77, 48, 302, 11.4f), GlassAlign.Left);
+            if (shop.MaxActive)
+            {
+                Text(ui, "ENDS IN", dim, 14, 84, 95);
+                TimeSpan left = shop.MaxEnds - shop.Now;
+                ui.Label(left.ToString(@"hh\:mm\:ss"), GlassText.Mono, cyan, new RectangleF(112, 82, 306, 17), GlassAlign.Left);
+            }
+            else
+            {
+                for (int i = 0; i < labels.Length; i++)
+                {
+                    int x = 14 + 138 * i;
+                    g.Line(x, 89, x + 3, 92, cyan, 1.4f);
+                    g.Line(x + 3, 92, x + 9, 85, cyan, 1.4f);
+                    ui.Label(labels[i], GlassText.Adv, ink, new RectangleF(x + 15, 85, 121, 9), GlassAlign.Left);
+                }
+            }
+
+            Section(ui, 136, "PASSES");
+            for (int i = 0; i < PointsShop.Passes.Length; i++)
+            {
+                int y = 169 + i * 61;
+                ui.Card(new RectangleF(0, y, 438, 53));
+                ui.Label(PointsShop.Passes[i], GlassText.Cm, ink, new RectangleF(12, y + 8, 156, 16), GlassAlign.Left);
+                Text(ui, "up to " + PointsShop.PassReplies[i] + " replies", dim, 12, y + 29, 178);
+                RectangleF button = new RectangleF(325, y + 12, 100, 28);
+                string key = "points.pass." + i;
+                if (ui.Hit(key, button)) GlassSound.Play("denied");
+                bool canBuy = shop.CanBuyPass(i);
+                Color tone = canBuy ? cyan : dim;
+                g.Fill(GlassPath.CutBottomRight(button, 7), Color.FromArgb(ui.IsHot(key) ? 43 : 20, tone));
+                g.Fill(GlassPath.RimBottomRight(button, 7, 1), Color.FromArgb(141, tone));
+                ui.Label(PointsShop.PassPrices[i] + " PTS", GlassText.Rj, tone, new RectangleF(button.X, button.Y + 6, button.Width, 16), GlassAlign.Center);
+                ui.FocusRing(key, button);
+            }
+
+            ui.Card(new RectangleF(0, 292, 438, 54));
+            g.Stroke(GlassPath.Poly(14, 312, 14, 304, 18, 301, 22, 304, 22, 312), dim, 1.2f);
+            g.Fill(new RectangleF(12, 308, 12, 10), dim);
+            Text(ui, PointsShop.PassLock, ink, 34, 300, 392);
+            Text(ui, PointsShop.PassServer, dim, 34, 321, 392);
+
+            ui.Card(new RectangleF(0, 358, 438, 47));
+            DateTimeOffset now = shop.Now;
+            ui.Label("EARN MORE", GlassText.Lbl, red, new RectangleF(11, 376, 95, 11.4f), GlassAlign.Left);
+            Bar(g, 112, 381, 70, (float)shop.TodayTotal(now) / PointsShop.DailyMax, red);
+            Text(ui, "+" + shop.TodayTotal(now) + " of " + PointsShop.DailyMax + " today", dim, 191, 374, 128);
+            if (ui.Button("points.earn", new RectangleF(322, 369, 105, 25), "MISSIONS >", GlassButton.KSmall)) Pick(ui, Daily);
+        }
+
+        private void DrawDaily(GlassUi ui)
+        {
+            GlassCanvas g = ui.G;
+            DateTimeOffset now = shop.Now;
+            ui.Card(new RectangleF(0, 0, 438, 88));
+            GlassCoin.Preview(g, 27, 44, 30, shop.Skin, shop.Sigil);
+            ui.Label("DOUBLE OR NOTHING", GlassText.Cm, red, new RectangleF(52, 10, 300, 16), GlassAlign.Left);
+            Text(ui, shop.FlipsLeft(now) + " flips left today", dim, 52, 32, 261);
+            Text(ui, "Only this payout is at stake.", dim, 52, 49, 299);
+            Text(ui, "Your balance is never bet.", dim, 52, 65, 299);
+            RectangleF toggle = new RectangleF(379, 34, 46, 22);
+            if (ui.Hit(DoubleKey, toggle)) shop.SetDouble(!shop.Double);
+            Color on = shop.Double ? cyan : ink;
+            g.Fill(toggle, Color.FromArgb(shop.Double ? 36 : 17, on));
+            g.Inset(toggle, on, 1);
+            g.Fill(new RectangleF(shop.Double ? 406 : 383, 38, 15, 14), on);
+            ui.FocusRing(DoubleKey, toggle);
+
+            Section(ui, 100, "DAILY", "resets at midnight", "+" + shop.TodayTotal(now) + " / " + PointsShop.DailyMax);
+            for (int i = 0; i < PointsShop.Missions.Length; i++) Mission(ui, i, 128 + i * 48, now);
         }
 
         private void Mission(GlassUi ui, int id, int y, DateTimeOffset now)
         {
-            int progress = shop.Progress(id), goal = PointsShop.Goals[id];
-            string value = id == PointsShop.Company ? Minutes(progress) + "/" + Minutes(goal) : progress + "/" + goal;
-            ui.Label(PointsShop.Missions[id], GlassText.Cm, GlassUi.Ink, new RectangleF(12, y + 10, 282, 16), GlassAlign.Left);
-            ui.Label("+" + PointsShop.Pay[id] + " pts", GlassText.Mono, GlassUi.Cyan, new RectangleF(300, y + 10, 114, 17), GlassAlign.Right);
-            ui.Label(shop.Today(id, now) + "/" + PointsShop.Limits[id] + " today", GlassText.Dim, GlassUi.Ink, new RectangleF(12, y + 34, 160, 15.5f), GlassAlign.Left);
-            ui.Label(value, GlassText.Dim, GlassUi.Ink, new RectangleF(240, y + 34, 174, 15.5f), GlassAlign.Right);
-            RectangleF bar = new RectangleF(12, y + 55, 402, 5);
-            ui.G.Fill(bar, Color.FromArgb(65, GlassUi.Red));
-            bar.Width *= Math.Max(0, Math.Min(1, (float)progress / goal));
-            if (bar.Width > 0) ui.G.Fill(bar, GlassUi.Cyan);
+            int today = shop.Today(id, now), max = PointsShop.Limits[id], progress = shop.Progress(id), goal = PointsShop.Goals[id];
+            bool capped = today >= max;
+            int meter = goal == 1 ? today : capped ? goal : progress, meterMax = goal == 1 ? max : goal;
+            string value = id == PointsShop.Company ? (meter / 60000) + "/60 MIN" : meter + "/" + meterMax;
             string status = shop.Status(id, now);
-            if (status != null) ui.Label(status, GlassText.Dim, GlassUi.Ink, new RectangleF(12, y + 70, 402, 15.5f), GlassAlign.Left);
+            Color statusInk = capped ? dim : cyan, bar = capped ? dim : red;
+            if (capped) status = "DONE \u00b7 BACK AT MIDNIGHT";
+            else if (id == PointsShop.Company) status = status == null ? "COUNTING" : status == "Paused while you're away" ? "PAUSED \u00b7 AWAY" : "PAUSED \u00b7 ASLEEP OR HIDDEN";
+            else if (status == null) status = meter > 0 ? "ON ITS WAY" : "NOT STARTED";
+            if (id == PointsShop.Pats && status.StartsWith("Cooldown", StringComparison.Ordinal)) statusInk = bar = GlassUi.Gold;
+            ui.Label(PointsShop.Missions[id].ToUpperInvariant(), GlassText.Rj, ink, new RectangleF(1, y + 6, 237, 16), GlassAlign.Left);
+            Text(ui, "TODAY " + today + "/" + max, dim, 238, y + 6, 79, GlassAlign.Right);
+            Text(ui, dailyPay[id], cyan, 325, y + 6, 112, GlassAlign.Right);
+            Bar(ui.G, 1, y + 32, 186, (float)meter / meterMax, bar);
+            Text(ui, value, dim, 189, y + 26, 72, GlassAlign.Right);
+            Text(ui, status.ToUpperInvariant(), statusInk, 267, y + 26, 170, GlassAlign.Right);
+            ui.G.Fill(new RectangleF(0, y + 46, 438, 1), Color.FromArgb(42, red));
         }
 
-        private void Reward(GlassUi ui, int id, int y)
+        private void DrawOneTime(GlassUi ui)
+        {
+            Section(ui, 0, "FOLLOW", "once each");
+            int y = 30;
+            for (int i = 0; i < PointsShop.Follows.Length; i++, y += 56)
+            {
+                PointsFollow row = PointsShop.Follows[i];
+                string state = shop.FollowState(i);
+                ui.Card(new RectangleF(0, y, 438, 50), state == PointsShop.Done ? (Color?)cyan : null);
+                GlassPath logo = row.Shape;
+                if (logo != null)
+                {
+                    ui.G.Save();
+                    ui.G.Translate(12, y + 11);
+                    ui.G.ScaleAt(28 / 24f, 28 / 24f, 0, 0);
+                    ui.G.Fill(logo, row.Ink);
+                    ui.G.Restore();
+                }
+                ui.Label(row.Name.ToUpperInvariant(), GlassText.Rj, ink, new RectangleF(52, y + 5, 284, 16), GlassAlign.Left);
+                Text(ui, "+" + row.Pay, cyan, 345, y + 5, 80, GlassAlign.Right);
+                if (state != null) Text(ui, state, state == PointsShop.Done ? cyan : ink, 52, y + 28, 204);
+                if (ui.Button("points.follow.open." + i, new RectangleF(264, y + 19, 72, 26), "OPEN", GlassButton.KSmall) && Window != null)
+                    Window.OpenPointsFollow(i);
+                if (state != PointsShop.Done && state != PointsShop.Checking &&
+                    ui.Button("points.follow.check." + i, new RectangleF(344, y + 19, 81, 26), "CHECK", GlassButton.KSmall) && Window != null)
+                    Window.CheckPointsFollow(i);
+            }
+            Text(ui, "Open the profile, then use CHECK to take one screen photo.", dim, 0, y + 3, 438);
+            y += 24;
+            Section(ui, y, "MILESTONES", "for good");
+            DateTimeOffset now = shop.Now;
+            for (int i = 0; i < PointsShop.Milestones.Length; i++)
+            {
+                int row = y + 30 + i * 49, progress = shop.MileProgress(i, now), goal = PointsShop.MileGoals[i];
+                bool done = shop.MileDone(i);
+                ui.Label(PointsShop.Milestones[i].ToUpperInvariant(), GlassText.Rj, ink, new RectangleF(1, row + 4, 239, 16), GlassAlign.Left);
+                Text(ui, done ? PointsShop.Done : progress + "/" + goal, done ? cyan : dim, 244, row + 4, 80, GlassAlign.Right);
+                Text(ui, "+" + PointsShop.MilePay[i], cyan, 348, row + 4, 89, GlassAlign.Right);
+                Bar(ui.G, 1, row + 28, 323, (float)progress / goal, done ? cyan : red);
+                ui.G.Fill(new RectangleF(0, row + 44, 438, 1), Color.FromArgb(42, red));
+            }
+        }
+
+        private void DrawRewards(GlassUi ui)
+        {
+            Section(ui, 0, "LOOKS", "on her ID card");
+            for (int i = 0; i <= PointsShop.Frame; i++)
+            {
+                int y = 30 + i * 42;
+                bool equipped = shop.Equipped(i);
+                ui.G.Fill(new RectangleF(0, y + 38, 438, 1), Color.FromArgb(58, red));
+                Text(ui, i == PointsShop.Frame ? "FRAME" : "TITLE", dim, 3, y + 12, 58);
+                ui.Label(PointsShop.Rewards[i], GlassText.Rj, i == 3 || i == PointsShop.Frame ? GlassUi.Gold : ink, new RectangleF(66, y + 3, 245, 16), GlassAlign.Left);
+                string state = equipped ? "EQUIPPED" : shop.Owned(i) ? "OWNED" : shop.BuyReason(i);
+                if (state != null) Text(ui, state, equipped ? cyan : dim, 66, y + 20, 250);
+                RewardButton(ui, i, new RectangleF(312, y + 5, 125, 27), false);
+            }
+            Section(ui, 243, "COIN SKINS");
+            Looks(ui, 275, PointsShop.Gunmetal, PointsShop.Holo, true);
+            Section(ui, 379, "SIGIL COLOUR");
+            Looks(ui, 411, PointsShop.Cyan, PointsShop.GoldSigil, false);
+        }
+
+        private void Looks(GlassUi ui, int y, int first, int last, bool skins)
+        {
+            int n = last - first + 1, gap = 8;
+            float width = (438 - (n - 1) * gap) / (float)n;
+            for (int id = first; id <= last; id++)
+            {
+                float x = (id - first) * (width + gap);
+                bool equipped = shop.Equipped(id);
+                ui.Card(new RectangleF(x, y, width, 93), equipped ? (Color?)cyan : null);
+                GlassCoin.Preview(ui.G, x + width / 2, y + 25, 36, skins ? id : shop.Skin, skins ? shop.Sigil : id);
+                ui.Label(PointsShop.Rewards[id], GlassText.Sec, equipped ? cyan : ink, new RectangleF(x + 3, y + 50, width - 6, 11), GlassAlign.Center);
+                RewardButton(ui, id, new RectangleF(x + 7, y + 64, width - 14, 22), true);
+            }
+        }
+
+        private void RewardButton(GlassUi ui, int id, RectangleF box, bool tile)
         {
             bool owned = shop.Owned(id), equipped = shop.Equipped(id);
-            string need = owned ? null : shop.BuyReason(id);
-            string state = equipped ? "EQUIPPED" : owned ? "OWNED" : need;
-            string price = PointsShop.Prices[id].ToString("N0");
-            ui.Label(PointsShop.Rewards[id], GlassText.Cm, GlassUi.Ink, new RectangleF(12, y + 14, 274, 16), GlassAlign.Left);
-            ui.Label(price + " pts", GlassText.Mono, GlassUi.Cyan, new RectangleF(12, y + 42, 174, 17), GlassAlign.Left);
-            if (state != null) ui.Label(state, GlassText.Dim, equipped ? GlassUi.Cyan : GlassUi.Ink, new RectangleF(12, y + 73, 274, 15.5f), GlassAlign.Left);
-            RectangleF button = new RectangleF(296, y + 40, 118, 30);
-            if (need != null)
+            if (tile && equipped)
             {
-                ui.G.Inset(button, GlassUi.Dim, 1);
-                ui.Label("BUY", GlassText.Rj, GlassUi.Dim, new RectangleF(296, y + 47, 118, 16), GlassAlign.Center);
+                Text(ui, "EQUIPPED", cyan, box.X, box.Y + 4, box.Width, GlassAlign.Center);
                 return;
             }
-            string action = equipped ? "UNEQUIP" : owned ? "EQUIP" : confirm == id ? "Buy for " + price + "?" : "BUY";
-            if (!ui.Button("points.reward." + id, button, action, GlassButton.Ob)) return;
-            if (owned) { shop.Equip(id); confirm = -1; }
-            else if (confirm == id) { shop.Buy(id); confirm = -1; }
+            string price = PointsShop.Prices[id].ToString("N0"), reason = owned ? null : shop.BuyReason(id);
+            string action = equipped ? "UNEQUIP" : owned ? "EQUIP" : confirm == id ? (tile ? "BUY " + price + "?" : "Buy for " + price + "?") : price + " PTS";
+            if (!ui.Button("points.reward." + id, box, action, GlassButton.ObSmall)) return;
+            if (reason != null) { GlassSound.Play("denied"); confirm = -1; }
+            else if (owned || confirm == id)
+            {
+                bool saved = owned ? shop.Equip(id) : shop.Buy(id) == null;
+                GlassSound.Play(saved ? "saved" : "denied");
+                confirm = -1;
+            }
             else confirm = id;
             if (Window != null) Window.Changed();
         }
     }
 
-    internal sealed class GlassHomeScene : IGlassScene, IDisposable
+    internal sealed class GlassPointsScene : IGlassScene, IDisposable
     {
-        private readonly bool menu;
-        private GlassHome page;
-        private GlassHomeFake host;
-        private GlassAnim anim;
-        private GlassUi ui;
+        private readonly MainframeGlass window = new MainframeGlass(null, null, "1.0.0V");
+        private readonly GlassHomeFake host = new GlassHomeFake();
+        private readonly GlassPoints page;
+        private readonly bool toss, menu;
+        private bool ready;
 
-        internal GlassHomeScene(bool menu) { this.menu = menu; }
-
-        public SizeF Size { get { return new SizeF(438, 704); } }
-
-        public bool Moving(double now) { return page != null && (page.Moving(now) || (anim != null && anim.Moving(now))); }
-
-        private void Frame(GlassCanvas g, double now)
+        internal GlassPointsScene(int tab, bool toss = false, bool menu = false)
         {
-            g.Fill(new RectangleF(0, 0, 438, 704), Color.FromArgb(11, 10, 17));
-            g.Fill(new RectangleF(0, 0, 438, 704), Color.FromArgb(199, 52, 30, 36));
-            ui.G = g;
-            ui.Now = now;
-            ui.Begin(g, ui.Anim, now);
-            page.Draw(ui, now);
-            ui.End();
+            this.toss = toss;
+            this.menu = menu;
+            host.Shop = PointsShop.Sample(tab == GlassPoints.Rewards);
+            host.Canned = new UseView { Cpu = 22, RamUsed = 8L << 30, RamTotal = 16L << 30, Gpu = 9 };
+            host.Canned.CapriTotal.Cpu = 1.6;
+            host.Canned.CapriTotal.Ram = 500L << 20;
+            host.Canned.CapriTotal.Gpu = 2;
+            GlassHome home = (GlassHome)window.Tabs[MainframeGlass.Home];
+            if (tab < 0) host.Face = new GlassCapri(new HoloArt(typeof(GlassPointsScene).Assembly, false));
+            home.Use(host, window.Anim, false);
+            home.Take(host.Canned);
+            if (tab >= 0)
+            {
+                page = new GlassPoints(host.Shop, tab);
+                window.Show(page);
+            }
+            window.Rest(0);
         }
+
+        public SizeF Size { get { return menu ? GlassUi.Page : new SizeF(MainframeGlass.WindowWidth, MainframeGlass.WindowHeight); } }
+        public bool Moving(double now) { return false; }
 
         public void Draw(GlassCanvas g, double now)
         {
-            if (page == null)
+            IGlassScene scene = window;
+            if (!ready)
             {
-                host = new GlassHomeFake();
-                host.Face = new GlassCapri(new HoloArt(typeof(GlassHomeScene).Assembly, false));
-                host.Canned = new UseView { Cpu = 22, RamUsed = 8L << 30, RamTotal = 16L << 30, Gpu = 9 };
-                host.Canned.CapriTotal.Cpu = 1.6;
-                host.Canned.CapriTotal.Ram = 500L << 20;
-                host.Canned.CapriTotal.Gpu = 2;
-                host.Shop = PointsShop.Sample();
-                anim = new GlassAnim();
-                ui = new GlassUi { Anim = anim, Mouse = new PointF(-1000, -1000) };
-                page = new GlassHome();
-                page.Use(host, anim, false);
-                page.Take(host.Canned);
-                if (now > 0) page.Entered(1, 0);
+                ready = true;
+                GlassBlankCanvas blank = new GlassBlankCanvas();
+                scene.Draw(blank, 0);
                 if (menu)
                 {
-                    double at = now > 0 ? 0 : now - 5000;
-                    ui.Mouse = new PointF(368, 187);
-                    ui.Down = ui.Pressed = true;
-                    Frame(g, at);
-                    ui.Pressed = false;
-                    ui.Down = false;
-                    ui.Released = true;
-                    Frame(g, at + 16);
-                    ui.Released = false;
+                    window.Ui.Mouse = new PointF(436, 457);
+                    window.Ui.Down = window.Ui.Pressed = true;
+                    scene.Draw(blank, 2000);
+                    window.Ui.Down = false;
+                    window.Ui.Released = true;
+                    scene.Draw(blank, 2016);
                 }
             }
-            Frame(g, now);
+            if (toss) page.ShotToss = Math.Max(0, now);
+            if (menu) { g.Save(); g.Translate(-68, -270); }
+            try { scene.Draw(g, 4000 + Math.Max(0, now)); }
+            finally { if (menu) g.Restore(); }
         }
 
         public void Dispose()
         {
-            if (host != null && host.Face != null) host.Face.Dispose();
-        }
-    }
-
-    internal sealed class GlassPointsScene : IGlassScene
-    {
-        private readonly bool rewards;
-        private GlassPoints page;
-        private GlassAnim anim;
-        private GlassUi ui;
-
-        internal GlassPointsScene(bool rewards) { this.rewards = rewards; }
-
-        public SizeF Size { get { return new SizeF(478, 864); } }
-
-        public bool Moving(double now) { return anim != null && anim.Moving(now); }
-
-        public void Draw(GlassCanvas g, double now)
-        {
-            if (page == null)
-            {
-                anim = new GlassAnim();
-                ui = new GlassUi { Anim = anim, Mouse = new PointF(-1000, -1000) };
-                page = new GlassPoints(PointsShop.Sample(), rewards);
-                anim.Play("points.in", 0);
-            }
-            g.Fill(new RectangleF(0, 0, 478, 864), Color.FromArgb(11, 10, 17));
-            g.Fill(new RectangleF(0, 0, 478, 864), Color.FromArgb(199, 52, 30, 36));
-            ui.G = g;
-            ui.Now = now;
-            ui.Begin(g, anim, now);
-            ui.EnterPage(0, 0, new RectangleF(0, 0, 478, 864));
-            page.DrawHeader(ui);
-            ui.LeavePage();
-            g.Save();
-            g.Translate(20, 140);
-            ui.EnterPage(20, 140, new RectangleF(0, 0, GlassUi.Page.Width, GlassUi.Page.Height));
-            g.PushClip(new RectangleF(0, 0, GlassUi.Page.Width, GlassUi.Page.Height));
-            try { page.Draw(ui, now); }
-            finally { g.Pop(); ui.LeavePage(); g.Restore(); }
-            ui.End();
+            window.Dispose();
+            if (host.Face != null) host.Face.Dispose();
         }
     }
 }
