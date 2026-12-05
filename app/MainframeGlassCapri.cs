@@ -34,6 +34,7 @@ namespace CapriDesktop
         private static readonly GlassPath cardRim = GlassPath.RimBottomRight(new RectangleF(0, 0, 100, 110), 10, 1);
         private static readonly GlassPath cardLight = GlassPath.RimBottomRight(new RectangleF(0, 0, 100, 110), 10, 2.5f);
         private static readonly GlassFont tag = new GlassFont(GlassFace.Title, 700, 10, .18f, 12, true);
+        private static readonly GlassFont cardTitle = new GlassFont(GlassFace.Rajdhani, 700, 9.5f, .02f, 12, true);
         private static readonly GlassFont sub = new GlassFont(GlassFace.Rajdhani, 600, 11, .18f, 12.1f, true);
         private static readonly GlassFont title = new GlassFont(GlassFace.Title, 700, 24, 0, 24, true);
         private static readonly GlassFont status = new GlassFont(GlassFace.Rajdhani, 700, 11, .18f, 11, true);
@@ -291,14 +292,14 @@ namespace CapriDesktop
             return f;
         }
 
-        internal void Draw(GlassCanvas g, RectangleF box, GlassCapriCrop crop, HoloView view, double now)
+        internal void Draw(GlassCanvas g, RectangleF box, GlassCapriCrop crop, HoloView view, double now, string award = null)
         {
             RectangleF shown = RectangleF.Intersect(box, new RectangleF(0, 0, g.Width, g.Height));
             visible = shown.Width > 0 && shown.Height > 0;
             if (!Shown() || !ReadPointer(g, box, shown, now)) { Hide(); return; }
             GlassCapriPlate plate = Plate(crop, box, g.Scale);
             view = view ?? idleView;
-            Paint(g, box, crop, plate, view, Frame(plate, box, view, now));
+            Paint(g, box, crop, plate, view, Frame(plate, box, view, now), award);
         }
 
         private void Figure(GlassCanvas g, GlassCapriPlate plate, GlassCapriFrame f)
@@ -330,7 +331,22 @@ namespace CapriDesktop
             g.Fill(new RectangleF(0, line.Y * plate.Height, plate.Width, 1), Color.FromArgb(150, line.Shift == 0 ? HoloInk.Green : HoloInk.Rose));
         }
 
-        private void Paint(GlassCanvas g, RectangleF box, GlassCapriCrop crop, GlassCapriPlate plate, HoloView view, GlassCapriFrame f)
+        internal static void CardTag(GlassCanvas g, string name, string award)
+        {
+            Color ink = Color.FromArgb(30, 12, 16);
+            g.Fill(new RectangleF(0, 92, 100, 18), cardRed);
+            if (string.IsNullOrEmpty(award))
+                g.Text(name, tag, ink, new RectangleF(8, 95, 84, 12), GlassAlign.Left, 1, true);
+            else
+            {
+                float width = (float)Math.Ceiling(g.Measure(award, cardTitle, 100, 1).Width) + 1;
+                float nameWidth = Math.Min(81 - width, (float)Math.Ceiling(g.Measure(name, cardTitle, 100, 1).Width) + 1);
+                g.Text(name, cardTitle, ink, new RectangleF(7, 95, nameWidth, 12), GlassAlign.Left, 1, true);
+                g.Text(award, cardTitle, ink, new RectangleF(12 + nameWidth, 95, width, 12), GlassAlign.Left, 1, false);
+            }
+        }
+
+        private void Paint(GlassCanvas g, RectangleF box, GlassCapriCrop crop, GlassCapriPlate plate, HoloView view, GlassCapriFrame f, string award = null)
         {
             float w = plate.Width, h = plate.Height;
             RectangleF all = new RectangleF(0, 0, w, h);
@@ -356,8 +372,7 @@ namespace CapriDesktop
             g.Fill(all, card ? cardLines : callLines, all);
             if (card)
             {
-                g.Fill(new RectangleF(0, 92, 100, 18), cardRed);
-                g.Text(name, tag, Color.FromArgb(30, 12, 16), new RectangleF(8, 95, 84, 12), GlassAlign.Left, 1, true);
+                CardTag(g, name, award);
                 g.Fill(cardRim, cardRed);
             }
             else Portrait(g, all, view);

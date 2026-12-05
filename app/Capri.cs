@@ -2506,6 +2506,32 @@ namespace CapriDesktop
         private readonly bool testing;
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private Preferences preferences;
+        private PointsShop pointsShop;
+        private int pointsReply = -1;
+
+        internal PointsShop Points
+        {
+            get
+            {
+                if (pointsShop == null) pointsShop = new PointsShop(preferences, delegate { return DateTimeOffset.Now; }, SavePreferences, delegate { MainframeGlass.Poke(mainframe); });
+                return pointsShop;
+            }
+        }
+
+        internal string PointsNote { get { return pointsShop == null ? null : pointsShop.Note; } }
+        private bool EarnPoints { get { return !testing && !quitting; } }
+
+        private void PointsReply(int ticket, string said, TalkState state)
+        {
+            if (ticket != pointsReply) return;
+            pointsReply = -1;
+            if (state == TalkState.Talking) PointsChat(said);
+        }
+
+        private void PointsChat(string said)
+        {
+            if (EarnPoints && !string.IsNullOrWhiteSpace(said) && said != Brain.Wordless && said != Brain.Answerless && said != Brain.Offline) Points.Reply();
+        }
         private readonly ClipBuffer clips = new ClipBuffer();
         private ClipToast clipToast;
         private int clipsChimed;
@@ -3663,7 +3689,9 @@ namespace CapriDesktop
                 double signalNow = clock.Elapsed.TotalSeconds;
                 if (husk != null) husk.Tick();
                 CheckHuskFront(signalNow);
-                long signalIdle = Native.IdleMilliseconds();
+                long signalIdle = Native.IdleMilliseconds(-1);
+                if (EarnPoints) Points.Pulse(clock.ElapsedMilliseconds, signalIdle, !hidden && !Asleep && !napping && !ownNap);
+                if (signalIdle < 0) signalIdle = 0;
                 liteIdle = preferences.Lite && (FakedIdle == null ? signalIdle : FakedIdle()) >= LiteIdleMs;
                 if (!testing) CheckForeground(signalNow);
                 if (!testing) CheckKeyAccess();
@@ -3879,6 +3907,7 @@ namespace CapriDesktop
         {
             if (!ended) return;
             quitting = true;
+            if (!testing && pointsShop != null) pointsShop.Flush();
             ClearMarks();
         }
 
@@ -4065,7 +4094,9 @@ namespace CapriDesktop
             Clip from = clip;
             double fromStart = clipStart;
             bool under = StandsIn(from);
+            bool wasAsleep = pointsShop != null && Asleep;
             clip = next;
+            if (pointsShop != null && wasAsleep != Asleep) pointsShop.BreakCompany();
             clipStart = clock.Elapsed.TotalSeconds;
             // Glitching from her standing loop, it goes on under the glitch from the frame it was on, and picks up after it.
             if (StandsIn(next) && !under)
@@ -5198,6 +5229,7 @@ namespace CapriDesktop
         {
             if (preferences.Hologram) return;
             if (Sulking && !doomSulk && Sulks.PatTooSoon(sulkSince, now)) { PatTooSoon(now); return; }
+            if (EarnPoints) Points.Pat();
             EndWalk();
             ModsPatted();
             // A head pat makes up with her when she's sulking over being thrown, and her pat line says so (Zr4, F44).
@@ -11067,6 +11099,7 @@ namespace CapriDesktop
             if (docked && !value) { dockHid = true; gaming.Off(); }
             if (value) WakeRest(true);
             outro = null;
+            if (pointsShop != null && hidden != value) pointsShop.BreakCompany();
             hidden = value;
             visibilityItem.Text = value ? "Show Capri" : "Hide Capri";
             if (value) { SitUp(false); StopRide(); LeavePanel(true); seat = null; falling = false; hanging = false; walking = false; dropAfter = false; pendingClick = false; clickDelay.Stop(); frames.Stop(); ribbons.Stop(); Hide(); pill.Hide(); typer.Hide(); CloseTalk(); StopChat(); }
@@ -14110,20 +14143,21 @@ namespace CapriDesktop
 
         // Something she says on her own, like what she makes of their screen: her bubble shows only her words, with no
         // "> sys: watching" above them (Lachy, 30 Oct: testers found it too robotic).
-        private void Remark(string shown, string line, bool bubbleOnly = false, byte[] prepared = null, bool ready = false)
+        private void Remark(string shown, string line, bool bubbleOnly = false, byte[] prepared = null, bool ready = false, bool points = false)
         {
             // Out loud it waits for her to finish and for them; in her bubble only it waits just for her own voice, so a reminder
             // still shows in a call.
             bool aloud = prepared != null || !(bubbleOnly || ready);
             if (aloud ? LineBusy : voice.Busy || clock.Elapsed.TotalSeconds < voiceUntil || answerVoice == asking || hdSpeaking == asking)
             {
-                ownLines.Enqueue(delegate { Remark(shown, line, bubbleOnly, prepared, ready); });
+                ownLines.Enqueue(delegate { Remark(shown, line, bubbleOnly, prepared, ready, points); });
                 return;
             }
             if (hidden) SetHidden(false);
             heard = shown;
             box.Prompt = "";
             remarkTicket = ++asking;
+            if (points) pointsReply = remarkTicket;
             if (bubbleOnly || ready) Begin(remarkTicket, line, TalkState.Talking, prepared);
             else Answer(remarkTicket, line, TalkState.Talking);
         }
@@ -16969,6 +17003,7 @@ namespace CapriDesktop
             checkedIn = false;
             wokeAt = -1;
             int ticket = ++asking;
+            pointsReply = ticket;
             heard = text;
             box.Prompt = "> you: ";
             Brain.Learn(text);
@@ -17058,6 +17093,7 @@ namespace CapriDesktop
             box.Leaving = -1;
             pace = Agent.Pace;
             Say(null);
+            if (!checkedIn && remarkTicket != asking) PointsReply(asking, reply, talkState);
         }
 
         // A call only speaks in ElevenLabs' voice, so her voice moving off ElevenLabs mid-call hands the mic to her own ears
@@ -17345,6 +17381,7 @@ namespace CapriDesktop
             CancelAnswerAudio();
             voice.Stop();
             int ticket = ++asking;
+            if (prompt == "> you: " && !Security.FromMod(input) && modSendDepth == 0) pointsReply = ticket;
             if (callVersion >= 0) { callUser = callAnswer = ticket; callUserVersion = callVersion; }
             callAskText = input;
             callAskTicket = ticket;
@@ -17863,6 +17900,7 @@ namespace CapriDesktop
             if (seconds < 0.2 && state != TalkState.Dormant && TypingSound) Sfx.Type(said, pace, ticket);
             else Sfx.Untype();
             if (ticket == newsTicket) KeepNews();
+            PointsReply(ticket, said, state);
         }
 
         private void PlayReply(string said, byte[] wav)
@@ -18602,12 +18640,14 @@ namespace CapriDesktop
             }
         }
 
-        private Preferences LoadPreferences()
+        private Preferences LoadPreferences() { return LoadPreferences(settingsPath); }
+
+        private Preferences LoadPreferences(string path)
         {
             string notice;
-            Preferences value = ReadPreferences(settingsPath, out notice);
+            Preferences value = ReadPreferences(path, out notice);
             if (notice != null) unreadableNotice = notice;
-            if (notice != null || !Retention.Enabled(settingsPath)) value.HistoryRetention = null;
+            if (notice != null || !Retention.Enabled(path)) value.HistoryRetention = null;
             return value;
         }
 
@@ -18687,14 +18727,19 @@ namespace CapriDesktop
             preferences.Y = spot.Y;
             preferences.HasPosition = true;
             ModsSaved();
+            return SavePreferences(settingsPath, preferences);
+        }
+
+        private bool SavePreferences(string path, Preferences value)
+        {
             // Short pauses keep a held file from blocking the UI for long. After exhausting retries, try once per save
             // until one succeeds, so a read-only file or full disk doesn't stall every change.
             Exception failed = Files.Retried(settingsSaveStuck ? 1 : 4, 200, delegate
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
-                string temporary = settingsPath + ".new";
-                using (FileStream stream = File.Create(temporary)) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, preferences);
-                if (File.Exists(settingsPath)) File.Replace(temporary, settingsPath, null); else File.Move(temporary, settingsPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                string temporary = path + ".new";
+                using (FileStream stream = File.Create(temporary)) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, value);
+                if (File.Exists(path)) File.Replace(temporary, path, null); else File.Move(temporary, path);
             });
             settingsSaveStuck = failed != null;
             return failed == null || SaveFailed(failed);
@@ -18765,7 +18810,7 @@ namespace CapriDesktop
             controlGlow.Close();
             taskPanel.Close();
             tray.Visible = false;
-            SavePreferences();
+            if (!testing && pointsShop != null) pointsShop.Flush(); else SavePreferences();
             base.OnFormClosed(e);
         }
 
@@ -54215,6 +54260,401 @@ namespace CapriDesktop
             }
         }
 
+        private static void SmokePointsMissions(List<string> checks)
+        {
+            DateTimeOffset now = new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.FromHours(11));
+            long ms = 0;
+            int saves = 0;
+            Preferences prefs = new Preferences();
+            PointsShop shop = new PointsShop(prefs, delegate { return now; }, delegate { saves++; return true; });
+            Action<int, long, bool> pulse = delegate(int gap, long idle, bool awake)
+            {
+                now = now.AddMilliseconds(gap);
+                ms += gap;
+                shop.Pulse(ms, idle, awake);
+            };
+            pulse(0, 300000, true);
+            pulse(5000, 305000, true);
+            if (shop.Status(PointsShop.Company, now) != "Paused while you're away") throw new Exception("Away company time did not say it was paused.");
+            pulse(1000, 0, false);
+            pulse(5000, 0, false);
+            if (shop.Status(PointsShop.Company, now) != "Paused while she's asleep or hidden") throw new Exception("Sleep or Hide did not pause company time.");
+            pulse(1000, 0, true);
+            pulse(5001, 0, true);
+            pulse(1000, -1, true);
+            pulse(1000, 0, true);
+            shop.BreakCompany();
+            pulse(1000, 0, true);
+            if (shop.Progress(PointsShop.Company) != 0 || saves != 0) throw new Exception("Away, asleep, hidden or a long gap earned company time.");
+            for (int i = 0; i < 11; i++) pulse(5000, 0, true);
+            if (saves != 0 || shop.Progress(PointsShop.Company) != 55000) throw new Exception("Company progress did not count toward its minute save.");
+            pulse(5000, 0, true);
+            if (saves != 1 || shop.Progress(PointsShop.Company) != 60000) throw new Exception("A minute of company did not save.");
+            for (int hour = 1; hour <= 9; hour++)
+            {
+                for (int i = hour == 1 ? 12 : 0; i < 720; i++) pulse(5000, 0, true);
+                if (shop.Balance != Math.Min(hour, 8) * 5 || shop.Today(PointsShop.Company, now) != Math.Min(hour, 8))
+                    throw new Exception("Company paid the wrong amount or went past eight hours.");
+            }
+            if (shop.Status(PointsShop.Company, now) != "Done for today, back at midnight" || shop.Progress(PointsShop.Company) != 0)
+                throw new Exception("Company kept progress past the daily limit.");
+            checks.Add("PASS Points company counts active time, skips long gaps, saves each minute and stops at eight hours");
+
+            for (int i = 1; i <= 60; i++)
+            {
+                if (!shop.Reply() || shop.Balance != 40 + i / 10 * 5 || shop.Today(PointsShop.Chat, now) != i / 10 || shop.Progress(PointsShop.Chat) != i % 10)
+                    throw new Exception("Chat did not earn five per ten finished replies.");
+            }
+            if (shop.Reply() || shop.Balance != 70) throw new Exception("Chat went past six payouts.");
+            for (int i = 1; i <= 15; i++)
+            {
+                if (!shop.Pat() || shop.Balance != 70 + i / 5 * 3 || shop.Today(PointsShop.Pats, now) != i / 5)
+                    throw new Exception("Pats did not earn three per five accepted pats.");
+                now = now.AddSeconds(9);
+                if (i < 15 && (shop.Status(PointsShop.Pats, now) != "Cooldown 0:21" || shop.Pat() || shop.Progress(PointsShop.Pats) != i % 5))
+                    throw new Exception("A pat counted before thirty seconds passed.");
+                now = now.AddSeconds(21);
+            }
+            if (shop.Pat() || shop.Balance != 79) throw new Exception("Pats went past three payouts.");
+            checks.Add("PASS Points chat and pats pay their set rates, enforce the pat cooldown and stop at their daily limits");
+
+            int saved = saves;
+            if (shop.Board(0) || !shop.Board(1) || shop.Balance != 86 || saves != saved + 1)
+                throw new Exception("An unfinished board paid or a win did not save both awards together.");
+            for (int i = 2; i <= 5; i++)
+                if (!shop.Board(i % 2 == 0 ? 2 : 3) || shop.Balance != 86 + (i - 1) * 4 || shop.Today(PointsShop.Finish, now) != i)
+                    throw new Exception("Finished losses and draws did not each pay four points.");
+            if (shop.Board(3) || shop.Balance != 102) throw new Exception("Board finishes went past five payouts.");
+            for (int i = 2; i <= 5; i++)
+                if (!shop.Board(1) || shop.Balance != 102 + (i - 1) * 3 || shop.Today(PointsShop.Win, now) != i)
+                    throw new Exception("Wins did not each pay three points independently of the finish cap.");
+            if (shop.Board(1) || shop.Balance != 114) throw new Exception("Wins went past five payouts.");
+            for (int i = 1; i <= 4; i++)
+                if (!shop.Job() || shop.Balance != 114 + i * 6 || shop.Today(PointsShop.Computer, now) != i)
+                    throw new Exception("Her Computer did not pay six points per finished job.");
+            if (shop.Job() || shop.Balance != 138 || prefs.PointsLifetime != 138) throw new Exception("Her Computer went past four jobs or the day did not add up to 138 points.");
+
+            ChessGame chess = new ChessGame(new MiniScore(), "normal", "white");
+            if (chess.TakePoints()) throw new Exception("An unfinished chess game paid.");
+            chess.Resign();
+            if (chess.TakePoints()) throw new Exception("Resigning chess paid.");
+            chess.Again(null, null);
+            chess.Board = new ChessPosition("7k/5Q2/6K1/8/8/8/8/8 w - -");
+            if (!chess.Move(chess.Board.Find("f7g7"), null) || chess.Result != 1 || !chess.TakePoints() || chess.TakePoints())
+                throw new Exception("Chess did not count the first real result once.");
+            chess.Undo();
+            if (!chess.Move(chess.Board.Find("f7g7"), null) || chess.TakePoints()) throw new Exception("Undo let the same chess game pay again.");
+            checks.Add("PASS Points board finishes, wins and jobs pay their set rates, honor each cap and skip unfinished or resigned games");
+
+            now = new DateTimeOffset(now.Date, now.Offset).AddDays(1).AddSeconds(-2);
+            shop.BreakCompany();
+            pulse(0, 0, true);
+            pulse(5000, 0, true);
+            for (int i = 0; i < PointsShop.Missions.Length; i++)
+                if (shop.Today(i, now) != 0) throw new Exception("A mission's count did not reset at local midnight.");
+            if (shop.Progress(PointsShop.Company) != 3000 || shop.Balance != 138) throw new Exception("Company credited the capped part of its midnight interval or lost the new day.");
+            now = new DateTimeOffset(now.Date, now.Offset).AddDays(1).AddSeconds(-9);
+            for (int i = 0; i < 9; i++) shop.Reply();
+            if (!shop.Pat()) throw new Exception("A new day did not accept a pat.");
+            now = now.AddSeconds(9);
+            if (shop.Pat() || shop.Progress(PointsShop.Pats) != 1 || shop.Status(PointsShop.Pats, now) != "Cooldown 0:21")
+                throw new Exception("Midnight dropped an unfinished pat mission or reset its cooldown.");
+            if (!shop.Reply() || shop.Today(PointsShop.Chat, now) != 1 || shop.Balance != 143)
+                throw new Exception("The first reply after midnight did not finish the carried chat progress.");
+            now = now.AddSeconds(21);
+            if (!shop.Pat() || shop.Progress(PointsShop.Pats) != 2) throw new Exception("A pat still could not count after its cooldown.");
+
+            now = new DateTimeOffset(now.Date, now.Offset).AddDays(1).AddSeconds(-1);
+            shop.BreakCompany();
+            pulse(0, 0, true);
+            prefs.PointsProgress[PointsShop.Company] = 3599000;
+            pulse(2000, 0, true);
+            if (shop.Balance != 148 || shop.Today(PointsShop.Company, now) != 0 || shop.Progress(PointsShop.Company) != 1000)
+                throw new Exception("Company charged the last second before midnight to the new day's count.");
+            checks.Add("PASS Points reset daily counts at local midnight and keep partial progress and cooldowns");
+        }
+
+        private static bool SamePoints(Preferences a, Preferences b)
+        {
+            if (a.PointsBalance != b.PointsBalance || a.PointsLifetime != b.PointsLifetime || a.PointsDay != b.PointsDay ||
+                a.PointsPatUntil != b.PointsPatUntil || a.PointsOwned != b.PointsOwned || a.PointsTitle != b.PointsTitle || a.PointsFrame != b.PointsFrame) return false;
+            if (a.PointsProgress == null || b.PointsProgress == null || a.PointsToday == null || b.PointsToday == null ||
+                a.PointsProgress.Length != b.PointsProgress.Length || a.PointsToday.Length != b.PointsToday.Length) return false;
+            for (int i = 0; i < a.PointsProgress.Length; i++) if (a.PointsProgress[i] != b.PointsProgress[i]) return false;
+            for (int i = 0; i < a.PointsToday.Length; i++) if (a.PointsToday[i] != b.PointsToday[i]) return false;
+            return true;
+        }
+
+        private void SmokePointsSaves(List<string> checks, string output)
+        {
+            string path = Path.Combine(output, "points", "settings.json");
+            Preferences prefs = new Preferences { PointsBalance = 3050, PointsLifetime = 3050, Size = 240 };
+            DateTimeOffset now = new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.FromHours(11));
+            bool fail = false, refuse = false;
+            int saves = 0;
+            PointsShop shop = new PointsShop(prefs, delegate { return now; }, delegate
+            {
+                if (fail) { fail = false; throw new IOException("Points save test."); }
+                if (refuse) { refuse = false; return false; }
+                saves++;
+                return SavePreferences(path, prefs);
+            });
+            bool stuck = settingsSaveStuck;
+            try
+            {
+                if (!shop.Flush()) throw new Exception("The first points save failed.");
+                shop.Pat();
+                for (int i = 0; i < 9; i++) shop.Reply();
+                Preferences before = LoadPreferences(path);
+                string written = File.ReadAllText(path);
+                fail = true;
+                if (shop.Reply() || shop.Note != PointsShop.SaveNote || !SamePoints(before, prefs) || File.ReadAllText(path) != written)
+                    throw new Exception("A thrown award save changed points, progress, counts or the file.");
+                if (!shop.Reply() || shop.Note != null || shop.Balance != 3055 || !SamePoints(prefs, LoadPreferences(path)))
+                    throw new Exception("A later award save did not write the right state.");
+
+                before = LoadPreferences(path);
+                written = File.ReadAllText(path);
+                fail = true;
+                if (shop.Buy(PointsShop.Frame) != PointsShop.SaveNote || !SamePoints(before, prefs) || File.ReadAllText(path) != written)
+                    throw new Exception("A thrown purchase save changed points, ownership or the file.");
+                int[] prices = { 150, 300, 500, 900, 1200 };
+                for (int i = 0; i < prices.Length; i++)
+                {
+                    int balance = shop.Balance, count = saves;
+                    if (shop.Buy(i) != null || shop.Balance != balance - prices[i] || !shop.Owned(i) || shop.Equipped(i) || saves != count + 1)
+                        throw new Exception("A reward purchase used the wrong price or did not save once.");
+                    if (shop.Buy(i) != "Already owned." || shop.Balance != balance - prices[i] || saves != count + 1)
+                        throw new Exception("Buying an owned reward debited it again.");
+                }
+                int left = shop.Balance;
+                if (shop.Equip(-1) || !shop.Equip(0) || shop.Title != "CHOOM" || !shop.Equip(2) || shop.Title != "EDGERUNNER" || shop.Equipped(0) ||
+                    !shop.Equip(PointsShop.Frame) || !shop.GoldFrame || !shop.Equipped(2) || shop.Balance != left)
+                    throw new Exception("Equipping a reward charged points or displaced the wrong cosmetic.");
+                before = LoadPreferences(path);
+                refuse = true;
+                if (shop.Equip(2) || shop.Note != PointsShop.SaveNote || !SamePoints(before, prefs))
+                    throw new Exception("A failed equipment save left the title changed.");
+                if (!shop.Equip(2) || shop.Title != null || !shop.GoldFrame || !shop.Equip(PointsShop.Frame) || shop.GoldFrame || shop.Balance != left)
+                    throw new Exception("Unequipping did not keep ownership, the other slot and balance.");
+                if (!shop.Equip(2) || !shop.Equip(PointsShop.Frame) || !shop.Owned(0) || prefs.PointsLifetime != 3055)
+                    throw new Exception("Ownership or lifetime earnings changed on equip.");
+
+                shop.Pulse(0, 0, true);
+                now = now.AddSeconds(3);
+                shop.Pulse(3000, 0, true);
+                if (shop.Progress(PointsShop.Company) != 3000 || !shop.Flush()) throw new Exception("Closing did not save partial company time.");
+                Preferences loaded = LoadPreferences(path);
+                PointsShop again = new PointsShop(loaded, delegate { return now; }, delegate { return true; });
+                if (!SamePoints(prefs, loaded) || again.Title != "EDGERUNNER" || !again.GoldFrame || again.Status(PointsShop.Pats, now) != "Cooldown 0:27")
+                    throw new Exception("Reloading settings lost points, progress, cooldown, ownership or equipment.");
+                string oldPath = Path.Combine(output, "points", "old.json");
+                File.WriteAllText(oldPath, "{\"Size\":240}");
+                PointsShop old = new PointsShop(LoadPreferences(oldPath), delegate { return now; }, delegate { return true; });
+                if (old.Balance != 0 || old.Progress(PointsShop.Chat) != 0 || old.Today(PointsShop.Chat, now) != 0 || old.Title != null || old.GoldFrame)
+                    throw new Exception("Old settings did not start with a blank Points Shop.");
+            }
+            finally { settingsSaveStuck = stuck; }
+
+            int poorSaves = 0;
+            PointsShop poor = new PointsShop(new Preferences { PointsBalance = 180 }, delegate { return now; }, delegate { poorSaves++; return true; });
+            if (poor.Buy(1) != "Need 120 more points" || poor.Balance != 180 || poor.Owned(1) || poor.Equip(1) || poorSaves != 0)
+                throw new Exception("An unaffordable reward did not say what was missing or tried to save.");
+            checks.Add("PASS Points prices, single debits, insufficient balance and free equipment");
+            checks.Add("PASS Points restore progress, counts, balance and rewards after failed saves and reload the next saved state");
+        }
+
+        private sealed class PointsCanvas : GlassBlankCanvas
+        {
+            private readonly GlassType type;
+            private readonly float scale;
+            private readonly RectangleF[] areas;
+            private readonly Stack<PointF> offsets = new Stack<PointF>();
+            private readonly Stack<RectangleF> clips = new Stack<RectangleF>();
+            private readonly List<RectangleF> boxes = new List<RectangleF>();
+            private RectangleF clip = new RectangleF(0, 0, MainframeGlass.WindowWidth, MainframeGlass.WindowHeight);
+            private PointF offset;
+            internal readonly List<string> Words = new List<string>(), Visible = new List<string>();
+            internal bool Gold;
+
+            internal PointsCanvas(GlassType type, float scale, params RectangleF[] areas)
+            {
+                this.type = type;
+                this.scale = scale;
+                this.areas = areas;
+            }
+
+            public override float Scale { get { return scale; } }
+            public override void Save() { offsets.Push(offset); }
+            public override void Restore() { offset = offsets.Pop(); }
+            public override void Translate(float dx, float dy) { offset.X += dx; offset.Y += dy; }
+            public override void PushOpacity(float alpha) { clips.Push(clip); }
+            public override void PushClip(RectangleF box) { clips.Push(clip); box.Offset(offset); clip = RectangleF.Intersect(clip, box); }
+            public override void PushClip(GlassPath shape) { PushClip(shape.Bounds()); }
+            public override void Pop() { clip = clips.Pop(); }
+            public override SizeF Measure(string text, GlassFont font, float width, int lines) { return type.Measure(text, font, width, lines); }
+
+            public override void Fill(GlassPath shape, Color colour)
+            {
+                if (colour == GlassUi.Gold && Math.Abs(shape.Bounds().Width - 438) < .1f) Gold = true;
+                base.Fill(shape, colour);
+            }
+
+            public override void Text(string text, GlassFont font, Color colour, RectangleF box, GlassAlign align, int lines, bool ellipsis)
+            {
+                if (string.IsNullOrEmpty(text) || colour.A == 0) return;
+                box.Offset(offset);
+                if (!Array.Exists(areas, delegate(RectangleF area) { return area.Contains(box.X + 1, box.Y + 1); })) return;
+                Words.Add(text);
+                SizeF size = Measure(text, font, 100000, 1);
+                if (size.Width > box.Width + .1f || size.Height > box.Height + .1f)
+                    throw new Exception("Points layout clipped " + text + " at " + scale + "x.");
+                if (align == GlassAlign.Right) box.X += box.Width - size.Width;
+                else if (align == GlassAlign.Center) box.X += (box.Width - size.Width) / 2;
+                box.Size = size;
+                if (clip.Contains(box)) Visible.Add(text);
+                box = RectangleF.Intersect(box, clip);
+                if (box.Width <= 0 || box.Height <= 0) return;
+                box = new RectangleF(box.X * scale, box.Y * scale, box.Width * scale, box.Height * scale);
+                foreach (RectangleF other in boxes)
+                {
+                    RectangleF overlap = RectangleF.Intersect(box, other);
+                    if (overlap.Width > .15f && overlap.Height > .15f) throw new Exception("Points text overlaps at " + scale + "x: " + text + ".");
+                }
+                boxes.Add(box);
+            }
+        }
+
+        private static void SmokePointsLayout(List<string> checks)
+        {
+            DateTimeOffset now = new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.FromHours(11));
+            Preferences prefs = new Preferences { PointsBalance = 180, PointsOwned = (1 << 2) | (1 << 3) | (1 << PointsShop.Frame), PointsTitle = 3, PointsFrame = true };
+            int writes = 0;
+            bool refuse = false;
+            PointsShop shop = new PointsShop(prefs, delegate { return now; }, delegate { if (refuse) return false; writes++; return true; });
+            shop.Pat();
+            now = now.AddSeconds(9);
+            shop.Pulse(0, 300001, true);
+            prefs.PointsProgress[PointsShop.Chat] = 6;
+            prefs.PointsToday[PointsShop.Finish] = 5;
+            refuse = true;
+            shop.Equip(2);
+            refuse = false;
+            if (shop.Note != PointsShop.SaveNote) throw new Exception("Points layout did not have the save note to draw.");
+
+            GlassGpu.Start();
+            if (GlassGpu.Type == null) throw new Exception("Points layout could not open the Glass fonts.");
+            using (MainframeGlass window = new MainframeGlass(null, null, "1.0"))
+            {
+                IGlassScene scene = window;
+                GlassHomeFake host = new GlassHomeFake { Shop = shop };
+                GlassHome home = (GlassHome)window.Tabs[MainframeGlass.Home];
+                home.Use(host, window.Anim, false);
+                GlassBlankCanvas blank = new GlassBlankCanvas();
+                double at = 0;
+                Action draw = delegate { at += 2000; scene.Draw(blank, at); };
+                Action<Keys> key = delegate(Keys k) { window.Handle2(k); draw(); };
+                Action<PointF> click = delegate(PointF where)
+                {
+                    window.Ui.Mouse = where; draw();
+                    window.Ui.Down = window.Ui.Pressed = true; draw();
+                    window.Ui.Down = false; window.Ui.Released = true; draw();
+                    draw();
+                };
+                Action<string> focus = delegate(string id)
+                {
+                    for (int i = 0; i < 18 && window.Ui.Focus != id; i++) key(Keys.Right);
+                    if (window.Ui.Focus != id) throw new Exception("Keyboard arrows did not reach " + id + ".");
+                };
+                RectangleF homeCard = new RectangleF(68, 270, 438, 173);
+                RectangleF shopHeader = new RectangleF(68, 146, 368, 35), shopBody = new RectangleF(68, 270, 438, 704);
+                float[] scales = { 1, 1.25f, 1.5f, 1.75f, 2 };
+                window.Rest(0);
+                draw(); draw();
+                foreach (float scale in scales)
+                {
+                    PointsCanvas canvas = new PointsCanvas(GlassGpu.Type, scale, homeCard);
+                    scene.Draw(canvas, at += 2000);
+                    if (!canvas.Words.Contains("CAPRI") || !canvas.Words.Contains("EDGERUNNER") || !canvas.Words.Contains("POINTS  180") || !canvas.Words.Contains("USING") ||
+                        !canvas.Words.Contains(PointsShop.SaveNote.ToUpperInvariant()) || !canvas.Gold)
+                        throw new Exception("Home lost its title, balance, rim, USING strip or save note at " + scale + "x.");
+                }
+
+                window.Ui.Focus = "home.pic";
+                key(Keys.Tab);
+                if (window.Ui.Focus != GlassHome.PointsKey) throw new Exception("Tab missed the Home points control.");
+                key(Keys.Enter);
+                GlassPoints page = window.Current as GlassPoints;
+                if (page == null) throw new Exception("Enter on Home's points control did not open the shop.");
+                draw();
+                foreach (float scale in scales)
+                {
+                    PointsCanvas canvas = new PointsCanvas(GlassGpu.Type, scale, shopHeader, shopBody);
+                    scene.Draw(canvas, at += 2000);
+                    if (!canvas.Words.Contains("HOME") || !canvas.Words.Contains("POINTS") || !canvas.Words.Contains("180 pts") || !canvas.Words.Contains("6/10") ||
+                        !canvas.Words.Contains("Cooldown 0:21") || !canvas.Words.Contains("Paused while you're away") ||
+                        !canvas.Words.Contains("Done for today, back at midnight") || !canvas.Words.Contains(PointsShop.SaveNote) ||
+                        !canvas.Words.Contains("Points unlock looks. Capri is free without them."))
+                        throw new Exception("Points missions lost progress, status or their note at " + scale + "x.");
+                    foreach (string mission in PointsShop.Missions) if (!canvas.Words.Contains(mission)) throw new Exception("Points missed a mission row.");
+                    if (canvas.Words.Exists(delegate(string line) { return Regex.IsMatch(line, @"\b(?:max|ads?|credit)\b", RegexOptions.IgnoreCase); }))
+                        throw new Exception("An ad or Max entry reached Points missions.");
+                }
+
+                key(Keys.PageDown);
+                draw();
+                PointsCanvas lastMission = new PointsCanvas(GlassGpu.Type, 1, shopHeader, shopBody);
+                scene.Draw(lastMission, at += 2000);
+                if (!lastMission.Visible.Contains("Her Computer")) throw new Exception("Page Down did not reveal the last mission.");
+                key(Keys.PageUp);
+                focus("points.rewards");
+                key(Keys.Enter);
+                focus("points.reward.0");
+                int before = writes;
+                key(Keys.Enter);
+                if (writes != before || shop.Balance != 180 || shop.Owned(0)) throw new Exception("A single tap bought the reward before confirmation.");
+                foreach (float scale in scales)
+                {
+                    PointsCanvas canvas = new PointsCanvas(GlassGpu.Type, scale, shopHeader, shopBody);
+                    scene.Draw(canvas, at += 2000);
+                    if (!canvas.Words.Contains("Buy for 150?") || !canvas.Words.Contains("Need 120 more points") || !canvas.Words.Contains("EQUIPPED") ||
+                        !canvas.Words.Contains("OWNED") || !canvas.Words.Contains("Gold ID card frame")) throw new Exception("Points rewards lost their statuses at " + scale + "x.");
+                    if (canvas.Words.Exists(delegate(string line) { return Regex.IsMatch(line, @"\b(?:max|ads?|credit)\b", RegexOptions.IgnoreCase); }))
+                        throw new Exception("An ad or Max entry reached Points rewards.");
+                }
+                key(Keys.Enter);
+                if (writes != before + 1 || shop.Balance != 30 || !shop.Owned(0)) throw new Exception("The confirmation did not buy once.");
+                focus("points.reward." + PointsShop.Frame);
+                draw();
+                PointsCanvas lastReward = new PointsCanvas(GlassGpu.Type, 1, shopHeader, shopBody);
+                scene.Draw(lastReward, at += 2000);
+                if (lastReward.Visible.FindAll(delegate(string line) { return line == "UNEQUIP"; }).Count != 2)
+                    throw new Exception("Reward focus did not scroll its control into view.");
+                key(Keys.Enter);
+                if (shop.GoldFrame || shop.Balance != 30) throw new Exception("The last reward could not be reached and unequipped with the keyboard.");
+                key(Keys.Escape);
+                if (window.Current != home || window.Ui.Focus != GlassHome.PointsKey) throw new Exception("Escape did not return to the Home points control.");
+                click(new PointF(210, 382));
+                if (window.Current != page) throw new Exception("A click on the Home card did not reopen the shop.");
+                PointsCanvas back = new PointsCanvas(GlassGpu.Type, 1, shopHeader, shopBody);
+                scene.Draw(back, at += 2000);
+                if (!back.Words.Contains("OWNED")) throw new Exception("The Points tab did not persist when returning to the page.");
+                click(new PointF(105, 162));
+                if (window.Current != home) throw new Exception("The shop's Back button did not return to Home.");
+                if (PointsShop.FundedMax || host.Log.Count != 0 || host.Said.Count != 0)
+                    throw new Exception("The local Points page reached another service or enabled funded Max.");
+            }
+            checks.Add("PASS Glass Points and the Home card fit at 100, 125, 150, 175 and 200 percent");
+            checks.Add("PASS Points keyboard, mouse, tab persistence and local rewards work with funded Max off");
+        }
+
+        private void SmokePoints(List<string> checks, string output)
+        {
+            SmokePointsMissions(checks);
+            SmokePointsSaves(checks, output);
+            SmokePointsLayout(checks);
+        }
+
         internal void StartSmokeTest(string output, SmokeOptions options)
         {
             // A video full screen on another monitor is full screen to Windows too, and the test shouldn't depend on what's on the PC.
@@ -54329,6 +54769,7 @@ namespace CapriDesktop
                         if (!sectionsRun)
                         {
                             Section(checks, "SmokeGlass", delegate { SmokeGlass(checks, output); });
+                            Section(checks, "SmokePoints", delegate { SmokePoints(checks, output); });
                             RunSmokeSections(checks, output, findGame);
                             SmokeRun.ValidateSelection(checks);
                             sectionsRun = true;
@@ -69119,14 +69560,14 @@ namespace CapriDesktop
             return read;
         }
 
-        internal static long IdleMilliseconds() { uint sampled; return IdleMilliseconds(out sampled); }
+        internal static long IdleMilliseconds(long unread = 0) { uint sampled; return IdleMilliseconds(out sampled, unread); }
 
-        internal static long IdleMilliseconds(out uint sampled)
+        internal static long IdleMilliseconds(out uint sampled, long unread = 0)
         {
             InputInfo info = new InputInfo { Size = Marshal.SizeOf(typeof(InputInfo)) };
             bool read = GetLastInputInfo(ref info);
             sampled = unchecked((uint)Environment.TickCount);
-            return read ? unchecked(sampled - info.Time) : 0;
+            return read ? unchecked(sampled - info.Time) : unread;
         }
 
         // The smoke test sets this to try both answers without a game running.

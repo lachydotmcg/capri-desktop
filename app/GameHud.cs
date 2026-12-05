@@ -1104,6 +1104,7 @@ namespace CapriDesktop
             pendingClick = false;
             clickDelay.Stop();
             docked = true;
+            if (pointsShop != null) pointsShop.BreakCompany();
             hidden = true;
             dockTalk = null;
             Hide();
@@ -1130,6 +1131,7 @@ namespace CapriDesktop
             if (!testing) Clip.WarmAll();
             manualHidden = dockHid;
             fullScreenHidden = preferences.HideFullScreen && !GamingOn && FullScreen();
+            if (pointsShop != null) pointsShop.BreakCompany();
             hidden = manualHidden || fullScreenHidden;
             visibilityItem.Text = hidden ? "Show Capri" : "Hide Capri";
             if (!hidden)

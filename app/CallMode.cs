@@ -926,6 +926,7 @@ namespace CapriDesktop
                     string seen = Brain.Visible(said);
                     callAnswers++;
                     CallSaid(CallInk.Her, seen);
+                    PointsChat(seen);
                     if (!MidJob(running) || job != running) { AsideAfter(seen, 0); return; }
                     double now = clock.Elapsed.TotalSeconds;
                     asideShown = seen;
@@ -1089,6 +1090,7 @@ namespace CapriDesktop
             voice.Stop();
             voiceUntil = 0;
             int ticket = ++asking;
+            pointsReply = ticket;
             callAnswer = ticket;
             heard = line.Parts.Count == 1 ? line.Parts[0].Words : text;
             box.Prompt = user.Length == 0 ? "> " + CallApps.Current.Name.ToLowerInvariant() + ": " : "> call: ";

@@ -79,7 +79,8 @@ namespace CapriDesktop
 
         private static readonly Color Salmon = Color.FromArgb(245, 128, 120), SalmonHot = Color.FromArgb(255, 179, 172);
         private static readonly Color Soft = Color.FromArgb(201, 116, 111), Deep = Color.FromArgb(22, 10, 14);
-        private static readonly Color Gold = Color.FromArgb(244, 214, 70), Rim = Color.FromArgb(232, 66, 70);
+        internal static readonly Color Gold = Color.FromArgb(244, 214, 70);
+        private static readonly Color Rim = Color.FromArgb(232, 66, 70);
         private static readonly Color Clear = Color.FromArgb(0, 255, 255, 255);
 
         private static readonly GlassFont[] fonts = new GlassFont[]
@@ -1170,12 +1171,12 @@ namespace CapriDesktop
             return click;
         }
 
-        internal void Card(RectangleF box)
+        internal void Card(RectangleF box, Color? rim = null)
         {
             G.Save();
             G.Translate(box.X, box.Y);
             G.Fill(Shape("cut", box.Width, box.Height, 12), A(.32f, 24, 10, 16));
-            G.Fill(Shape("rim", box.Width, box.Height, 12), A(.6f, 232, 66, 70));
+            G.Fill(Shape("rim", box.Width, box.Height, 12), rim ?? A(.6f, 232, 66, 70));
             G.Restore();
         }
 

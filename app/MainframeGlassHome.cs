@@ -11,6 +11,15 @@ namespace CapriDesktop
     internal sealed partial class Preferences
     {
         [DataMember(EmitDefaultValue = false)] public string HomeRecent;
+        [DataMember(EmitDefaultValue = false)] public int PointsBalance;
+        [DataMember(EmitDefaultValue = false)] public int PointsLifetime;
+        [DataMember(EmitDefaultValue = false)] public int[] PointsProgress;
+        [DataMember(EmitDefaultValue = false)] public int[] PointsToday;
+        [DataMember(EmitDefaultValue = false)] public int PointsDay;
+        [DataMember(EmitDefaultValue = false)] public long PointsPatUntil;
+        [DataMember(EmitDefaultValue = false)] public int PointsOwned;
+        [DataMember(EmitDefaultValue = false)] public int PointsTitle;
+        [DataMember(EmitDefaultValue = false)] public bool PointsFrame;
     }
 
     internal sealed partial class Companion
@@ -85,6 +94,237 @@ namespace CapriDesktop
         }
     }
 
+    internal sealed class PointsShop
+    {
+        internal const bool FundedMax = false;
+        internal const int Company = 0, Chat = 1, Pats = 2, Finish = 3, Win = 4, Computer = 5;
+        internal const int Frame = 4;
+        internal const string SaveNote = "Couldn't save your points. Nothing changed.";
+        private const int Away = 5 * 60 * 1000, Gap = 5000, SaveEvery = 60000;
+
+        internal static readonly string[] Missions = { "Keep her company", "Chat", "Head pats", "Finish a board game", "Win a board game", "Her Computer" };
+        internal static readonly int[] Pay = { 5, 5, 3, 4, 3, 6 };
+        internal static readonly int[] Goals = { 3600000, 10, 5, 1, 1, 1 };
+        internal static readonly int[] Limits = { 8, 6, 3, 5, 5, 4 };
+        internal static readonly string[] Rewards = { "CHOOM", "NETRUNNER", "EDGERUNNER", "LEGEND", "Gold ID card frame" };
+        internal static readonly int[] Prices = { 150, 300, 500, 900, 1200 };
+
+        private readonly Preferences prefs;
+        private readonly Func<DateTimeOffset> time;
+        private readonly Func<bool> save;
+        private readonly Action changed;
+        private long last = -1, idle = -1;
+        private int lastDay, sinceSave;
+        private bool awake;
+
+        internal PointsShop(Preferences prefs, Func<DateTimeOffset> time, Func<bool> save, Action changed = null)
+        {
+            this.prefs = prefs;
+            this.time = time;
+            this.save = save;
+            this.changed = changed;
+            Array.Resize(ref prefs.PointsProgress, Missions.Length);
+            Array.Resize(ref prefs.PointsToday, Missions.Length);
+        }
+
+        internal int Balance { get { return Math.Max(0, prefs.PointsBalance); } }
+        internal string BalanceText { get { return Balance.ToString("N0"); } }
+        internal string Title { get { int id = prefs.PointsTitle - 1; return id >= 0 && id < Frame && Equipped(id) ? Rewards[id] : null; } }
+        internal bool GoldFrame { get { return Equipped(Frame); } }
+        internal string Note { get; private set; }
+        internal DateTimeOffset Now { get { return time(); } }
+
+        private static int Day(DateTimeOffset now) { return now.Year * 10000 + now.Month * 100 + now.Day; }
+
+        private int Count(int mission, int day) { return prefs.PointsDay == day ? prefs.PointsToday[mission] : 0; }
+        internal int Today(int mission, DateTimeOffset now) { return Count(mission, Day(now)); }
+        internal int Progress(int mission) { return prefs.PointsProgress[mission]; }
+
+        private void NewDay(int day)
+        {
+            if (prefs.PointsDay == day) return;
+            prefs.PointsDay = day;
+            Array.Clear(prefs.PointsToday, 0, prefs.PointsToday.Length);
+        }
+
+        private int Cooldown(DateTimeOffset now)
+        {
+            long ticks = now.UtcDateTime.Ticks;
+            return prefs.PointsPatUntil <= ticks ? 0 : (int)Math.Min(30, Math.Ceiling((prefs.PointsPatUntil - ticks) / (double)TimeSpan.TicksPerSecond));
+        }
+
+        internal string Status(int mission, DateTimeOffset now)
+        {
+            if (Today(mission, now) >= Limits[mission]) return "Done for today, back at midnight";
+            if (mission == Company)
+            {
+                if (idle < 0 || idle >= Away) return "Paused while you're away";
+                if (!awake) return "Paused while she's asleep or hidden";
+            }
+            if (mission == Pats)
+            {
+                int left = Cooldown(now);
+                if (left > 0) return "Cooldown 0:" + left.ToString("00");
+            }
+            return null;
+        }
+
+        private void Step(int mission, int add)
+        {
+            int progress = prefs.PointsProgress[mission] + add;
+            if (progress < Goals[mission]) { prefs.PointsProgress[mission] = progress; return; }
+            prefs.PointsToday[mission]++;
+            prefs.PointsProgress[mission] = prefs.PointsToday[mission] < Limits[mission] ? progress - Goals[mission] : 0;
+            prefs.PointsBalance = (int)Math.Min(int.MaxValue, (long)Balance + Pay[mission]);
+            prefs.PointsLifetime = (int)Math.Min(int.MaxValue, (long)prefs.PointsLifetime + Pay[mission]);
+        }
+
+        private bool Earn(int first, int second = -1)
+        {
+            DateTimeOffset now = Now;
+            int day = Day(now);
+            bool a = Count(first, day) < Limits[first];
+            bool b = second >= 0 && Count(second, day) < Limits[second];
+            if ((!a && !b) || (first == Pats && Cooldown(now) > 0)) return false;
+            Snapshot before = new Snapshot(prefs);
+            NewDay(day);
+            if (first == Pats) prefs.PointsPatUntil = now.UtcDateTime.AddSeconds(30).Ticks;
+            if (a) Step(first, 1);
+            if (b) Step(second, 1);
+            return Commit(before);
+        }
+
+        internal bool Reply() { return Earn(Chat); }
+        internal bool Pat() { return Earn(Pats); }
+        internal bool Job() { return Earn(Computer); }
+        internal bool Board(int result) { return result >= 1 && result <= 3 && Earn(Finish, result == 1 ? Win : -1); }
+
+        internal void BreakCompany() { last = -1; awake = false; }
+
+        internal void Pulse(long ms, long idleMs, bool active)
+        {
+            DateTimeOffset now = Now;
+            int day = Day(now), before = 0, after = 0;
+            long gap = ms - last;
+            if (last >= 0 && gap > 0 && gap <= Gap && active && awake && idleMs >= 0 && idle >= 0)
+            {
+                int elapsed = (int)gap;
+                int input = idleMs > elapsed ? elapsed : elapsed - (int)idleMs;
+                int early = (int)Math.Max(0, Math.Min(input, Away - idle));
+                int late = elapsed - input;
+                if (lastDay != day)
+                {
+                    int midnight = elapsed - (int)Math.Min(elapsed, now.TimeOfDay.TotalMilliseconds);
+                    before = Math.Min(early, midnight) + Math.Max(0, midnight - input);
+                }
+                after = early + late - before;
+            }
+            int previousDay = lastDay;
+            last = ms;
+            lastDay = day;
+            idle = idleMs;
+            awake = active;
+            if (before > 0 && prefs.PointsDay != day) Keep(before, previousDay);
+            if (after > 0) Keep(after, day);
+            else if (prefs.PointsDay != 0) NewDay(day);
+        }
+
+        private void Keep(int add, int day)
+        {
+            if (Count(Company, day) >= Limits[Company]) return;
+            bool write = sinceSave + add >= SaveEvery || Progress(Company) + add >= Goals[Company];
+            Snapshot before = write ? new Snapshot(prefs) : default(Snapshot);
+            NewDay(day);
+            Step(Company, add);
+            if (write) Commit(before);
+            else sinceSave += add;
+        }
+
+        internal bool Owned(int id) { return id >= 0 && id < Rewards.Length && (prefs.PointsOwned & (1 << id)) != 0; }
+        internal bool Equipped(int id) { return Owned(id) && (id == Frame ? prefs.PointsFrame : prefs.PointsTitle == id + 1); }
+
+        internal string BuyReason(int id)
+        {
+            if (id < 0 || id >= Rewards.Length) return "Reward not found.";
+            if (Owned(id)) return "Already owned.";
+            int need = Prices[id] - Balance;
+            return need > 0 ? "Need " + need.ToString("N0") + " more points" : null;
+        }
+
+        internal string Buy(int id)
+        {
+            string reason = BuyReason(id);
+            if (reason != null) return reason;
+            Snapshot before = new Snapshot(prefs);
+            prefs.PointsBalance = Balance - Prices[id];
+            prefs.PointsOwned |= 1 << id;
+            return Commit(before) ? null : SaveNote;
+        }
+
+        internal bool Equip(int id)
+        {
+            if (!Owned(id)) return false;
+            Snapshot before = new Snapshot(prefs);
+            if (id == Frame) prefs.PointsFrame = !prefs.PointsFrame;
+            else prefs.PointsTitle = Equipped(id) ? 0 : id + 1;
+            return Commit(before);
+        }
+
+        private bool Write()
+        {
+            bool ok;
+            try { ok = save(); }
+            catch (Exception) { ok = false; }
+            Note = ok ? null : SaveNote;
+            if (ok) sinceSave = 0;
+            return ok;
+        }
+
+        internal bool Flush() { return Write(); }
+
+        private bool Commit(Snapshot before)
+        {
+            bool ok = Write();
+            if (!ok) before.Restore(prefs);
+            if (changed != null) changed();
+            return ok;
+        }
+
+        private struct Snapshot
+        {
+            private readonly int balance, lifetime, day, owned, title;
+            private readonly long pat;
+            private readonly bool frame;
+            private readonly int[] progress, today;
+
+            internal Snapshot(Preferences prefs)
+            {
+                balance = prefs.PointsBalance;
+                lifetime = prefs.PointsLifetime;
+                progress = (int[])prefs.PointsProgress.Clone();
+                today = (int[])prefs.PointsToday.Clone();
+                day = prefs.PointsDay;
+                pat = prefs.PointsPatUntil;
+                owned = prefs.PointsOwned;
+                title = prefs.PointsTitle;
+                frame = prefs.PointsFrame;
+            }
+
+            internal void Restore(Preferences prefs)
+            {
+                prefs.PointsBalance = balance;
+                prefs.PointsLifetime = lifetime;
+                prefs.PointsProgress = progress;
+                prefs.PointsToday = today;
+                prefs.PointsDay = day;
+                prefs.PointsPatUntil = pat;
+                prefs.PointsOwned = owned;
+                prefs.PointsTitle = title;
+                prefs.PointsFrame = frame;
+            }
+        }
+    }
+
     internal abstract class GlassHomeHost
     {
         internal abstract string Brain { get; }
@@ -98,6 +338,7 @@ namespace CapriDesktop
         internal abstract bool Shown { get; }
         internal abstract int BrainId { get; }
         internal abstract GlassCapri Portrait { get; }
+        internal abstract PointsShop Points { get; }
         internal abstract bool Has(string what);
         internal abstract void Act(string verb);
         internal abstract void Say(string line);
@@ -132,6 +373,7 @@ namespace CapriDesktop
         internal override string Recent { get { return window.Capri.GlassHomeRecent; } set { window.Capri.GlassHomeRecent = value; } }
         internal override int BrainId { get { return window.Capri.BrainServerId; } }
         internal override GlassCapri Portrait { get { return window.Portrait; } }
+        internal override PointsShop Points { get { return window.Capri.Points; } }
 
         internal override bool Shown
         {
@@ -242,6 +484,7 @@ namespace CapriDesktop
         internal bool IsHidden, IsRiding, IsHologram, Visible = true, Packed = true;
         internal UseView Canned;
         internal GlassCapri Face;
+        internal PointsShop Shop;
 
         internal override string Brain { get { return "NORMAL"; } }
         internal override string Voice { get { return "HER OWN · LOCAL"; } }
@@ -254,6 +497,7 @@ namespace CapriDesktop
         internal override bool Shown { get { return Visible; } }
         internal override int BrainId { get { return 0; } }
         internal override GlassCapri Portrait { get { return Face; } }
+        internal override PointsShop Points { get { return Shop; } }
         internal override bool Has(string what) { return Packed || what != "packaged"; }
         internal override void Act(string verb) { Log.Add(verb); }
         internal override void Say(string line) { Said.Add(line); }
@@ -339,6 +583,8 @@ namespace CapriDesktop
         private static int chip, sort;
         private static string picked = "computer";
 
+        internal const string PointsKey = "home.points";
+        private GlassPoints points;
         private GlassHomeHost host;
         private GlassAnim anim;
         private bool clockAllowed = true, entered;
@@ -539,7 +785,7 @@ namespace CapriDesktop
 
         public override bool Key(Keys key)
         {
-            if (key == Keys.Enter) return OpenPicked();
+            if (key == Keys.Enter) return (Window == null || Window.Ui.Focus != PointsKey) && OpenPicked();
             int dx = key == Keys.Left ? -1 : key == Keys.Right ? 1 : 0, dy = key == Keys.Up ? -1 : key == Keys.Down ? 1 : 0;
             if (dx == 0 && dy == 0) return false;
             List<GlassTool> list = Order(Available(Host), chip, sort, Host == null ? "" : Host.Recent);
@@ -645,13 +891,23 @@ namespace CapriDesktop
         private void DrawCard(GlassUi ui, GlassCanvas g, GlassHomeHost h, double now)
         {
             ui.BeginRise(In, 0, dir, GlassMoves.RiseX);
-            ui.Card(new RectangleF(0, 0, 438, 162.4f));
+            PointsShop shop = h.Points;
+            bool gold = shop != null && shop.GoldFrame;
+            string title = shop == null ? null : shop.Title;
+            ui.Card(new RectangleF(0, 0, 438, 162.4f), gold ? (Color?)GlassUi.Gold : null);
             RectangleF pic = new RectangleF(10, 10, 100, 110);
             GlassCapri face = h.Portrait;
             if (face != null)
             {
                 face.Hover(ui.Mouse, pic, now);
-                face.Draw(g, pic, GlassCapriCrop.Card, null, now);
+                face.Draw(g, pic, GlassCapriCrop.Card, null, now, title);
+            }
+            else
+            {
+                g.Save();
+                g.Translate(pic.X, pic.Y);
+                GlassCapri.CardTag(g, "CAPRI", title);
+                g.Restore();
             }
             if (ui.Hit("home.pic", pic))
             {
@@ -662,7 +918,13 @@ namespace CapriDesktop
             Cell(g, "VOICE", h.Voice, 282, 10);
             Cell(g, "HEARING", h.Hearing, 124, 54.9f);
             Cell(g, "SECURITY", h.Security, 282, 54.9f);
-            g.Text("Set once: brain, voice, ears, keys", dimFont, dimInk, new RectangleF(124, 105.1f, 232, 15.5f), GlassAlign.Left, 1, true);
+            string balance = shop == null ? "0" : shop.BalanceText;
+            if (ui.KeyCap(PointsKey, new RectangleF(124, 100.9f, 148, 24), "POINTS  " + balance) && shop != null && Window != null)
+            {
+                if (points == null) points = new GlassPoints(shop);
+                Window.Show(points);
+            }
+            g.Text("Set once:", dimFont, dimInk, new RectangleF(282, 105.1f, 72, 15.5f), GlassAlign.Left, 1, true);
             RectangleF setup = new RectangleF(358.7f, 100.9f, 69.3f, 24);
             if (ui.Button("home.setup", setup, "SETUP", GlassButton.KSmall))
             {
@@ -673,6 +935,7 @@ namespace CapriDesktop
             g.Translate(413, 108.4f);
             g.Fill(arrow, valInk);
             g.Restore();
+            if (shop != null && shop.Note != null) ui.Label(shop.Note.ToUpperInvariant(), GlassText.Adv, GlassUi.Red, new RectangleF(0, 163, 438, 9), GlassAlign.Right);
             ui.EndRise();
         }
 
@@ -948,6 +1211,144 @@ namespace CapriDesktop
             page.Entered(1, 1000);
             if (page.Moving(1000 + 60000)) throw new Exception("HOME kept moving after its scan in.");
             checks.Add("PASS HOME's chips, sorts, tools, footer and USING numbers");
+        }
+    }
+
+    internal sealed class GlassPoints : GlassPage
+    {
+        internal static readonly RectangleF BackBox = new RectangleF(20, 20, 76, 26);
+        internal const string BackKey = "points.back";
+        private const string In = "points.in";
+        private const int MissionStep = 105, RewardStep = 120;
+        private static readonly GlassFont heading = new GlassFont(GlassFace.Title, 700, 26, .05f, 29, true);
+        private readonly PointsShop shop;
+        private int confirm = -1;
+        private bool rewards;
+        private int dir = 1;
+        private string Scroll { get { return rewards ? "points.rewards.scroll" : "points.missions.scroll"; } }
+
+        internal GlassPoints(PointsShop shop) { this.shop = shop; }
+
+        public override string Title { get { return "POINTS"; } }
+
+        public override void Entered(int side, double now)
+        {
+            dir = side;
+            if (Window == null) return;
+            Window.Anim.Play(In, now);
+            Window.Ui.Focus = BackKey;
+        }
+
+        public override void Left() { confirm = -1; }
+        public override float AmbientFps(double now) { return rewards ? 0 : 1; }
+
+        public override bool Key(Keys key)
+        {
+            if (Window == null) return false;
+            if (key == Keys.PageUp || key == Keys.PageDown)
+            {
+                int end = rewards ? RewardStep * PointsShop.Rewards.Length : MissionStep * PointsShop.Missions.Length;
+                Window.Ui.ScrollTo(Scroll, key == Keys.PageUp ? 0 : end);
+                return true;
+            }
+            int step = key == Keys.Left || key == Keys.Up ? -1 : key == Keys.Right || key == Keys.Down ? 1 : 0;
+            if (step == 0) return false;
+            Window.Ui.Move(step);
+            return true;
+        }
+
+        internal void DrawHeader(GlassUi ui)
+        {
+            ui.BeginRise(In, 0, dir, GlassMoves.RiseX);
+            if (ui.BackButton(BackKey, BackBox, "HOME") && Window != null) Window.Back();
+            ui.G.Text(Title, heading, GlassUi.Ink, new RectangleF(110, 18.5f, 140, 29), GlassAlign.Left, 1, false);
+            ui.Label(shop.BalanceText + " pts", GlassText.Mono, GlassUi.Cyan, new RectangleF(252, 24.5f, 130, 17), GlassAlign.Right);
+            ui.EndRise();
+        }
+
+        public override void Draw(GlassUi ui, double now)
+        {
+            ui.BeginRise(In, 1, dir, GlassMoves.RiseX);
+            RectangleF missionsTab = new RectangleF(0, 0, 104, 46), rewardsTab = new RectangleF(112, 0, 104, 46);
+            if (ui.Chip("points.missions", missionsTab, "apps", "MISSIONS", -1, !rewards)) Pick(false);
+            if (ui.Chip("points.rewards", rewardsTab, "spark", "REWARDS", -1, rewards)) Pick(true);
+            ui.ChipRing("points.tabs", rewards ? rewardsTab : missionsTab);
+            ui.EndRise();
+
+            int count = rewards ? PointsShop.Rewards.Length : PointsShop.Missions.Length;
+            int step = rewards ? RewardStep : MissionStep;
+            ui.BeginScroll(Scroll, new RectangleF(0, 60, 438, 540), count * step - 8);
+            DateTimeOffset today = shop.Now;
+            for (int i = 0; i < count; i++)
+            {
+                ui.BeginRise(In, 2 + i, dir, GlassMoves.RiseX);
+                int y = i * step;
+                ui.Card(new RectangleF(0, y, 426, step - 8));
+                if (rewards) Reward(ui, i, y);
+                else Mission(ui, i, y, today);
+                ui.EndRise();
+            }
+            ui.EndScroll();
+
+            ui.BeginRise(In, 2 + count, dir, GlassMoves.RiseX);
+            if (shop.Note != null) ui.Label(shop.Note, GlassText.Dim, GlassUi.Red, new RectangleF(0, 621, 438, 15.5f), GlassAlign.Left);
+            ui.G.Fill(new RectangleF(0, 674, 438, 1), Color.FromArgb(128, GlassUi.Red));
+            ui.Label("Points unlock looks. Capri is free without them.", GlassText.Hint, GlassUi.Ink, new RectangleF(0, 682, 438, 16.1f), GlassAlign.Left);
+            ui.EndRise();
+        }
+
+        private void Pick(bool next)
+        {
+            if (rewards == next) return;
+            rewards = next;
+            confirm = -1;
+            if (Window != null) Window.Changed();
+        }
+
+        private static string Minutes(int ms)
+        {
+            int seconds = ms / 1000;
+            return seconds / 60 + ":" + (seconds % 60).ToString("00");
+        }
+
+        private void Mission(GlassUi ui, int id, int y, DateTimeOffset now)
+        {
+            int progress = shop.Progress(id), goal = PointsShop.Goals[id];
+            string value = id == PointsShop.Company ? Minutes(progress) + "/" + Minutes(goal) : progress + "/" + goal;
+            ui.Label(PointsShop.Missions[id], GlassText.Cm, GlassUi.Ink, new RectangleF(12, y + 10, 282, 16), GlassAlign.Left);
+            ui.Label("+" + PointsShop.Pay[id] + " pts", GlassText.Mono, GlassUi.Cyan, new RectangleF(300, y + 10, 114, 17), GlassAlign.Right);
+            ui.Label(shop.Today(id, now) + "/" + PointsShop.Limits[id] + " today", GlassText.Dim, GlassUi.Ink, new RectangleF(12, y + 34, 160, 15.5f), GlassAlign.Left);
+            ui.Label(value, GlassText.Dim, GlassUi.Ink, new RectangleF(240, y + 34, 174, 15.5f), GlassAlign.Right);
+            RectangleF bar = new RectangleF(12, y + 55, 402, 5);
+            ui.G.Fill(bar, Color.FromArgb(65, GlassUi.Red));
+            bar.Width *= Math.Max(0, Math.Min(1, (float)progress / goal));
+            if (bar.Width > 0) ui.G.Fill(bar, GlassUi.Cyan);
+            string status = shop.Status(id, now);
+            if (status != null) ui.Label(status, GlassText.Dim, GlassUi.Ink, new RectangleF(12, y + 70, 402, 15.5f), GlassAlign.Left);
+        }
+
+        private void Reward(GlassUi ui, int id, int y)
+        {
+            bool owned = shop.Owned(id), equipped = shop.Equipped(id);
+            string need = owned ? null : shop.BuyReason(id);
+            string state = equipped ? "EQUIPPED" : owned ? "OWNED" : need;
+            string price = PointsShop.Prices[id].ToString("N0");
+            ui.Label(PointsShop.Rewards[id], GlassText.Cm, GlassUi.Ink, new RectangleF(12, y + 14, 274, 16), GlassAlign.Left);
+            ui.Label(price + " pts", GlassText.Mono, GlassUi.Cyan, new RectangleF(12, y + 42, 174, 17), GlassAlign.Left);
+            if (state != null) ui.Label(state, GlassText.Dim, equipped ? GlassUi.Cyan : GlassUi.Ink, new RectangleF(12, y + 73, 274, 15.5f), GlassAlign.Left);
+            RectangleF button = new RectangleF(296, y + 40, 118, 30);
+            if (need != null)
+            {
+                ui.G.Inset(button, GlassUi.Dim, 1);
+                ui.Label("BUY", GlassText.Rj, GlassUi.Dim, new RectangleF(296, y + 47, 118, 16), GlassAlign.Center);
+                return;
+            }
+            string action = equipped ? "UNEQUIP" : owned ? "EQUIP" : confirm == id ? "Buy for " + price + "?" : "BUY";
+            if (!ui.Button("points.reward." + id, button, action, GlassButton.Ob)) return;
+            if (owned) { shop.Equip(id); confirm = -1; }
+            else if (confirm == id) { shop.Buy(id); confirm = -1; }
+            else confirm = id;
+            if (Window != null) Window.Changed();
         }
     }
 

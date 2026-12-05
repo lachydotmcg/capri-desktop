@@ -15,7 +15,7 @@ namespace CapriDesktop
         public int Pace(double now) { IGlassPaced p = Target as IGlassPaced; return p == null ? 0 : p.Pace(now); }
     }
 
-    internal sealed class GlassBlankCanvas : GlassCanvas
+    internal class GlassBlankCanvas : GlassCanvas
     {
         internal int Texts, Fills;
         public override float Width { get { return 1000; } }
@@ -511,6 +511,7 @@ namespace CapriDesktop
         internal void Back()
         {
             if (outside == null) return;
+            if (outside is GlassPoints && tab == Home) Ui.Focus = GlassHome.PointsKey;
             outside.Left();
             outside = null;
             pendingDir = -1;
@@ -621,7 +622,7 @@ namespace CapriDesktop
             if (headBox.Contains(p)) return 2;
             if (new RectangleF(spineAt.X, spineAt.Y, 30, 860).Contains(p)) return 2;
             RectangleF title = new RectangleF(panelAt.X + 20, panelAt.Y + 16, 438 - 70, 34);
-            if (title.Contains(p)) return 2;
+            if (title.Contains(p) && !(Current is GlassPoints && GlassPoints.BackBox.Contains(p.X - panelAt.X, p.Y - panelAt.Y))) return 2;
             return 1;
         }
 
@@ -916,6 +917,9 @@ namespace CapriDesktop
                 g.Fill(new RectangleF(12, 94, 44, 12), ruleInk);
                 g.Text("MAINFRAME", fHeadBar, headInk, 68, 92);
             });
+            string note = Capri == null ? null : Capri.PointsNote;
+            if (note != null && !(Current is GlassHome) && !(Current is GlassPoints))
+                DrawHead(g, t[3], full, delegate { g.Text(note.ToUpperInvariant(), GlassUi.Font(GlassText.Adv), GlassUi.Red, new RectangleF(184, 95, 228, 9), GlassAlign.Right, 1, false); });
         }
 
         private void DrawHead(GlassCanvas g, float t, bool full, Action draw)
@@ -1081,7 +1085,15 @@ namespace CapriDesktop
 
         private void DrawTitle(GlassCanvas g, double now, GlassPage page)
         {
-            string title = page.Title ?? "";
+            GlassPoints points = page as GlassPoints;
+            if (points != null) points.DrawHeader(Ui);
+            else DrawTitleText(g, now, page.Title ?? "");
+            if (Ui.IconButton("frame.min", new RectangleF(394, 18, 30, 30), "minimize")) WindowState = FormWindowState.Minimized;
+            if (Ui.IconButton("frame.close", new RectangleF(428, 18, 30, 30), "close")) Dismiss();
+        }
+
+        private void DrawTitleText(GlassCanvas g, double now, string title)
+        {
             float t;
             bool full = GlassUi.Full;
             if (boot && !closing) t = full ? Anim.Run("boot", GlassMoves.TitleDelay(true), GlassMoves.TitleMs, now) : Anim.Run("boot", 0, GlassMoves.ReducedInMs, now);
@@ -1107,8 +1119,6 @@ namespace CapriDesktop
                 g.Pop();
             }
             else g.Text(title, fTitle, titleInk, box, GlassAlign.Left, 1, false);
-            if (Ui.IconButton("frame.min", new RectangleF(394, 18, 30, 30), "minimize")) WindowState = FormWindowState.Minimized;
-            if (Ui.IconButton("frame.close", new RectangleF(428, 18, 30, 30), "close")) Dismiss();
         }
 
         private void DrawNav(GlassCanvas g, double now, bool full)
