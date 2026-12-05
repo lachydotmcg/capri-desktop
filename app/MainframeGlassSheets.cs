@@ -2117,7 +2117,7 @@ namespace CapriDesktop
             {
                 if (dlg.ShowDialog() == DialogResult.OK)
                 {
-                    try { File.WriteAllText(dlg.FileName, model.PlainText(), System.Text.Encoding.UTF8); copied = true; Redraw(); }
+                    try { System.IO.File.WriteAllText(dlg.FileName, model.PlainText(), System.Text.Encoding.UTF8); copied = true; Redraw(); }
                     catch (Exception) { }
                 }
             }

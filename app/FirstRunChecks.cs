@@ -181,7 +181,7 @@ namespace CapriDesktop
             Action wasSetUp = FirstRunSetUp;
             Action<string> wasPlan = FirstRunUsePlan;
             Action<string> wasBrowse = Browse;
-            string wasLanguage = Brain.Language, wasNick = Brain.Nickname;
+            string wasLanguage = Brain.Language, wasNick = Brain.Nickname, wasModel = brain.Model;
             bool wasSettingUp = SettingUp, wasGreeted = greetTried, mainframeShown = mainframe.Visible;
             FormWindowState mainframeState = mainframe.WindowState;
             List<string> browsed = new List<string>();
@@ -194,7 +194,8 @@ namespace CapriDesktop
                 if (firstRun != null && !firstRun.IsDisposed) firstRun.Dispose();
                 firstRun = null;
                 preferences = new Preferences { Tiered = true, Silent = true, Welcomed = true, Met = true };
-                SettingUp = true;
+                brain.Model = null;
+                SettingUp = false;
                 greetTried = false;
                 planned = null;
                 setups = 0;
@@ -347,7 +348,9 @@ namespace CapriDesktop
                     IGlassScene scene = Mainframe.FirstRunView.Shot("setup-" + step);
                     if (scene == null) throw new Exception("FirstRunView.Shot missed setup-" + step);
                     GlassTextProbe probe = GlassShot.Probe(scene, 5000);
-                    if (probe.Problems.Count > 0) throw new Exception("setup-" + step + " text overlap: " + probe.Problems[0]);
+                    List<string> notes;
+                    List<string> issues = probe.Issues(out notes);
+                    if (issues.Count > 0) throw new Exception("setup-" + step + " text overlap: " + issues[0]);
                 }
                 passed("PASS all 16 Glass First Run screens pass automated text-overlap probe with 0 problems");
             }
@@ -361,6 +364,7 @@ namespace CapriDesktop
                 if (firstRun != null && !firstRun.IsDisposed) firstRun.Dispose();
                 firstRun = null;
                 preferences = wasPreferences;
+                brain.Model = wasModel;
                 Brain.Language = wasLanguage;
                 Brain.Nickname = wasNick;
                 SettingUp = wasSettingUp;

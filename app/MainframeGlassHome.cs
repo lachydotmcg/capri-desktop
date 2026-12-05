@@ -1266,7 +1266,7 @@ namespace CapriDesktop
             bool hover = ui.IsHot("home.using");
             g.Text("USING", lblFont, lblRed, new RectangleF(10, 140.4f, 45, 11.4f), GlassAlign.Left, 1, false);
             string[] names = { "CPU", "RAM", "GPU" };
-            float[] slots = { 63, 181, 299 };
+            float[] slots = { 63, 171, 307 };
             Color num = hover ? Color.FromArgb(255, 179, 172) : valInk;
             for (int i = 0; i < 3; i++)
             {

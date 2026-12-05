@@ -638,7 +638,7 @@ namespace CapriDesktop
                 float lit = Anim.Value(id + ".d", dot == 1 ? 1f : 0f, GlassMoves.LightMs, GlassEase.Out, GlassKind.Look, Now);
                 float tk = Full ? Anim.Run(id + ".tick", 0, GlassMoves.TickMs, Now) : -1;
                 float scale = tk >= 0 && tk < 1 ? GlassMoves.Tick(tk) : 1;
-                float angle = tk >= 0 && tk < 1 ? 45 * GlassEase.Back(tk) : 45;
+                float angle = tk >= 0 && tk < 1 ? 45 * GlassEase.Back.At(tk) : 45;
                 RectangleF sq = new RectangleF(cx - 3, cy - 3, 6, 6);
                 G.Save();
                 G.RotateAt(angle, cx, cy);

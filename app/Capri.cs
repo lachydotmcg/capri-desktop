@@ -11766,10 +11766,10 @@ namespace CapriDesktop
             Rectangle area = CaptureArea(fg);
             if (fg != IntPtr.Zero && Control.FromHandle(fg) == null)
             {
-                Native.Rect r;
-                if (Native.GetWindowRect(fg, out r))
+                Rectangle bounds = Native.WindowBounds(fg);
+                if (!bounds.IsEmpty)
                 {
-                    Rectangle win = Rectangle.Intersect(area, Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom));
+                    Rectangle win = Rectangle.Intersect(area, bounds);
                     if (win.Width >= 200 && win.Height >= 150) area = win;
                 }
             }
@@ -45589,7 +45589,7 @@ namespace CapriDesktop
                 using (MemoryStream stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"))) old = (Preferences)json.ReadObject(stream);
                 if (old.LastVersion != null) throw new Exception("Old settings invented a last version.");
                 greetTried = true;
-                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.0" })
+                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.1" })
                 {
                     CloseTalk(); preferences.LastVersion = last; StartNews(true); CheckNews(0);
                     if (reply != News.Line || heard != "updated" || voiceUntil != 0 || voices != 0 || newsPending || LoadPreferences().LastVersion != News.Version) throw new Exception("Update news did not show and save once from " + (last ?? "missing") + ".");
@@ -45670,11 +45670,12 @@ namespace CapriDesktop
                 }
                 if (SelfKnow.Matching("what's new in the latest update notes?") == null || !SelfKnow.Matching("what did this update add to call mode?").Contains(News.Facts)) throw new Exception("Update help missed a question that names the update.");
                 foreach (string fact in new[] {
-                    "Holocall:",
-                    "Full size:",
-                    "Capri Camera:",
-                    "Startup:",
-                    "Menus:"
+                    "Glass Mainframe:",
+                    "Points:",
+                    "Quick tools:",
+                    "Call sigil:",
+                    "Help:",
+                    "Startup:"
                 })
                     if (!News.Facts.Contains(fact)) throw new Exception("Windows update help missed " + fact);
                 CloseTalk(); Think = null;

@@ -474,6 +474,7 @@ namespace CapriDesktop
                 string copied = Mock ? null : capri.FirstRunClipboard();
                 string key = Squeezed(copied);
                 if (key.Length == 0) { if (Brain != FirstRun.Connecting) Problem("There's no key on your clipboard yet. Copy it from the page, then press Paste."); return; }
+                if (key.Length > 4096) { if (Brain != FirstRun.Connecting) Problem("That's too long to be a key. Copy just the key from the page, then press Paste."); return; }
                 Typed = key;
                 if (Brain != FirstRun.Connecting) Problem(null);
             }
