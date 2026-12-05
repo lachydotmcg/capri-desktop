@@ -240,6 +240,21 @@ namespace CapriDesktop
             else sinceSave += add;
         }
 
+        internal static PointsShop Sample()
+        {
+            Preferences prefs = new Preferences();
+            DateTimeOffset at = new DateTimeOffset(2026, 12, 5, 14, 0, 0, TimeSpan.Zero);
+            PointsShop shop = new PointsShop(prefs, delegate { return at; }, delegate { return true; });
+            prefs.PointsBalance = 340;
+            prefs.PointsLifetime = 490;
+            prefs.PointsDay = Day(at);
+            prefs.PointsToday = new[] { 3, 2, 1, 1, 0, 1 };
+            prefs.PointsProgress = new[] { 1500000, 6, 2, 0, 0, 0 };
+            prefs.PointsOwned = 1;
+            prefs.PointsTitle = 1;
+            return shop;
+        }
+
         internal bool Owned(int id) { return id >= 0 && id < Rewards.Length && (prefs.PointsOwned & (1 << id)) != 0; }
         internal bool Equipped(int id) { return Owned(id) && (id == Frame ? prefs.PointsFrame : prefs.PointsTitle == id + 1); }
 
@@ -1161,6 +1176,8 @@ namespace CapriDesktop
         {
             if (name == "home") return new GlassHomeScene(false);
             if (name == "home-sort") return new GlassHomeScene(true);
+            if (name == "points") return new GlassPointsScene(false);
+            if (name == "points-rewards") return new GlassPointsScene(true);
             return null;
         }
 
@@ -1228,6 +1245,7 @@ namespace CapriDesktop
         private string Scroll { get { return rewards ? "points.rewards.scroll" : "points.missions.scroll"; } }
 
         internal GlassPoints(PointsShop shop) { this.shop = shop; }
+        internal GlassPoints(PointsShop shop, bool rewards) : this(shop) { this.rewards = rewards; }
 
         public override string Title { get { return "POINTS"; } }
 
@@ -1387,6 +1405,7 @@ namespace CapriDesktop
                 host.Canned.CapriTotal.Cpu = 1.6;
                 host.Canned.CapriTotal.Ram = 500L << 20;
                 host.Canned.CapriTotal.Gpu = 2;
+                host.Shop = PointsShop.Sample();
                 anim = new GlassAnim();
                 ui = new GlassUi { Anim = anim, Mouse = new PointF(-1000, -1000) };
                 page = new GlassHome();
@@ -1412,6 +1431,46 @@ namespace CapriDesktop
         public void Dispose()
         {
             if (host != null && host.Face != null) host.Face.Dispose();
+        }
+    }
+
+    internal sealed class GlassPointsScene : IGlassScene
+    {
+        private readonly bool rewards;
+        private GlassPoints page;
+        private GlassAnim anim;
+        private GlassUi ui;
+
+        internal GlassPointsScene(bool rewards) { this.rewards = rewards; }
+
+        public SizeF Size { get { return new SizeF(478, 864); } }
+
+        public bool Moving(double now) { return anim != null && anim.Moving(now); }
+
+        public void Draw(GlassCanvas g, double now)
+        {
+            if (page == null)
+            {
+                anim = new GlassAnim();
+                ui = new GlassUi { Anim = anim, Mouse = new PointF(-1000, -1000) };
+                page = new GlassPoints(PointsShop.Sample(), rewards);
+                anim.Play("points.in", 0);
+            }
+            g.Fill(new RectangleF(0, 0, 478, 864), Color.FromArgb(11, 10, 17));
+            g.Fill(new RectangleF(0, 0, 478, 864), Color.FromArgb(199, 52, 30, 36));
+            ui.G = g;
+            ui.Now = now;
+            ui.Begin(g, anim, now);
+            ui.EnterPage(0, 0, new RectangleF(0, 0, 478, 864));
+            page.DrawHeader(ui);
+            ui.LeavePage();
+            g.Save();
+            g.Translate(20, 140);
+            ui.EnterPage(20, 140, new RectangleF(0, 0, GlassUi.Page.Width, GlassUi.Page.Height));
+            g.PushClip(new RectangleF(0, 0, GlassUi.Page.Width, GlassUi.Page.Height));
+            try { page.Draw(ui, now); }
+            finally { g.Pop(); ui.LeavePage(); g.Restore(); }
+            ui.End();
         }
     }
 }

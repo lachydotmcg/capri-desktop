@@ -676,6 +676,11 @@ namespace CapriDesktop
     // Bonk is her thud when she's thrown into an edge of her screen or the taskbar.
     internal enum Cue { Arrive, Leave, Hop, Click, Bonk, Clap, Glitch, Pop, Open, Shut }
 
+    internal static class GlassSound
+    {
+        internal static void Play(string cue) { }
+    }
+
     internal static class Sfx
     {
         internal const int Rate = 24000;
