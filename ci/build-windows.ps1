@@ -89,6 +89,7 @@ $resources += ('/resource:' + (Join-Path $root 'assets\fonts\CapriMainframe-Bold
 $resources += @('Rajdhani-Medium', 'Rajdhani-SemiBold', 'Rajdhani-Bold', 'Oxanium-SemiBold', 'Oxanium-Bold') | ForEach-Object { '/resource:' + (Join-Path $root ('assets\fonts\' + $_ + '.ttf')) + ',Capri.Font.' + $_ + '.ttf' }
 $resources += Get-ChildItem -LiteralPath (Join-Path $root 'assets\words') -Filter *.txt | ForEach-Object { '/resource:' + $_.FullName + ',Capri.Words.' + $_.Name }
 $resources += ('/resource:' + (Join-Path $root 'assets\cursor.png') + ',Capri.Cursor.png')
+$resources += Get-ChildItem -LiteralPath (Join-Path $root 'assets\sfx') -Filter *.wav | ForEach-Object { '/resource:' + $_.FullName + ',Capri.Sfx.' + $_.Name }
 $resources += Get-ChildItem -LiteralPath (Join-Path $root 'assets\her-computer') -Filter *.png | ForEach-Object { '/resource:' + $_.FullName + ',Capri.Her.' + $_.Name }
 foreach ($file in @('idle.png', 'speaking.png', 'thinking.png', 'bored.png', 'hand.png', 'angry.png', 'sad.png', 'intro-30.zip', 'opening.pcm'))
 {

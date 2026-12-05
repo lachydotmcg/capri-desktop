@@ -113,6 +113,15 @@ namespace CapriDesktop
             if (Window != null) Window.Changed();
         }
 
+        private void Flip(GlassUi ui, bool callMode, double now)
+        {
+            bool before = callMode ? state.CallMode : state.VoiceInMic;
+            Flip(callMode, now);
+            fill(state);
+            bool on = callMode ? state.CallMode : state.VoiceInMic;
+            if (on != before) ui.SwitchSound(on);
+        }
+
         internal void Start(GlassAnim to, double now, float dir)
         {
             anim = to;
@@ -199,8 +208,8 @@ namespace CapriDesktop
 
             ui.BeginRise("calls.in", 8, dir, GlassMoves.RiseX);
             ui.G.Text("IN YOUR CALLS", label, dim, 0, 600);
-            if (ui.Check("calls.callmode", new RectangleF(0, 622.1f, 147, 16), "CALL MODE (BETA)", state.CallMode)) Flip(true, now);
-            if (ui.Check("calls.voice", new RectangleF(171, 622.1f, 181, 16), "HER VOICE IN YOUR MIC", state.VoiceInMic)) Flip(false, now);
+            if (ui.Check("calls.callmode", new RectangleF(0, 622.1f, 147, 16), "CALL MODE (BETA)", state.CallMode)) Flip(ui, true, now);
+            if (ui.Check("calls.voice", new RectangleF(171, 622.1f, 181, 16), "HER VOICE IN YOUR MIC", state.VoiceInMic)) Flip(ui, false, now);
             ui.EndRise();
         }
 

@@ -152,6 +152,10 @@ namespace CapriDesktop
         private readonly List<string> scrollStack = new List<string>();
         private string nextHot, openMenu, closeMenu, lastFocus;
         private bool nextClickable, dirty, focusChanged;
+        private PointF lastMouse = new PointF(-10000, -10000);
+        private string specificSound;
+        private bool pressSound;
+        private double lastHoverSound = double.NegativeInfinity, lastSliderSound = double.NegativeInfinity;
         private int focusStep, menuHot;
         private float offsetX, offsetY;
         private RectangleF clip = new RectangleF(-100000, -100000, 200000, 200000);
@@ -162,6 +166,7 @@ namespace CapriDesktop
         internal PointF Mouse;
         internal PointF RawMouse = new PointF(-10000, -10000);
         internal bool Down, Pressed, Released, DoubleClick;
+        internal bool Scrolling;
         internal float Wheel;
         internal Keys KeyDown;
         internal string Typed;
@@ -171,6 +176,7 @@ namespace CapriDesktop
         internal MainframeGlass Window;
         internal readonly List<GlassKeyEvent> Events = new List<GlassKeyEvent>();
         internal bool Booting;
+        internal Action<string> Sound = GlassSound.Play;
 
         internal bool EditingText { get { return Focus != null && kinds.ContainsKey(Focus) && kinds[Focus] == KindField; } }
         internal bool MenuOpen { get { return openMenu != null; } }
@@ -221,6 +227,20 @@ namespace CapriDesktop
             if (closeMenu != null && openMenu == closeMenu) openMenu = null;
             if (Pressed && Active != null && Active != nextHot) Active = nextHot;
             if (Released || !Down) Active = null;
+            if (specificSound != null)
+            {
+                if (specificSound == "slider-tick") lastSliderSound = Now;
+                Sound(specificSound);
+            }
+            else if (pressSound) Sound("ui-press");
+            else if (!Scrolling && Wheel == 0 && RawMouse != lastMouse && nextClickable && nextHot != Hot && Now - lastHoverSound >= 45)
+            {
+                lastHoverSound = Now;
+                Sound("ui-hover");
+            }
+            lastMouse = RawMouse;
+            specificSound = null;
+            pressSound = Scrolling = false;
             if (nextHot != Hot) dirty = true;
             Hot = nextHot;
             WantCursor = nextClickable && Hot != null ? Cursors.Hand : null;
@@ -231,6 +251,14 @@ namespace CapriDesktop
             KeyDown = Keys.None;
             Typed = null;
             previous = new List<string>(order);
+        }
+
+        internal void SwitchSound(bool on) { specificSound = on ? "switch-on" : "switch-off"; }
+        internal void TabSound() { specificSound = "ui-tab"; }
+
+        internal void SliderSound()
+        {
+            if (Now - lastSliderSound >= 40) specificSound = "slider-tick";
         }
 
         internal void FlushOverlays()
@@ -414,7 +442,7 @@ namespace CapriDesktop
             }
             if (Released && Active == id)
             {
-                if (Hot == id) click = true;
+                if (Hot == id) click = pressSound = true;
                 Active = null;
             }
             if (focusable && Focus == id)
@@ -424,12 +452,12 @@ namespace CapriDesktop
                 {
                     GlassKeyEvent e = Events[i];
                     if (e.IsChar) continue;
-                    if (kind == KindButton && (e.Key == Keys.Enter || e.Key == Keys.Space)) click = true;
+                    if (kind == KindButton && (e.Key == Keys.Enter || e.Key == Keys.Space)) click = pressSound = true;
                     else if (kind == KindStep)
                     {
                         if (e.Key == Keys.Left || e.Key == Keys.Up) Move(-1);
                         else if (e.Key == Keys.Right || e.Key == Keys.Down) Move(1);
-                        else if (e.Key == Keys.Enter || e.Key == Keys.Space) click = true;
+                        else if (e.Key == Keys.Enter || e.Key == Keys.Space) click = pressSound = true;
                     }
                 }
             }
@@ -452,6 +480,13 @@ namespace CapriDesktop
         internal bool Hit(string id, RectangleF box)
         {
             return Interact(id, box, true, KindButton);
+        }
+
+        internal bool TabHit(string id, RectangleF box)
+        {
+            bool click = Hit(id, box);
+            if (click) TabSound();
+            return click;
         }
 
         internal bool IsHot(string id) { return id != null && id == Hot; }
@@ -531,7 +566,19 @@ namespace CapriDesktop
             return CutCore(id, box, text, GlassButton.KSmall, false, true);
         }
 
-        private bool CutCore(string id, RectangleF box, string text, GlassButton style, bool arrow, bool back = false)
+        internal bool DotButton(string id, RectangleF box, string text, bool on)
+        {
+            return CutCore(id, box, text, GlassButton.KSmall, false, false, on ? 1 : 0);
+        }
+
+        internal float ButtonFit(string text, GlassButton style, bool dot = false)
+        {
+            bool small = style == GlassButton.KSmall || style == GlassButton.ObSmall;
+            GlassFont font = style == GlassButton.Ob ? fOb : style == GlassButton.ObSmall ? fObSmall : small ? fKSmall : fK;
+            return (float)Math.Ceiling(Measure(text ?? "", font)) + (small ? 18 : 24) + (dot ? 12 : 0);
+        }
+
+        private bool CutCore(string id, RectangleF box, string text, GlassButton style, bool arrow, bool back = false, int dot = -1)
         {
             bool small = style == GlassButton.KSmall;
             GlassFont font = small ? fKSmall : fK;
@@ -541,8 +588,8 @@ namespace CapriDesktop
             bool hot = IsHot(id), ghost = style == GlassButton.KGhost, red = style == GlassButton.KRed;
             float h = box.Height;
             Color fill = red ? (hot ? Color.FromArgb(255, 106, 98) : Rim) : (hot ? A(.18f, 232, 66, 70) : A(0, 232, 66, 70));
-            Color ink = red ? Deep : (hot ? SalmonHot : Salmon);
-            Color rim = Focus == id && KeyboardUsed ? Cyan : A(.85f, 232, 66, 70);
+            Color ink = red ? Deep : dot == 1 ? Cyan : (hot ? SalmonHot : Salmon);
+            Color rim = Focus == id && KeyboardUsed || dot == 1 ? Cyan : A(.85f, 232, 66, 70);
             fill = Tween(id + ".f", fill, GlassMoves.LightMs);
             ink = Tween(id + ".i", ink, GlassMoves.LightMs);
             rim = Tween(id + ".r", rim, GlassMoves.LightMs);
@@ -552,15 +599,30 @@ namespace CapriDesktop
             G.Fill(Shape("cut", box.Width, h, 7), fill);
             if (!ghost && !red) G.Fill(Shape("rim", box.Width, h, 7), rim);
             G.Restore();
-            float tw = Measure(text, font) + (arrow || back ? 12 : 0);
+            float tw = Measure(text, font) + (arrow || back || dot >= 0 ? 12 : 0);
             float x = box.X + (box.Width - tw) / 2;
+            GlassTextProbe probe = G as GlassTextProbe;
+            if (probe != null && !string.IsNullOrEmpty(text)) probe.Fit(text, box, tw);
+            if (dot >= 0)
+            {
+                float cx = x + 3, cy = box.Y + h / 2;
+                float r = dot == 1 ? 4.24f : 3.54f;
+                GlassPath diamond = new GlassPath().Move(cx, cy - r).Line(cx + r, cy).Line(cx, cy + r).Line(cx - r, cy).Close();
+                float lit = Anim.Value(id + ".d", dot == 1 ? 1f : 0f, GlassMoves.LightMs, GlassEase.Out, GlassKind.Look, Now);
+                if (lit > 0)
+                {
+                    G.Blur(diamond, A(.8f * lit, 94, 240, 246), 3);
+                    G.Fill(diamond, A(lit, 94, 240, 246));
+                }
+                if (lit < 1) G.Stroke(diamond, Color.FromArgb((int)(255 * (1 - lit)), ink), 1);
+            }
             if (back)
             {
                 float middle = box.Y + h / 2;
                 G.Line(x + 5, middle - 4, x + 1, middle, ink, 1.5f);
                 G.Line(x + 1, middle, x + 5, middle + 4, ink, 1.5f);
             }
-            if (!string.IsNullOrEmpty(text)) G.Text(text, font, ink, new RectangleF(x + (back ? 12 : 0), box.Y + (h - font.Line) / 2, box.Width, font.Line), GlassAlign.Left, 1, false);
+            if (!string.IsNullOrEmpty(text)) G.Text(text, font, ink, new RectangleF(x + (back || dot >= 0 ? 12 : 0), box.Y + (h - font.Line) / 2, box.Width, font.Line), GlassAlign.Left, 1, false);
             if (arrow) Icon("chevron-right", new RectangleF(x + tw - 6, box.Y + (h - 9) / 2, 6, 9), ink);
             if (glyph != null) Icon(glyph, new RectangleF(box.X + (box.Width - 12) / 2, box.Y + (h - 12) / 2, 12, 12), ink);
             G.Restore();
@@ -580,6 +642,8 @@ namespace CapriDesktop
             G.Inset(box, A(.7f, 255, 95, 88), 1);
             float tw = Measure(text, font) + (arrow ? 12 : 0);
             float x = box.X + (box.Width - tw) / 2;
+            GlassTextProbe probe = G as GlassTextProbe;
+            if (probe != null && !string.IsNullOrEmpty(text)) probe.Fit(text, box, tw);
             G.Text(text, font, Red, new RectangleF(x, box.Y + (box.Height - font.Line) / 2, box.Width, font.Line), GlassAlign.Left, 1, false);
             if (arrow) Icon("chevron-right", new RectangleF(x + tw - 6, box.Y + (box.Height - 9) / 2, 6, 9), Red);
             G.Restore();
@@ -654,7 +718,7 @@ namespace CapriDesktop
 
         internal bool Tab(string id, RectangleF box, string icon, string text, bool on)
         {
-            bool click = Interact(id, box, true, KindButton);
+            bool click = TabHit(id, box);
             bool hot = IsHot(id);
             Color ink = Tween(id + ".i", on ? Cyan : (hot ? Color.FromArgb(255, 156, 150) : Red), GlassMoves.LightMs);
             if (Flag(id + ".on", on) && on) Anim.Play(id + ".pop", Now);
@@ -804,7 +868,7 @@ namespace CapriDesktop
             if (click)
             {
                 if (open) closeMenu = id;
-                else { openMenu = id; menuHot = Math.Max(0, index); Anim.Play(id + ".drop", Now); dirty = true; }
+                else { openMenu = id; menuHot = Math.Max(0, index); Anim.Play(id + ".drop", Now); dirty = true; specificSound = "drop-open"; }
                 return result;
             }
             if (!open || options == null) return result;
@@ -819,7 +883,7 @@ namespace CapriDesktop
                     if (e.IsChar) continue;
                     if (e.Key == Keys.Down) menuHot = Math.Min(options.Length - 1, menuHot + 1);
                     else if (e.Key == Keys.Up) menuHot = Math.Max(0, menuHot - 1);
-                    else if (e.Key == Keys.Enter || e.Key == Keys.Space) { result = menuHot; closeMenu = id; }
+                    else if ((e.Key == Keys.Enter || e.Key == Keys.Space) && menuHot >= 0 && menuHot < options.Length) { result = menuHot; closeMenu = id; specificSound = "drop-pick"; }
                 }
                 dirty = true;
             }
@@ -830,7 +894,7 @@ namespace CapriDesktop
                 string oid = id + ".o" + i;
                 bool oc = Interact(oid, o, false, KindButton);
                 if (IsHot(oid)) hotItem = i;
-                if (oc) { result = i; closeMenu = id; }
+                if (oc) { result = i; closeMenu = id; specificSound = "drop-pick"; }
             }
             if (hotItem >= 0) menuHot = hotItem;
             string[] list = options;
@@ -997,6 +1061,7 @@ namespace CapriDesktop
         internal bool Switch(string id, RectangleF box, bool on)
         {
             bool click = Interact(id, box, true, KindButton);
+            if (click) SwitchSound(!on);
             PressScale(id, box, 1 - GlassMoves.SmallPunch, 0);
             BoxMark(id, new RectangleF(box.X + (box.Width - 16) / 2, box.Y + (box.Height - 16) / 2, 16, 16), on);
             G.Restore();
@@ -1257,10 +1322,13 @@ namespace CapriDesktop
             bool focused = Focus == id;
             float padL = search ? 12 : 9, padR = search ? 7 : 8;
             float iconW = search ? 15 + 10 : 0;
-            RectangleF inner = new RectangleF(box.X + padL + iconW, box.Y, box.Width - padL - iconW - padR - (search && !focused && s.Text.Length == 0 ? 90 : 0), box.Height);
+            float room = box.Width - padL - iconW - padR;
+            bool keys = search && !focused && s.Text.Length == 0 && Measure(placeholder ?? "", font) <= room - 90;
+            RectangleF inner = new RectangleF(box.X + padL + iconW, box.Y, room - (keys ? 90 : 0), box.Height);
             if (Pressed && Hot == id) { s.Caret = CaretAt(secret ? new string('\u2022', s.Text.Length) : s.Text, font, Mouse.X - inner.X + s.Scroll); s.Anchor = s.Caret; s.Blink = Now; }
             if (Active == id && Down && !Pressed && focused) s.Caret = CaretAt(s.Text, font, Mouse.X - inner.X + s.Scroll);
             if (focused) Edit(s, font, ref submitted);
+            if (submitted && !search) pressSound = true;
             string shown = secret ? new string('\u2022', s.Text.Length) : s.Text;
             Color rim = Tween(id + ".r", focused ? A(.8f, 94, 240, 246) : (IsHot(id) ? A(.8f, 255, 95, 88) : A(search ? .55f : .5f, 255, 95, 88)), GlassMoves.LightMs);
             G.Fill(box, A(.45f, 10, 4, 6));
@@ -1285,7 +1353,7 @@ namespace CapriDesktop
             if (focused && s.Anchor == s.Caret && ((long)((Now - s.Blink) / 530) % 2 == 0))
                 G.Fill(new RectangleF(inner.X + caretX - s.Scroll, inner.Y + (inner.Height - font.Line - 2) / 2, 1, font.Line + 2), Cyan);
             G.Pop();
-            if (search && !focused && s.Text.Length == 0)
+            if (keys)
             {
                 float x = box.Right - 7;
                 string[] caps = { "CTRL", "+", "F" };
@@ -1465,6 +1533,18 @@ namespace CapriDesktop
                 }
                 G.Fill(thumb, Red);
             }
+        }
+
+        internal bool ScrollAllTo(float y)
+        {
+            bool more = false;
+            foreach (GlassScrollState s in scrolls.Values)
+            {
+                s.Target = Math.Max(0, Math.Min(s.Max, y));
+                if (s.Max > y) more = true;
+            }
+            dirty = true;
+            return more;
         }
 
         internal void ScrollTo(string id, float y)

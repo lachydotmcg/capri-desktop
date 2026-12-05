@@ -541,6 +541,7 @@ namespace CapriDesktop
             if (pointsPage == null) pointsPage = new GlassPoints(shop);
             Go(Home);
             Show(pointsPage);
+            if (Capri != null) Ui.Sound("page-open");
         }
 
         internal void OpenPointsFollow(int id)
@@ -595,12 +596,12 @@ namespace CapriDesktop
         {
             if (PointsLand != null && PointsLand.Age(now) >= PointsLand.End)
             {
-                PointsLand.Sound(now, GlassSound.Play);
+                GlassSound.Play(PointsLand, now);
                 PointsLand = null;
             }
             if (PointsLand == null && pointPayouts.Count > 0)
                 PointsLand = new PointsMoment(pointPayouts.Dequeue(), now, Capri == null ? GlassMotion.PointsReduced : Capri.PointsReduced);
-            if (PointsLand != null) PointsLand.Sound(now, GlassSound.Play);
+            if (PointsLand != null) GlassSound.Play(PointsLand, now);
 
             PointsShop shop = LivePoints;
             if (shop == null) return;
@@ -726,11 +727,18 @@ namespace CapriDesktop
             if (Visible && WindowState == FormWindowState.Normal) lastLocation = Location;
         }
 
+        private bool announced;
+
         private void Announce()
         {
             if (pointsPicture) return;
             bool shown = Visible && WindowState != FormWindowState.Minimized;
-            if (Capri != null) Capri.GlassOpenState(shown);
+            if (Capri != null)
+            {
+                Capri.GlassOpenState(shown);
+                if (shown != announced && (Old == null || !Old.Quitting)) Ui.Sound(shown ? "mf-open" : "mf-close");
+            }
+            announced = shown;
             if (!shown) { PointsLand = null; pointPayouts.Clear(); }
         }
 
@@ -797,6 +805,7 @@ namespace CapriDesktop
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            if (e.Delta != 0) Ui.Scrolling = true;
             if ((ModifierKeys & Keys.Control) != 0 && e.Delta != 0) { ScaleStep(e.Delta > 0 ? 1 : -1); return; }
             Ui.Wheel += e.Delta / 120f;
             Redraw();
@@ -876,6 +885,7 @@ namespace CapriDesktop
         {
             int next = ((outside != null ? returnTab : tab) + by + Tabs.Length) % Tabs.Length;
             if (outside != null) { outside.Left(); outside = null; tab = returnTab; }
+            Ui.TabSound();
             Go(next);
         }
 
@@ -1327,6 +1337,9 @@ namespace CapriDesktop
             bool force = ForceOff, legacy = Legacy, oldShown = old.Visible;
             FormWindowState oldState = old.WindowState;
             Func<MainframeGlass, GlassPage> first = FirstRun;
+            MainframeGlass sounding = null;
+            Action<string> sound = null;
+            List<string> cues = new List<string>();
             ForceOff = false;
             Legacy = false;
             FirstRun = null;
@@ -1337,11 +1350,15 @@ namespace CapriDesktop
                     checks.Add("PASS glass live: skipped, the new Mainframe can't start here (" + (GlassGpu.Problem ?? "no reason given") + ")");
                     return;
                 }
+                sounding = Find(old);
+                sound = sounding.Ui.Sound;
+                sounding.Ui.Sound = delegate(string cue) { if (cue == "mf-open" || cue == "mf-close" || cue == "page-open") cues.Add(cue); };
                 if (!Dock(old)) throw new Exception("The new Mainframe did not take its taskbar spot.");
                 SmokePump(300);
                 MainframeGlass parked = instance;
                 if (parked == null || parked.IsDisposed || !parked.Visible || !parked.ShowInTaskbar || parked.WindowState != FormWindowState.Minimized || old.Visible)
                     throw new Exception("The new Mainframe did not start minimized in the taskbar.");
+                if (cues.Count != 0) throw new Exception("Docking Mainframe at startup played a cue.");
                 old.Restore();
                 SmokePump(300);
                 MainframeGlass w = instance;
@@ -1360,6 +1377,9 @@ namespace CapriDesktop
                     GlassGpu.Shot(new GlassLiveScene(w), GlassClock.Now, 1, png);
                     if (!File.Exists(png)) throw new Exception("The " + names[i] + " tab drew no picture.");
                 }
+                w.ShowPoints();
+                w.ShowPoints();
+                w.Go(Settings);
                 int scaleWas = w.Capri != null ? w.Capri.GlassScale : 0;
                 try
                 {
@@ -1433,6 +1453,8 @@ namespace CapriDesktop
                 old.Restore();
                 SmokePump(400);
                 if (w.WindowState != FormWindowState.Normal || !w.Visible) throw new Exception("Opening Mainframe again from the taskbar did not bring it back.");
+                if (string.Join(",", cues.ToArray()) != "mf-open,page-open,mf-close,mf-open") throw new Exception("Mainframe open, close or POINTS played the wrong cues.");
+                checks.Add("PASS Glass Mainframe opening, closing and entering POINTS play cues once per change");
                 w.UseLegacy();
                 SmokePump(400);
                 if (w.Visible) throw new Exception("Legacy UI left the new Mainframe showing.");
@@ -1445,6 +1467,7 @@ namespace CapriDesktop
             }
             finally
             {
+                if (sounding != null) sounding.Ui.Sound = sound;
                 if (Legacy != legacy) SetLegacy(old.GlassCompanion, old, legacy);
                 ForceOff = force;
                 Legacy = legacy;

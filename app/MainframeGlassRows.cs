@@ -45,6 +45,7 @@ namespace CapriDesktop
     internal sealed partial class Mainframe
     {
         private static readonly string[] GlassSwitchNames = { "Off", "On" };
+        private static readonly string[] GlassMotionNames = { "Auto", "Full", "Light", "Off" };
         private List<GlassSection> glassSections;
         private Control glassPressed;
         private readonly HashSet<Control> glassControls = new HashSet<Control>();
@@ -569,6 +570,10 @@ namespace CapriDesktop
 
             section = GlassGroup("sounds", "SOUNDS", "speaker", "cy");
             GlassSlide(section, "sfx", "Sounds", "slide", false, "Sound effects volume.", sounds);
+            GlassRow frameSounds = new GlassRow { Id = "mfsounds", Label = "Mainframe sounds", Kind = "pick", Hint = "Play sounds in the Mainframe." };
+            frameSounds.Dimmed = delegate { return !Enabled; };
+            GlassSwitchLogic(frameSounds, delegate { return capri.MainframeSounds; }, delegate { return Enabled; }, capri.ToggleMainframeSounds);
+            section.Rows.Add(frameSounds);
             GlassSwitch(section, "typing", "Typing sound", false, "A soft typing sound while her text replies type out.", typing);
             GlassSlide(section, "soundset", "Sound set", "pick", false, "Her set of sound effects.", chimeSet);
             GlassSlide(section, "chimevol", "Chime volume", "slide", false, "How loud her chimes are.", chimeVolume);
@@ -608,6 +613,15 @@ namespace CapriDesktop
             GlassSwitch(section, "chats", "Remember our chats", false, "She keeps daily transcripts and memories.md on this PC, never uploaded.", remembering);
             GlassAction(section, "security", "Security", "wide", false, "Asks before paying or what you didn't say. Opens the Security sheet.", security, tail: true).Note = GlassText(blackwallNote);
             GlassSlide(section, "power", "Power saver", "pick", false, "How lightly she runs in games, or always.", powerSaver);
+            GlassRow motion = new GlassRow { Id = "motion", Label = "Mainframe motion", Kind = "pick", Hint = "Auto follows Windows animation effects. Light keeps fades and drops big moves." };
+            motion.Options = delegate { return GlassMotionNames; };
+            motion.Index = delegate { return capri.MainframeMotion; };
+            motion.Value = delegate { return GlassMotionNames[capri.MainframeMotion]; };
+            motion.OptionEnabled = delegate(int at) { return at >= 0 && at < GlassMotionNames.Length && Enabled; };
+            motion.Pick = delegate(int at) { if (motion.OptionEnabled(at)) capri.SetMainframeMotion(at); };
+            motion.Step = delegate(int by) { if (Enabled) capri.SetMainframeMotion(Math.Max(0, Math.Min(GlassMotionNames.Length - 1, capri.MainframeMotion + by))); };
+            motion.Dimmed = delegate { return !Enabled; };
+            section.Rows.Add(motion);
             GlassSlide(section, "musicapp", "Music app", "pick", false, "Where she plays music when you don't name an app.", musicApp);
             GlassSwitch(section, "lite", "Lite mode", false, "For weak PCs: her brain on this PC stays off, she draws lighter and uses her free voice.", liteMode);
             GlassAction(section, "whyslow", "Why slow?", "act", false, "She checks what's slowing her down on this PC and tells you what would help.", whySlow);

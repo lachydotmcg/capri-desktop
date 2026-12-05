@@ -294,7 +294,14 @@ namespace CapriDesktop
             if (code == Keys.Space && view != View.Index)
             {
                 GlassRow row = Selected();
-                if (row != null && row.Flip != null && row.Options().Length == 2 && row.Kind == "pick") { row.Flip(); Ask(); return true; }
+                if (row != null && row.Flip != null && row.Options().Length == 2 && row.Kind == "pick")
+                {
+                    bool on = row.On != null && row.On();
+                    row.Flip();
+                    if (row.On != null && row.On() != on) last.SwitchSound(!on);
+                    Ask();
+                    return true;
+                }
             }
             if (view == View.Index && query.Length == 0 && (code == Keys.Left || code == Keys.Right)) return Move(code == Keys.Right ? 1 : -1);
             return false;
@@ -571,7 +578,7 @@ namespace CapriDesktop
             {
                 ui.G.Text("SECTIONS", fSections, Red, new RectangleF(0, 49, 160, 26), GlassAlign.Left, 1, false);
                 ui.G.Text("[" + tiles.Count + "]", fCount, Cyan, new RectangleF(Wide(ui, "SECTIONS", fSections) + 9, 53, 60, 19), GlassAlign.Left, 1, false);
-                if (ui.Check("set.adv", new RectangleF(343, 54, 95, 16), "ADVANCED", on)) { if (flip != null) flip(); Ask(); }
+                if (ui.Check("set.adv", new RectangleF(343, 54, 95, 16), "ADVANCED", on)) FlipAdvanced(ui, on);
             }
             ui.EndRise();
             if (searching) { DrawResults(ui, now); return; }
@@ -689,7 +696,7 @@ namespace CapriDesktop
             DrawBack(ui);
             ui.G.Text(section.Name, fName, Red, new RectangleF(110, 1, 230, 28), GlassAlign.Left, 1, false);
             ui.G.Text("[" + count + "]", fCount, Cyan, new RectangleF(110 + Wide(ui, section.Name, fName) + 10, 5.5f, 60, 19), GlassAlign.Left, 1, false);
-            if (ui.Check("set.adv", new RectangleF(343, 7, 95, 16), "ADVANCED", on)) { if (flip != null) flip(); Ask(); }
+            if (ui.Check("set.adv", new RectangleF(343, 7, 95, 16), "ADVANCED", on)) FlipAdvanced(ui, on);
             ui.EndRise();
             float top = 40;
             List<GlassBandButton> band = section.Band.FindAll(delegate(GlassBandButton one) { return one.Shown == null || one.Shown(); });
@@ -785,7 +792,7 @@ namespace CapriDesktop
         private void DrawRow(GlassUi ui, GlassRow row, float x, float y, float w, double now)
         {
             RectangleF frame = new RectangleF(x, y, w, RowH);
-            bool wide = row.Kind == "wide" || row.Kind == "danger" || row.Kind == "pair";
+            bool wide = row.Kind == "wide" || row.Kind == "danger" || row.Kind == "pair" || row.Kind == "fieldw";
             bool focused = sel == row.Id;
             bool dim = row.Dimmed();
             string id = "set.r." + row.Id;
@@ -820,13 +827,24 @@ namespace CapriDesktop
 
         private static string Upper(string text) { return text == null ? "" : text.ToUpperInvariant(); }
 
+        private void FlipAdvanced(GlassUi ui, bool on)
+        {
+            if (flip != null) flip();
+            if (Adv != on) ui.SwitchSound(!on);
+            Ask();
+        }
+
         private void Step(GlassUi ui, GlassRow row, int by, double now)
         {
             if (row.Step == null) return;
+            int at = row.Kind == "slide" ? row.Index() : -1;
+            bool on = row.On != null && row.On();
             sel = row.Id;
             sides[row.Id] = by;
             ui.Anim.Play("set.v." + row.Id, now);
             row.Step(by);
+            if (row.On != null && row.On() != on) ui.SwitchSound(!on);
+            if (row.Kind == "slide" && row.Index() != at) ui.SliderSound();
             Ask();
         }
 
@@ -889,7 +907,13 @@ namespace CapriDesktop
         private void DrawTimer(GlassUi ui, GlassRow row, string id, float right, float y, bool focused, double now)
         {
             bool on = row.On != null && row.On();
-            if (ui.Check(id + ".s", new RectangleF(right - 162, y + 10, 16, 16), "", on) && row.Flip != null) { sel = row.Id; row.Flip(); Ask(); }
+            if (ui.Check(id + ".s", new RectangleF(right - 162, y + 10, 16, 16), "", on) && row.Flip != null)
+            {
+                sel = row.Id;
+                row.Flip();
+                if (row.On != null && row.On() != on) ui.SwitchSound(!on);
+                Ask();
+            }
             float px = right - 134;
             int by = ui.Picker(id + ".p", new RectangleF(px, y + 6, 134, 24), "");
             if (by != 0) Step(ui, row, by, now);
@@ -1187,6 +1211,36 @@ namespace CapriDesktop
             public bool Moving(double now) { return anim.Moving(now); }
         }
 
+        internal sealed class LiveScene : IGlassScene
+        {
+            private readonly GlassAnim anim = new GlassAnim();
+            private readonly GlassSettings page;
+            internal readonly GlassUi Ui = new GlassUi { Mouse = new PointF(-1, -1) };
+
+            internal LiveScene(List<GlassSection> sections, string pick)
+            {
+                page = new GlassSettings(sections, delegate { return true; }, delegate { });
+                if (pick.Length > 0) page.OpenSection(pick);
+                page.restart = true;
+                page.playAt = -100000;
+            }
+
+            public SizeF Size { get { return GlassUi.Page; } }
+
+            public void Draw(GlassCanvas g, double now)
+            {
+                Ui.G = g;
+                Ui.Anim = anim;
+                Ui.Now = now;
+                Ui.Begin(g, anim, now);
+                page.Draw(Ui, now);
+                Ui.End();
+            }
+
+            public bool Moving(double now) { return anim.Moving(now); }
+        }
+
+        internal static string[] Samples { get { return (string[])SampleIds.Clone(); } }
         private static readonly string[] SampleIds = { "capri", "you", "voice", "sounds", "watch", "games", "clips", "habits", "moves", "keys", "brainx", "weather", "doom", "hercomp", "scanner", "shard", "uninstall" };
 
         private static readonly string[] SampleTable =

@@ -256,7 +256,9 @@ namespace CapriDesktop
             if (ui.Button("mods.browse", new RectangleF(110.2f, 0, 115.3f, 30), "BROWSE MODS", GlassButton.Ob)) { h.Browse(); Done(now); }
             if (ui.Button("mods.folder", new RectangleF(233.5f, 0, 109.9f, 30), "MODS FOLDER", GlassButton.Ob)) { h.Folder(); Done(now); }
             bool busy = h.UpdateBusy();
-            if (ui.Button("mods.update", new RectangleF(347.4f, 0, 90.6f, 30), (busy ? "WAIT" : h.UpdateText()).ToUpperInvariant(), GlassButton.Ob) && !busy) { h.Update(); Done(now); }
+            string update = (busy ? "WAIT" : h.UpdateText()).ToUpperInvariant();
+            float updateW = Math.Max(90.6f, ui.ButtonFit(update, GlassButton.Ob));
+            if (ui.Button("mods.update", new RectangleF(438 - updateW, 0, updateW, 30), update, GlassButton.Ob) && !busy) { h.Update(); Done(now); }
             ui.EndRise();
 
             ui.BeginRise(key, 1, dir, GlassMoves.RiseX);
@@ -342,7 +344,14 @@ namespace CapriDesktop
                 if (ui.MenuRow("mods.row." + mod.File.Id, row, IconOf(mod), (mod.File.Name ?? "") + (string.IsNullOrEmpty(mod.File.Version) ? "" : " v" + mod.File.Version), "", mod.File.Id == selected)) selected = mod.File.Id;
                 g.Text(By(mod), mono, faint, new RectangleF(190, y + 14, 178, 16), GlassAlign.Right, 1, true);
                 RectangleF check = new RectangleF(mod.On ? 382.1f : 376.5f, y + 14, mod.On ? 43.9f : 49.6f, 16);
-                if (ui.Check("mods.on." + mod.File.Id, check, mod.On ? "ON" : "OFF", mod.On)) { selected = mod.File.Id; Flip(mod, now); }
+                if (ui.Check("mods.on." + mod.File.Id, check, mod.On ? "ON" : "OFF", mod.On))
+                {
+                    bool on = mod.On;
+                    selected = mod.File.Id;
+                    Flip(mod, now);
+                    Mod after = Host.All().Find(delegate(Mod one) { return one.File.Id == selected; });
+                    if (after != null && after.On != on) ui.SwitchSound(!on);
+                }
                 ui.EndRise();
             }
             ui.EndScroll();
@@ -359,14 +368,18 @@ namespace CapriDesktop
             string name = (mod.File.Name ?? "").ToUpperInvariant();
             float width = Math.Min(150, g.Measure(name, title, 100000, 1).Width);
             g.Text(name, title, red, new RectangleF(14, 594.5f, 150, 21), GlassAlign.Left, 1, true);
-            float at = 14 + width + 8;
-            g.Text(By(mod).ToUpperInvariant(), tag, HueOf(mod), new RectangleF(at, 601.5f, Math.Max(10, 236 - at), 11), GlassAlign.Left, 1, true);
-            g.Text(About(mod), mono, ink, new RectangleF(14, 619.5f, 412, 31.2f), GlassAlign.Left, 2, true);
             bool starter = mod.Starter;
             bool sure = armed == mod.File.Id && now < armedUntil;
-            if (!starter && ui.Button("mods.remove", new RectangleF(368, 591, 62, 22), sure ? "SURE?" : "REMOVE", GlassButton.KRed)) Remove(now);
-            if (ui.Button("mods.publish", new RectangleF(302, 591, 62, 22), "PUBLISH", GlassButton.KSmall)) { Host.Publish(mod); Done(now); }
-            if (Host.HasOptions(mod) && ui.Button("mods.options", new RectangleF(236, 591, 62, 22), "OPTIONS", GlassButton.KSmall)) { Host.Options(mod); Done(now); }
+            bool options = Host.HasOptions(mod);
+            float removeW = starter ? 0 : Math.Max(ui.ButtonFit("REMOVE", GlassButton.KRed), ui.ButtonFit("SURE?", GlassButton.KRed));
+            float publishW = ui.ButtonFit("PUBLISH", GlassButton.KSmall), optionsW = options ? ui.ButtonFit("OPTIONS", GlassButton.KSmall) : 0;
+            float removeX = 430 - removeW, publishX = removeX - (starter ? 0 : 4) - publishW, optionsX = publishX - 4 - optionsW;
+            float at = 14 + width + 8;
+            g.Text(By(mod).ToUpperInvariant(), tag, HueOf(mod), new RectangleF(at, 601.5f, Math.Max(10, (options ? optionsX : publishX) - 8 - at), 11), GlassAlign.Left, 1, true);
+            g.Text(About(mod), mono, ink, new RectangleF(14, 619.5f, 412, 31.2f), GlassAlign.Left, 2, true);
+            if (!starter && ui.Button("mods.remove", new RectangleF(removeX, 591, removeW, 22), sure ? "SURE?" : "REMOVE", GlassButton.KRed)) Remove(now);
+            if (ui.Button("mods.publish", new RectangleF(publishX, 591, publishW, 22), "PUBLISH", GlassButton.KSmall)) { Host.Publish(mod); Done(now); }
+            if (options && ui.Button("mods.options", new RectangleF(optionsX, 591, optionsW, 22), "OPTIONS", GlassButton.KSmall)) { Host.Options(mod); Done(now); }
         }
 
         private void DrawColours(GlassUi ui, GlassCanvas g, double now)

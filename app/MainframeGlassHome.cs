@@ -633,7 +633,7 @@ namespace CapriDesktop
             "computer", "scanner", "weather", "doomscroll", "games", "music", "clips", "workspace", "editor", "maker", "memories", "gifs",
             "room", "folder", "rules", "commands", "resources", "spend", "remote", "callmode", "security", "discord", "layers", "mixer", "extras",
             "move", "size", "report", "errors", "privacy", "join", "modrules",
-            "setup", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
+            "setup", "motion", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
         };
 
         private readonly MainframeGlass window;
@@ -712,6 +712,7 @@ namespace CapriDesktop
                 case "doomscroll": GlassHome.GoSettings(window, "doom"); break;
                 case "clips": GlassHome.GoSettings(window, "clips"); break;
                 case "setup": GlassHome.GoSettings(window, "setup"); break;
+                case "motion": capri.ToggleMainframeMotion(); break;
                 case "games":
                     if (games == null) games = old.MiniChoices();
                     games.Show(Control.MousePosition);
@@ -972,6 +973,7 @@ namespace CapriDesktop
         private static bool Full { get { return GlassMotion.Effective == GlassMotionMode.Full; } }
 
         private static bool Reduced { get { return GlassMotion.Effective == GlassMotionMode.Reduced; } }
+        private static string MotionName { get { return GlassMotion.Effective == GlassMotionMode.Full ? "FULL" : Reduced ? "LIGHT" : "OFF"; } }
 
         private void Start(string key, double now)
         {
@@ -1212,6 +1214,12 @@ namespace CapriDesktop
             Cell(g, "VOICE", h.Voice, 282, 44);
             Cell(g, "HEARING", h.Hearing, 124, 75);
             Cell(g, "SECURITY", h.Security, 282, 75);
+            g.Text("Motion:", dimFont, dimInk, new RectangleF(124, 105.1f, 58, 15.5f), GlassAlign.Left, 1, true);
+            if (ui.Button("home.motion", new RectangleF(184, 100.9f, 86, 24), MotionName, GlassButton.KSmall))
+            {
+                if (face != null) face.Click(now);
+                h.Act("motion");
+            }
             g.Text("Set once:", dimFont, dimInk, new RectangleF(282, 105.1f, 72, 15.5f), GlassAlign.Left, 1, true);
             RectangleF setup = new RectangleF(358.7f, 100.9f, 69.3f, 24);
             if (ui.Button("home.setup", setup, "SETUP", GlassButton.KSmall))
@@ -1397,14 +1405,6 @@ namespace CapriDesktop
             ui.EndRise();
         }
 
-        private static float ButtonWidth(GlassCanvas g, string text)
-        {
-            if (text == "HIDE CAPRI") return 86.1f;
-            if (text == "BRING HERE") return 90.3f;
-            if (text == "RIDE CURSOR") return 98.3f;
-            return (float)Math.Ceiling(g.Measure(text, GlassUi.Font(GlassText.Bs), 400, 1).Width) + 18;
-        }
-
         private static void Lit(GlassCanvas g, RectangleF box)
         {
             g.Fill(GlassPath.CutBottomRight(box, 7), Color.FromArgb(20, cyan));
@@ -1416,7 +1416,7 @@ namespace CapriDesktop
             ui.BeginRise(In, 5, dir, GlassMoves.RiseX);
             g.Fill(new RectangleF(0, 644.6f, 438, 1), Color.FromArgb(178, 232, 66, 70));
             g.Text("CAPRI", secFont, lblRed, new RectangleF(0, 662.1f, 50, 11), GlassAlign.Left, 1, false);
-            string hide = h.Hidden ? "SHOW CAPRI" : "HIDE CAPRI";
+            string hide = h.Hidden ? "SHOW" : "HIDE";
             string[] labels = { hide, "BRING HERE", "RIDE CURSOR", "HOLOGRAM" };
             string[] ids = { "home.hide", "home.bring", "home.ride", "home.holo" };
             string[] verbs = { "hide", "bring", "ride", "holo" };
@@ -1424,10 +1424,11 @@ namespace CapriDesktop
             float x = 55.8f;
             for (int i = 0; i < 4; i++)
             {
-                float w = ButtonWidth(g, labels[i]);
+                bool holo = i == 3;
+                float w = ui.ButtonFit(labels[i], GlassButton.KSmall, holo);
                 RectangleF box = new RectangleF(x, 655.6f, w, 24);
-                if (ui.Button(ids[i], box, labels[i], GlassButton.KSmall)) h.Act(verbs[i]);
-                if (lit[i]) Lit(g, box);
+                if (holo ? ui.DotButton(ids[i], box, labels[i], lit[i]) : ui.Button(ids[i], box, labels[i], GlassButton.KSmall)) h.Act(verbs[i]);
+                if (lit[i] && !holo) Lit(g, box);
                 x += w + 8;
             }
             string[] links = { "Support", "Check for updates", "Help", "Legacy UI" };
@@ -1748,12 +1749,16 @@ namespace CapriDesktop
 
         private static void Flash(GlassCanvas g, RectangleF box, float x, float y, float size, bool win, float flash)
         {
-            g.PushClip(box);
             g.PushOpacity(flash);
             if (win)
             {
                 RectangleF glow = new RectangleF(x - size, y - size, size * 2, size * 2);
-                g.Fill(glow, burst, glow);
+                float fade = size * .70711f;
+                g.Fill(GlassPath.Ellipse(glow), burst, new RectangleF(x - fade, y - fade, fade * 2, fade * 2));
+            }
+            g.PushClip(box);
+            if (win)
+            {
                 for (int i = 0; i < 8; i++)
                 {
                     double angle = i * Math.PI / 4;
@@ -2071,8 +2076,8 @@ namespace CapriDesktop
             if (ShotToss >= 0 || moment != null && moment.Pay.Flip >= 0)
             {
                 double age = ShotToss >= 0 ? ShotToss : moment.Age(now);
-                GlassCoin.Toss(ui.G, new RectangleF(208, 1, Math.Max(50, left - 228), 56), age,
-                    ShotToss >= 0 || moment.Pay.Flip == 2, ShotToss >= 0 ? GlassMotion.PointsReduced : moment.Reduced, shop.Skin, shop.Sigil);
+                GlassCoin.Toss(ui.G, new RectangleF(left - 60, -4, 40, 52), age,
+                    ShotToss >= 0 || moment.Pay.Flip == 2, ShotToss < 0 && moment.Reduced, shop.Skin, shop.Sigil);
             }
             string state = shop.MaxActive ? "MAX ACTIVE" : shop.MaxReady ? "MAX READY" : null;
             Charge(ui.G, shop, new RectangleF(0, 44, state == null ? 438 : 326, 3), Window == null ? 0 : Window.MaxPulse(now));
@@ -2088,7 +2093,7 @@ namespace CapriDesktop
             {
                 RectangleF box = TabBox(i);
                 bool on = Tab == i;
-                if (ui.Hit(TabKeys[i], box)) Pick(ui, i);
+                if (ui.TabHit(TabKeys[i], box)) Pick(ui, i);
                 ui.G.Fill(box, Color.FromArgb(on ? 26 : ui.IsHot(TabKeys[i]) ? 33 : 12, on ? cyan : red));
                 ui.G.Inset(box, Color.FromArgb(85, red), 1);
                 ui.Label(Tabs[i], GlassText.Sec, on ? cyan : ink, new RectangleF(box.X, box.Y + 11, box.Width, 11), GlassAlign.Center);

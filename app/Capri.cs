@@ -65,6 +65,7 @@ namespace CapriDesktop
         internal static int Main(string[] args)
         {
             if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
+            if (args.Length >= 3 && args[0] == "--glass-text") return GlassShot.TextRun(args);
             if (args.Length >= 2 && args[0] == "--ui-shots") return UiShots.Run(args);
             if (args.Length == 2 && args[0] == "--call-shot") return GlassCallRow.Shot(args);
             if (ServicePointManager.DefaultConnectionLimit < 16) ServicePointManager.DefaultConnectionLimit = 16;
@@ -1137,6 +1138,8 @@ namespace CapriDesktop
         [DataMember] public bool SlowHands;
         [DataMember] public int Volume = 100;
         [DataMember] public int Sounds = 60;
+        [DataMember] public bool MainframeSoundsOff;
+        [DataMember(EmitDefaultValue = false)] public int MainframeMotion;
         [DataMember] public int SleepAfter = 120;
         [DataMember] public bool NoIntro;
         [DataMember] public string IntroPick;
@@ -2577,7 +2580,7 @@ namespace CapriDesktop
             }
             Form owner = HoloShowing ? (Form)holoWindow : this;
             if (pointsView.Owner != owner) pointsView.Owner = owner;
-            moment.Sound(now, GlassSound.Play);
+            GlassSound.Play(moment, now);
             Rectangle holo = HoloShowing ? holoWindow.Bounds : Rectangle.Empty;
             Point head = holo.IsEmpty ? Head() : new Point(holo.Left + holo.Width / 2, holo.Top);
             try
@@ -3057,6 +3060,8 @@ namespace CapriDesktop
         private readonly Speaker speaker;
         private readonly Speaker effects;
         private readonly Speaker typist;
+        private readonly Speaker glassSpeaker;
+        private readonly GlassSound glassSound;
         private readonly System.Windows.Forms.Timer chatTail;
         private VoiceFx.Live chatFx;
         private int chatRate = 16000;
@@ -3314,6 +3319,16 @@ namespace CapriDesktop
             speaker = new Speaker(smoke) { Name = "voice chat" };
             effects = new Speaker(smoke) { Plain = true };
             typist = new Speaker(smoke) { Plain = true };
+            glassSpeaker = new Speaker(smoke) { Plain = true };
+            glassSound = new GlassSound(delegate(short[] sound)
+            {
+                lock (glassSpeaker)
+                {
+                    if (glassSound.Off || Sfx.Level <= 0) return;
+                    glassSpeaker.Open(Sfx.Rate);
+                    if (!glassSound.Off && Sfx.Level > 0) glassSpeaker.Play(sound);
+                }
+            }, delegate { return glassSpeaker.Left; });
             restore = signal;
             shown = shownSignal;
             settingsPath = Path.Combine(data, "settings.json");
@@ -3957,6 +3972,12 @@ namespace CapriDesktop
             }
             if (!testing) StartHeartbeat();
             if (card) StartFirstRun();
+            if (!testing)
+            {
+                glassSound.Off = preferences.MainframeSoundsOff;
+                GlassSound.Main = glassSound;
+                GlassMotion.Setting = MotionMode(preferences.MainframeMotion);
+            }
             if (!testing) FindBrain();
             if (!testing) HerComputerBackground();
             // The card's first line stands in for her hello.
@@ -9452,9 +9473,56 @@ namespace CapriDesktop
         internal void SetSoundLevel(int percent)
         {
             Sfx.Level = Math.Max(0, Math.Min(100, percent));
+            if (Sfx.Level == 0) SilenceGlass();
             preferences.Sounds = Sfx.Level;
             SavePreferences();
             Sfx.Play(Cue.Hop);
+        }
+
+        internal bool MainframeSounds { get { return !preferences.MainframeSoundsOff; } }
+
+        internal int MainframeMotion { get { return (int)MotionMode(preferences.MainframeMotion); } }
+
+        private static GlassMotionMode MotionMode(int saved)
+        {
+            return saved >= (int)GlassMotionMode.Auto && saved <= (int)GlassMotionMode.Off ? (GlassMotionMode)saved : GlassMotionMode.Auto;
+        }
+
+        internal void SetMainframeMotion(int mode)
+        {
+            GlassMotionMode picked = MotionMode(mode);
+            GlassMotion.Setting = picked;
+            if (preferences.MainframeMotion == (int)picked) return;
+            preferences.MainframeMotion = (int)picked;
+            SavePreferences();
+        }
+
+        internal void ToggleMainframeMotion()
+        {
+            SetMainframeMotion((int)(GlassMotion.Effective == GlassMotionMode.Full ? GlassMotionMode.Reduced : GlassMotionMode.Full));
+        }
+
+        internal void ToggleMainframeSounds()
+        {
+            preferences.MainframeSoundsOff = !preferences.MainframeSoundsOff;
+            glassSound.Off = testing || preferences.MainframeSoundsOff;
+            if (glassSound.Off) SilenceGlass();
+            SavePreferences();
+        }
+
+        private void SilenceGlass()
+        {
+            glassSound.Silence();
+            if (!testing) lock (glassSpeaker) glassSpeaker.Clear();
+        }
+
+        private void CloseGlassSound()
+        {
+            if (glassSound == null) return;
+            glassSound.Off = true;
+            if (GlassSound.Main == glassSound) GlassSound.Main = null;
+            glassSound.Silence();
+            lock (glassSpeaker) glassSpeaker.Dispose();
         }
 
         private bool localAddressTyped;
@@ -18926,6 +18994,7 @@ namespace CapriDesktop
             speaker.Close();
             effects.Close();
             typist.Close();
+            CloseGlassSound();
             CloseChimes();
             voice.Stop();
             if (micMix != null) micMix.Stop();
@@ -18957,6 +19026,7 @@ namespace CapriDesktop
             if (disposing)
             {
                 quitting = true;
+                CloseGlassSound();
                 CloseWorkspace();
                 if (afterToolTimer != null) afterToolTimer.Dispose();
                 toolEnds.Clear();
@@ -49477,6 +49547,9 @@ namespace CapriDesktop
             Section(checks, "SmokeGlassQuick", delegate { GlassQuick.Smoke(checks); });
             Section(checks, "SmokeGlassIcons", delegate { GlassIcons.Smoke(checks); });
             Section(checks, "SmokeGlassMotion", delegate { GlassMotion.Smoke(checks); });
+            Section(checks, "SmokeGlassSound", delegate { SmokeGlassSound(checks); });
+            Section(checks, "SmokeMainframeMotion", delegate { SmokeMainframeMotion(checks); });
+            Section(checks, "SmokeGlassText", delegate { SmokeGlassText(checks, output); });
             Section(checks, "SmokeGlassRows", delegate { mainframe.SmokeGlassRows(checks); });
             Section(checks, "SmokeGlassLive", delegate { MainframeGlass.SmokeLive(checks, mainframe, Path.Combine(output, "glass-live")); });
             Section(checks, "SmokeCursorScale", delegate { SmokeCursorScale(checks); });
@@ -55207,6 +55280,252 @@ namespace CapriDesktop
             SmokePointsAbove(checks);
             SmokePointsLayout(checks);
             SmokePointsShots(checks);
+        }
+
+        private void SmokeGlassSound(List<string> checks)
+        {
+            string[] cues = { "ui-hover", "ui-press", "ui-tab", "page-open", "points-land", "max-ready", "pop-above", "coin-flick", "coin-spin", "coin-land", "flip-win", "flip-lose", "mf-open", "mf-close", "switch-on", "switch-off", "drop-open", "drop-pick", "slider-tick", "denied", "saved", "notify" };
+            List<string> missing = new List<string>();
+            foreach (string cue in cues)
+            {
+                if (Assembly.GetExecutingAssembly().GetManifestResourceInfo(GlassSound.Resource(cue)) == null) { missing.Add(cue); continue; }
+                short[] samples = GlassSound.Load(cue);
+                if (samples == null) throw new Exception("Glass sound could not load " + cue + ".");
+                if ((cue == "flip-win" || cue == "points-land") && Array.FindIndex(samples, 0, Math.Min(samples.Length, GlassSound.Block), delegate(short sample) { return sample != 0; }) < 0)
+                    throw new Exception(cue + " is silent in its first block.");
+            }
+            checks.Add(missing.Count == 0 ? "PASS Glass sound loads all 22 cues" : "LIMIT Glass sound resources missing: " + string.Join(", ", missing.ToArray()));
+
+            if (GlassSound.Main != null || !glassSound.Off) throw new Exception("A smoke run enabled the Glass speaker.");
+            if (new Preferences().MainframeSoundsOff) throw new Exception("Mainframe sounds defaulted to off.");
+            GlassSection sounds = mainframe.GlassSections().Find(delegate(GlassSection section) { return section.Id == "sounds"; });
+            int slider = sounds.Rows.FindIndex(delegate(GlassRow row) { return row.Id == "sfx"; });
+            if (slider < 0 || slider + 1 >= sounds.Rows.Count || sounds.Rows[slider + 1].Id != "mfsounds") throw new Exception("Mainframe sounds is missing below the Sounds slider.");
+            GlassRow toggle = sounds.Rows[slider + 1];
+            bool off = preferences.MainframeSoundsOff;
+            try
+            {
+                toggle.Pick(0);
+                if (!preferences.MainframeSoundsOff || !GlassSmokePreferences().MainframeSoundsOff || toggle.On()) throw new Exception("Mainframe sounds did not save Off.");
+                toggle.Pick(1);
+                if (preferences.MainframeSoundsOff || GlassSmokePreferences().MainframeSoundsOff || !toggle.On() || !glassSound.Off) throw new Exception("Mainframe sounds did not save On or keep the smoke speaker off.");
+            }
+            finally { if (preferences.MainframeSoundsOff != off) toggle.Flip(); }
+            checks.Add("PASS Mainframe sounds defaults to On, saves both states and stays silent in smoke");
+
+            int level = Sfx.Level;
+            try { SmokeGlassMix(checks); }
+            finally { Sfx.Level = level; }
+            SmokeGlassCues(checks);
+        }
+
+        private void SmokeGlassText(List<string> checks, string output)
+        {
+            GlassGpu.Start();
+            if (GlassGpu.Type == null) { checks.Add("LIMIT Glass text: the Glass fonts can't open here (" + (GlassGpu.Problem ?? "no reason given") + ")"); return; }
+            System.Text.StringBuilder report = new System.Text.StringBuilder();
+            string[] scenes = GlassShot.TextScenes();
+            int problems = GlassShot.Scan(scenes, 3000, report);
+            List<GlassSection> sections = mainframe.GlassSections();
+            List<string> picks = new List<string> { "" };
+            foreach (GlassSection section in sections) picks.Add(section.Id);
+            foreach (string pick in picks)
+            {
+                GlassSettings.LiveScene scene = new GlassSettings.LiveScene(sections, pick);
+                problems += GlassShot.ScanScrolling("live settings" + (pick.Length > 0 ? " " + pick : ""), scene, scene.Ui, report);
+            }
+            Directory.CreateDirectory(output);
+            string file = Path.Combine(output, "glass-text.txt");
+            File.WriteAllText(file, report.ToString());
+            if (problems > 0)
+            {
+                string first = Array.Find(report.ToString().Split(new[] { Environment.NewLine }, StringSplitOptions.None), delegate(string line) { return line.StartsWith("  ") && !line.StartsWith("  note "); });
+                throw new Exception(problems + " text problems in the Glass Mainframe, first:" + (first ?? "").TrimEnd() + " (all in " + file + ")");
+            }
+            checks.Add("PASS Glass text: " + scenes.Length + " scenes and " + picks.Count + " live Settings pages, scrolled through, have no overlapping, cut or cramped text");
+        }
+
+        private void SmokeMainframeMotion(List<string> checks)
+        {
+            if (new Preferences().MainframeMotion != (int)GlassMotionMode.Auto) throw new Exception("Mainframe motion did not default to Auto.");
+            GlassSection habits = mainframe.GlassSections().Find(delegate(GlassSection section) { return section.Id == "habits"; });
+            int power = habits.Rows.FindIndex(delegate(GlassRow row) { return row.Id == "power"; });
+            if (power < 0 || power + 1 >= habits.Rows.Count || habits.Rows[power + 1].Id != "motion") throw new Exception("Mainframe motion is missing below Power saver.");
+            GlassRow motion = habits.Rows[power + 1];
+            string[] names = motion.Options();
+            if (string.Join(",", names) != "Auto,Full,Light,Off") throw new Exception("Mainframe motion offered " + string.Join(", ", names) + ".");
+            GlassMotionMode was = GlassMotion.Setting;
+            int saved = preferences.MainframeMotion;
+            try
+            {
+                motion.Pick(1);
+                if (GlassMotion.Setting != GlassMotionMode.Full || GlassSmokePreferences().MainframeMotion != 1 || motion.Value() != "Full") throw new Exception("Mainframe motion did not save Full.");
+                if (GlassMotion.PointsReduced) throw new Exception("Full motion still reduced the Points moments.");
+                motion.Pick(2);
+                if (GlassMotion.Effective != GlassMotionMode.Reduced || !GlassMotion.PointsReduced || GlassSmokePreferences().MainframeMotion != 2) throw new Exception("Mainframe motion did not save Light.");
+                ToggleMainframeMotion();
+                if (GlassMotion.Setting != GlassMotionMode.Full) throw new Exception("The Home motion switch did not go from Light to Full.");
+                ToggleMainframeMotion();
+                if (GlassMotion.Setting != GlassMotionMode.Reduced) throw new Exception("The Home motion switch did not go from Full to Light.");
+                motion.Pick(3);
+                if (GlassMotion.Effective != GlassMotionMode.Off) throw new Exception("Mainframe motion did not pick Off.");
+                ToggleMainframeMotion();
+                if (GlassMotion.Setting != GlassMotionMode.Full) throw new Exception("The Home motion switch did not go from Off to Full.");
+                motion.Step(-1);
+                motion.Step(-1);
+                if (GlassMotion.Setting != GlassMotionMode.Auto || GlassSmokePreferences().MainframeMotion != 0) throw new Exception("Mainframe motion did not step back to Auto.");
+                preferences.MainframeMotion = 99;
+                if (MainframeMotion != 0) throw new Exception("A bad saved motion value was not read as Auto.");
+            }
+            finally
+            {
+                preferences.MainframeMotion = saved;
+                SavePreferences();
+                GlassMotion.Setting = was;
+            }
+            checks.Add("PASS Mainframe motion saves Auto, Full, Light and Off, the Home switch flips Full and Light, and Full plays the Points moments");
+        }
+
+        private static void SmokeGlassMix(List<string> checks)
+        {
+            int block = GlassSound.Block;
+            short[] win = { 25000, -25000, 12000 }, land = { 20000, -20000, -3000 };
+            List<short[]> written = new List<short[]>();
+            Thread worker = null;
+            GlassSound mix = new GlassSound(delegate(short[] pcm) { written.Add(pcm); Volatile.Write(ref worker, Thread.CurrentThread); }, delegate { return 0; },
+                delegate(string cue) { return cue == "flip-win" ? win : cue == "points-land" ? land : null; });
+            mix.Off = false;
+            Sfx.Level = 0;
+            mix.Start("flip-win");
+            if (mix.Busy || written.Count != 0) throw new Exception("Level 0 started the Glass pump.");
+            Sfx.Level = 100;
+            mix.Off = true;
+            mix.Start("points-land");
+            if (mix.Busy || written.Count != 0) throw new Exception("Mainframe sounds Off started the Glass pump.");
+            mix.Off = false;
+            mix.Start("missing");
+            if (mix.Busy || written.Count != 0) throw new Exception("A missing cue started the Glass pump.");
+            checks.Add("PASS Glass sound stays idle at level 0, with sounds off or with a missing cue");
+
+            PointsPay pay = new PointsPay("test", 0, 10, 2);
+            mix.Start(new PointsMoment(pay, 0, true), 0);
+            if (!SpinWait.SpinUntil(delegate { return Volatile.Read(ref worker) != null; }, 500)) throw new Exception("The Glass pump did not write the result cues.");
+            if (!worker.Join(200)) throw new Exception("The Glass pump did not exit after its last block.");
+            if (written.Count != 1 || written[0].Length != 3 || written[0][0] != short.MaxValue || written[0][1] != short.MinValue || written[0][2] != 9000)
+                throw new Exception("Flip win and points land did not mix and clamp in the first block.");
+            checks.Add("PASS Glass sound mixes both reduced-motion result cues in their first block, clamps and exits");
+
+            Sfx.Level = 50;
+            written.Clear();
+            worker = null;
+            int paused = 1;
+            GlassSound capped = new GlassSound(delegate(short[] pcm) { worker = Thread.CurrentThread; written.Add(pcm); },
+                delegate { return Volatile.Read(ref paused) == 0 ? 0 : .02; }, delegate(string cue) { return new short[] { (short)(100 * int.Parse(cue)) }; });
+            capped.Off = false;
+            try
+            {
+                for (int i = 1; i <= 7; i++) capped.Start(i.ToString());
+                capped.Start("7");
+                Interlocked.Exchange(ref paused, 0);
+                if (!SpinWait.SpinUntil(delegate { return !capped.Busy; }, 500) || worker == null || !worker.Join(200) || written.Count != 1 || written[0][0] != 1350)
+                    throw new Exception("The Glass mix lost its six-voice cap, repeat limit or volume.");
+            }
+            finally { capped.Silence(); }
+            checks.Add("PASS Glass sound drops the oldest of seven voices, filters a repeat and scales the mix");
+
+            Sfx.Level = 100;
+            List<short> timeline = new List<short>();
+            int fed = 0, played = 0;
+            short[] flick = new short[4 * block], spin = new short[53 * block], clink = new short[block];
+            for (int i = 0; i < spin.Length; i++) spin[i] = 100;
+            for (int i = 0; i < clink.Length; i++) clink[i] = 300;
+            GlassSound toss = new GlassSound(delegate(short[] pcm)
+            {
+                if (pcm.Length + Volatile.Read(ref fed) - Volatile.Read(ref played) > block) throw new Exception("The Glass pump queued too much sound.");
+                timeline.AddRange(pcm);
+                Interlocked.Add(ref fed, pcm.Length);
+            }, delegate { return (Volatile.Read(ref fed) - Volatile.Read(ref played)) / (double)Sfx.Rate; },
+                delegate(string cue) { return cue == "coin-flick" ? flick : cue == "coin-spin" ? spin : cue == "coin-land" ? clink : null; });
+            toss.Off = false;
+            PointsMoment moment = new PointsMoment(pay, 0, false);
+            try
+            {
+                for (int ms = 0; ms < PointsMoment.Land; ms += 20)
+                {
+                    toss.Start(moment, ms);
+                    int at = ms * Sfx.Rate / 1000;
+                    Interlocked.Exchange(ref played, at);
+                    if (!SpinWait.SpinUntil(delegate { return Volatile.Read(ref fed) >= at + block; }, 500)) throw new Exception("The Glass pump stalled during a toss.");
+                }
+                int target = (int)PointsMoment.Land * Sfx.Rate / 1000;
+                Interlocked.Exchange(ref played, target - Sfx.Rate / 250);
+                if (!SpinWait.SpinUntil(delegate { return Volatile.Read(ref fed) > target; }, 500)) throw new Exception("The Glass pump did not buffer the end of the spin.");
+                toss.Start(moment, PointsMoment.Land);
+                Interlocked.Exchange(ref played, Volatile.Read(ref fed));
+                if (!SpinWait.SpinUntil(delegate { return Volatile.Read(ref fed) > Volatile.Read(ref played); }, 500)) throw new Exception("The Glass pump did not write the coin landing.");
+                toss.Silence();
+                if (!SpinWait.SpinUntil(delegate { return !toss.Busy; }, 200)) throw new Exception("The Glass pump stayed alive after the toss stopped.");
+                int onset = timeline.IndexOf(400);
+                if (onset < target || onset > target + block) throw new Exception("The coin landed more than one block from 1100 ms.");
+            }
+            finally { toss.Silence(); }
+            checks.Add("PASS Glass sound lands the coin within one block of 1100 ms with the spin still playing");
+        }
+
+        private static void SmokeGlassCues(List<string> checks)
+        {
+            List<string> cues = new List<string>();
+            GlassUi ui = new GlassUi { Sound = cues.Add };
+            GlassBlankCanvas canvas = new GlassBlankCanvas();
+            GlassAnim anim = new GlassAnim();
+            RectangleF one = new RectangleF(0, 0, 20, 20), two = new RectangleF(20, 0, 20, 20), tab = new RectangleF(40, 0, 60, 44);
+            Action<double> frame = delegate(double now)
+            {
+                ui.Begin(canvas, anim, now);
+                ui.Hit("one", one);
+                ui.Hit("two", two);
+                ui.Tab("tab", tab, null, "TAB", false);
+                ui.End();
+            };
+            ui.Mouse = new PointF(1, 1); frame(100);
+            ui.Mouse = new PointF(21, 1); frame(120);
+            ui.Mouse = new PointF(41, 1); ui.Wheel = 1; frame(155);
+            ui.Mouse = new PointF(1, 1); frame(165);
+            ui.Move(1); frame(220);
+            if (string.Join(",", cues.ToArray()) != "ui-hover,ui-hover") throw new Exception("Glass hover sounded on scroll, on focus movement or inside its rate limit.");
+            cues.Clear();
+            ui.Pressed = ui.Down = true; frame(230);
+            if (cues.Count != 0) throw new Exception("Glass mouse-down played a cue before the click.");
+            ui.Down = false; ui.Released = true; frame(240);
+            if (cues.Count != 1 || cues[0] != "ui-press") throw new Exception("A Glass click did not play ui-press on release.");
+            ui.Events.Add(new GlassKeyEvent { Key = Keys.Enter }); frame(260);
+            ui.Events.Add(new GlassKeyEvent { Key = Keys.Space }); frame(280);
+            if (string.Join(",", cues.ToArray()) != "ui-press,ui-press,ui-press") throw new Exception("Glass keyboard activation did not play ui-press.");
+            ui.Mouse = new PointF(41, 1); ui.Scrolling = true; frame(340);
+            cues.Clear();
+            ui.Pressed = ui.Released = true; frame(400);
+            if (cues.Count != 1 || cues[0] != "ui-tab") throw new Exception("A Glass tab click did not play ui-tab alone.");
+            checks.Add("PASS Glass hover follows pointer moves, skips scrolling and is rate-limited, and tab wins over press");
+
+            cues.Clear();
+            ui.Focus = "switch";
+            ui.Events.Add(new GlassKeyEvent { Key = Keys.Space });
+            ui.Begin(canvas, anim, 450); ui.Switch("switch", one, false); ui.End();
+            ui.Events.Add(new GlassKeyEvent { Key = Keys.Enter });
+            ui.Begin(canvas, anim, 510); ui.Switch("switch", one, true); ui.End();
+            ui.Focus = "drop";
+            string[] options = { "first", "second" };
+            ui.Events.Add(new GlassKeyEvent { Key = Keys.Space });
+            ui.Begin(canvas, anim, 570); ui.Dropdown("drop", tab, null, options, 0); ui.End();
+            ui.Events.Add(new GlassKeyEvent { Key = Keys.Down });
+            ui.Events.Add(new GlassKeyEvent { Key = Keys.Enter });
+            ui.Begin(canvas, anim, 630); int picked = ui.Dropdown("drop", tab, null, options, 0); ui.End();
+            ui.Begin(canvas, anim, 700); ui.SliderSound(); ui.End();
+            ui.Begin(canvas, anim, 730); ui.SliderSound(); ui.End();
+            ui.Begin(canvas, anim, 740); ui.SliderSound(); ui.End();
+            if (picked != 1 || string.Join(",", cues.ToArray()) != "switch-on,switch-off,drop-open,drop-pick,slider-tick,slider-tick")
+                throw new Exception("A Glass switch, dropdown or slider used the wrong cue.");
+            checks.Add("PASS Glass switches, dropdowns and rate-limited slider steps use specific cues");
         }
 
         internal void StartSmokeTest(string output, SmokeOptions options)
