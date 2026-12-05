@@ -470,6 +470,12 @@ namespace CapriDesktop
 
             section = GlassGroup("setup", "SET ONCE", "spark", "cy");
             GlassMenu(section, "freevoice", "Free voice", "pick", false, "Which of her free voices she uses.", freeVoices, freeMenu, "Free voice style", "VOICE", true, GlassFreeVoiceOption).Busy = delegate { return capri.SettingUpVoice || capri.GettingTongue != null; };
+            GlassRow hdOptions = new GlassRow { Id = "hd_voice_options", Label = "HD voice / more voices", Kind = "act", Hint = "Pick or replace an HD voice clip, use CPU for HD, or manage local voices." };
+            hdOptions.Button = delegate { return "Voice options"; };
+            hdOptions.Shown = delegate { return GlassShown(freeVoices); };
+            hdOptions.Dimmed = delegate { return !GlassEnabled(freeVoices); };
+            hdOptions.Press = delegate { GlassClick(freeVoices); };
+            section.Rows.Add(hdOptions);
             GlassRow mic = GlassMenu(section, "mic", "Mic", "pickbtn", false, "The mic she listens to. Test it once.", mics, micMenu, "Microphone", "VOICE", true, delegate(ToolStripMenuItem item) { return item.Text != CheckingMics; });
             mic.Button = GlassText(micTest);
             mic.Press = delegate { GlassClick(micTest); };
@@ -508,6 +514,12 @@ namespace CapriDesktop
             }
 
             section = GlassGroup("capri", "CAPRI", "face", "pk");
+            GlassRow companion = new GlassRow { Id = "her_companion", Label = "Her companion", Kind = "act", Hint = "Choose an installed companion or restore original Capri. Keeps your memories, keys and installed packs." };
+            companion.Value = delegate { return CompanionPack.Name; };
+            companion.Button = delegate { return "Change"; };
+            companion.Dimmed = delegate { return !Enabled; };
+            companion.Press = delegate { if (Enabled) GlassChooseCompanion(); };
+            section.Rows.Add(companion);
             GlassSlide(section, "size", "Size", "pick", false, "Her size.", sizeSlider);
             GlassSwitch(section, "checkin", "Check in on me", false, "Nudges for water, stretching, sleep and meals.", checkIns);
             GlassTimer(section, "ci_water", "Water", true, "How often she reminds you to drink water.", CareKind.Water);

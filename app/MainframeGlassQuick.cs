@@ -24,9 +24,9 @@ namespace CapriDesktop
 
     internal sealed class GlassQuickPrefs
     {
-        internal static readonly string[] KeyNames = { "Alt+Q", "Alt+E", "Alt+R", "Alt+F", "Alt+G", "Alt+Z", "Alt+X", "Alt+C", "Ctrl+Alt+Q" };
-        private static readonly int[] keyMods = { 1, 1, 1, 1, 1, 1, 1, 1, 3 };
-        private static readonly int[] keyVks = { 0x51, 0x45, 0x52, 0x46, 0x47, 0x5A, 0x58, 0x43, 0x51 };
+        internal static readonly string[] KeyNames = { "Alt+Q", "Alt+E", "Alt+R", "Alt+F", "Alt+G", "Alt+Z", "Alt+X", "Alt+C", "Ctrl+Alt+Q", "Alt+P" };
+        private static readonly int[] keyMods = { 1, 1, 1, 1, 1, 1, 1, 1, 3, 1 };
+        private static readonly int[] keyVks = { 0x51, 0x45, 0x52, 0x46, 0x47, 0x5A, 0x58, 0x43, 0x51, 0x50 };
 
         internal int Key;
         internal bool Games = true, LetGoUses = true, EdgeShown;
@@ -146,7 +146,7 @@ namespace CapriDesktop
 
         internal GlassQuickState State;
         internal int Sel, Used = -1;
-        internal bool Sticky, Mock;
+        internal bool Sticky, Mock, ExternalClock;
         internal Func<int, bool> Held = delegate(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; };
         internal GlassQuickPrefs Prefs = new GlassQuickPrefs();
         internal GlassQuickTool[] Tools;
@@ -160,10 +160,15 @@ namespace CapriDesktop
         private double reasonsAt;
         private double openAt, toastAt, edgeAt;
         private int wheel;
-        private bool holding;
+        private bool holding, armed;
+        private readonly RectangleF[] drawnRows = new RectangleF[7];
+        internal static readonly int[] InputKeys = { 0x1B, 0x26, 0x28, 0x0D, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67 };
+        private readonly bool[] keyDown = new bool[InputKeys.Length];
+        internal bool PollPhysicalKeys;
         private float typeDelay;
         private float screenW = Wide, screenH = High;
         private string toastLine = "";
+        private int toastTicket;
         private GlassQuickTool toastTool;
         private readonly object gate = new object();
 
@@ -197,6 +202,36 @@ namespace CapriDesktop
             lock (gate) wheel += by;
         }
 
+        private void SampleKeys(bool enqueue)
+        {
+            for (int i = 0; i < InputKeys.Length; i++)
+            {
+                int vk = InputKeys[i];
+                bool down = Held(vk);
+                if (enqueue && down && !keyDown[i] && !pressed.Contains(vk)) pressed.Add(vk);
+                keyDown[i] = down;
+            }
+        }
+
+        internal int HitSlot(PointF point)
+        {
+            if (State != GlassQuickState.Open) return -1;
+            for (int i = 0; i < drawnRows.Length; i++)
+            {
+                RectangleF row = drawnRows[i];
+                if (!row.IsEmpty && row.Contains(point)) return i;
+            }
+            if (!ExternalClock && drawnRows[0].IsEmpty)
+                for (int i = 0; i < Arc.Length; i++)
+                    if (new RectangleF(640 + Arc[i] + OffX, Top + i * Step + OffY, RowW + 16, RowH).Contains(point)) return i;
+            return -1;
+        }
+
+        internal void Click(int slot, double now)
+        {
+            if (slot >= 0) Use(slot, now);
+        }
+
         private GlassQuickTool[] Pick()
         {
             if (Tools != null) return Tools;
@@ -216,9 +251,11 @@ namespace CapriDesktop
             Used = -1;
             Sticky = false;
             holding = true;
+            armed = false;
+            Array.Clear(drawnRows, 0, drawnRows.Length);
             openAt = now;
             typeDelay = 0;
-            lock (gate) { pressed.Clear(); wheel = 0; }
+            lock (gate) { toastTicket++; pressed.Clear(); wheel = 0; if (PollPhysicalKeys) SampleKeys(false); }
             anim.Play("q.open", now);
             anim.Play("q.type", now);
             anim.Play("q.tick", now);
@@ -240,6 +277,7 @@ namespace CapriDesktop
             to = Math.Max(0, Math.Min(slots.Length - 1, to));
             if (to == Sel) return;
             Sel = to;
+            armed = true;
             typeDelay = 0;
             anim.Play("q.type", now);
             anim.Play("q.tick", now);
@@ -284,10 +322,16 @@ namespace CapriDesktop
             {
                 toastLine = "WORKING ON IT";
                 string wanted = tool.Done();
+                int ticket;
+                lock (gate) ticket = toastTicket;
                 ThreadPool.QueueUserWorkItem(delegate
                 {
                     string result = Safe(tool);
-                    lock (gate) toastLine = result ?? wanted;
+                    lock (gate)
+                    {
+                        if (ticket != toastTicket) return;
+                        toastLine = result ?? wanted;
+                    }
                     Action again = Changed;
                     if (again != null) again();
                 });
@@ -309,7 +353,7 @@ namespace CapriDesktop
         {
             if (line == null) return null;
             line = line.Replace('\r', ' ').Replace('\n', ' ').Trim().ToUpperInvariant();
-            return line;
+            return line.Length > 44 ? line.Substring(0, 43) + "..." : line;
         }
 
         internal void Close(double now)
@@ -327,9 +371,16 @@ namespace CapriDesktop
             if (done != null) done();
         }
 
+        internal void Abort()
+        {
+            State = GlassQuickState.Closed;
+            Used = -1;
+            lock (gate) { toastTicket++; pressed.Clear(); wheel = 0; }
+        }
+
         private void LetGo(double now)
         {
-            if (Prefs.LetGoUses) Use(Sel, now);
+            if (Prefs.LetGoUses && armed) Use(Sel, now);
             else Close(now);
         }
 
@@ -379,6 +430,7 @@ namespace CapriDesktop
             int steps;
             lock (gate)
             {
+                if (PollPhysicalKeys) SampleKeys(true);
                 keys = pressed.ToArray();
                 pressed.Clear();
                 steps = wheel;
@@ -397,11 +449,7 @@ namespace CapriDesktop
             }
             if (State != GlassQuickState.Open) return;
             bool chord = Chord();
-            if (Sticky)
-            {
-                if (chord && !holding) LetGo(now);
-            }
-            else if (holding && !chord)
+            if (!Sticky && holding && !chord)
             {
                 if (now - openAt < StickyMs) Sticky = true;
                 else LetGo(now);
@@ -479,7 +527,7 @@ namespace CapriDesktop
 
         public void Draw(GlassCanvas g, double now)
         {
-            Update(now);
+            if (!ExternalClock) Update(now);
             if (Mock) DrawMock(g);
             if (State == GlassQuickState.Open || State == GlassQuickState.Closing) DrawMenu(g, now);
             else if (State == GlassQuickState.Toast) DrawToast(g, now);
@@ -534,7 +582,13 @@ namespace CapriDesktop
                 else pose = used ? GlassMoves.QuickUse(t, 0, 1) : GlassMoves.QuickOut(t, 0, 1);
             }
             else pose = Enter(Prog("q.open", GlassMoves.QuickDelay(i), GlassMoves.QuickInMs, GlassMoves.ReducedQuickInMs, now));
-            if (pose.Opacity <= 0) return;
+            if (pose.Opacity <= 0) { if (i >= 0 && i < drawnRows.Length) drawnRows[i] = RectangleF.Empty; return; }
+            if (i >= 0 && i < drawnRows.Length)
+            {
+                float rw = RowW * scale, rh = RowH * scale;
+                float rx = x + OffX + RowW - rw, ry = Top + i * Step + OffY + (RowH - rh) / 2;
+                drawnRows[i] = new RectangleF(rx, ry, rw, rh);
+            }
             string why = reasons[i];
             float dim = why != null ? .45f : 1;
             string tag = why != null ? why : tool.Tag();
@@ -906,10 +960,12 @@ namespace CapriDesktop
     {
         internal delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
 
-        [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW", ExactSpelling = true)]
+        [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW", ExactSpelling = true, SetLastError = true)]
         internal static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, int thread);
         [DllImport("user32.dll")] internal static extern bool UnhookWindowsHookEx(IntPtr hook);
         [DllImport("user32.dll")] internal static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+        [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", ExactSpelling = true)]
+        internal static extern IntPtr GetModuleHandle(IntPtr name);
         [DllImport("user32.dll")] internal static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
     }
 
@@ -918,6 +974,8 @@ namespace CapriDesktop
         private IntPtr keys, mouse;
         private GlassQuickNative.HookProc keyProc, mouseProc;
         private GlassQuickView target;
+        private readonly HashSet<int> consumed = new HashSet<int>();
+        private IntPtr foreground;
 
         internal bool On { get { return target != null; } }
 
@@ -925,16 +983,20 @@ namespace CapriDesktop
         {
             Stop();
             target = view;
+            foreground = Native.GetForegroundWindow();
             keyProc = KeyHook;
             mouseProc = MouseHook;
-            IntPtr module = Marshal.GetHINSTANCE(typeof(GlassQuickHooks).Module);
+            IntPtr module = GlassQuickNative.GetModuleHandle(IntPtr.Zero);
             keys = GlassQuickNative.SetWindowsHookEx(13, keyProc, module, 0);
+            if (keys == IntPtr.Zero) System.Diagnostics.Trace.TraceWarning("Quick tools keyboard hook unavailable: " + Marshal.GetLastWin32Error());
             mouse = GlassQuickNative.SetWindowsHookEx(14, mouseProc, module, 0);
+            if (mouse == IntPtr.Zero) System.Diagnostics.Trace.TraceWarning("Quick tools wheel hook unavailable: " + Marshal.GetLastWin32Error());
         }
 
         internal void Stop()
         {
             target = null;
+            consumed.Clear();
             if (keys != IntPtr.Zero) GlassQuickNative.UnhookWindowsHookEx(keys);
             if (mouse != IntPtr.Zero) GlassQuickNative.UnhookWindowsHookEx(mouse);
             keys = mouse = IntPtr.Zero;
@@ -945,13 +1007,18 @@ namespace CapriDesktop
             try
             {
                 GlassQuickView view = target;
-                if (code >= 0 && view != null)
+                if (code >= 0 && view != null && view.State == GlassQuickState.Open && Native.GetForegroundWindow() == foreground)
                 {
                     int vk = Marshal.ReadInt32(lParam), flags = Marshal.ReadInt32(lParam, 8), message = wParam.ToInt32();
                     if ((flags & 0x10) == 0 && view.Wants(vk))
                     {
-                        if (message == 0x0100 || message == 0x0104) view.Press(vk);
-                        return new IntPtr(1);
+                        if (message == 0x0100 || message == 0x0104)
+                        {
+                            consumed.Add(vk);
+                            view.Press(vk);
+                            return new IntPtr(1);
+                        }
+                        if ((message == 0x0101 || message == 0x0105) && consumed.Remove(vk)) return new IntPtr(1);
                     }
                 }
             }
@@ -964,7 +1031,7 @@ namespace CapriDesktop
             try
             {
                 GlassQuickView view = target;
-                if (code >= 0 && view != null && wParam.ToInt32() == 0x020A)
+                if (code >= 0 && view != null && view.State == GlassQuickState.Open && Native.GetForegroundWindow() == foreground && wParam.ToInt32() == 0x020A)
                 {
                     int delta = Marshal.ReadInt32(lParam, 8) >> 16;
                     if (delta != 0) view.Scroll(delta > 0 ? -1 : 1);
@@ -980,11 +1047,14 @@ namespace CapriDesktop
     {
         private const int Id = 0x5143;
         private bool registered;
+        private int currentMods, currentVk;
         internal Action Pressed;
 
         internal bool Set(int mods, int vk)
         {
+            if (registered && currentMods == mods && currentVk == vk) return true;
             Clear();
+            currentMods = mods; currentVk = vk;
             if (Handle == IntPtr.Zero) CreateHandle(new CreateParams { Parent = new IntPtr(-3) });
             registered = Native.RegisterHotKey(Handle, Id, mods | 0x4000, vk);
             return registered;
@@ -1014,9 +1084,9 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed partial class GlassQuick : GlassWindow, IGlassScene
+    internal sealed partial class GlassQuick : GlassWindow
     {
-        internal const int Styles = 0x08000000 | 0x00000080 | 0x00000008 | 0x00000020;
+        internal const int Styles = 0x08000000 | 0x00000080 | 0x00000008;
 
         internal static Companion Bound;
         internal static readonly GlassQuickPrefs Prefs = new GlassQuickPrefs();
@@ -1030,9 +1100,12 @@ namespace CapriDesktop
         private static bool GlassOn { get { return MainframeGlass.On; } }
 
         private readonly GlassQuickView view;
-        private bool hiding;
+        private readonly System.Windows.Forms.Timer inputTimer;
+        private IntPtr foreground;
+        private int mouseDown = -1;
+        private GlassQuickState presented = GlassQuickState.Closed;
 
-        internal GlassQuick() : this(new GlassQuickView { Prefs = Prefs }) { }
+        internal GlassQuick() : this(new GlassQuickView { Prefs = Prefs, ExternalClock = true, PollPhysicalKeys = true }) { }
 
         private GlassQuick(GlassQuickView view) : base(view)
         {
@@ -1040,8 +1113,16 @@ namespace CapriDesktop
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            view.Changed = delegate { Redraw(); };
-            view.Dismissed = delegate { hooks.Stop(); };
+            view.Dismissed = delegate
+            {
+                hooks.Stop();
+                mouseDown = -1;
+                if (Capture) Capture = false;
+                if (Visible) Hide();
+                presented = GlassQuickState.Closing;
+            };
+            inputTimer = new System.Windows.Forms.Timer { Interval = 16 };
+            inputTimer.Tick += delegate { TickInput(); };
         }
 
         protected override CreateParams CreateParams
@@ -1058,7 +1139,10 @@ namespace CapriDesktop
 
         protected override bool FitsWork { get { return false; } }
 
-        protected override int HitTest(PointF point) { return -1; }
+        protected override int HitTest(PointF point)
+        {
+            return view != null && view.State == GlassQuickState.Open ? 1 : -1;
+        }
 
         protected override void WndProc(ref Message message)
         {
@@ -1067,64 +1151,157 @@ namespace CapriDesktop
                 message.Result = new IntPtr(3);
                 return;
             }
+            if (view != null && view.State == GlassQuickState.Open)
+            {
+                if (message.Msg == 0x0201 || message.Msg == 0x0202)
+                {
+                    long packed = message.LParam.ToInt64();
+                    Point client = new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
+                    int slot = view.HitSlot(ToScene(client));
+                    if (message.Msg == 0x0201) mouseDown = slot;
+                    else
+                    {
+                        int down = mouseDown;
+                        mouseDown = -1;
+                        if (slot >= 0 && down == slot) view.Click(slot, GlassClock.Now);
+                        else if (slot < 0 && down < 0) view.Close(GlassClock.Now);
+                    }
+                    message.Result = IntPtr.Zero;
+                    return;
+                }
+                if (message.Msg == 0x020A)
+                {
+                    int delta = unchecked((short)(message.WParam.ToInt64() >> 16));
+                    if (delta != 0) view.Scroll(delta > 0 ? -1 : 1);
+                    message.Result = IntPtr.Zero;
+                    return;
+                }
+            }
             base.WndProc(ref message);
         }
 
-        SizeF IGlassScene.Size { get { return view.Size; } }
-
-        void IGlassScene.Draw(GlassCanvas g, double now)
+        private void TickInput()
         {
-            view.Draw(g, now);
-            if (view.State == GlassQuickState.Closed && Visible && !hiding)
+            try
             {
-                hiding = true;
-                BeginInvoke(new Action(Vanish));
+                if (view.State != GlassQuickState.Closed &&
+                    (foreground != IntPtr.Zero && Native.GetForegroundWindow() != foreground))
+                {
+                    Cancel();
+                    return;
+                }
+                if (view.State == GlassQuickState.Open && !Visible) { Cancel(); return; }
+                view.Update(GlassClock.Now);
+                SyncPresentation();
+            }
+            catch (Exception error)
+            {
+                Cancel();
+                System.Diagnostics.Trace.TraceError("Quick tools input: " + error);
             }
         }
 
-        bool IGlassScene.Moving(double now) { return view.Moving(now); }
-
-        private void Vanish()
+        private void SyncPresentation()
         {
-            hiding = false;
-            hooks.Stop();
-            if (view.State == GlassQuickState.Closed) Hide();
+            GlassQuickState state = view.State;
+            if (state == GlassQuickState.Closed || state == GlassQuickState.Closing)
+            {
+                hooks.Stop();
+                if (Visible) Hide();
+                presented = state;
+                if (state == GlassQuickState.Closed) inputTimer.Stop();
+                return;
+            }
+            if (state != presented)
+            {
+                SizeF sz = view.Size;
+                GlassPath region = state == GlassQuickState.Open
+                    ? GlassPath.Rect(new RectangleF(0, 0, sz.Width, sz.Height))
+                    : state == GlassQuickState.Toast
+                        ? GlassPath.Rect(new RectangleF(Math.Max(0, sz.Width - 450), 0, Math.Min(450, sz.Width), 120))
+                        : GlassPath.Rect(new RectangleF(Math.Max(0, sz.Width - 405), Math.Max(0, sz.Height / 2 - 45), Math.Min(405, sz.Width), 90));
+                if (!TryShape(region)) { Cancel(); return; }
+                presented = state;
+            }
+            if (!Visible) Show();
+            Redraw();
         }
 
         private void Appear(Action start)
         {
-            Screen screen = Screen.FromHandle(Native.GetForegroundWindow());
+            foreground = Native.GetForegroundWindow();
+            Screen screen = Screen.FromHandle(foreground);
             Rectangle area = screen.Bounds;
-            hiding = false;
-            if (!Visible) Show();
+            if (Visible) Hide();
             Location = area.Location;
-            float dpi = GlassWindowNative.WindowDpi(Handle) / 96f;
+            presented = GlassQuickState.Closed;
+            mouseDown = -1;
+            IntPtr handle = Handle;
+            float dpi = GlassWindowNative.WindowDpi(handle) / 96f;
             float zoom = Math.Min(1f, Math.Min(area.Width / dpi / GlassQuickView.Wide, area.Height / dpi / GlassQuickView.High));
             Zoom = zoom;
             view.Fit(area.Width / (dpi * zoom), area.Height / (dpi * zoom));
-            GlassQuickNative.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             start();
-            Redraw();
+            SyncPresentation();
+            if (view.State == GlassQuickState.Closed) return;
+            Location = area.Location;
+            GlassQuickNative.SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            inputTimer.Start();
         }
 
         internal void OpenTools()
         {
-            Appear(delegate
+            try
             {
-                view.Open(GlassClock.Now);
-                hooks.Start(view);
-            });
+                Appear(delegate { view.Open(GlassClock.Now); hooks.Start(view); });
+            }
+            catch (Exception error)
+            {
+                Cancel();
+                System.Diagnostics.Trace.TraceError("Quick tools open: " + error);
+            }
         }
 
         internal void ShowHint()
         {
+            if (view.State == GlassQuickState.Open) return;
+            hooks.Stop();
             Appear(delegate { view.ShowEdge(GlassClock.Now); });
+        }
+
+        private void Cancel()
+        {
+            hooks.Stop();
+            view.Abort();
+            mouseDown = -1;
+            if (IsHandleCreated && Capture) Capture = false;
+            SyncPresentation();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (view != null && view.State == GlassQuickState.Closed && Visible)
+                BeginInvoke(new Action(delegate { if (!IsDisposed && view.State == GlassQuickState.Closed) Cancel(); }));
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            hooks.Stop();
+            if (inputTimer != null) inputTimer.Stop();
+            if (view != null) view.Abort();
+            base.OnHandleDestroyed(e);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) hooks.Stop();
+            if (disposing)
+            {
+                hooks.Stop();
+                if (inputTimer != null) inputTimer.Stop();
+            }
             base.Dispose(disposing);
+            if (disposing && inputTimer != null) inputTimer.Dispose();
         }
 
         internal static void Start(Companion capri)
@@ -1142,6 +1319,7 @@ namespace CapriDesktop
                 if (watch != null) watch.Stop();
                 if (hotkey != null) hotkey.Clear();
                 gameOpen = false;
+                if (shared != null && !shared.IsDisposed) shared.Cancel();
                 return;
             }
             if (watch == null)
@@ -1158,16 +1336,17 @@ namespace CapriDesktop
             bool open;
             try { open = Game() != null; }
             catch (Exception) { open = false; }
-            if (open == gameOpen && (!open || hotkey != null)) return;
+            bool wasOpen = gameOpen;
             gameOpen = open;
             if (!open)
             {
                 if (hotkey != null) hotkey.Clear();
+                if (shared != null && !shared.IsDisposed && shared.view.State != GlassQuickState.Closed) shared.Cancel();
                 return;
             }
             if (hotkey == null) hotkey = new GlassQuickKey { Pressed = Pressed };
             hotkey.Set(Prefs.Mods, Prefs.Vk);
-            GameStarted();
+            if (!wasOpen) GameStarted();
         }
 
         internal static void Stop()
@@ -1195,14 +1374,13 @@ namespace CapriDesktop
 
         private static void Pressed()
         {
-            if (!GlassOn || Bound == null || !Prefs.Games || Game() == null) return;
-            GlassQuick window = Window();
-            if (window.view.State == GlassQuickState.Open)
+            if (shared != null && !shared.IsDisposed && shared.view.State == GlassQuickState.Open)
             {
-                window.view.Press(0x0D);
+                shared.Cancel();
                 return;
             }
-            window.OpenTools();
+            if (!GlassOn || Bound == null || !Prefs.Games || !gameOpen) return;
+            Window().OpenTools();
         }
 
         internal static List<GlassRow> Rows(Companion capri)
@@ -1375,9 +1553,36 @@ namespace CapriDesktop
             down = false;
             quick.Update(100);
             if (quick.State != GlassQuickState.Open || !quick.Sticky || Ran(runs) != 0) throw new Exception("A quick tap did not keep the tools open.");
+            quick.Close(200);
+            if (quick.State == GlassQuickState.Open || Ran(runs) != 0) throw new Exception("Closing the sticky wheel ran a tool.");
+
+            runs = new int[7];
             down = true;
-            quick.Update(200);
-            if (quick.State == GlassQuickState.Open || runs[0] != 1) throw new Exception("Pressing again did not use the pick.");
+            GlassQuickView untouched = Fresh(runs, true, held);
+            untouched.Open(0);
+            down = false;
+            untouched.Update(400);
+            if (untouched.State == GlassQuickState.Open || Ran(runs) != 0) throw new Exception("Releasing an untouched wheel ran a clip.");
+
+            runs = new int[7];
+            GlassQuickView click = Fresh(runs, true, held);
+            click.Open(0);
+            int hit = click.HitSlot(new PointF(800, 104 + 3 * 66 + 20));
+            if (hit != 3 || click.HitSlot(new PointF(20, 20)) != -1) throw new Exception("Quick tool hit testing missed its row.");
+            click.Click(hit, 100);
+            click.Click(hit, 101);
+            if (runs[3] != 1 || Ran(runs) != 1) throw new Exception("Click did not use exactly one tool.");
+
+            runs = new int[7];
+            bool physicalFive = false;
+            GlassQuickView fallback = Fresh(runs, false, delegate(int vk) { return vk == 0x35 && physicalFive; });
+            fallback.PollPhysicalKeys = true;
+            fallback.Open(0);
+            physicalFive = true;
+            fallback.Update(100);
+            if (runs[4] != 1 || Ran(runs) != 1) throw new Exception("Physical keyboard fallback failed.");
+            fallback.Abort();
+            if (fallback.State != GlassQuickState.Closed || fallback.Moving(200)) throw new Exception("Abort left the wheel alive.");
 
             runs = new int[7];
             down = true;
@@ -1393,9 +1598,11 @@ namespace CapriDesktop
 
             GlassQuickTool[] real = GlassQuickTools.All;
             if (real.Length != 7 || real[0].Name != "CLIP THAT" || real[6].Name != "HIDE") throw new Exception("The seven quick tools changed.");
-            if ((Styles & 0x08000000) == 0 || (Styles & 0x20) == 0) throw new Exception("The quick window could take focus or clicks.");
+            if ((Styles & 0x08000000) == 0 || (Styles & 0x20) != 0) throw new Exception("The quick window can steal focus or lose mouse clicks.");
+            GlassQuickPrefs altP = new GlassQuickPrefs { Key = Array.IndexOf(GlassQuickPrefs.KeyNames, "Alt+P") };
+            if (altP.Key < 0 || altP.Mods != 1 || altP.Vk != 0x50) throw new Exception("Alt+P is not a valid quick tools hotkey.");
             if (Rows(null).Count != 10) throw new Exception("The quick tools settings lost a row.");
-            checks.Add("PASS quick tools: the wheel and keys 1 to 7 pick and use the right tool, letting go uses it or just closes by the setting, a tap stays open, Esc never uses, closed means no frames, and the window never takes focus");
+            checks.Add("PASS quick tools: wheel, keys, keyboard fallback and mouse clicks select tools; untouched release and cancellation never run a clip; deliberate release respects the setting; closed means no frames; the window does not activate");
         }
     }
 }

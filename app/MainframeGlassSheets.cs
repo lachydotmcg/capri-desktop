@@ -1640,13 +1640,25 @@ namespace CapriDesktop
             bool submitted;
             string connectLabel = ConnectText(v.Saved, token);
             float kw = GlassSheetKit.KeyWidth(g, ConnectText(v.Saved, ""));
-            RectangleF field = GlassSheetKit.R(0, 328.5f, 360 - 8 - kw, 30);
-            token = ui.Field("sheet.discord.token", field, token, "Paste from Discord", false, out submitted);
+            float pw = 60;
+            RectangleF field = GlassSheetKit.R(0, 328.5f, 360 - 16 - pw - kw, 30);
+            token = ui.Field("sheet.discord.token", field, token, "Paste from Discord", false, true, out submitted);
+            if (GlassSheetKit.Key(ui, "sheet.discord.paste", GlassSheetKit.R(field.Right + 8, 331.5f, pw, 24), "PASTE") && Live)
+            {
+                try
+                {
+                    if (Clipboard.ContainsText()) { token = Clipboard.GetText().Trim(); problem = null; }
+                    else problem = "The clipboard has no text to paste.";
+                }
+                catch (Exception) { problem = "Could not read the clipboard. Try Ctrl+V again."; }
+            }
             bool connect = GlassSheetKit.Key(ui, "sheet.discord.connect", GlassSheetKit.R(360 - kw, 331.5f, kw, 24), connectLabel, GlassSheetKit.Cyan, GlassSheetKit.A(GlassSheetKit.Cyan, .8f), false, v.Running ? .45f : 1);
             if ((connect || submitted) && !v.Running && Live && Bot != null)
             {
-                string value = token;
+                string value = token.Trim();
                 token = "";
+                ui.ClearField("sheet.discord.token");
+                problem = null;
                 Bot.Connect(value);
                 Refresh();
             }

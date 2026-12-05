@@ -709,6 +709,11 @@ namespace CapriDesktop
 
         internal static short[] Load(string cue)
         {
+            if (cue != null && cue.StartsWith("slot-", StringComparison.Ordinal))
+            {
+                short[] synth = SlotSfx.Make(cue);
+                if (synth != null && synth.Length > 0) return synth;
+            }
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Resource(cue)))
             {
                 if (stream == null) return null;

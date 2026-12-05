@@ -4644,7 +4644,7 @@ namespace CapriDesktop
 
         private static void OpenPage(string page)
         {
-            if (page != OllamaPage && page != FreeKeyPage && page != GeminiKeyPage && page != RouterKeyPage && page != GuidePage && page != DiscordPage && page != SitePage && page != ReleasesPage && page != HelpPage && page != SupportPage && page != CableSetup.Page && page != IssuesPage && page != ModRulesPage) return;
+            if (page != OllamaPage && page != FreeKeyPage && page != GeminiKeyPage && page != RouterKeyPage && page != GuidePage && page != DiscordPage && page != SitePage && page != ReleasesPage && page != HelpPage && page != SupportPage && page != CableSetup.Page && page != IssuesPage && page != ModRulesPage && page != PrivacyPage) return;
             Browse(page);
         }
 
@@ -49618,6 +49618,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGlassSettings", delegate { GlassSettings.Smoke(checks); });
             Section(checks, "SmokeGlassSheets", delegate { GlassSheet.Smoke(checks); });
             Section(checks, "SmokeGlassQuick", delegate { GlassQuick.Smoke(checks); });
+            Section(checks, "SmokeGlassCasino", delegate { GlassCasino.Smoke(checks); });
             Section(checks, "SmokeGlassIcons", delegate { GlassIcons.Smoke(checks); });
             Section(checks, "SmokeGlassMotion", delegate { GlassMotion.Smoke(checks); });
             Section(checks, "SmokeGlassSound", delegate { SmokeGlassSound(checks); });

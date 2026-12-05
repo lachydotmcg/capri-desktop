@@ -589,14 +589,20 @@ namespace CapriDesktop
 
         public void Shape(params GlassPath[] parts)
         {
-            shape = parts == null || parts.Length == 0 ? null : (GlassPath[])parts.Clone();
-            ApplyShape();
+            TryShape(parts);
         }
 
-        private void ApplyShape()
+        // The quick tools use this to fail closed if a passive overlay cannot be clipped.
+        internal bool TryShape(params GlassPath[] parts)
         {
-            if (!IsHandleCreated || closingHandle) return;
-            GlassWindowNative.SetShape(Handle, shape, scale);
+            shape = parts == null || parts.Length == 0 ? null : (GlassPath[])parts.Clone();
+            return ApplyShape();
+        }
+
+        private bool ApplyShape()
+        {
+            if (!IsHandleCreated || closingHandle) return true;
+            return GlassWindowNative.SetShape(Handle, shape, scale);
         }
 
         public void Backdrop(GlassPath shape, Color tint)
@@ -995,7 +1001,7 @@ namespace CapriDesktop
 
         private static Func<IGlassScene> Find(string name)
         {
-            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot, Mainframe.FirstRunView.Shot };
+            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot, GlassCasino.Shot, Mainframe.FirstRunView.Shot };
             foreach (Func<string, IGlassScene> page in pages)
             {
                 IGlassScene scene = page(name);

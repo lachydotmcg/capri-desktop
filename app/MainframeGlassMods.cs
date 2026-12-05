@@ -69,7 +69,7 @@ namespace CapriDesktop
             {
                 All = delegate { return capri.ModList.All; },
                 Import = old.GlassModsImport, Browse = old.GlassModsBrowse, Folder = old.GlassModsFolder, Update = old.GlassModsUpdate,
-                ResetColours = old.GlassModsResetColours, Animations = old.GlassModsAnimations, NewCompanion = old.GlassModsCompanion,
+                ResetColours = old.GlassModsResetColours, Animations = old.GlassModsAnimations, NewCompanion = old.GlassChooseCompanion,
                 Switch = old.GlassModsSwitch, Remove = old.GlassModsRemove, Options = old.GlassModsOptions, Publish = old.GlassModsPublish,
                 Plugin = old.GlassModsPlugin, Colour = old.GlassModsColour,
                 Says = delegate { return old.GlassModsSays; }, UpdateText = delegate { return old.GlassModsUpdateText; },
@@ -573,6 +573,30 @@ namespace CapriDesktop
         internal void GlassModsResetColours() { ResetColours(); }
         internal void GlassModsAnimations() { EditAnimations(); }
         internal void GlassModsCompanion() { MakeCompanion(); }
+
+        internal void GlassChooseCompanion()
+        {
+            ContextMenuStrip choices = Dropdown();
+            Mod active = capri.ModList.CompanionOn;
+            choices.Items.Add(Choice("Original Capri", active == null, delegate
+            {
+                Mod worn = capri.ModList.CompanionOn;
+                if (worn != null) Switch(worn);
+            }));
+            foreach (Mod mod in capri.ModList.All.FindAll(one => one.Pack != null))
+            {
+                Mod selected = mod;
+                choices.Items.Add(Choice(selected.File.Name, selected.On, delegate
+                {
+                    Mod current = capri.ModList.All.Find(one => one.Pack != null && one.File.Id == selected.File.Id);
+                    if (current != null && !current.On) Switch(current);
+                }));
+            }
+            choices.Items.Add(new ToolStripSeparator());
+            choices.Items.Add(Choice("Create a companion...", false, delegate { MakeCompanion(); }));
+            choices.Closed += delegate { if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(delegate { choices.Dispose(); })); else choices.Dispose(); };
+            choices.Show(Cursor.Position);
+        }
         internal void GlassModsColour(int slot) { PickColour(slot); }
         internal void GlassModsPlugin(Mod mod) { OpenPluginSheet(mod); }
         internal void GlassModsSwitch(Mod mod) { Switch(mod); }

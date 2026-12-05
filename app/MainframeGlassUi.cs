@@ -1429,6 +1429,13 @@ namespace CapriDesktop
             return lo;
         }
 
+        internal void ClearField(string id)
+        {
+            fieldStates.Remove(id);
+            if (Focus == id) Focus = null;
+            if (Active == id) Active = null;
+        }
+
         internal string Field(string id, RectangleF box, string text, string placeholder, bool search, out bool submitted)
         {
             return Field(id, box, text, placeholder, search, false, out submitted);
@@ -1449,7 +1456,7 @@ namespace CapriDesktop
             bool keys = search && !focused && s.Text.Length == 0 && Measure(placeholder ?? "", font) <= room - 90;
             RectangleF inner = new RectangleF(box.X + padL + iconW, box.Y, room - (keys ? 90 : 0), box.Height);
             if (Pressed && Hot == id) { s.Caret = CaretAt(secret ? new string('\u2022', s.Text.Length) : s.Text, font, Mouse.X - inner.X + s.Scroll); s.Anchor = s.Caret; s.Blink = Now; }
-            if (Active == id && Down && !Pressed && focused) s.Caret = CaretAt(s.Text, font, Mouse.X - inner.X + s.Scroll);
+            if (Active == id && Down && !Pressed && focused) s.Caret = CaretAt(secret ? new string('\u2022', s.Text.Length) : s.Text, font, Mouse.X - inner.X + s.Scroll);
             if (focused) Edit(s, font, ref submitted);
             if (submitted && !search) pressSound = true;
             string shown = secret ? new string('\u2022', s.Text.Length) : s.Text;
