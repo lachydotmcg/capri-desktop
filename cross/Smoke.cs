@@ -3273,7 +3273,7 @@ namespace CapriDesktop
                 Settings old;
                 using (MemoryStream stream = new MemoryStream(Encoding.UTF8.GetBytes("{}"))) old = (Settings)json.ReadObject(stream);
                 if (old.LastVersion != null) throw new Exception("Old cross settings invented a last version.");
-                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.0" })
+                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.1" })
                 {
                     pet.Talk.Dismiss(); pet.Saved.LastVersion = last; pet.StartNews(true); pet.CheckNews(0);
                     if (pet.Talk.Reply != News.Line || voice.Calls != 0 || SettingsCopy().LastVersion != News.Version) throw new Exception("Cross update news did not show and save once from " + (last ?? "missing") + ".");
