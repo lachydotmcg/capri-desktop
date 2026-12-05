@@ -174,7 +174,12 @@ namespace CapriDesktop
 
         internal string Question
         {
-            get { return "Does the screenshot clearly show " + Target + " (" + Url + ") and a " + State + " state for that same account or server? Answer yes only if both are visible and the state belongs to the signed-in viewer. An invite or a button to follow or join is not enough. Otherwise answer no."; }
+            get
+            {
+                if (State == "Joined")
+                    return "Does the screenshot clearly show the signed-in viewer inside " + Target + " (" + Url + ") in a " + State + " state — i.e., viewing the server's channels, chat, or members with the server name visible in the top-left header or sidebar (not an invite screen or Join button)? Answer yes if they are clearly inside the server. Otherwise answer no.";
+                return "Does the screenshot clearly show " + Target + " (" + Url + ") and a " + State + " state for that same account or server? Answer yes only if both are visible and the state belongs to the signed-in viewer. An invite or a button to follow or join is not enough. Otherwise answer no.";
+            }
         }
     }
 
