@@ -1111,15 +1111,16 @@ namespace CapriDesktop
         {
             double now = GlassCallRow.Now;
             tear = 0;
-            Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName));
+            Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName), level);
             float fitted;
             Point at = GlassCallRow.Place(centre, callBody, scale, work, out fitted);
             Bitmap image = Calls.Render(fitted, now);
             try { Present(image, at); }
             catch { image.Dispose(); throw; }
             WatchEscape();
-            ticks.Interval = 16;
-            ticks.Enabled = Calls.Moving(now);
+            bool moving = Calls.Moving(now);
+            ticks.Interval = moving ? 16 : 1000;
+            ticks.Enabled = moving || Calls.Timed;
         }
 
         // For the smoke test: it glitches in when it shows, and a redraw while it's up stays clean.

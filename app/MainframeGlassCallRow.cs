@@ -30,15 +30,16 @@ namespace CapriDesktop
         private static readonly Stopwatch clock = Stopwatch.StartNew();
         internal const int Call = 4, End = 5, First = 6, More = 11, Glyph = 12, ExtraFirst = 13;
         internal const int Fold = 0, Stacked = 1, Moded = 2, Extra = 3;
-        private const float Wide = 380, BladeX = 146, Top = 8, CaptionHeight = 35, CaptionWidth = 330;
-        private const float SigilMs = 260, OutMs = 150, OutStepMs = 35, InLeadMs = 130, InMs = 300, InStepMs = 55, SizeLeadMs = 60, SizeMs = 320;
+        private const float Wide = 380, BladeX = 146, Top = 8, CaptionHeight = 55, CaptionWidth = 330;
+        private const float SigilMs = 260, OutMs = 140, OutStepMs = 12, InLeadMs = 30, InMs = 200, InStepMs = 16, SizeLeadMs = 0, SizeMs = 280;
         private static readonly float[] Sizes = { .5f, .8f, 1, 1 };
         private readonly Action<int> pick;
         internal Action<int> Act;
         internal Action<Cue> Sound;
         private double heard = double.NegativeInfinity;
         private GlassAnim row = new GlassAnim();
-        private int live, last = -1, glance, other, hover, view;
+        private int live, last = -1, glance, other, hover, view, level;
+        private readonly Func<HoloView> callView;
         private bool fresh = true, chatting, muted, talkLit, closedUnderPointer;
         private readonly Tween size = new Tween(), drawIn = new Tween();
         private readonly Tween[] stack = { new Tween(), new Tween(), new Tween(), new Tween() };
@@ -93,7 +94,7 @@ namespace CapriDesktop
             internal void Set(float value) { From = To = value; Ms = 0; Start = double.NegativeInfinity; }
         }
 
-        internal GlassCallRow(Action<int> pick) { this.pick = pick; }
+        internal GlassCallRow(Action<int> pick, Func<HoloView> callView = null) { this.pick = pick; this.callView = callView; }
 
         internal static double Now { get { return clock.Elapsed.TotalMilliseconds; } }
         internal bool Open { get { return view != Fold; } }
@@ -118,9 +119,10 @@ namespace CapriDesktop
             return true;
         }
 
-        internal bool Voice(bool chat, bool mute, bool lit)
+        internal bool Voice(bool chat, bool mute, bool lit, int meter = 0)
         {
-            if (chat == chatting && mute == muted && lit == talkLit) return false;
+            if (chat == chatting && mute == muted && lit == talkLit && meter == level) return false;
+            level = meter;
             chatting = chat;
             muted = mute;
             talkLit = lit;
@@ -181,7 +183,7 @@ namespace CapriDesktop
                 if (view == Moded) Change(Stacked, now);
                 else
                 {
-                    glance = Active < 0 ? 0 : Active;
+                    if (Active >= 0) glance = Active;
                     Change(Moded, now);
                 }
             }
@@ -357,7 +359,7 @@ namespace CapriDesktop
                 Setup(g);
                 int active = Active;
                 GlassMotionMode mode = GlassMotion.Effective;
-                Font label = GlassLook.Label(21f);
+                Font label = GlassLook.Label(18f);
                 for (int ring = Stacked; ring <= Extra; ring++)
                     if (ring != view) DrawRing(g, k, ring, active, label, mode, now);
                 if (view != Fold) DrawRing(g, k, view, active, label, mode, now);
@@ -367,8 +369,12 @@ namespace CapriDesktop
                 else GlassCallSigil.DrawSigil(g, k, BladeX, middle, scale, shown, 1, glow);
                 if (view == Moded) DrawCaption(g, k, Names[glance], Tips[glance], below, modes[0].At(now));
                 else if (view == Extra) DrawCaption(g, k, Extras[other], ExtraTips[other], below, extras[0].At(now));
-                else if (view == Stacked && active >= 0) DrawCaption(g, k, Names[active], LiveTips[active],
-                    GlassCallSigil.Middle(Top, Sizes[Stacked]) + GlassCallSigil.Below(Sizes[Stacked]) + 6, stack[2].At(now));
+                else if (view == Stacked && active >= 0)
+                {
+                    string line;
+                    using (Font tip = Look.Mono(14 * k, FontStyle.Regular)) line = LiveLine(g, active, tip, (CaptionWidth - 4) * k);
+                    DrawCaption(g, k, Names[active], line, GlassCallSigil.Middle(Top, Sizes[Stacked]) + GlassCallSigil.Below(Sizes[Stacked]) + 6, stack[2].At(now));
+                }
             }
             return image;
         }
@@ -380,14 +386,15 @@ namespace CapriDesktop
             else { slide = value; opacity = 1; }
         }
 
-        private void Plate(Graphics g, float k, GlassRing ring, float middle, int index, int part, string name, string icon, Color tone, bool lit, Tween t,
-            string tail, Color tailTone, int tailPart, string tailIcon, Font font, GlassMotionMode mode, double now)
+        private void Plate(Graphics g, float k, GlassRing ring, float middle, int index, int part, string name, string icon, Color tone, Color iconTone, bool lit, Tween t,
+            string tail, Color tailTone, int tailPart, string tailIcon, Font font, GlassMotionMode mode, double now, bool rich = false, float chevron = -1,
+            Action<Graphics, RectangleF, Color, float> custom = null)
         {
             float slide, opacity;
             Reach(t, mode, now, out slide, out opacity);
             if (slide <= 0 || opacity <= 0) return;
             string key = part + "-" + index;
-            float light = Light(row, key, hover == part, now);
+            float light = Light(row, key, hover == part || view == Moded && part == First + glance && ring == GlassCallSigil.Modes, now);
             float tailLight = tailPart == 0 ? 0 : Light(row, key + "-tail", hover == tailPart, now);
             if (Down == part) light = Math.Min(1, light + .25f);
             if (tailPart > 0 && Down == tailPart) tailLight = Math.Min(1, tailLight + .25f);
@@ -396,9 +403,23 @@ namespace CapriDesktop
             if (plateView == view) targets[index] = new PlateTarget { Ring = ring, Shape = shape, Part = part, Tail = tailPart };
             else opacity *= .35f;
             Action<Graphics, RectangleF, Color> tailDraw = null;
-            if (tailIcon != null) tailDraw = delegate(Graphics plate, RectangleF box, Color ink) { GlassIcons.Plain(new GlassCallInk(plate), tailIcon, box, ink); };
-            GlassCallSigil.DrawPlate(g, k, ring, BladeX, middle, shape, name, light, slide, opacity, tone, lit, tail, tailTone, tailLight, font,
-                delegate(Graphics plate, RectangleF box, Color ink, float alpha) { GlassIcons.Plain(new GlassCallInk(plate), icon, box, ink); }, tailDraw);
+            if (tailIcon != null)
+                tailDraw = delegate(Graphics plate, RectangleF box, Color ink)
+                {
+                    if (tailIcon == "mic-muted") GlassIcons.Original(new GlassCallInk(plate), tailIcon, box, ink);
+                    else GlassIcons.Plain(new GlassCallInk(plate), tailIcon, box, ink);
+                };
+            Action<Graphics, RectangleF, Color, float> iconDraw = custom;
+            if (iconDraw == null && rich)
+                iconDraw = delegate(Graphics plate, RectangleF box, Color ink, float alpha)
+                {
+                    GlassCallInk c = new GlassCallInk(plate);
+                    c.PushOpacity(alpha);
+                    GlassIcons.Rich(c, icon, box, GlassHue.Rose, .8f);
+                    c.Pop();
+                };
+            if (iconDraw == null) iconDraw = delegate(Graphics plate, RectangleF box, Color ink, float alpha) { GlassIcons.Plain(new GlassCallInk(plate), icon, box, ink); };
+            GlassCallSigil.DrawPlate(g, k, ring, BladeX, middle, shape, name, light, slide, opacity, tone, iconTone, lit, tail, tailTone, tailLight, font, iconDraw, tailDraw, chevron);
         }
 
         private void DrawRing(Graphics g, float k, int ring, int active, Font label, GlassMotionMode mode, double now)
@@ -408,21 +429,39 @@ namespace CapriDesktop
             else if (ring == Moded) DrawModes(g, k, middle, label, mode, now);
             else
                 for (int i = 0; i < Extras.Length; i++)
-                    Plate(g, k, GlassCallSigil.Modes, middle, i, ExtraFirst + i, Extras[i], ExtraIcons[i], GlassCallSigil.Ink, false, extras[i],
+                    Plate(g, k, GlassCallSigil.Modes, middle, i, ExtraFirst + i, Extras[i], ExtraIcons[i], TalkPill.Caption, BubbleLook.Ink, false, extras[i],
                         null, Color.Empty, 0, null, label, mode, now);
         }
 
         private void DrawStack(Graphics g, float k, float middle, int active, Font font, GlassMotionMode mode, double now)
         {
             GlassRing ring = GlassCallSigil.Stack;
-            Plate(g, k, ring, middle, 0, 1, "Type", "type", GlassCallSigil.Ink, false, stack[0], null, Color.Empty, 0, null, font, mode, now);
-            Color talkTone = chatting && muted ? GlassCallSigil.Red : talkLit ? GlassCallSigil.Cyan : GlassCallSigil.Ink;
-            Color micTone = muted ? GlassCallSigil.Red : GlassCallSigil.Cyan;
-            Plate(g, k, ring, middle, 1, 2, chatting && muted ? "Muted" : "Talk", chatting && muted ? "talk-muted" : "wave", talkTone, talkLit, stack[1],
-                null, micTone, chatting ? 3 : 0, chatting ? (muted ? "mic-muted" : "mic") : null, font, mode, now);
-            if (active < 0) Plate(g, k, ring, middle, 2, Call, "Call", "call", GlassCallSigil.Ink, false, stack[2], null, Color.Empty, 0, null, font, mode, now);
-            else Plate(g, k, ring, middle, 2, Call, "On call", Icons[active], GlassCallSigil.Cyan, true, stack[2], "END", GlassCallSigil.Red, End, null, font, mode, now);
-            Plate(g, k, ring, middle, 3, More, "More", "chevron-right", GlassCallSigil.Ink, false, stack[3], null, Color.Empty, 0, null, font, mode, now);
+            Plate(g, k, ring, middle, 0, 1, "Type", "type", TalkPill.Caption, BubbleLook.Ink, false, stack[0], null, Color.Empty, 0, null, font, mode, now);
+            bool hushed = chatting && muted;
+            Color talkTone = hushed ? BubbleLook.Red : talkLit ? GlassCallSigil.Cyan : TalkPill.Caption;
+            Color waveTone = hushed ? BubbleLook.Dim : talkLit ? GlassCallSigil.Cyan : BubbleLook.Ink;
+            Color micTone = muted ? BubbleLook.Dim : BubbleLook.Ink;
+            bool talking = chatting, silent = muted;
+            int meter = level;
+            Plate(g, k, ring, middle, 1, 2, hushed ? "Muted" : "Talk", "wave", talkTone, waveTone, talkLit, stack[1],
+                null, micTone, chatting ? 3 : 0, chatting ? (muted ? "mic-muted" : "mic-on") : null, font, mode, now, false, -1,
+                delegate(Graphics plate, RectangleF box, Color ink, float alpha) { Wave(plate, box, ink, talking, silent, meter); });
+            if (active < 0) Plate(g, k, ring, middle, 2, Call, "Call", "call", TalkPill.Caption, BubbleLook.Ink, false, stack[2], null, Color.Empty, 0, null, font, mode, now, false,
+                Light(row, "chev", view == Moded, now));
+            else Plate(g, k, ring, middle, 2, Call, "On call", Icons[active], GlassCallSigil.Cyan, GlassCallSigil.Cyan, true, stack[2], "END", GlassCallSigil.Red, End, null, font, mode, now);
+            Plate(g, k, ring, middle, 3, More, "More", "chevron-right", TalkPill.Caption, BubbleLook.Ink, false, stack[3], null, Color.Empty, 0, null, font, mode, now);
+        }
+
+        private static void Wave(Graphics g, RectangleF box, Color ink, bool chatting, bool muted, int level)
+        {
+            float[] heights = { 7.5f, 15, 21, 13.5f, 6 }, xs = { .7f, 6.1f, 11.5f, 16.9f, 22.3f };
+            float stretch = !chatting ? 1 : .45f + (muted ? 0 : level) * .14f, s = box.Width / 23;
+            using (Pen bar = new Pen(ink, 3.45f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                for (int i = 0; i < heights.Length; i++)
+                {
+                    float half = Math.Max(2.25f, heights[i] * stretch) / 2;
+                    g.DrawLine(bar, box.X + xs[i] * s, box.Y + (11.5f - half) * s, box.X + xs[i] * s, box.Y + (11.5f + half) * s);
+                }
         }
 
         private void DrawModes(Graphics g, float k, float middle, Font font, GlassMotionMode mode, double now)
@@ -430,26 +469,68 @@ namespace CapriDesktop
             for (int i = 0; i < Names.Length; i++)
             {
                 bool on = IsLive(i);
-                Plate(g, k, GlassCallSigil.Modes, middle, i, First + i, Names[i], Icons[i], on ? GlassCallSigil.Cyan : GlassCallSigil.Ink, on, modes[i],
-                    null, Color.Empty, 0, null, font, mode, now);
+                Plate(g, k, GlassCallSigil.Modes, middle, i, First + i, Names[i], Icons[i], on ? GlassCallSigil.Cyan : TalkPill.Caption, on ? GlassCallSigil.Cyan : BubbleLook.Ink, on, modes[i],
+                    null, Color.Empty, 0, null, font, mode, now, true);
             }
+        }
+
+        internal bool Timed
+        {
+            get
+            {
+                if (view != Stacked || callView == null) return false;
+                int active = Active;
+                if (active < 0 || active > 1) return false;
+                HoloView call = callView();
+                return call != null && call.InCall && !string.IsNullOrEmpty(call.CallName);
+            }
+        }
+
+        private string LiveLine(Graphics g, int active, Font tip, float room)
+        {
+            HoloView call = active <= 1 && callView != null ? callView() : null;
+            if (call == null || !call.InCall || string.IsNullOrEmpty(call.CallName)) return LiveTips[active];
+            string head = (active == 0 ? "In call" : "Full size") + " \u00b7 ", name = call.CallName;
+            string clock = " \u00b7 " + ((int)call.Elapsed.TotalMinutes).ToString("00") + ":" + call.Elapsed.Seconds.ToString("00");
+            if (Measure(g, head + name + clock, tip) > room)
+            {
+                while (name.Length > 1 && Measure(g, head + name + "\u2026" + clock, tip) > room) name = name.Substring(0, name.Length - 1);
+                name += "\u2026";
+            }
+            return head + name + clock;
+        }
+
+        private static string Shorten(Graphics g, string text, Font font, float room)
+        {
+            if (Measure(g, text, font) <= room) return text;
+            while (text.Length > 1 && Measure(g, text + "\u2026", font) > room) text = text.Substring(0, text.Length - 1);
+            return text + "\u2026";
         }
 
         private static void DrawCaption(Graphics g, float k, string name, string line, float top, float opacity)
         {
             if (opacity <= 0) return;
-            float x = Wide / 2 * k, y = top * k;
+            float x = Wide / 2 * k, y = top * k, room = (CaptionWidth - 4) * k;
             using (Font tip = Look.Mono(14 * k, FontStyle.Regular))
+            using (Font title = Look.Mono(16 * k, FontStyle.Regular))
             {
                 int alpha = (int)Math.Round(255 * Math.Min(1, opacity));
-                Font title = GlassLook.Label(16f * k);
-                Words(g, name.ToUpperInvariant(), title, Color.FromArgb(alpha, BubbleLook.Cyan), x, y + 7 * k, true);
-                GraphicsState saved = g.Save();
-                float fit = Math.Min(1, (CaptionWidth - 4) * k / Measure(g, line, tip));
-                g.TranslateTransform(x, 0);
-                g.ScaleTransform(fit, 1);
-                Words(g, line, tip, Color.FromArgb(alpha, GlassCallSigil.Bright), 0, y + 24 * k, true);
-                g.Restore(saved);
+                Tracked(g, name.ToUpperInvariant(), title, Color.FromArgb(alpha, BubbleLook.Cyan), x, y + 7 * k, .12f * 16 * k, true);
+                string first = line, second = null;
+                if (Measure(g, line, tip) > room)
+                {
+                    int cut = -1;
+                    for (int i = 0; i < line.Length; i++) if (line[i] == ' ' && Measure(g, line.Substring(0, i), tip) <= room) cut = i;
+                    if (cut > 0)
+                    {
+                        first = line.Substring(0, cut);
+                        second = Shorten(g, line.Substring(cut + 1), tip, room);
+                    }
+                    else first = Shorten(g, line, tip, room);
+                }
+                Color ink = Color.FromArgb(alpha, TalkPill.Caption);
+                Words(g, first, tip, ink, x, y + 24 * k, true);
+                if (second != null) Words(g, second, tip, ink, x, y + 43.6f * k, true);
             }
         }
 
@@ -706,7 +787,7 @@ namespace CapriDesktop
                         Point talk = row.StackPoint(1, false, 1.5f);
                         int red = 0;
                         for (int x = talk.X - 50; x < talk.X + 50; x++)
-                            for (int y = talk.Y - 6; y < talk.Y + 6; y++) { Color c = hushed.GetPixel(x, y); if (c.A > 200 && c.R > 220 && c.G < 120 && c.B > 80) red++; }
+                            for (int y = talk.Y - 6; y < talk.Y + 6; y++) { Color c = hushed.GetPixel(x, y); if (c.A > 200 && c.R > 190 && c.G < 90 && c.B > 40) red++; }
                         if (row.View != Stacked || red < 12) throw new Exception("A muted mic didn't open the sigil on a red MUTED.");
                     }
                 }
@@ -775,10 +856,10 @@ namespace CapriDesktop
             GlassCallRow row = new GlassCallRow(delegate { });
             row.Hover(Glyph, 0);
             int y = row.StackPoint(3, false, 1).Y;
-            using (Bitmap slide = row.Render(1, 340))
+            using (Bitmap slide = row.Render(1, 110))
             {
                 Point revealed = new Point(Px(BladeX + 16, 1), y);
-                if (row.stack[3].At(340) >= .5f || slide.GetPixel(revealed.X, revealed.Y).A < 64 || row.Hit(revealed) != More)
+                if (row.stack[3].At(110) >= .5f || slide.GetPixel(revealed.X, revealed.Y).A < 64 || row.Hit(revealed) != More)
                     throw new Exception("MORE's visible plate could not be clicked as it slid out.");
             }
             Point onMore = Point.Empty;
@@ -865,8 +946,8 @@ namespace CapriDesktop
                 row.Render(1.5f, 2000).Dispose();
                 if (row.Moving(2000) || row.drawIn.At(2000) != 1) throw new Exception("The sigil kept moving after it showed.");
                 row.Hover(Glyph, 2000);
-                float first = row.stack[0].At(2100), size = row.size.At(2100);
-                if (mode == GlassMotionMode.Full && (first != 0 || row.stack[0].At(2300) <= 0 || row.stack[2].At(2300) >= row.stack[0].At(2300) || size <= Sizes[Fold] || size >= Sizes[Stacked]) ||
+                float first = row.stack[0].At(2020), size = row.size.At(2100);
+                if (mode == GlassMotionMode.Full && (first != 0 || row.stack[0].At(2100) <= 0 || row.stack[2].At(2100) >= row.stack[0].At(2100) || size <= Sizes[Fold] || size >= Sizes[Stacked]) ||
                     mode == GlassMotionMode.Reduced && (!(first > 0 && first < 1) || size != Sizes[Stacked]) ||
                     mode == GlassMotionMode.Off && (first != 1 || row.Moving(2000)))
                     throw new Exception("The glyph opened with the wrong " + mode + " timing: " + first + " " + size);
@@ -1045,11 +1126,15 @@ namespace CapriDesktop
                 g.FillRectangle(line, Px(10) - area.Left, Px(4), width - Px(20), Math.Max(1, Px(1)));
         }
 
-        private void Row(Graphics g, ToolStripMenuItem row, Size size, bool hot, bool arrowLeft)
+        private void Row(Graphics g, ToolStripMenuItem row, Size size, bool hot, bool arrowLeft, bool wash = false, bool keyed = false)
         {
             hot = hot && row.Enabled;
             Color colour = hot ? Dark : row.Enabled ? Ink : Dim;
             if (hot) GlassCallRow.Fill(g, new RectangleF(PointF.Empty, size), Coral, 255);
+            else if (wash) GlassCallRow.Fill(g, new RectangleF(PointF.Empty, size), Edge, 46);
+            if (keyed && row.Enabled)
+                using (Pen focus = new Pen(Color.FromArgb(94, 240, 246), Scale))
+                    g.DrawRectangle(focus, 2.5f * Scale, 2.5f * Scale, size.Width - 5 * Scale, size.Height - 5 * Scale);
             float y = size.Height / 2f, x = 10 * Scale, right = size.Width - 10 * Scale;
             bool leftTick = ChecksOnLeft((ToolStripDropDownMenu)row.Owner);
             if (row.Checked)
@@ -1094,7 +1179,9 @@ namespace CapriDesktop
             GlassCallRow.Setup(e.Graphics);
             ToolStripMenuItem item = (ToolStripMenuItem)e.Item;
             bool left = item.HasDropDownItems && item.DropDown.Visible && item.DropDown.Left < e.ToolStrip.Left;
-            Row(e.Graphics, item, item.Size, item.Selected || item.Pressed, left);
+            bool open = item.HasDropDownItems && item.DropDown.Visible;
+            bool keyed = item.Selected && !open && !item.Bounds.Contains(e.ToolStrip.PointToClient(Cursor.Position));
+            Row(e.Graphics, item, item.Size, open || item.Pressed, left, item.Selected && !open && !keyed && item.Enabled, keyed);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) { Divider(e.Graphics, e.Item.Bounds, e.ToolStrip.Width); }

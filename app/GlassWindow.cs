@@ -404,7 +404,7 @@ namespace CapriDesktop
                 float dpiScale = dpi / 96f * zoom;
                 SizeF size = scene.Size;
                 sceneSize = size;
-                Fit = info.Work.Bottom > info.Work.Top && size.Height > 0
+                Fit = FitsWork && info.Work.Bottom > info.Work.Top && size.Height > 0
                     ? Math.Min(1, (info.Work.Bottom - info.Work.Top - 16) / (size.Height * dpiScale))
                     : 1;
                 float nextScale = dpiScale * Fit;
@@ -504,6 +504,8 @@ namespace CapriDesktop
         {
             return new PointF(client.X / scale, client.Y / scale);
         }
+
+        protected virtual bool FitsWork { get { return true; } }
 
         protected virtual int HitTest(PointF point) { return 1; }
 

@@ -3583,7 +3583,7 @@ namespace CapriDesktop
             ToolStripMenuItem callItem = GlassCallMenu.Group(callLook, menu, sizes, things, roomItem, ToggleHoloCamera, ToggleGlassPhone, GlassCallsLive);
             if (callItem != null)
             {
-                pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); });
+                pill.Calls = new GlassCallRow(delegate(int mode) { GlassCallMenu.Pick(callItem, mode); }, GlassCallView);
                 pill.Calls.Sound = Sfx.Play;
                 pill.Calls.Act = delegate(int what)
                 {
