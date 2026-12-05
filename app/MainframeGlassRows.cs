@@ -685,6 +685,13 @@ namespace CapriDesktop
             section = GlassGroup("uninstall", "UNINSTALL", "trash", "rs", hint: "Removes her from this PC. You choose whether her memories, chats and keys go too.");
             GlassAction(section, "unin", "Uninstall Capri", "danger", false, "Remove her from this PC, and choose whether everything she knows goes too.", uninstallKey);
 
+            section = GlassGroup("help", "HELP", "help", "cy", hint: "Status lights, what to try and a scrubbed summary for Discord helpers.");
+            GlassRow helpRow = new GlassRow { Id = "help_open", Label = "Help and status", Kind = "act", Hint = "Open the Help page with status lights and Copy for Discord helpers." };
+            helpRow.Value = delegate { return "Open"; };
+            helpRow.Button = helpRow.Value;
+            helpRow.Press = delegate { capri.OpenHelp(); };
+            section.Rows.Add(helpRow);
+
             List<Mic> devices = capri.HearingMics;
             MicChoices(devices);
             SpeakerChoices(capri.SpeakerDevices);
@@ -732,7 +739,7 @@ namespace CapriDesktop
         internal void SmokeGlassRows(List<string> checks)
         {
             List<GlassSection> sections = GlassSections();
-            if (sections != GlassSections() || sections.Count != 18) throw new Exception("Glass Settings lost its section list.");
+            if (sections != GlassSections() || sections.Count != 19) throw new Exception("Glass Settings lost its section list.");
             HashSet<string> ids = new HashSet<string>();
             int rows = 0;
             foreach (GlassSection section in sections)

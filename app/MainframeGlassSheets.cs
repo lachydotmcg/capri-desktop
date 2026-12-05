@@ -312,6 +312,8 @@ namespace CapriDesktop
         internal virtual int TickMs { get { return 0; } }
         internal virtual void Opened() { }
         internal virtual void Tick() { }
+        internal virtual float SheetWidth { get { return Wide ? 940 : 440; } }
+        internal virtual float SheetHeight { get { return 600; } }
         internal virtual void Closed() { }
         internal virtual bool Moving(double now) { return false; }
         internal abstract void Demo();
@@ -345,9 +347,10 @@ namespace CapriDesktop
             body.View = this;
         }
 
-        public SizeF Size { get { return new SizeF(Body.Wide ? 940 : 440, 600); } }
+        public SizeF Size { get { return new SizeF(Body.SheetWidth, Body.SheetHeight); } }
 
-        internal float PanelWidth { get { return Body.Wide ? 904 : 404; } }
+        internal float PanelWidth { get { return Body.SheetWidth - 36; } }
+        internal float PanelHeight { get { return Body.SheetHeight; } }
 
         internal bool Opening { get { return !double.IsNaN(opened); } }
 
@@ -389,8 +392,9 @@ namespace CapriDesktop
 
         private GlassPath Panel(float k)
         {
-            float w = PanelWidth;
-            return GlassPath.Poly(36, 0, 36 + w - 18, 0, 36 + w, 18 * k, 36 + w, 280 * k, 36 + w - 8, 288 * k, 36 + w - 8, 584 * k, 36 + w - 24, 600 * k, 36, 600 * k);
+            float w = PanelWidth, h = PanelHeight;
+            if (h < 500) return GlassPath.Poly(36, 0, 36 + w - 18, 0, 36 + w, 18 * k, 36 + w, (h - 16) * k, 36 + w - 16, h * k, 36, h * k);
+            return GlassPath.Poly(36, 0, 36 + w - 18, 0, 36 + w, 18 * k, 36 + w, 280 * k, 36 + w - 8, 288 * k, 36 + w - 8, (h - 16) * k, 36 + w - 24, h * k, 36, h * k);
         }
 
         internal GlassPath PanelShape { get { return Panel(1); } }
@@ -399,11 +403,13 @@ namespace CapriDesktop
         {
             get
             {
-                float w = PanelWidth;
-                return GlassPath.Poly(36, 0, 36 + w - 18, 0, 36 + w - 8, 10, 36 + w - 8, 584, 36 + w - 24, 600, 36, 600);
+                float w = PanelWidth, h = PanelHeight;
+                if (h < 500) return GlassPath.Poly(36, 0, 36 + w - 18, 0, 36 + w, 18, 36 + w, h - 16, 36 + w - 16, h, 36, h);
+                return GlassPath.Poly(36, 0, 36 + w - 18, 0, 36 + w - 8, 10, 36 + w - 8, h - 16, 36 + w - 24, h, 36, h);
             }
         }
 
+        internal GlassPath SpinePath { get { float h = PanelHeight; return GlassPath.Poly(0, 10, 10, 0, 30, 0, 30, h, 0, h); } }
         internal static GlassPath SpineShape { get { return GlassPath.Poly(0, 10, 10, 0, 30, 0, 30, 600, 0, 600); } }
 
         public void Draw(GlassCanvas g, double now)
@@ -420,7 +426,7 @@ namespace CapriDesktop
             float t = Anim.Run("sheet.open", 0, fade ? GlassMoves.ReducedInMs : OpenMs, now);
             if (t < 0) t = 1;
             float grow = fade || t >= 1 ? 1 : GlassEase.Out.At(t);
-            float w = PanelWidth;
+            float w = PanelWidth, h = PanelHeight;
             GlassUi ui = Ui;
             ui.G = g;
             ui.Anim = Anim;
@@ -438,15 +444,15 @@ namespace CapriDesktop
             ui.Begin(g, Anim, now);
             g.Save();
             if (fade && t < 1) g.PushOpacity(t);
-            g.PushClip(GlassPath.Rect(GlassSheetKit.R(0, 0, 40, 600 * grow)));
-            g.Fill(SpineShape, Color.FromArgb(238, 90, 82));
-            g.Fill(GlassPath.Rect(GlassSheetKit.R(0, 0, 30, 600)), GlassSheetKit.SpineScan, GlassSheetKit.R(0, 0, 30, 600));
-            g.Fill(GlassSheetKit.R(9, 299, 12, 2), Color.FromArgb(58, 20, 24));
+            g.PushClip(GlassPath.Rect(GlassSheetKit.R(0, 0, 40, h * grow)));
+            g.Fill(SpinePath, Color.FromArgb(238, 90, 82));
+            g.Fill(GlassPath.Rect(GlassSheetKit.R(0, 0, 30, h)), GlassSheetKit.SpineScan, GlassSheetKit.R(0, 0, 30, h));
+            g.Fill(GlassSheetKit.R(9, h / 2 - 1, 12, 2), Color.FromArgb(58, 20, 24));
             DrawSpine(g);
             g.Pop();
             g.PushClip(Panel(grow));
             g.Fill(Panel(1), GlassUi.Panel);
-            RectangleF all = GlassSheetKit.R(36, 0, w, 600);
+            RectangleF all = GlassSheetKit.R(36, 0, w, h);
             g.Fill(all, GlassSheetKit.Grid1, all);
             g.Fill(all, GlassSheetKit.Grid2, all);
             g.Fill(all, GlassSheetKit.Scan, all);
@@ -458,7 +464,10 @@ namespace CapriDesktop
             ui.End();
             g.Restore();
             ui.Mouse = Mouse;
-            g.Stroke(GlassPath.Poly(36.75f, .75f, 36 + w - 18.31f, .75f, 36 + w - .75f, 18.31f, 36 + w - .75f, 279.69f, 36 + w - 8.75f, 287.69f, 36 + w - 8.75f, 583.69f, 36 + w - 24.31f, 599.25f, 36.75f, 599.25f), Color.FromArgb(232, 66, 70), 1.5f);
+            GlassPath border = h < 500
+                ? GlassPath.Poly(36.75f, .75f, 36 + w - 18.31f, .75f, 36 + w - .75f, 18.31f, 36 + w - .75f, h - 16.31f, 36 + w - 16.31f, h - .75f, 36.75f, h - .75f)
+                : GlassPath.Poly(36.75f, .75f, 36 + w - 18.31f, .75f, 36 + w - .75f, 18.31f, 36 + w - .75f, 279.69f, 36 + w - 8.75f, 287.69f, 36 + w - 8.75f, h - 16.31f, 36 + w - 24.31f, h - .75f, 36.75f, h - .75f);
+            g.Stroke(border, Color.FromArgb(232, 66, 70), 1.5f);
             g.Pop();
             if (fade && t < 1) g.Pop();
             g.Restore();
@@ -473,7 +482,7 @@ namespace CapriDesktop
         {
             string text = Body.Spine;
             float length = GlassSheetKit.Width(g, text, GlassSheetKit.SpineText);
-            float cx = 15, cy = 584 - length / 2;
+            float cx = 15, cy = PanelHeight - 16 - length / 2;
             g.Save();
             g.RotateAt(-90, cx, cy);
             GlassSheetKit.Left(g, text, GlassSheetKit.SpineText, Color.FromArgb(42, 16, 21), cx - length / 2, cy - GlassSheetKit.SpineText.Line / 2);
@@ -511,6 +520,7 @@ namespace CapriDesktop
                 case "security": return new GlassSecuritySheet();
                 case "discord": return new GlassDiscordSheet();
                 case "layers": return new GlassLayersSheet();
+                case "helpers": return new GlassHelpersSheet();
             }
             return null;
         }
@@ -541,7 +551,7 @@ namespace CapriDesktop
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
-            Shape(GlassSheetView.SpineShape, view.PanelShape);
+            Shape(view.SpinePath, view.PanelShape);
             Backdrop(view.FrostShape, Color.FromArgb(60, 52, 30, 36));
             view.Waking = delegate { Redraw(); };
             view.Shutting = delegate { if (!IsDisposed) Close(); };
@@ -1893,6 +1903,281 @@ namespace CapriDesktop
             if (count.Calls != 0) throw new Exception("A closed sheet drew " + count.Calls + " things");
             if (view.Moving(100)) throw new Exception("A closed sheet kept the window awake");
             checks.Add("PASS Esc closes a sheet and a closed sheet draws nothing");
+
+            string dirty = "key sk-ant-api03-secret1234567890 AIzaSyFakeKey123456789012345 nvapi-abc1234567890 CAPRI-MAX-9999 C:\\Users\\LachySecret\\AppData\\Capri test@example.com";
+            string clean = GlassHelpModel.Scrub(dirty);
+            if (clean.Contains("secret") || clean.Contains("AIza") || clean.Contains("nvapi") || clean.Contains("CAPRI-MAX") || clean.Contains("LachySecret") || clean.Contains("example.com"))
+                throw new Exception("Help summary redaction leaked sensitive text: " + clean);
+            GlassHelpModel sampleHelp = GlassHelpModel.Sample();
+            string plain = sampleHelp.PlainText();
+            if (sampleHelp.Rows.Count != 8 || plain.Split('\n').Length != 10) throw new Exception("Help summary expected 8 rows and 10 lines.");
+            checks.Add("PASS Discord helpers summary scrubs keys, paths and emails into 10 safe lines");
+        }
+    }
+
+    internal sealed class GlassHelpRow
+    {
+        internal string Id, Label, Short, Value, Summary, State, Word, TipTitle, TipBody, Action;
+    }
+
+    internal sealed class GlassHelpLine
+    {
+        internal string Key, Value, State, Word;
+        internal bool Header;
+    }
+
+    internal sealed class GlassHelpModel
+    {
+        internal string CheckedAt = "JUST NOW";
+        internal string VersionLine = News.Version + " · STABLE · UP TO DATE";
+        internal string PcLine = "WINDOWS";
+        internal bool LegacyUi;
+        internal readonly List<GlassHelpRow> Rows = new List<GlassHelpRow>();
+
+        internal int CountState(string state)
+        {
+            int n = 0;
+            foreach (GlassHelpRow r in Rows) if (r.State == state) n++;
+            return n;
+        }
+
+        internal static string Scrub(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            string s = System.Text.RegularExpressions.Regex.Replace(text, @"(?i)\b(?:sk-[a-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{10,}|nvapi-[0-9A-Za-z_-]{8,}|gsk_[0-9A-Za-z_-]{8,}|xai-[0-9A-Za-z_-]{8,}|CAPRI-[0-9A-Za-z_-]{4,})\b", "[key]");
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"(?i)Bearer\s+\S+", "Bearer [key]");
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"(?i)[A-Z]:\\Users\\[^\\\r\n\s]+(?:\\[^\r\n\s]+)*", "<path>");
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>");
+            s = s.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            while (s.Contains("  ")) s = s.Replace("  ", " ");
+            return s;
+        }
+
+        internal List<GlassHelpLine> SummaryLines()
+        {
+            List<GlassHelpLine> lines = new List<GlassHelpLine>();
+            lines.Add(new GlassHelpLine { Key = "CAPRI", Value = Scrub(VersionLine), State = "", Word = "", Header = true });
+            lines.Add(new GlassHelpLine { Key = "PC", Value = Scrub(PcLine), State = "", Word = "" });
+            foreach (GlassHelpRow r in Rows)
+            {
+                if (string.IsNullOrEmpty(r.Short)) continue;
+                lines.Add(new GlassHelpLine { Key = r.Short, Value = Scrub(r.Summary ?? r.Value), State = r.State, Word = r.Word ?? WordOf(r.State) });
+            }
+            lines.Add(new GlassHelpLine { Key = "UI", Value = LegacyUi ? "LEGACY MAINFRAME" : "NEW MAINFRAME", State = "", Word = "" });
+            return lines;
+        }
+
+        internal string PlainText()
+        {
+            List<string> outLines = new List<string>();
+            foreach (GlassHelpLine l in SummaryLines())
+            {
+                string tail = string.IsNullOrEmpty(l.Word) ? "" : " [" + l.Word + "]";
+                outLines.Add(l.Key.PadRight(9) + l.Value + tail);
+            }
+            return string.Join("\n", outLines.ToArray());
+        }
+
+        internal static string WordOf(string state)
+        {
+            return state == "ok" ? "OK" : state == "fix" ? "CHECK" : "OFF";
+        }
+
+        internal static GlassHelpModel Sample()
+        {
+            GlassHelpModel m = new GlassHelpModel();
+            m.CheckedAt = "21:08";
+            m.VersionLine = News.Version + " · STABLE · UP TO DATE";
+            m.PcLine = "WINDOWS 11 · RTX 4060 · 16 GB";
+            m.Rows.Add(new GlassHelpRow { Id = "brain", Label = "BRAIN", Short = "BRAIN", Value = "NORMAL · LOCAL MODEL", Summary = "NORMAL (LOCAL MODEL)", State = "ok", TipTitle = "SLOW REPLIES?", TipBody = "LITE MODE, or MEDIUM INTELLIGENCE in SET ONCE.", Action = "SET ONCE" });
+            m.Rows.Add(new GlassHelpRow { Id = "ears", Label = "EARS + MIC", Short = "EARS", Value = "DEFAULT MIC · HEARS YOU", Summary = "DEFAULT MIC · HEARS YOU", State = "ok", TipTitle = "NOT HEARING YOU?", TipBody = "TEST the mic, then pick another in SET ONCE.", Action = "TEST MIC" });
+            m.Rows.Add(new GlassHelpRow { Id = "voice", Label = "VOICE", Short = "VOICE", Value = "PREBUILT LOCAL · HER OWN", Summary = "PREBUILT LOCAL · HER OWN", State = "ok", TipTitle = "NO SOUND?", TipBody = "Her speaker DEFAULT follows Windows.", Action = "HEAR HER" });
+            m.Rows.Add(new GlassHelpRow { Id = "discord", Label = "DISCORD BOT", Short = "DISCORD", Value = "NOT CONNECTED", Summary = "NOT CONNECTED", State = "off", TipTitle = "WANT HER IN CALLS?", TipBody = "SET ONCE › DISCORD BOT, then “Join my Discord call”.", Action = "SET UP" });
+            m.Rows.Add(new GlassHelpRow { Id = "holo", Label = "HOLOGRAM", Short = "HOLOGRAM", Value = "OFF · SHE TAKES CLICKS", Summary = "OFF", State = "ok", TipTitle = "CAN’T CLICK HER?", TipBody = "Ctrl+Alt+M, then HOLOGRAM by RIDE CURSOR.", Action = "TURN ON" });
+            m.Rows.Add(new GlassHelpRow { Id = "version", Label = "VERSION", Short = "", Value = News.Version + " · STABLE · UP TO DATE", State = "ok", TipTitle = "UPDATES INSTALL THEMSELVES", TipBody = "Never uninstall her to update.", Action = "CHECK NOW" });
+            m.Rows.Add(new GlassHelpRow { Id = "gpu", Label = "GPU + FPS", Short = "DRAWING", Value = "GPU · 120 FPS", Summary = "GPU · 120 FPS", State = "ok", TipTitle = "LOW FPS IN GAMES?", TipBody = "LITE MODE draws her lighter.", Action = "RESOURCES" });
+            m.Rows.Add(new GlassHelpRow { Id = "errors", Label = "RECENT ERRORS", Short = "ERRORS", Value = "1 · 21:02 MIC UNPLUGGED", Summary = "21:02 MIC UNPLUGGED", State = "fix", TipTitle = "21:02 · MIC UNPLUGGED", TipBody = "She moved to your default mic. Plug it back in.", Action = "SHOW ALL" });
+            return m;
+        }
+
+        internal static GlassHelpModel Live(Companion capri, MainframeGlass window)
+        {
+            if (capri == null) return Sample();
+            GlassHelpModel m = new GlassHelpModel();
+            m.CheckedAt = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
+            m.LegacyUi = capri.GlassLegacy;
+            m.VersionLine = News.Version + " · STABLE";
+            try
+            {
+                Machine pc = Machine.Read();
+                string gpu = string.IsNullOrEmpty(pc.Gpu) ? "NO GPU" : GlassUseModel.Shorter(pc.Gpu).ToUpperInvariant();
+                long gb = Math.Max(1, (long)Math.Round(pc.Ram / (double)(1L << 30)));
+                m.PcLine = "WINDOWS · " + gpu + " · " + gb + " GB";
+            }
+            catch (Exception) { m.PcLine = "WINDOWS"; }
+
+            string brain = Scrub(capri.GlassHomeBrain()).ToUpperInvariant();
+            bool noBrain = brain.Contains("OFF") || brain.Contains("NO AI");
+            m.Rows.Add(new GlassHelpRow { Id = "brain", Label = "BRAIN", Short = "BRAIN", Value = brain, Summary = brain, State = noBrain ? "off" : "ok", TipTitle = "SLOW REPLIES?", TipBody = "LITE MODE, or change her brain in SET ONCE.", Action = "SET ONCE" });
+
+            string hearing = Scrub(capri.GlassHomeHearing()).ToUpperInvariant();
+            bool earBad = hearing.Contains("OFF") || hearing.Contains("NO MIC");
+            m.Rows.Add(new GlassHelpRow { Id = "ears", Label = "EARS + MIC", Short = "EARS", Value = hearing, Summary = hearing, State = earBad ? "fix" : "ok", TipTitle = "NOT HEARING YOU?", TipBody = "TEST the mic, then pick another in SET ONCE.", Action = "TEST MIC" });
+
+            string voice = Scrub(capri.GlassHomeVoice()).ToUpperInvariant();
+            bool voiceOff = voice.Contains("OFF") || voice.Contains("SILENT");
+            m.Rows.Add(new GlassHelpRow { Id = "voice", Label = "VOICE", Short = "VOICE", Value = voice, Summary = voice, State = voiceOff ? "off" : "ok", TipTitle = "NO SOUND?", TipBody = "Her speaker follows Windows unless picked in SET ONCE.", Action = "HEAR HER" });
+
+            DiscordCompanion.View bot = capri.DiscordBot != null ? capri.DiscordBot.Snapshot() : null;
+            bool botOn = bot != null && bot.Running;
+            bool botBad = bot != null && bot.Problem;
+            string botText = botOn ? (botBad ? "BOT ERROR" : "BOT ONLINE") : "NOT CONNECTED";
+            m.Rows.Add(new GlassHelpRow { Id = "discord", Label = "DISCORD BOT", Short = "DISCORD", Value = botText, Summary = botText, State = botBad ? "fix" : botOn ? "ok" : "off", TipTitle = "WANT HER IN CALLS?", TipBody = "SET ONCE › DISCORD BOT, then “Join my Discord call”.", Action = "SET UP" });
+
+            bool holo = capri.HologramOn;
+            m.Rows.Add(new GlassHelpRow
+            {
+                Id = "holo", Label = "HOLOGRAM", Short = "HOLOGRAM",
+                Value = holo ? "ON · CLICKS PASS THROUGH" : "OFF · SHE TAKES CLICKS",
+                Summary = holo ? "ON · CLICKS PASS THROUGH" : "OFF",
+                State = holo ? "fix" : "ok", Word = holo ? "ON" : "OK",
+                TipTitle = holo ? "CLICKS PASS THROUGH HER" : "CAN’T CLICK HER?",
+                TipBody = holo ? "Turn it off here, or by RIDE CURSOR." : "Ctrl+Alt+M, then HOLOGRAM by RIDE CURSOR.",
+                Action = holo ? "TURN OFF" : "TURN ON"
+            });
+
+            m.Rows.Add(new GlassHelpRow { Id = "version", Label = "VERSION", Short = "", Value = m.VersionLine, State = "ok", TipTitle = "UPDATES INSTALL THEMSELVES", TipBody = "Never uninstall her to update.", Action = "CHECK NOW" });
+
+            int fps = window != null && window.Clock != null && window.Clock.Fps > 0 ? window.Clock.Fps : 60;
+            string draw = (capri.Saving ? "LITE · " : "GPU · ") + fps + " FPS";
+            m.Rows.Add(new GlassHelpRow { Id = "gpu", Label = "GPU + FPS", Short = "DRAWING", Value = draw, Summary = draw, State = "ok", TipTitle = "LOW FPS IN GAMES?", TipBody = "LITE MODE draws her lighter.", Action = "RESOURCES" });
+
+            string rawErrors = capri.ErrorDetails() ?? "";
+            List<string> errLines = new List<string>();
+            foreach (string line in rawErrors.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string t = line.Trim();
+                if (t.StartsWith("Capri ", StringComparison.Ordinal) || t.StartsWith("No recent", StringComparison.OrdinalIgnoreCase)) continue;
+                errLines.Add(Scrub(t));
+            }
+            string errFirst = errLines.Count > 0 ? errLines[errLines.Count - 1] : "";
+            if (errFirst.Length > 34) errFirst = errFirst.Substring(0, 33) + "…";
+            m.Rows.Add(new GlassHelpRow
+            {
+                Id = "errors", Label = "RECENT ERRORS", Short = "ERRORS",
+                Value = errLines.Count == 0 ? "NONE" : errLines.Count + " · " + errFirst.ToUpperInvariant(),
+                Summary = errLines.Count == 0 ? "NONE" : errFirst.ToUpperInvariant(),
+                State = errLines.Count == 0 ? "ok" : "fix",
+                TipTitle = errLines.Count == 0 ? "NO RECENT ERRORS" : errLines.Count + " RECENT LOGGED",
+                TipBody = errLines.Count == 0 ? "Everything looks quiet right now." : errFirst,
+                Action = "SHOW ALL"
+            });
+            return m;
+        }
+    }
+
+    internal sealed class GlassHelpersSheet : GlassSheetBody
+    {
+        private static readonly GlassFont monoLine = new GlassFont(GlassFace.Mono, 400, 12.5f, 0, 16, false);
+        private static readonly GlassFont stateFont = new GlassFont(GlassFace.Rajdhani, 700, 10.5f, .16f, 16, true);
+        private static readonly GlassFont chipFont = new GlassFont(GlassFace.Rajdhani, 700, 10.5f, .14f, 11, true);
+        private GlassHelpModel model = GlassHelpModel.Sample();
+        private bool copied;
+        private double flashAt = -10000;
+
+        internal override string Name { get { return "helpers"; } }
+        internal override bool Wide { get { return false; } }
+        internal override float SheetWidth { get { return 560; } }
+        internal override float SheetHeight { get { return 440; } }
+        internal override string Spine { get { return "FOR HELPERS"; } }
+        internal override string Crumb { get { return "SETTINGS › HELP"; } }
+        internal override string Title { get { return "COPY FOR DISCORD HELPERS"; } }
+
+        internal override void Demo() { model = GlassHelpModel.Sample(); }
+
+        internal override void Opened() { model = GlassHelpModel.Live(Capri, View == null ? null : View.Window); copied = false; }
+
+        internal override bool Moving(double now) { return now - flashAt < 350; }
+
+        private void CopyNow(GlassUi ui, double now)
+        {
+            string text = model.PlainText();
+            try { Clipboard.SetText(text); }
+            catch (Exception) { }
+            copied = true;
+            flashAt = now;
+            ui.Cue("saved");
+            Redraw();
+        }
+
+        private void SaveFile()
+        {
+            if (!Live) return;
+            using (SaveFileDialog dlg = new SaveFileDialog { Filter = "Text file (*.txt)|*.txt", FileName = "capri-help-summary.txt" })
+            {
+                if (dlg.ShowDialog() == DialogResult.OK)
+                {
+                    try { File.WriteAllText(dlg.FileName, model.PlainText(), System.Text.Encoding.UTF8); copied = true; Redraw(); }
+                    catch (Exception) { }
+                }
+            }
+        }
+
+        internal override void Draw(GlassUi ui, double now)
+        {
+            GlassCanvas g = ui.G;
+            float w = 480;
+            ui.BeginRise("sheet.in", 0, 1, 18);
+            GlassSheetKit.Band(g, 0, w, "WHAT GETS COPIED", null);
+            GlassSheetKit.Right(g, "plain text, 10 lines", GlassSheetKit.Note, GlassSheetKit.Dim, w, 8);
+            List<GlassHelpLine> lines = model.SummaryLines();
+            float boxH = 23 + lines.Count * 19;
+            RectangleF sumBox = GlassSheetKit.R(0, 38, w, boxH);
+            ui.MiniCard(sumBox);
+            float y = sumBox.Y + 11;
+            for (int i = 0; i < lines.Count; i++, y += 19)
+            {
+                GlassHelpLine l = lines[i];
+                Color kInk = l.Header ? GlassSheetKit.Cyan : GlassSheetKit.Dim;
+                Color vInk = l.Header ? GlassSheetKit.Cyan : GlassSheetKit.Ink;
+                Color sInk = l.State == "ok" ? GlassSheetKit.Cyan : l.State == "fix" ? GlassUi.Gold : GlassSheetKit.Dim;
+                GlassSheetKit.Left(g, l.Key, monoLine, kInk, 16, y);
+                g.Text(l.Value, monoLine, vInk, GlassSheetKit.R(104, y, w - 168, 16), GlassAlign.Left, 1, true);
+                if (!string.IsNullOrEmpty(l.Word)) GlassSheetKit.Right(g, l.Word, stateFont, sInk, w - 14, y);
+            }
+            double age = now - flashAt;
+            if (age >= 0 && age < 300 && GlassMotion.Effective == GlassMotionMode.Full)
+            {
+                float a = age < 45 ? (float)(age / 45) * .28f : (float)(1 - (age - 45) / 255) * .28f;
+                g.Fill(GlassPath.CutTopLeft(sumBox, 10), Color.FromArgb((int)(255 * Math.Max(0, a)), GlassSheetKit.Cyan));
+            }
+            ui.EndRise();
+
+            float chipY = sumBox.Bottom + 12;
+            ui.BeginRise("sheet.in", 1, 1, 18);
+            GlassSheetKit.Left(g, "LEFT OUT", GlassSheetKit.Label, GlassSheetKit.Lbl, 0, chipY + 4.5f);
+            float cx = GlassSheetKit.Width(g, "LEFT OUT", GlassSheetKit.Label) + 10;
+            foreach (string chip in new[] { "KEYS", "CHATS", "NAMES", "FILE PATHS" })
+            {
+                float cw = GlassSheetKit.Width(g, chip, chipFont) + 14;
+                RectangleF cr = GlassSheetKit.R(cx, chipY, cw, 20);
+                g.Inset(cr, Color.FromArgb(140, 255, 95, 88), 1);
+                GlassSheetKit.Centre(g, chip, chipFont, GlassSheetKit.Ink, cr);
+                cx += cw + 6;
+            }
+            ui.EndRise();
+
+            float footY = 318;
+            ui.BeginRise("sheet.in", 2, 1, 18);
+            string stat = copied ? "COPIED · PASTE IT TO A HELPER" : "READY";
+            GlassSheetKit.Left(g, stat, GlassSheetKit.Stat, copied ? GlassSheetKit.Cyan : GlassSheetKit.Dim, 0, footY + 11);
+            float copyW = 92;
+            float saveW = GlassSheetKit.KeyWidth(g, "SAVE AS FILE");
+            if (GlassSheetKit.Key(ui, "sheet.helpers.save", GlassSheetKit.R(w - copyW - 8 - saveW, footY + 5, saveW, 24), "SAVE AS FILE")) SaveFile();
+            RectangleF copyBox = GlassSheetKit.R(w - copyW, footY, copyW, 34);
+            if (ui.Button("sheet.helpers.copy", copyBox, "COPY", GlassButton.CtaSmall, null, copied && age < 600)) CopyNow(ui, now);
+            GlassIcons.Plain(g, "copy", GlassSheetKit.R(copyBox.Right - 25, copyBox.Y + 9.5f, 15, 15), Color.FromArgb(6, 18, 26));
+            ui.EndRise();
         }
     }
 }

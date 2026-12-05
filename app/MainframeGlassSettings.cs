@@ -90,7 +90,7 @@ namespace CapriDesktop
         internal static Func<List<GlassRow>> QuickRows;
         internal const string SearchId = "set.search";
 
-        private enum View { Index, Section, Setup }
+        private enum View { Index, Section, Setup, Help }
 
         private sealed class Item
         {
@@ -214,17 +214,32 @@ namespace CapriDesktop
             Ask();
         }
 
-        internal string Mode { get { return view == View.Index ? (query.Trim().Length > 0 ? "search" : "index") : view == View.Setup ? "setup" : open.Id; } }
+        internal string Mode { get { return view == View.Index ? (query.Trim().Length > 0 ? "search" : "index") : view == View.Setup ? "setup" : view == View.Help ? "help" : open.Id; } }
 
         internal string Query { get { return query; } set { query = value ?? ""; hitsFor = null; } }
 
         internal void OpenSection(string id)
         {
+            if (id == "help") { OpenHelp(); return; }
             foreach (GlassSection one in Sections()) if (one.Id == id) { Enter(one); return; }
+        }
+
+        internal void OpenHelp()
+        {
+            view = View.Help;
+            open = null;
+            helpModel = null;
+            helpFocus = "errors";
+            query = "";
+            sel = "";
+            scanDir = 1;
+            restart = true;
+            Ask();
         }
 
         private void Enter(GlassSection section)
         {
+            if (section.Id == "help") { OpenHelp(); return; }
             if (section.Id == "setup") { view = View.Setup; open = section; }
             else
             {
@@ -292,7 +307,18 @@ namespace CapriDesktop
             }
             if (code == Keys.Back && !editing && view != View.Index) { Leave(); return true; }
             if (editing) return false;
-            if (code == Keys.Up || code == Keys.Down) return Move(code == Keys.Down ? 1 : -1);
+            if (code == Keys.Up || code == Keys.Down)
+            {
+                if (view == View.Help && helpModel != null && helpModel.Rows.Count > 0)
+                {
+                    int idx = helpModel.Rows.FindIndex(delegate(GlassHelpRow r) { return r.Id == helpFocus; });
+                    idx = (idx < 0 ? 0 : idx + (code == Keys.Down ? 1 : -1) + helpModel.Rows.Count) % helpModel.Rows.Count;
+                    helpFocus = helpModel.Rows[idx].Id;
+                    Ask();
+                    return true;
+                }
+                return Move(code == Keys.Down ? 1 : -1);
+            }
             if (code == Keys.Space && view != View.Index)
             {
                 GlassRow row = Selected();
@@ -543,7 +569,177 @@ namespace CapriDesktop
             prevMouse = ui.Mouse;
             if (view == View.Index) DrawIndex(ui, now);
             else if (view == View.Section) DrawSection(ui, now);
+            else if (view == View.Help) DrawHelp(ui, now);
             else DrawSetup(ui, now);
+        }
+
+        private GlassHelpModel helpModel;
+        private string helpFocus = "errors";
+        private double helpCopyAt = -10000;
+        private static readonly GlassFont fHelpTitle = new GlassFont(GlassFace.Title, 700, 20, .05f, 22, true);
+        private static readonly GlassFont fHelpBig = new GlassFont(GlassFace.Rajdhani, 700, 26, 0, 26, true);
+        private static readonly GlassFont fHelpWord = new GlassFont(GlassFace.Rajdhani, 700, 11, .18f, 12, true);
+        private static readonly GlassFont fHelpRow = new GlassFont(GlassFace.Rajdhani, 600, 15, .06f, 16, true);
+        private static readonly GlassFont fHelpStat = new GlassFont(GlassFace.Rajdhani, 700, 10.5f, .16f, 12, true);
+        private static readonly GlassFont fHelpTip = new GlassFont(GlassFace.Rajdhani, 700, 16, .05f, 18, true);
+
+        private void DrawHelp(GlassUi ui, double now)
+        {
+            GlassCanvas g = ui.G;
+            Companion capri = Window == null ? null : Window.Capri;
+            if (helpModel == null) helpModel = capri != null ? GlassHelpModel.Live(capri, Window) : GlassHelpModel.Sample();
+            GlassHelpModel m = helpModel;
+
+            ui.BeginRise(scanKey, 0, scanDir, GlassMoves.RiseX);
+            float backW = Math.Max(74, ui.ButtonFit("INDEX", GlassButton.KSmall) + 12);
+            if (ui.BackButton("help.back", new RectangleF(0, 3, backW, 24), "INDEX")) Leave();
+            g.Text("HELP", fHelpTitle, Face, new RectangleF(backW + 12, 4, 90, 22), GlassAlign.Left, 1, false);
+            g.Text("FOR YOU AND DISCORD HELPERS", GlassUi.Font(GlassText.Lbl), Red, new RectangleF(backW + 96, 10, 438 - (backW + 96), 11.4f), GlassAlign.Right, 1, false);
+            ui.EndRise();
+
+            ui.BeginRise(scanKey, 1, scanDir, GlassMoves.RiseX);
+            RectangleF hsum = new RectangleF(0, 40, 438, 46);
+            ui.MiniCard(hsum);
+            float sx = 16;
+            sx = DrawHelpCount(g, sx, hsum.Y, m.CountState("ok"), "OK", Cyan);
+            sx = DrawHelpCount(g, sx, hsum.Y, m.CountState("fix"), "TO CHECK", Gold);
+            DrawHelpCount(g, sx, hsum.Y, m.CountState("off"), "OFF", Mute);
+            float runW = ui.ButtonFit("RUN AGAIN", GlassButton.KSmall);
+            float checkRight = 438 - 12 - runW - 10;
+            g.Text("CHECKED", GlassUi.Font(GlassText.Lbl), Red, new RectangleF(checkRight - 80, hsum.Y + 9, 80, 11.4f), GlassAlign.Right, 1, false);
+            g.Text(m.CheckedAt, fMono, Ink, new RectangleF(checkRight - 80, hsum.Y + 23, 80, 14), GlassAlign.Right, 1, false);
+            if (ui.Button("help.run", new RectangleF(438 - 12 - runW, hsum.Y + 11, runW, 24), "RUN AGAIN", GlassButton.KSmall))
+            {
+                helpModel = capri != null ? GlassHelpModel.Live(capri, Window) : GlassHelpModel.Sample();
+                helpModel.CheckedAt = "JUST NOW";
+                ui.Cue("ui-tab");
+                Ask();
+            }
+            ui.EndRise();
+
+            ui.BeginRise(scanKey, 2, scanDir, GlassMoves.RiseX);
+            RectangleF copyBox = new RectangleF(0, 96, 438, 42);
+            bool copiedRecent = now - helpCopyAt < 700;
+            if (ui.Button("help.copy", copyBox, "COPY FOR DISCORD HELPERS", GlassButton.Cta, null, copiedRecent))
+            {
+                try { Clipboard.SetText(m.PlainText()); }
+                catch (Exception) { }
+                helpCopyAt = now;
+                ui.Cue("saved");
+                if (sheetTo != null) { try { sheetTo("helpers"); } catch (NotImplementedException) { } }
+                Ask();
+            }
+            GlassIcons.Plain(g, "copy", new RectangleF(copyBox.Right - 32, copyBox.Y + 12, 18, 18), Color.FromArgb(6, 18, 26));
+            g.Text("No keys, chats or names. Paste it to a Discord helper.", GlassUi.Font(GlassText.Hint), Mute, new RectangleF(0, 144, 438, 16.1f), GlassAlign.Center, 1, false);
+            ui.EndRise();
+
+            ui.BeginRise(scanKey, 3, scanDir, GlassMoves.RiseX);
+            float ry = 166;
+            GlassHelpRow picked = m.Rows.Count > 0 ? m.Rows[m.Rows.Count - 1] : null;
+            for (int i = 0; i < m.Rows.Count; i++, ry += 36)
+            {
+                GlassHelpRow r = m.Rows[i];
+                if (r.Id == helpFocus) picked = r;
+                RectangleF rowBox = new RectangleF(0, ry, 438, 36);
+                string rid = "help.row." + r.Id;
+                bool focused = r.Id == helpFocus;
+                if (ui.Hit(rid, rowBox)) { helpFocus = r.Id; ui.TabSound(); Ask(); }
+                bool hot = ui.IsHot(rid);
+                g.Fill(rowBox, focused ? Color.FromArgb(13, 94, 240, 246) : hot ? Color.FromArgb(15, 255, 95, 88) : Color.Transparent);
+                if (focused) g.Inset(rowBox, Color.FromArgb(89, 94, 240, 246), 1);
+                g.Fill(new RectangleF(0, ry + 35, 438, 1), Color.FromArgb(41, 255, 95, 88));
+                DrawHelpDiamond(g, 16.5f, ry + 18, r.State);
+                float lw = Wide(ui, r.Label, fHelpRow);
+                g.Text(r.Label, fHelpRow, focused ? Color.FromArgb(255, 194, 190) : Ink, new RectangleF(31, ry + 10, lw + 4, 16), GlassAlign.Left, 1, false);
+                string word = r.Word ?? GlassHelpModel.WordOf(r.State);
+                Color wInk = r.State == "ok" ? Cyan : r.State == "fix" ? Gold : Mute;
+                float valLeft = 31 + lw + 10;
+                g.Text(r.Value, fMono, focused ? Cyan : Mute, new RectangleF(valLeft, ry + 11, 376 - valLeft, 14), GlassAlign.Right, 1, true);
+                g.Text(word, fHelpStat, wInk, new RectangleF(382, ry + 12, 50, 12), GlassAlign.Right, 1, false);
+                ui.FocusRing(rid, rowBox);
+            }
+            ui.EndRise();
+
+            if (picked != null)
+            {
+                ui.BeginRise(scanKey, 4, scanDir, GlassMoves.RiseX);
+                RectangleF tipBox = new RectangleF(0, 464, 438, 82);
+                ui.MiniCard(tipBox);
+                g.Text("WHAT TO TRY · " + picked.Label, GlassUi.Font(GlassText.Lbl), Red, new RectangleF(14, tipBox.Y + 10, 410, 11.4f), GlassAlign.Left, 1, false);
+                float abw = ui.ButtonFit(picked.Action, GlassButton.KSmall);
+                float textW = 438 - 14 - 12 - abw - 10;
+                g.Text(picked.TipTitle, fHelpTip, Red, new RectangleF(14, tipBox.Y + 27, textW, 18), GlassAlign.Left, 1, true);
+                g.Text(picked.TipBody, fMono, Ink, new RectangleF(14, tipBox.Y + 47, textW, 30), GlassAlign.Left, 2, true);
+                if (ui.KTone("help.tip.act", new RectangleF(438 - 12 - abw, tipBox.Y + 44, abw, 24), picked.Action, 1)) RunHelpAction(picked.Id);
+                ui.EndRise();
+            }
+
+            ui.BeginRise(scanKey, 5, scanDir, GlassMoves.RiseX);
+            float pagesW = ui.ButtonFit("HELP PAGES", GlassButton.KSmall) + 12;
+            float discW = ui.ButtonFit("CAPRI DISCORD", GlassButton.KSmall) + 12;
+            if (ui.Button("help.pages", new RectangleF(0, 558, pagesW, 24), "HELP PAGES >", GlassButton.KSmall) && capri != null) capri.OpenHelp();
+            if (ui.Button("help.discord", new RectangleF(pagesW + 8, 558, discW, 24), "CAPRI DISCORD >", GlassButton.KSmall) && capri != null) capri.GlassHomePage("discord");
+            g.Text("helpers answer there", GlassUi.Font(GlassText.Hint), Mute, new RectangleF(pagesW + discW + 16, 562, 438 - (pagesW + discW + 16), 16.1f), GlassAlign.Right, 1, false);
+
+            g.Fill(new RectangleF(0, 666, 438, 1), Color.FromArgb(179, 232, 66, 70));
+            bool legacyOn = capri != null ? capri.GlassLegacy : m.LegacyUi;
+            if (ui.Check("help.legacy", new RectangleF(0, 678, 116, 18), "LEGACY UI", legacyOn))
+            {
+                bool next = !legacyOn;
+                m.LegacyUi = next;
+                ui.SwitchSound(next);
+                if (capri != null) { capri.GlassSetLegacy(next); MainframeGlass.Legacy = next; }
+                Ask();
+            }
+            string legNote = legacyOn ? "the old Mainframe opens next time" : "the old Mainframe, as it was";
+            g.Text(legNote, GlassUi.Font(GlassText.Hint), legacyOn ? Gold : Mute, new RectangleF(124, 679, 314, 16.1f), GlassAlign.Right, 1, false);
+            ui.EndRise();
+        }
+
+        private float DrawHelpCount(GlassCanvas g, float x, float y, int count, string word, Color ink)
+        {
+            string num = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            float nw = g.Measure(num, fHelpBig, 80, 1).Width;
+            float ww = g.Measure(word, fHelpWord, 120, 1).Width;
+            g.Text(num, fHelpBig, ink, new RectangleF(x, y + 10, nw + 2, 26), GlassAlign.Left, 1, false);
+            g.Text(word, fHelpWord, Mute, new RectangleF(x + nw + 5, y + 21, ww + 2, 12), GlassAlign.Left, 1, false);
+            return x + nw + 5 + ww + 14;
+        }
+
+        private static void DrawHelpDiamond(GlassCanvas g, float cx, float cy, string state)
+        {
+            GlassPath d = new GlassPath().Move(cx, cy - 4.5f).Line(cx + 4.5f, cy).Line(cx, cy + 4.5f).Line(cx - 4.5f, cy).Close();
+            if (state == "ok")
+            {
+                g.Blur(d, Color.FromArgb(153, Cyan), 4);
+                g.Fill(d, Cyan);
+            }
+            else if (state == "fix")
+            {
+                g.Blur(d, Color.FromArgb(128, Gold), 4);
+                g.Fill(d, Gold);
+            }
+            else g.Stroke(d, Mute, 1);
+        }
+
+        private void RunHelpAction(string id)
+        {
+            Companion capri = Window == null ? null : Window.Capri;
+            switch (id)
+            {
+                case "brain": OpenSection("setup"); break;
+                case "ears": if (capri != null) capri.TestMic(); break;
+                case "voice": if (capri != null) capri.HearVoiceStyle(); break;
+                case "discord": if (sheetTo != null) { try { sheetTo("discord"); } catch (NotImplementedException) { } } break;
+                case "holo":
+                    if (capri != null) capri.ToggleHologram();
+                    helpModel = capri != null ? GlassHelpModel.Live(capri, Window) : GlassHelpModel.Sample();
+                    Ask();
+                    break;
+                case "version": if (capri != null) capri.CheckUpdates(); break;
+                case "gpu": if (sheetTo != null) { try { sheetTo("resources"); } catch (NotImplementedException) { } } break;
+                case "errors": if (sheetTo != null) { try { sheetTo("helpers"); } catch (NotImplementedException) { } } break;
+            }
         }
 
         private void DrawIndex(GlassUi ui, double now)
@@ -1193,7 +1389,7 @@ namespace CapriDesktop
             if (name == null || !name.StartsWith("settings", StringComparison.OrdinalIgnoreCase)) return null;
             string rest = name.Length > 8 && name[8] == '-' ? name.Substring(9).ToLowerInvariant() : "";
             if (name.Length > 8 && name[8] != '-') return null;
-            if (rest.Length > 0 && rest != "adv" && rest != "setup" && Array.IndexOf(SampleIds, rest) < 0) return null;
+            if (rest.Length > 0 && rest != "adv" && rest != "setup" && rest != "help" && Array.IndexOf(SampleIds, rest) < 0) return null;
             return new SettingsScene(rest);
         }
 
@@ -1216,6 +1412,7 @@ namespace CapriDesktop
                     int[] state = new int[4];
                     page = new GlassSettings(Sample(state), delegate { return on; }, delegate { on = !on; });
                     if (pick == "setup") page.OpenSection("setup");
+                    else if (pick == "help") page.OpenHelp();
                     else if (pick.Length > 0 && pick != "adv") page.OpenSection(pick);
                     page.restart = true;
                     page.playAt = now <= 0 ? -100000 : 0;

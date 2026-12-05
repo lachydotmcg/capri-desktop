@@ -753,7 +753,7 @@ namespace CapriDesktop
                 case "holo": capri.ToggleHologram(); break;
                 case "support": capri.OpenSupport(); break;
                 case "update": capri.CheckUpdates(); break;
-                case "help": capri.OpenHelp(); break;
+                case "help": GlassHome.GoSettings(window, "help"); break;
                 case "legacy": window.UseLegacy(); break;
                 case "quit": capri.Quit(); break;
             }

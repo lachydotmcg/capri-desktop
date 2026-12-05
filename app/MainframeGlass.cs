@@ -368,6 +368,8 @@ namespace CapriDesktop
             {
                 case "main": Go(Home); return;
                 case "points": ShowPoints(); return;
+                case "calls": Go(Calls); return;
+                case "help": Section("help"); return;
                 case "mods":
                 case "plugins": Go(Mods); return;
                 case "settings": Go(Settings); return;
