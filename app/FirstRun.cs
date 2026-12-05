@@ -15,7 +15,7 @@ namespace CapriDesktop
     // comes when it's in, wherever they are by then.
     internal static class FirstRun
     {
-        internal const int None = 0, Pick = 1, Key = 2, Online = 3, Voice = 4, Extras = 5, Plan = 6, Wait = 7, Alone = 8, Me = 9, Job = 10;
+        internal const int None = 0, Pick = 1, Key = 2, Online = 3, Voice = 4, Extras = 5, Plan = 6, Wait = 7, Alone = 8, Me = 9, Job = 10, Get = 11, Ears = 12, Discord = 13, Holo = 14, Lite = 15, Done = 16;
         internal const int Free = 0, Local = 1, Own = 2, NoAi = 3;
         internal const int NoBrain = 0, Coming = 1, Connecting = 2, Ready = 3, Stopped = 4;
 
@@ -53,188 +53,388 @@ namespace CapriDesktop
             return new FirstRunCard(this, scale);
         }
 
-        // The Mainframe's own mic menu, dropped under the card's mic box.
-        private void FirstRunMics(Control under)
+        internal sealed class FirstRunCard : GlassWindow
         {
-            MicChoices(null);
-            micMenu.Show(under, new Point(0, under.Height));
-            capri.LookMics();
-        }
-
-        internal sealed class FirstRunCard : Form, LookWindow
-        {
-            internal const int Wide = 600;
+            internal readonly FirstRunView View;
             private readonly Mainframe owner;
             private readonly Companion capri;
-            internal readonly float Unit;
-            private readonly List<Font> fonts = new List<Font>();
             private readonly System.Windows.Forms.Timer pulse = new System.Windows.Forms.Timer();
+            private bool placing, moved;
+            private Rectangle placedBy;
+
+            internal FirstRunCard(Mainframe owner, float scale) : this(owner, scale, new FirstRunView(owner)) { }
+
+            private FirstRunCard(Mainframe owner, float scale, FirstRunView view) : base(view)
+            {
+                this.owner = owner;
+                capri = owner.capri;
+                View = view;
+                Text = "Capri";
+                Icon = owner.Icon;
+                ShowInTaskbar = true;
+                TopMost = true;
+                StartPosition = FormStartPosition.Manual;
+                KeyPreview = true;
+                if (scale > 0) Zoom = scale;
+                Shape(FirstRunView.SpineShape, view.PanelShape);
+                Backdrop(view.FrostShape, Color.FromArgb(60, 52, 30, 36));
+                view.Waking = delegate { if (!IsDisposed) Redraw(); };
+                view.Shutting = delegate { if (!IsDisposed) Close(); };
+                view.Minimising = delegate { WindowState = FormWindowState.Minimized; };
+                view.Placing = delegate { Place(); };
+                view.CursorWanted = delegate(Cursor wanted) { Cursor = wanted ?? Cursors.Default; };
+                pulse.Interval = 80;
+                pulse.Tick += delegate { view.Pulse(); if (!view.Finished) { if (!moved && capri.Bounds != placedBy) Place(); Redraw(); } };
+            }
+
+            internal float Unit { get { return Width / 520f; } }
+
+            internal bool Finished { get { return View.Finished; } }
+
+            internal int Picked { get { return View.Picked; } set { View.Picked = value; } }
+
+            internal void Begin(int screen, int pick, bool resumed)
+            {
+                View.Picked = pick;
+                View.Go(screen);
+                if (resumed) capri.FirstRunSay(FirstRun.BackLine);
+                pulse.Start();
+            }
+
+            internal void Resume(int screen) { View.Resume(screen); }
+
+            internal void BrainOnline() { View.BrainOnline(); }
+
+            internal void KeyProblem(string text) { View.KeyProblem(text); }
+
+            internal void Redo() { View.Redraw(); }
+
+            internal void Place()
+            {
+                Rectangle her = capri.Bounds;
+                placedBy = her;
+                Rectangle area = System.Windows.Forms.Screen.FromRectangle(moved ? Bounds : her).WorkingArea;
+                placing = true;
+                try
+                {
+                    if (moved) { Location = new Point(Math.Max(area.Left, Math.Min(area.Right - Width, Left)), Math.Max(area.Top, Math.Min(area.Bottom - Height, Top))); return; }
+                    int bubbleLeft, bubbleRight;
+                    capri.BubbleSpan(area, out bubbleLeft, out bubbleRight);
+                    Location = Beside(her, bubbleLeft, bubbleRight, area, Size, Unit);
+                }
+                finally { placing = false; }
+            }
+
+            internal static Point Beside(Rectangle her, int bubbleLeft, int bubbleRight, Rectangle area, Size card, float unit)
+            {
+                int left, right;
+                Sides(her, bubbleLeft, bubbleRight, card.Width, unit, out left, out right);
+                int x = left >= area.Left ? left : right + card.Width <= area.Right ? right : area.Left - left < right + card.Width - area.Right ? area.Left : area.Right - card.Width;
+                int y = her.Top + her.Height / 2 - card.Height / 2;
+                return new Point(Math.Max(area.Left, Math.Min(area.Right - card.Width, x)), Math.Max(area.Top, Math.Min(area.Bottom - card.Height, y)));
+            }
+
+            private static void Sides(Rectangle her, int bubbleLeft, int bubbleRight, int wide, float unit, out int left, out int right)
+            {
+                int middle = her.Left + her.Width / 2, reach = (int)(her.Width * 0.22f) + (int)Math.Round(28 * unit), gap = (int)Math.Round(10 * unit);
+                left = Math.Min(middle - reach, bubbleLeft - gap) - wide;
+                right = Math.Max(middle + reach, bubbleRight + gap);
+            }
+
+            internal static int Nudge(Rectangle her, int bubbleLeft, int bubbleRight, Rectangle area, int wide, float unit)
+            {
+                int left, right;
+                Sides(her, bubbleLeft, bubbleRight, wide, unit, out left, out right);
+                if (left >= area.Left || right + wide <= area.Right) return 0;
+                int toRight = area.Left - left, toLeft = right + wide - area.Right;
+                return toRight < toLeft ? toRight : -toLeft;
+            }
+
+            protected override int HitTest(PointF point) { return View.Dragging(point) ? 2 : 1; }
+
+            protected override void OnLocationChanged(EventArgs e)
+            {
+                base.OnLocationChanged(e);
+                if (!placing && Visible) moved = true;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                View.Mouse = ToScene(e.Location);
+                Redraw();
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left) return;
+                View.Mouse = ToScene(e.Location);
+                View.Down = true;
+                View.Pressed = true;
+                Redraw();
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (e.Button != MouseButtons.Left) return;
+                View.Mouse = ToScene(e.Location);
+                View.Down = false;
+                View.Released = true;
+                Redraw();
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                View.Mouse = new PointF(-1000, -1000);
+                Redraw();
+            }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                base.OnMouseWheel(e);
+                View.Wheel += e.Delta / 120f;
+                Redraw();
+            }
+
+            protected override void OnKeyPress(KeyPressEventArgs e)
+            {
+                base.OnKeyPress(e);
+                if (View.Ui.EditingText && !char.IsControl(e.KeyChar))
+                {
+                    GlassKeyEvent ev = new GlassKeyEvent();
+                    ev.IsChar = true;
+                    ev.Char = e.KeyChar;
+                    View.Ui.Events.Add(ev);
+                    e.Handled = true;
+                    Redraw();
+                }
+            }
+
+            protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+            {
+                Keys code = keyData & Keys.KeyCode;
+                bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
+                if (alt || code == Keys.ControlKey || code == Keys.ShiftKey || code == Keys.Menu) return base.ProcessCmdKey(ref msg, keyData);
+                if (code == Keys.Escape)
+                {
+                    if ((msg.LParam.ToInt64() & 0x40000000) != 0) return true;
+                    if (View.Ui.Escape()) { Redraw(); return true; }
+                    View.Escape();
+                    return true;
+                }
+                if (code == Keys.Tab) { View.Ui.Move(shift ? -1 : 1); Redraw(); return true; }
+                bool edit = code == Keys.Left || code == Keys.Right || code == Keys.Home || code == Keys.End || code == Keys.Back || code == Keys.Delete || code == Keys.Enter
+                    || (ctrl && (code == Keys.A || code == Keys.C || code == Keys.X || code == Keys.V));
+                if (View.Ui.EditingText && !edit) return base.ProcessCmdKey(ref msg, keyData);
+                if (edit || code == Keys.Up || code == Keys.Down || code == Keys.Space)
+                {
+                    GlassKeyEvent ev = new GlassKeyEvent();
+                    ev.Key = keyData;
+                    View.Ui.Events.Add(ev);
+                    View.Ui.KeyDown = keyData;
+                    Redraw();
+                    return true;
+                }
+                return base.ProcessCmdKey(ref msg, keyData);
+            }
+
+            protected override void OnFormClosing(FormClosingEventArgs e)
+            {
+                if (e.CloseReason == CloseReason.UserClosing && !View.Finished) View.SkipAll();
+                base.OnFormClosing(e);
+            }
+
+            protected override void OnFormClosed(FormClosedEventArgs e)
+            {
+                pulse.Stop();
+                View.Close();
+                capri.FirstRunGone(this);
+                base.OnFormClosed(e);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) pulse.Dispose();
+                base.Dispose(disposing);
+            }
+        }
+
+        internal sealed class FirstRunView : IGlassScene
+        {
+            private readonly Mainframe owner;
+            private readonly Companion capri;
+            internal readonly GlassUi Ui = new GlassUi();
+            internal readonly GlassAnim Anim = new GlassAnim();
+            internal PointF Mouse = new PointF(-1000, -1000);
+            internal bool Down, Pressed, Released, Settled, Shut;
+            internal float Wheel;
+            internal Action Waking, Shutting, Minimising, Placing;
+            internal Action<Cursor> CursorWanted;
             internal int Screen = FirstRun.None;
             internal int Picked = FirstRun.Local;
             internal int Brain = FirstRun.NoBrain;
             internal int Provider;
             internal bool ExtrasSeen, BrainSkipped, Finished;
+            internal int JobPicked;
+            internal string Queued, Line, Told, Typed = "", Named = "", OwnJob = "";
             private int returnTo = FirstRun.Me;
             private string checking, problem;
-            private bool waitingOllama, pendingLocal, wasTesting, quiet, moved;
-            private Rectangle placedBy;
-            private int shownBrain;
-
-            private Pickable[] picks;
-            private Pickable voiceFree, voiceText;
-            private Entry keyBox;
-            private Note status, heard;
-            private Gauge gauge;
-            private Link faster;
-            private Bars bars;
-            private Key languagePick, micPick, micTest;
-            private Toggle[] extras;
-            private Key[] tabs;
-            private Key[] vibes, styles;
-            private Swatch[] looks;
-            private Entry nameBox, jobBox;
-            private Pickable[] jobs;
+            private bool waitingOllama, pendingLocal, wasTesting, quiet, langOpen, heyHeard, discordIn = true;
+            private int shownBrain, heyAt, tick, playSeq, lastScreen = -1;
+            private float dir = 1;
+            private double opened = double.NaN;
+            private bool playPending = true;
+            private string playKey = "fr.p0";
+            private readonly float[] levels = new float[24];
             private FirstJob[] offered;
-            internal int JobPicked;
-            internal string Queued;
-            private Key primary;
-            internal string Line;
+            private readonly float[] heights = new float[20];
+            private UseView use;
+            private readonly SystemUse liteUse = new SystemUse();
+            private bool sampling;
+            private double sampledAt = -100000;
+            private DiscordCompanion.View bot = new DiscordCompanion.View { Status = "" };
+            private string token = "";
+            private readonly List<string> trail = new List<string>();
+            private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 
-            internal FirstRunCard(Mainframe owner, float scale)
+            internal FirstRunView(Mainframe owner)
             {
-                SuspendLayout();
                 this.owner = owner;
-                capri = owner.capri;
-                Text = "Capri";
-                Icon = owner.Icon;
-                ShowInTaskbar = false;
-                // She's always on top and this sits beside her, so it is too.
-                TopMost = true;
-                FormBorderStyle = FormBorderStyle.None;
-                StartPosition = FormStartPosition.Manual;
-                AutoScaleMode = AutoScaleMode.None;
-                BackColor = Ground;
-                ForeColor = White;
-                DoubleBuffered = true;
-                Font = Type(9.5f);
-                ClientSize = new Size(Wide, 400);
-                // Its controls are made at its scale as each screen is built, so the rescaler only carries the scale and the
-                // window's own font, and follows a move to a screen with other scaling.
-                if (scale > 0) new Rescaler(this, scale, 1f, owner.layoutFallback);
-                else
-                {
-                    // Its tallest screen has to fit above the taskbar, so a short screen with big scaling gets it a little smaller.
-                    float device = owner.DeviceScale(), text = owner.TextScale();
-                    float fits = FitScale(device * text, System.Windows.Forms.Screen.FromRectangle(capri.Bounds).WorkingArea.Height);
-                    if (fits < device * text) new Rescaler(this, fits, 1f, owner.layoutFallback);
-                    else new Rescaler(this, device, text, owner.layoutFallback);
-                }
-                Unit = ScaleOf(this);
-                pulse.Interval = 80;
-                pulse.Tick += delegate { Pulse(); };
+                capri = owner == null ? null : owner.capri;
+                discordIn = owner == null || DiscordCompanion.Included;
             }
 
-            // The tallest a screen gets, in the card's own px: FREE KEY with her stopped download along the bottom.
-            internal const int Tallest = 700;
+            public SizeF Size { get { return new SizeF(520, 860); } }
 
-            internal static float FitScale(float wanted, int roomHigh) { return Math.Min(wanted, Math.Max(0.75f, (roomHigh - 8) / (float)Tallest)); }
+            internal string Trail { get { return string.Join(" | ", trail.ToArray()); } }
 
-            private int Z(float value) { return (int)Math.Round(value * Unit); }
+            internal static GlassPath SpineShape { get { return GlassPath.Poly(0, 10, 10, 0, 30, 0, 30, 860, 0, 860); } }
 
-            private Rectangle Box(int x, int y, int width, int height) { return Rectangle.FromLTRB(Z(x), Z(y), Z(x + width), Z(y + height)); }
+            private static GlassPath Panel(float k) { return GlassPath.Poly(36, 0, 498, 0, 520, 22 * k, 520, 336 * k, 512, 344 * k, 512, 840 * k, 492, 860 * k, 36, 860 * k); }
 
-            private Font Keep(Font font) { fonts.Add(font); return font; }
+            internal GlassPath PanelShape { get { return Panel(1); } }
 
-            // Bahnschrift's semi-condensed cut at a size in px, as the mocks give it, or its semi-bold for names and buttons.
-            private Font Body(float px, bool bold = false)
+            internal GlassPath FrostShape { get { return GlassPath.Poly(36, 0, 498, 0, 512, 12, 512, 840, 492, 860, 36, 860); } }
+
+            internal bool Dragging(PointF p)
             {
-                FontFamily family = bold ? Heavy : Plain;
-                return Keep(family != null ? new Font(family, px * Unit, FontStyle.Regular, GraphicsUnit.Pixel) : Look.Mono((px - 1) * Unit, bold ? FontStyle.Bold : FontStyle.Regular));
+                if (p.X < 30) return true;
+                return p.Y < 58 && p.X >= 36 && p.X < 420;
             }
 
-            private Font Title(float px) { return Keep(Narrow != null ? new Font(Narrow, px * Unit, FontStyle.Regular, GraphicsUnit.Pixel) : Look.Mono((px - 4) * Unit, FontStyle.Bold)); }
+            internal void Wake() { if (Waking != null) Waking(); }
 
-            private Font Mono(float px) { return Keep(Look.Mono(px * Unit, FontStyle.Regular)); }
+            internal void Close()
+            {
+                if (Shut) return;
+                Shut = true;
+                if (!Mock && owner != null && owner.MicTesting) capri.TestMic();
+            }
 
-            // The screens in the order this path takes them, for "2 OF 5".
+            private static RectangleF R(float x, float y, float w, float h) { return new RectangleF(x, y, w, h); }
+
+            private static readonly GlassFont fTitle = GlassSheetKit.F(GlassFace.Title, 700, 26, .05f, 26, false);
+            private static readonly GlassFont fHead = GlassSheetKit.F(GlassFace.Title, 700, 24, .05f, 24, false);
+            private static readonly GlassFont fRail = GlassSheetKit.F(GlassFace.Rajdhani, 700, 9, .06f, 9, true);
+            private static readonly GlassFont fNum = GlassSheetKit.F(GlassFace.Rajdhani, 700, 12, 0, 12, false);
+            private static readonly GlassFont fCap = GlassSheetKit.F(GlassFace.Rajdhani, 700, 11, .06f, 11, true);
+            private static readonly GlassFont fBig = GlassSheetKit.F(GlassFace.Rajdhani, 700, 17, .06f, 17, true);
+            private static readonly Color Rose = Color.FromArgb(245, 128, 120);
+
+            private bool Mock { get { return capri == null; } }
+
             private int[] Route()
             {
-                if (Picked == FirstRun.NoAi && !BrainSkipped) return new[] { FirstRun.Pick, FirstRun.Alone };
-                if (BrainSkipped) return new[] { FirstRun.Pick, FirstRun.Me, FirstRun.Voice, FirstRun.Extras };
-                if (Picked == FirstRun.Local) return new[] { FirstRun.Pick, FirstRun.Me, FirstRun.Voice, FirstRun.Extras, FirstRun.Job, FirstRun.Online };
-                return new[] { FirstRun.Pick, Picked == FirstRun.Own ? FirstRun.Plan : FirstRun.Key, FirstRun.Online, FirstRun.Me, FirstRun.Voice, FirstRun.Extras, FirstRun.Job };
+                List<int> r = new List<int> { FirstRun.Get, FirstRun.Pick };
+                if (Picked == FirstRun.NoAi && !BrainSkipped) { r.Add(FirstRun.Holo); r.Add(FirstRun.Lite); return r.ToArray(); }
+                r.Add(FirstRun.Me);
+                r.Add(FirstRun.Voice);
+                r.Add(FirstRun.Ears);
+                if (discordIn) r.Add(FirstRun.Discord);
+                r.Add(FirstRun.Holo);
+                r.Add(FirstRun.Lite);
+                r.Add(FirstRun.Extras);
+                if (!BrainSkipped) r.Add(FirstRun.Job);
+                return r.ToArray();
+            }
+
+            private int StageOf(int screen)
+            {
+                if (screen == FirstRun.Key || screen == FirstRun.Plan || screen == FirstRun.Online || screen == FirstRun.Alone) return FirstRun.Pick;
+                if (screen == FirstRun.Wait) return FirstRun.Job;
+                return screen;
+            }
+
+            private int Index(int screen)
+            {
+                int[] route = Route();
+                int at = Array.IndexOf(route, StageOf(screen));
+                if (at < 0 && StageOf(screen) == FirstRun.Job) at = route.Length - 1;
+                return at;
             }
 
             internal string Count
             {
                 get
                 {
-                    int[] route = Route();
-                    int at = Array.IndexOf(route, Screen == FirstRun.Wait ? FirstRun.Online : Screen);
-                    return at < 0 ? "" : (at + 1) + " OF " + route.Length;
+                    int at = Index(Screen);
+                    return at < 0 || Screen == FirstRun.Done ? "" : (at + 1) + " OF " + Route().Length;
                 }
             }
 
-            internal void Begin(int screen, int pick, bool resumed)
+            private static string StageName(int screen)
             {
-                Picked = pick;
-                quiet = false;
-                Go(screen);
-                if (resumed) capri.FirstRunSay(FirstRun.BackLine);
-                pulse.Start();
+                switch (screen)
+                {
+                    case FirstRun.Get: return "GET";
+                    case FirstRun.Pick: return "BRAIN";
+                    case FirstRun.Me: return "YOU";
+                    case FirstRun.Voice: return "VOICE";
+                    case FirstRun.Ears: return "EARS";
+                    case FirstRun.Discord: return "DISCORD";
+                    case FirstRun.Holo: return "HOLO";
+                    case FirstRun.Lite: return "LITE";
+                    case FirstRun.Extras: return "EXTRAS";
+                    case FirstRun.Job: return "JOB";
+                }
+                return "";
             }
 
-            // Builds a screen from scratch: its title and count, what's on it, the brain's progress while it comes down, and the
-            // bottom row with Skip, Skip all and the step to take.
+            private void Moved(int screen)
+            {
+                System.Diagnostics.StackTrace callers = new System.Diagnostics.StackTrace(2, false);
+                List<string> names = new List<string>();
+                for (int i = 0; i < Math.Min(4, callers.FrameCount); i++) { System.Reflection.MethodBase method = callers.GetFrame(i).GetMethod(); if (method != null) names.Add(method.Name); }
+                trail.Add(screen + " < " + string.Join(" < ", names.ToArray()));
+                if (trail.Count > 12) trail.RemoveAt(0);
+            }
+
             internal void Go(int screen)
             {
                 if (Finished) return;
                 Moved(screen);
-                // The old screen's controls stay alive until its click has finished, so anything still on its way to them
-                // is dropped from here on.
-                built++;
                 shownBrain = Brain;
                 if (Screen == FirstRun.Me && screen != FirstRun.Me) KeepName();
-                bool leavingVoice = Screen == FirstRun.Voice && screen != FirstRun.Voice;
-                if (leavingVoice && owner.MicTesting) capri.TestMic();
+                bool leavingEars = Screen == FirstRun.Ears && screen != FirstRun.Ears;
+                if (leavingEars && !Mock && owner.MicTesting) capri.TestMic();
+                int from = Index(Screen), to = Index(screen);
+                if (Screen != FirstRun.None && !quiet) dir = to >= from ? 1 : -1;
                 Screen = screen;
                 if (screen == FirstRun.Extras) ExtrasSeen = true;
-                SuspendLayout();
-                List<Control> old = new List<Control>();
-                foreach (Control control in Controls) old.Add(control);
-                Controls.Clear();
-                // The button that was pressed is still finishing its click, so the old screen goes once that's done.
-                List<Font> gone = new List<Font>(fonts);
-                fonts.Clear();
-                Action drop = delegate { foreach (Control control in old) control.Dispose(); foreach (Font font in gone) font.Dispose(); };
-                if (IsHandleCreated) BeginInvoke(drop); else drop();
-                picks = null; voiceFree = voiceText = null; keyBox = null; status = heard = null; gauge = null; faster = null; bars = null; languagePick = micPick = micTest = null; extras = null; tabs = null; primary = null; vibes = styles = null; looks = null; nameBox = jobBox = null; jobs = null;
-                string[] titles = { "", "WAKE ME UP >", "FREE KEY >", "BRAIN ONLINE >", "HOW I SOUND >", "EXTRAS >", "MY PLAN OR KEY >", "ALMOST THERE >", "JUST ME >", "MAKE ME YOURS >", "FIRST JOB >" };
-                Heading(this, titles[screen], new Point(Z(28), Z(18)), Title(30), Rose, 0);
-                Note count = Caption(Count, Wide - 28 - 120, 28, 120, 20, Mono(16), Faint);
-                count.TextAlign = ContentAlignment.TopRight;
-                int y;
-                if (screen == FirstRun.Pick) y = BuildPick();
-                else if (screen == FirstRun.Key) y = BuildKey();
-                else if (screen == FirstRun.Plan) y = BuildPlan();
-                else if (screen == FirstRun.Online) y = BuildOnline();
-                else if (screen == FirstRun.Voice) y = BuildVoice();
-                else if (screen == FirstRun.Extras) y = BuildExtras();
-                else if (screen == FirstRun.Alone) y = BuildAlone();
-                else if (screen == FirstRun.Me) y = BuildMe();
-                else if (screen == FirstRun.Job) y = BuildJob();
-                else y = BuildWait();
-                y = Strip(y);
-                y = BottomRow(y);
-                ClientSize = new Size(Z(Wide), Z(y));
-                ResumeLayout(false);
-                Clip(this, Unit);
-                Place();
-                Invalidate(true);
-                Refresh();
-                capri.FirstRunAt(screen, Picked);
-                if (!quiet) SayFor(screen);
+                langOpen = false;
+                problem = null;
+                if (screen == FirstRun.Me && !Mock && Named.Length == 0) Named = capri.Nickname;
+                if (screen == FirstRun.Job) offered = Onboarding.Jobs(true, false, DateTime.Now.Hour);
+                if (!quiet) playPending = true;
+                if (!Mock) capri.FirstRunAt(screen, Picked);
+                if (!quiet && !Mock) SayFor(screen);
+                Wake();
             }
+
+            internal void Redraw() { quiet = true; Go(Screen); quiet = false; }
 
             private void SayFor(int screen)
             {
@@ -247,261 +447,22 @@ namespace CapriDesktop
                     : screen == FirstRun.Me ? (Brain == FirstRun.Coming ? FirstRun.WhileLine : Onboarding.MeLine)
                     : screen == FirstRun.Job ? (BrainReady ? Onboarding.JobLine : Onboarding.JobWaitLine)
                     : screen == FirstRun.Alone ? FirstRun.AloneLine : null;
-                // Her brain-online hello is her own words, from the brain itself.
                 if (line == null) return;
                 Line = line;
                 capri.FirstRunSay(line);
             }
 
-            // Beside her, and it follows her when she's dragged or lands, until they drag the card somewhere themselves. Then it
-            // only stays on the screen as it changes size.
-            private void Place()
-            {
-                Rectangle her = capri.Bounds;
-                placedBy = her;
-                Rectangle area = System.Windows.Forms.Screen.FromRectangle(moved ? Bounds : her).WorkingArea;
-                if (moved) { Location = new Point(Math.Max(area.Left, Math.Min(area.Right - Width, Left)), Math.Max(area.Top, Math.Min(area.Bottom - Height, Top))); return; }
-                int bubbleLeft, bubbleRight;
-                capri.BubbleSpan(area, out bubbleLeft, out bubbleRight);
-                Location = Beside(her, bubbleLeft, bubbleRight, area, Size, Unit);
-            }
-
-            // On her left when there's room, clear of her and of her bubble above her, with its middle level with hers. On a
-            // screen too narrow for both sides, it goes where it pokes over her bubble least, and always stays on the screen.
-            internal static Point Beside(Rectangle her, int bubbleLeft, int bubbleRight, Rectangle area, Size card, float unit)
-            {
-                int left, right;
-                Sides(her, bubbleLeft, bubbleRight, card.Width, unit, out left, out right);
-                int x = left >= area.Left ? left : right + card.Width <= area.Right ? right : area.Left - left < right + card.Width - area.Right ? area.Left : area.Right - card.Width;
-                int y = her.Top + her.Height / 2 - card.Height / 2;
-                return new Point(Math.Max(area.Left, Math.Min(area.Right - card.Width, x)), Math.Max(area.Top, Math.Min(area.Bottom - card.Height, y)));
-            }
-
-            // Where the card's left edge goes to sit clear of her and her bubble on her left, or on her right.
-            private static void Sides(Rectangle her, int bubbleLeft, int bubbleRight, int wide, float unit, out int left, out int right)
-            {
-                int middle = her.Left + her.Width / 2, reach = (int)(her.Width * 0.22f) + (int)Math.Round(28 * unit), gap = (int)Math.Round(10 * unit);
-                left = Math.Min(middle - reach, bubbleLeft - gap) - wide;
-                right = Math.Max(middle + reach, bubbleRight + gap);
-            }
-
-            // How far she steps aside when the card fits neither side of her, like the middle of a 1366 px screen: the least
-            // that clears one side, or 0.
-            internal static int Nudge(Rectangle her, int bubbleLeft, int bubbleRight, Rectangle area, int wide, float unit)
-            {
-                int left, right;
-                Sides(her, bubbleLeft, bubbleRight, wide, unit, out left, out right);
-                if (left >= area.Left || right + wide <= area.Right) return 0;
-                int toRight = area.Left - left, toLeft = right + wide - area.Right;
-                return toRight < toLeft ? toRight : -toLeft;
-            }
-
-            // The same screen drawn again without her saying its line again.
-            internal void Redraw() { quiet = true; Go(Screen); quiet = false; }
-
-            private Note Caption(string text, int x, int y, int width, int height, Font font, Color colour)
-            {
-                Note label = new Note();
-                label.Text = text;
-                label.Font = font;
-                label.ForeColor = colour;
-                label.BackColor = Ground;
-                label.AutoSize = false;
-                label.UseMnemonic = false;
-                label.Bounds = Box(x, y, width, height);
-                Controls.Add(label);
-                return label;
-            }
-
-            // A small line under a row, like where Windows keeps the mic switch.
-            private Note Hint(string text, int y)
-            {
-                Note hint = Caption(text, 28, y, Wide - 56, 20, Mono(15), Faint);
-                hint.AutoEllipsis = true;
-                return hint;
-            }
-
-            private Key MakeKey(string text, int x, int y, int width, int height, Font font, Color accent, EventHandler click)
-            {
-                Key key = new Key();
-                key.Text = text;
-                key.Font = font;
-                key.Accent = accent;
-                key.Bounds = Box(x, y, width, height);
-                key.Click += Live(click);
-                Controls.Add(key);
-                return key;
-            }
-
-            private Link Linked(string text, int x, int y, Font font, Color colour, EventHandler click)
-            {
-                Link link = new Link();
-                link.Text = text;
-                link.Font = font;
-                link.Ink = colour;
-                link.AccessibleName = text;
-                Size size = TextRenderer.MeasureText(Lingo.Of(text), font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-                link.Bounds = new Rectangle(Z(x), Z(y), size.Width + Z(4), Math.Max(size.Height, Z(24)));
-                link.Click += Live(click);
-                Controls.Add(link);
-                return link;
-            }
-
-            private Pickable Option(int y, int height, string title, string body, string aside, string flag, bool picked, EventHandler chosen)
-            {
-                Pickable pick = new Pickable();
-                pick.Title = title;
-                pick.Body = body;
-                pick.Aside = aside;
-                pick.Flag = flag;
-                pick.Picked = picked;
-                pick.TitleFont = Body(22, true);
-                pick.FlagFont = Body(17);
-                pick.AsideFont = Mono(16);
-                pick.Font = Body(18);
-                pick.AccessibleName = title + ". " + body;
-                pick.Bounds = Box(28, y, Wide - 56, height);
-                pick.Click += Live(chosen);
-                Controls.Add(pick);
-                return pick;
-            }
-
-            private int BuildPick()
-            {
-                Caption("Pick a brain so I can talk back. You can change it any time.", 28, 74, Wide - 56, 26, Body(19), Faint);
-                string fit = capri.FitName, size = capri.FitSize;
-                string local = fit == null ? "Free and private, works offline. Downloads the best model for this PC." : "Free and private, works offline. Downloads " + fit + " (" + size + "), the best fit for this PC.";
-                picks = new Pickable[4];
-                int[] order = { FirstRun.Local, FirstRun.Free, FirstRun.Own, FirstRun.NoAi };
-                string[] names = { "ON THIS PC", "FREE KEY", "MY PLAN OR KEY", "NO AI" };
-                string[] bodies = { local, "A free key from Google AI Studio, NVIDIA or OpenRouter. Nothing to download. Needs internet.", "Claude or ChatGPT plan, a paid key (OpenAI, Claude, DeepSeek), or Ollama.", "Nothing to download, nothing sent anywhere. I won't talk back. Add a brain any time in the Mainframe." };
-                string[] asides = { capri.FitMinutes, "about 1 min", "about 1 min", null };
-                for (int i = 0; i < 4; i++)
-                {
-                    int choice = order[i];
-                    picks[i] = Option(116 + 92 * i, 86, names[i], bodies[i], asides[i], i == 0 ? "Start with this!" : null, Picked == choice, delegate { PickBrain(choice); });
-                }
-                // Her language, under the tiles and lined up with their edges: her guess from Windows until they pick another.
-                // It's the Mainframe's own menu, so a pick here is a Mainframe pick, saved the moment it's made.
-                int row = 116 + 92 * 4 + 14;
-                Caption("I'll talk in", 28, row + 5, 150, 26, Body(19), Faint);
-                languagePick = MakeKey("", 186, row, Wide - 28 - 186, 36, Body(18, true), Rose, delegate { ShowLanguages(); });
-                languagePick.Chevron = true;
-                languagePick.AccessibleName = "Her language";
-                SyncLanguage();
-                return row + 36;
-            }
-
-            internal string LanguageShown { get { return languagePick == null ? null : languagePick.Text; } }
-
-            // The row shows what the Mainframe's menu calls it, like 日本語 (Japanese), and follows a pick made in the Mainframe
-            // while the card is open.
-            private void SyncLanguage()
-            {
-                if (languagePick == null) return;
-                string shown = Mainframe.LanguageName(capri.Language);
-                if (languagePick.Text != shown) languagePick.Text = shown;
-                languagePick.Status = shown;
-            }
-
-            internal ContextMenuStrip ShowLanguages()
-            {
-                ContextMenuStrip menu = owner.ShowLanguages(languagePick);
-                // The menu builds its items fresh each time it opens, so these go when the next opening throws the items away.
-                foreach (ToolStripMenuItem item in LanguageItems(menu.Items))
-                    if (item.Tag != null) item.Click += LanguagePicked;
-                return menu;
-            }
-
-            private void LanguagePicked(object sender, EventArgs e) { SyncLanguage(); }
-
-            // Where the card has been and what sent it there, newest last, so a check that finds it somewhere unexpected can say why.
-            private readonly List<string> trail = new List<string>();
-
-            internal string Trail { get { return string.Join(" | ", trail.ToArray()); } }
-
-            private void Moved(int screen)
-            {
-                System.Diagnostics.StackTrace callers = new System.Diagnostics.StackTrace(2, false);
-                List<string> names = new List<string>();
-                for (int i = 0; i < Math.Min(4, callers.FrameCount); i++) { System.Reflection.MethodBase method = callers.GetFrame(i).GetMethod(); if (method != null) names.Add(method.Name); }
-                trail.Add(screen + " < " + string.Join(" < ", names.ToArray()));
-                if (trail.Count > 12) trail.RemoveAt(0);
-            }
-
-            // Each screen built, counted, so its controls' handlers know when they're from a screen that's gone.
-            private int built;
-
-            // A handler that only runs while its screen is the one showing: a click or key already on its way to a control when
-            // the card moves on (her brain coming online, Skip all, a pick in the Mainframe), is rebuilt or is finished does
-            // nothing, so it can't reach a screen whose pieces are gone.
-            private EventHandler Live(EventHandler handler)
-            {
-                int screen = built;
-                return delegate(object sender, EventArgs e) { if (!Finished && !IsDisposed && screen == built) handler(sender, e); };
-            }
-
             internal void PickBrain(int choice)
             {
-                // Only WAKE ME UP has brains to pick.
-                if (Finished || IsDisposed || Screen != FirstRun.Pick || picks == null) return;
+                if (Finished || Screen != FirstRun.Pick) return;
                 Picked = choice;
-                int[] order = { FirstRun.Local, FirstRun.Free, FirstRun.Own, FirstRun.NoAi };
-                for (int i = 0; i < picks.Length; i++) { picks[i].Picked = order[i] == choice; picks[i].Invalidate(); }
             }
 
-            private int BuildKey()
-            {
-                tabs = new Key[3];
-                int x = 28;
-                for (int i = 0; i < 3; i++)
-                {
-                    int which = i, wide = i == 0 ? 190 : 162;
-                    tabs[i] = MakeKey(FirstRun.Providers[i], x, 80, wide, 38, Body(18, true), i == Provider ? Cyan : Faint, delegate { Tab(which, true); });
-                    tabs[i].AccessibleName = FirstRun.Providers[i] + " free key page";
-                    x += wide + 10;
-                }
-                status = Caption(FirstRun.ProviderNotes[Provider], 28, 130, Wide - 56, 46, Body(18), Faint);
-                string[] steps = { "Sign in", FirstRun.MakeSteps[Provider], "Copy the key" };
-                for (int i = 0; i < 3; i++)
-                {
-                    Numbered row = new Numbered();
-                    row.Number = i + 1;
-                    row.Text = steps[i];
-                    row.Font = Body(21, true);
-                    row.Small = Body(18, true);
-                    row.Bounds = Box(28, 180 + 46 * i, Wide - 56, 32);
-                    Controls.Add(row);
-                }
-                return KeyRow(326, "YOUR KEY", "Paste reads your clipboard once, when you press it.", true);
-            }
-
-            // A key box with Paste beside it, and two small lines under it. Returns where the screen's own content ends.
-            private int KeyRow(int y, string label, string note, bool pageLink)
-            {
-                Caption(label, 28, y, 200, 20, Mono(15), Faint);
-                keyBox = new Entry();
-                keyBox.Bounds = Box(28, y + 24, Wide - 56 - 112, 42);
-                keyBox.Box.Font = Body(19);
-                keyBox.Box.UseSystemPasswordChar = true;
-                keyBox.Box.AccessibleName = "Your key";
-                keyBox.Cue = "Paste your key here";
-                Controls.Add(keyBox);
-                MakeKey("Paste", Wide - 28 - 102, y + 24, 102, 42, Body(18, true), Rose, delegate { Paste(); });
-                Hint(note, y + 76);
-                // A free key screen doesn't talk about paid keys; MY PLAN OR KEY does.
-                if (pageLink) Linked("Open the page again", 28, y + 106, Body(18, true), Rose, delegate { capri.FirstRunPage(Provider); });
-                else Hint("A paid key connects on Paid by itself.", y + 96);
-                heard = Caption("", 28, y + (pageLink ? 138 : 126), Wide - 56, 46, Body(18), Hot);
-                return y + (pageLink ? 184 : 172);
-            }
-
-            // A key they've already pasted stays in the box when they switch tabs.
             internal void Tab(int which, bool open)
             {
                 string typed = Typed;
                 Provider = which;
-                if (open) capri.FirstRunPage(which);
+                if (open && !Mock) capri.FirstRunPage(which);
                 quiet = true;
                 Go(FirstRun.Key);
                 quiet = false;
@@ -510,70 +471,46 @@ namespace CapriDesktop
 
             internal void Paste()
             {
-                string copied = capri.FirstRunClipboard();
-                if (keyBox == null) return;
+                string copied = Mock ? null : capri.FirstRunClipboard();
                 string key = Squeezed(copied);
                 if (key.Length == 0) { if (Brain != FirstRun.Connecting) Problem("There's no key on your clipboard yet. Copy it from the page, then press Paste."); return; }
-                keyBox.Box.Text = key;
+                Typed = key;
                 if (Brain != FirstRun.Connecting) Problem(null);
-                keyBox.Box.Focus();
-                keyBox.Box.SelectionStart = keyBox.Box.Text.Length;
             }
 
-            // A key never has spaces in it, so a line break or space picked up while copying it goes.
             internal static string Squeezed(string text)
             {
                 if (text == null) return "";
                 System.Text.StringBuilder kept = new System.Text.StringBuilder(Math.Min(text.Length, 4096));
-                foreach (char c in text) if (!char.IsWhiteSpace(c) && c != '\u200B' && c != '\uFEFF') kept.Append(c);
+                foreach (char c in text) if (!char.IsWhiteSpace(c) && c != (char)0x200B && c != (char)0xFEFF) kept.Append(c);
                 return kept.ToString();
             }
 
-            internal string Typed { get { return keyBox == null ? null : keyBox.Box.Text; } set { if (keyBox != null) keyBox.Box.Text = value; } }
-
             internal void Connect()
             {
-                if (keyBox == null) return;
-                string key = Squeezed(keyBox.Box.Text);
+                string key = Squeezed(Typed);
                 if (key.Length == 0) { Problem("Copy the key from the page, then press Paste."); return; }
                 string wrong = capri.FirstRunConnect(key);
                 if (wrong != null) { Problem(wrong); return; }
                 Brain = FirstRun.Connecting;
                 checking = owner.brainNote.Text;
-                Problem(null);
-                heard.ForeColor = Cyan;
-                heard.Text = checking;
+                problem = null;
+                Told = checking;
             }
 
             private void Problem(string text)
             {
                 problem = text;
-                if (heard == null) return;
-                heard.ForeColor = Hot;
-                heard.Text = text ?? "";
+                Told = text ?? "";
             }
 
-            // A key or plan that didn't connect: what went wrong stays on the screen, and they can try again.
             internal void KeyProblem(string text)
             {
                 if (Brain != FirstRun.Connecting) return;
                 Brain = FirstRun.NoBrain;
                 checking = null;
                 Problem(text);
-            }
-
-            internal string Told { get { return heard == null ? null : heard.Text; } }
-
-            private int BuildPlan()
-            {
-                Caption("A plan you already pay for, a key of your own, or Ollama.", 28, 74, Wide - 56, 26, Body(19), Faint);
-                Caption("YOUR PLAN", 28, 112, 200, 20, Mono(15), Faint);
-                MakeKey("Claude plan", 28, 136, 262, 40, Body(18, true), Cyan, delegate { Plan("claudecode"); }).AccessibleName = "Claude plan, runs Claude Code on this PC";
-                MakeKey("ChatGPT plan", 310, 136, 262, 40, Body(18, true), Cyan, delegate { Plan("codex"); }).AccessibleName = "ChatGPT plan, runs Codex on this PC";
-                Hint("Runs Claude Code or Codex on this PC, signed in.", 184);
-                Caption("OLLAMA", 28, 222, 200, 20, Mono(15), Faint);
-                MakeKey("Open Ollama, I'll find it", 28, 246, 262, 40, Body(18, true), Rose, delegate { Ollama(); });
-                return KeyRow(306, "OR A KEY", "OpenAI, Claude, DeepSeek, Google, NVIDIA or OpenRouter.", false);
+                Wake();
             }
 
             internal void Plan(string kind)
@@ -581,251 +518,91 @@ namespace CapriDesktop
                 capri.FirstRunPlan(kind);
                 Brain = FirstRun.Connecting;
                 checking = owner.brainNote.Text;
-                Problem(null);
-                if (heard != null) { heard.ForeColor = Cyan; heard.Text = checking; }
+                problem = null;
+                Told = checking;
             }
 
             internal void Ollama()
             {
                 waitingOllama = true;
                 capri.FindBrain();
-                if (heard != null) { heard.ForeColor = Cyan; heard.Text = "Looking for Ollama. Open it if it isn't running."; }
-            }
-
-            private int BuildOnline()
-            {
-                Ticked tick = new Ticked();
-                tick.Bounds = Box(28, 84, 32, 32);
-                Controls.Add(tick);
-                Caption(capri.FirstRunBrainName, 72, 82, Wide - 100, 30, Body(23, true), White);
-                Caption("Saved under " + capri.FirstRunTierName + " in the Mainframe.", 72, 114, Wide - 100, 24, Body(18), Faint);
-                Caption("TALK TO ME", 28, 172, 200, 20, Mono(15), Faint);
-                Caption("Type", 28, 198, 80, 28, Body(21, true), Cyan);
-                Caption(capri.TypeKeyName + ", or the pencil under me", 110, 200, Wide - 138, 26, Body(20), White);
-                Caption("Talk", 28, 234, 80, 28, Body(21, true), Cyan);
-                Caption(capri.TalkKeyName + ", or the wave under me", 110, 236, Wide - 138, 26, Body(20), White);
-                MakeKey("Type to me", 28, 282, 150, 36, Body(18, true), Cyan, delegate { capri.FirstRunType(); });
-                return 318;
-            }
-
-            private int BuildVoice()
-            {
-                bool silent = capri.Silent;
-                voiceFree = Option(80, 62, "MY FREE VOICE", "Runs on your PC. No key, no credits.", capri.FreeVoiceAside, null, !silent, delegate { Voice(true); });
-                voiceText = Option(146, 62, "TEXT ONLY", "I type my replies and stay quiet.", null, null, silent, delegate { Voice(false); });
-                styles = new Key[LocalVoice.Styles.Length];
-                int across = (Wide - 56 - 10 * (styles.Length - 1)) / styles.Length;
-                for (int i = 0; i < styles.Length; i++)
-                {
-                    string name = LocalVoice.Styles[i].Name;
-                    styles[i] = MakeKey(name, 28 + (across + 10) * i, 214, across, 36, Body(18, true), Cyan, delegate { Style(name); });
-                    styles[i].AccessibleName = "Her voice: " + name;
-                    styles[i].StateValue = true;
-                    styles[i].Picked = !silent && capri.FreeStyleName == name;
-                }
-                Caption("Fish Audio, ElevenLabs and more are under Mainframe > VOICE.", 58, 260, Wide - 58 - 18, 24, Body(17), Faint);
-                Caption("YOUR MIC", 28, 302, 200, 20, Mono(15), Faint);
-                micPick = MakeKey("Mic: " + capri.FirstRunMicName, 28, 326, Wide - 56 - 112, 40, Body(18, true), Rose, delegate { owner.FirstRunMics(micPick); });
-                micPick.Chevron = true;
-                micPick.AccessibleName = "Your mic";
-                micTest = MakeKey("Test", Wide - 28 - 102, 326, 102, 40, Body(18, true), Rose, delegate { TestMic(); });
-                micTest.AccessibleName = "Test your mic";
-                bars = new Bars();
-                bars.Bounds = Box(28, 378, 340, 30);
-                Controls.Add(bars);
-                heard = Caption("", 380, 380, Wide - 28 - 380, 28, Body(19, true), Cyan);
-                heard.AutoEllipsis = true;
-                Hint("Nothing? Windows Settings > Privacy & security > Microphone.", 420);
-                return 440;
+                problem = null;
+                Told = "Looking for Ollama. Open it if it isn't running.";
             }
 
             internal void Voice(bool free)
             {
-                capri.FirstRunVoice(free);
-                if (voiceFree != null) { voiceFree.Picked = free; voiceFree.Invalidate(); }
-                if (voiceText != null) { voiceText.Picked = !free; voiceText.Invalidate(); }
-                ShowStyle(free ? capri.FreeStyleName : null);
+                if (!Mock) capri.FirstRunVoice(free);
             }
 
             internal void Style(string name)
             {
                 if (capri.Silent) Voice(true);
                 capri.FirstRunStyle(name);
-                ShowStyle(name);
-            }
-
-            private void ShowStyle(string now)
-            {
-                if (styles == null) return;
-                foreach (Key key in styles) key.Pick(key.Text == now);
             }
 
             internal string StyleShown
             {
                 get
                 {
-                    if (styles == null) return null;
-                    foreach (Key key in styles) if (key.Picked) return key.Text;
-                    return "";
+                    if (Screen != FirstRun.Voice) return null;
+                    return capri.Silent ? "" : capri.FreeStyleName;
                 }
             }
 
             internal void TestMic()
             {
+                if (Mock) return;
+                heyAt = capri.HeyHeard;
+                heyHeard = false;
                 capri.TestMic();
-                if (heard != null) heard.Text = "";
-            }
-
-            private int BuildExtras()
-            {
-                Caption("These start off. Each costs a little or uses your mic.", 28, 74, Wide - 56, 26, Body(19), Faint);
-                string[] names = { "Watch my screen", "Comment on my games", "Clip my games", "Listen for Capri" };
-                string[] notes = { "I glance at your screen and comment. Costs a little on a paid brain.", "I talk about your game as you play. Costs a little on a paid brain.", "I keep your last two minutes of game. Say \"clip that\" to save it.", "I keep listening. Say my name, then just talk." };
-                extras = new Toggle[4];
-                for (int i = 0; i < 4; i++)
-                {
-                    int row = i, y = 116 + 78 * i;
-                    Toggle box = new Toggle();
-                    box.Text = names[i];
-                    box.Font = Body(21, true);
-                    box.Switch = 108;
-                    box.Bounds = Box(28, y, Wide - 56, 28);
-                    box.Checked = capri.FirstRunExtraOn(i);
-                    box.AccessibleName = names[i] + ". " + notes[i];
-                    box.CheckedChanged += Live(delegate { if (box.Checked != capri.FirstRunExtraOn(row)) capri.FirstRunExtra(row); });
-                    Controls.Add(box);
-                    extras[i] = box;
-                    Caption(notes[i], 28, y + 32, Wide - 56, 24, Body(17), Faint);
-                }
-                Caption("Right-click me any time for the Mainframe, Help and the Discord.", 28, 438, Wide - 56, 26, Body(19), White);
-                return 466;
+                Told = "";
             }
 
             internal string ExtrasShown
             {
                 get
                 {
-                    if (extras == null) return null;
+                    if (Screen != FirstRun.Extras) return null;
                     System.Text.StringBuilder bits = new System.Text.StringBuilder();
-                    foreach (Toggle box in extras) bits.Append(box.Checked ? '1' : '0');
+                    for (int i = 0; i < 4; i++) bits.Append(capri.FirstRunExtraOn(i) ? '1' : '0');
                     return bits.ToString();
                 }
             }
 
-            internal void FlipExtra(int row) { extras[row].Checked = !extras[row].Checked; }
+            internal void FlipExtra(int row) { capri.FirstRunExtra(row); }
 
-            internal bool BrainReady { get { return Brain == FirstRun.Ready || Brain != FirstRun.Coming && !pendingLocal && capri.BrainModel != null && !capri.SettingUp; } }
+            internal bool BrainReady { get { return Brain == FirstRun.Ready || Brain != FirstRun.Coming && !pendingLocal && !Mock && capri.BrainModel != null && !capri.SettingUp; } }
 
             internal bool BrainComing { get { return !BrainReady && (Brain == FirstRun.Coming || Brain == FirstRun.Stopped || pendingLocal); } }
 
-            private int BuildMe()
-            {
-                Caption("All of it changes any time in the Mainframe.", 28, 74, Wide - 56, 26, Body(19), Faint);
-                Caption("CALL YOU", 28, 112, 200, 20, Mono(15), Faint);
-                nameBox = new Entry();
-                nameBox.Bounds = Box(28, 136, Wide - 56, 42);
-                nameBox.Box.Font = Body(19);
-                nameBox.Box.MaxLength = 24;
-                nameBox.Box.AccessibleName = "What she calls you";
-                nameBox.Cue = Onboarding.NameCue;
-                nameBox.Box.Text = capri.Nickname;
-                Controls.Add(nameBox);
-                Caption("VIBE", 28, 198, 200, 20, Mono(15), Faint);
-                vibes = new Key[Onboarding.Vibes.Length];
-                int across = (Wide - 56 - 10 * (vibes.Length - 1)) / vibes.Length, vibe = Onboarding.VibeOf(capri.Wordiness);
-                for (int i = 0; i < vibes.Length; i++)
-                {
-                    int which = i;
-                    vibes[i] = MakeKey(Onboarding.Vibes[i], 28 + (across + 10) * i, 222, across, 38, Body(18, true), Cyan, delegate { Vibe(which); });
-                    vibes[i].AccessibleName = "Her vibe: " + Onboarding.Vibes[i] + ". " + Onboarding.VibeNotes[i];
-                    vibes[i].StateValue = true;
-                    vibes[i].Picked = i == vibe;
-                }
-                status = Caption(Onboarding.VibeNotes[vibe], 28, 266, Wide - 56, 24, Body(17), Faint);
-                Caption("LOOK", 28, 306, 200, 20, Mono(15), Faint);
-                looks = new Swatch[Onboarding.Looks.Length];
-                int now = capri.FirstRunLookNow, wide = (Wide - 56 - 8 * (looks.Length - 1)) / looks.Length;
-                for (int i = 0; i < looks.Length; i++)
-                {
-                    int which = i;
-                    Outfit look = Onboarding.Looks[i];
-                    Swatch swatch = new Swatch();
-                    swatch.Text = look.Name;
-                    swatch.Colours = look.Colours ?? ArtColors.Usual;
-                    swatch.Picked = i == now;
-                    swatch.Font = Body(16, true);
-                    swatch.AccessibleName = "Her look: " + look.Name;
-                    swatch.Bounds = Box(28 + (wide + 8) * i, 330, wide, 84);
-                    swatch.Click += Live(delegate { Dress(which); });
-                    Controls.Add(swatch);
-                    looks[i] = swatch;
-                }
-                Linked("More looks and outfits in Mods", 28, 424, Body(18, true), Rose, delegate { capri.FirstRunMods(); });
-                return 452;
-            }
-
             internal void Vibe(int which)
             {
-                if (vibes == null) return;
+                if (Screen != FirstRun.Me) return;
                 capri.SetWordiness(which);
-                for (int i = 0; i < vibes.Length; i++) vibes[i].Pick(i == which);
-                if (status != null) status.Text = Onboarding.VibeNotes[which];
             }
 
             internal void Dress(int which)
             {
-                if (looks == null) return;
-                string problem = capri.FirstRunLook(which);
-                int now = capri.FirstRunLookNow;
-                for (int i = 0; i < looks.Length; i++) { looks[i].Picked = i == now; looks[i].Invalidate(); }
-                if (problem != null && status != null) { status.ForeColor = Hot; status.Text = problem; }
+                if (Screen != FirstRun.Me) return;
+                problem = capri.FirstRunLook(which);
             }
 
-            internal string Named { get { return nameBox == null ? null : nameBox.Box.Text; } set { if (nameBox != null) nameBox.Box.Text = value; } }
+            internal int VibeShown { get { return Screen == FirstRun.Me ? Onboarding.VibeOf(capri.Wordiness) : -1; } }
 
-            internal int VibeShown { get { if (vibes != null) for (int i = 0; i < vibes.Length; i++) if (vibes[i].Picked) return i; return -1; } }
-
-            internal int LookShown { get { if (looks != null) for (int i = 0; i < looks.Length; i++) if (looks[i].Picked) return i; return -1; } }
+            internal int LookShown { get { return Screen == FirstRun.Me ? capri.FirstRunLookNow : -1; } }
 
             private void KeepName()
             {
-                if (nameBox == null) return;
-                capri.FirstRunName(nameBox.Box.Text);
-            }
-
-            private int BuildJob()
-            {
-                Caption(BrainReady ? "Pick one, or tell me your own. I do it the moment you press Do it." : "Pick one now. I'll do it the second my brain's in.", 28, 74, Wide - 56, 26, Body(19), Faint);
-                offered = Onboarding.Jobs(true, false, DateTime.Now.Hour);
-                jobs = new Pickable[offered.Length];
-                if (JobPicked >= offered.Length) JobPicked = 0;
-                for (int i = 0; i < offered.Length; i++)
-                {
-                    int which = i;
-                    jobs[i] = Option(112 + 64 * i, 58, offered[i].Label.ToUpperInvariant(), "\u201C" + offered[i].Said + "\u201D", null, null, i == JobPicked, delegate { PickJob(which); });
-                }
-                int y = 112 + 64 * offered.Length + 10;
-                jobBox = new Entry();
-                jobBox.Bounds = Box(28, y, Wide - 56, 42);
-                jobBox.Box.Font = Body(19);
-                jobBox.Box.MaxLength = 500;
-                jobBox.Box.AccessibleName = "Your own first job";
-                jobBox.Cue = Onboarding.OwnCue;
-                jobBox.Box.TextChanged += Live(delegate { if (jobBox.Box.Text.Length > 0) PickJob(-1); });
-                Controls.Add(jobBox);
-                heard = Caption("", 28, y + 50, Wide - 56, 24, Body(17), Hot);
-                return y + 74;
+                if (Mock) return;
+                capri.FirstRunName(Named);
             }
 
             internal void PickJob(int which)
             {
-                if (jobs == null) return;
                 JobPicked = which;
-                for (int i = 0; i < jobs.Length; i++) { jobs[i].Picked = i == which; jobs[i].Invalidate(); }
-                if (which >= 0 && jobBox != null && jobBox.Box.Text.Length > 0) jobBox.Box.Text = "";
+                if (which >= 0 && OwnJob.Length > 0) OwnJob = "";
             }
-
-            internal string OwnJob { get { return jobBox == null ? null : jobBox.Box.Text; } set { if (jobBox != null) jobBox.Box.Text = value; } }
 
             internal string JobChosen
             {
@@ -843,7 +620,7 @@ namespace CapriDesktop
                 if (job == null) { Problem("Pick one, or type your own."); return; }
                 if (BrainReady)
                 {
-                    Finish(false);
+                    Finish(false, false);
                     capri.FirstRunJob(job, true);
                     return;
                 }
@@ -852,87 +629,47 @@ namespace CapriDesktop
                 Go(FirstRun.Wait);
             }
 
-            // NO AI's last screen: what she still does, and where the Mainframe is.
-            private int BuildAlone()
+            internal string GaugeShown
             {
-                Caption("I won't talk back, and nothing is sent anywhere. I'll still hang out, dance to your music and do the quick things you ask, like the volume.", 28, 74, Wide - 56, 76, Body(19), Faint);
-                Caption("Right-click me any time for the Mainframe. A brain switches on under BRAIN.", 28, 160, Wide - 56, 50, Body(19), White);
-                return 210;
+                get
+                {
+                    string label, amount;
+                    float share;
+                    bool bad;
+                    return Gauge(out label, out amount, out share, out bad) ? label + " | " + amount : null;
+                }
             }
 
-            private int BuildWait()
-            {
-                if (Queued != null) Caption("My brain is coming down. The second it's in, I'll do your first job: \u201C" + Queued + "\u201D", 28, 74, Wide - 56, 50, Body(19), Faint).AutoEllipsis = true;
-                else Caption("My brain is coming down. I'll say hi the second it's in, and you can talk to me then.", 28, 74, Wide - 56, 50, Body(19), Faint);
-                Caption("You can hide this. It keeps going, and the Mainframe shows it too.", 28, 130, Wide - 56, 24, Body(18), Faint);
-                return 154;
-            }
+            internal bool FasterShown { get { return BrainDownloading && Screen != FirstRun.Key && Screen != FirstRun.Plan; } }
 
-            // Her brain's download, or her free voice's on the first screen, along the bottom whenever one is coming down, with
-            // the free key line under her brain's.
-            private int Strip(int y)
-            {
-                bool brain = Brain == FirstRun.Coming || Brain == FirstRun.Stopped || pendingLocal;
-                bool voice = Screen == FirstRun.Pick && capri.SettingUpVoice;
-                if (!brain && !voice) return y;
-                gauge = new Gauge();
-                gauge.Font = Mono(15);
-                gauge.Bounds = Box(28, y + 14, Wide - 56, 48);
-                gauge.Label = brain ? "MY BRAIN" : "MY FREE VOICE";
-                Controls.Add(gauge);
-                Gauged();
-                y += 62;
-                if (Brain == FirstRun.Stopped)
-                {
-                    Linked("Try again", 28, y + 4, Body(17, true), Rose, delegate { StartLocal(); Go(Screen); });
-                    y += 30;
-                }
-                if (brain && Screen != FirstRun.Key && Screen != FirstRun.Plan)
-                {
-                    faster = Linked(FirstRun.Faster, 28, y + 4, Body(17, true), Cyan, delegate { Faster(); });
-                    y += 30;
-                }
-                return y;
-            }
+            private bool BrainDownloading { get { return Brain == FirstRun.Coming || Brain == FirstRun.Stopped || pendingLocal; } }
 
-            private void Gauged()
+            private bool Gauge(out string label, out string amount, out float share, out bool bad)
             {
-                if (gauge == null) return;
-                if (gauge.Label == "MY FREE VOICE")
+                label = amount = "";
+                share = 0;
+                bad = false;
+                if (Mock) return false;
+                bool brain = BrainDownloading, voice = Screen == FirstRun.Pick && capri.SettingUpVoice;
+                if (!brain && !voice) return false;
+                label = brain ? "MY BRAIN" : "MY FREE VOICE";
+                if (!brain)
                 {
-                    gauge.Amount = capri.FreeVoiceAmount + ", downloading while you pick";
-                    gauge.Share = capri.FreeVoiceShare;
-                    gauge.Problem = false;
+                    amount = capri.FreeVoiceAmount + ", downloading while you pick";
+                    share = capri.FreeVoiceShare;
                 }
-                else if (Brain == FirstRun.Stopped)
-                {
-                    gauge.Amount = owner.brainNote.Text;
-                    gauge.Share = owner.filled;
-                    gauge.Problem = true;
-                }
-                else if (pendingLocal)
-                {
-                    gauge.Amount = "Looking at this PC...";
-                    gauge.Share = 0;
-                    gauge.Problem = false;
-                }
+                else if (Brain == FirstRun.Stopped) { amount = owner.brainNote.Text; share = owner.filled; bad = true; }
+                else if (pendingLocal) { amount = "Looking at this PC..."; share = 0; }
                 else
                 {
                     string note = owner.brainNote.Text;
-                    int dot = note.IndexOf(" · ", StringComparison.Ordinal);
-                    gauge.Amount = dot >= 0 ? note.Substring(dot + 3) : note;
-                    gauge.Share = owner.filled;
-                    gauge.Problem = false;
+                    int dot = note.IndexOf(" " + (char)0xB7 + " ", StringComparison.Ordinal);
+                    amount = dot >= 0 ? note.Substring(dot + 3) : note;
+                    share = owner.filled;
                 }
-                gauge.Invalidate();
+                return true;
             }
 
-            internal string GaugeShown { get { return gauge == null ? null : gauge.Label + " | " + gauge.Amount; } }
-
-            internal bool FasterShown { get { return faster != null; } }
-
-            // From the free key line: her own brain's download pauses (Set up her brain picks it up later) and the free key
-            // screen opens, coming back to where they were once it's connected.
             internal void Faster()
             {
                 int was = Screen;
@@ -946,52 +683,19 @@ namespace CapriDesktop
                 Go(FirstRun.Key);
             }
 
-            private int BottomRow(int y)
+            private void Advance()
             {
-                int top = y + 24;
-                string next = Screen == FirstRun.Job ? "Do it" : Screen == FirstRun.Key || Screen == FirstRun.Plan ? "Connect" : Screen == FirstRun.Wait ? "Hide this" : Screen == FirstRun.Extras || Screen == FirstRun.Alone || Screen == FirstRun.Online && returnTo == FirstRun.None ? "Done" : "Next";
-                primary = MakeKey(next, Wide - 28 - 160, top, 160, 40, Body(20, true), Cyan, delegate { Next(); });
-                primary.Picked = true;
-                AcceptButton = primary;
-                ActiveControl = primary;
-                bool backShown = Screen == FirstRun.Key || Screen == FirstRun.Plan || Screen == FirstRun.Alone || Screen == FirstRun.Voice || Screen == FirstRun.Extras || Screen == FirstRun.Job;
-                string skipWords = Screen == FirstRun.Wait ? null : Screen == FirstRun.Pick ? "Skip for now" : "Skip";
-                Font small = RowFont(backShown, skipWords, Wide - 28 - 160 - 16);
-                int x = 28;
-                if (backShown)
-                {
-                    Link back = Linked("Back", x, top + 8, small, Faint, delegate { Back(); });
-                    x = (int)Math.Round(back.Right / Unit) + 22;
-                }
-                if (skipWords != null)
-                {
-                    Link skip = Linked(skipWords, x, top + 8, small, Faint, delegate { Skip(); });
-                    skip.AccessibleName = "Skip this step";
-                    x = (int)Math.Round(skip.Right / Unit) + 22;
-                }
-                Key all = MakeKey("Skip all", x, top, SkipAllWide(small), 40, small, Faint, delegate { SkipAll(); });
-                all.AccessibleName = "Skip all of setup";
-                return top + 40 + 22;
-            }
-
-            private int SkipAllWide(Font font) { return (int)Math.Ceiling(TextRenderer.MeasureText(Lingo.Of("Skip all"), font).Width / Unit) + 28; }
-
-            // Back, Skip and Skip all in her usual 18 px, or smaller in a language whose words would run into the step to take.
-            private Font RowFont(bool backShown, string skipWords, int room)
-            {
-                for (float px = 18; ; px -= 1)
-                {
-                    Font font = Body(px, true);
-                    int wide = 28 + SkipAllWide(font);
-                    foreach (string words in new[] { backShown ? "Back" : null, skipWords })
-                        if (words != null) wide += (int)Math.Ceiling(TextRenderer.MeasureText(Lingo.Of(words), font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width / Unit) + 4 + 22;
-                    if (wide <= room || px <= 13) return font;
-                }
+                int[] route = Route();
+                int at = Index(Screen);
+                if (Screen == FirstRun.Extras && !(BrainReady || BrainComing)) { Go(FirstRun.Done); return; }
+                if (at < 0 || at + 1 >= route.Length) { Go(FirstRun.Done); return; }
+                Go(route[at + 1]);
             }
 
             internal void Next()
             {
-                if (Screen == FirstRun.Pick)
+                if (Screen == FirstRun.Get) Go(FirstRun.Pick);
+                else if (Screen == FirstRun.Pick)
                 {
                     BrainSkipped = false;
                     if (Picked == FirstRun.Local) { StartLocal(); Go(FirstRun.Me); }
@@ -1000,535 +704,1071 @@ namespace CapriDesktop
                     else Go(FirstRun.Plan);
                 }
                 else if (Screen == FirstRun.Key || Screen == FirstRun.Plan) Connect();
-                else if (Screen == FirstRun.Online) { if (returnTo == FirstRun.None) Finish(false); else Go(returnTo); }
-                else if (Screen == FirstRun.Me) Go(FirstRun.Voice);
-                else if (Screen == FirstRun.Voice) Go(FirstRun.Extras);
-                else if (Screen == FirstRun.Extras) { if (BrainReady || BrainComing) Go(FirstRun.Job); else Finish(false); }
+                else if (Screen == FirstRun.Online) { if (returnTo == FirstRun.None) Go(FirstRun.Done); else Go(returnTo); }
+                else if (Screen == FirstRun.Alone) Go(FirstRun.Holo);
+                else if (Screen == FirstRun.Wait) Finish(false, false);
                 else if (Screen == FirstRun.Job) DoJob();
-                else Finish(false);
+                else if (Screen == FirstRun.Done) Finish(false, true);
+                else Advance();
             }
 
             internal void Skip()
             {
+                if (Screen == FirstRun.Done) { dir = -1; Go(FirstRun.Get); return; }
+                if (Screen == FirstRun.Wait) { Finish(false, false); return; }
                 if (Screen == FirstRun.Pick || Screen == FirstRun.Key || Screen == FirstRun.Plan)
                 {
                     if (Brain != FirstRun.Coming && Brain != FirstRun.Ready) { BrainSkipped = true; Brain = FirstRun.NoBrain; waitingOllama = false; }
                     Go(FirstRun.Me);
+                    return;
                 }
-                else if (Screen == FirstRun.Job) { if (BrainComing) Go(FirstRun.Wait); else Finish(false); }
-                else Next();
-            }
-
-            // Esc is Skip for now on each screen, and Hide this while her brain comes down. A key or plan still being checked is
-            // left to finish. Esc held down skips one screen, not all of them.
-            protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-            {
-                if (keyData == Keys.Escape && (msg.LParam.ToInt64() & 0x40000000) != 0) return true;
-                return base.ProcessCmdKey(ref msg, keyData);
-            }
-
-            protected override bool ProcessDialogKey(Keys keyData)
-            {
-                if (keyData != Keys.Escape) return base.ProcessDialogKey(keyData);
-                Escape();
-                return true;
+                if (Screen == FirstRun.Job) { Go(Brain == FirstRun.Coming || pendingLocal ? FirstRun.Wait : FirstRun.Done); return; }
+                Advance();
             }
 
             internal void Escape()
             {
                 if (Finished || Brain == FirstRun.Connecting) return;
-                if (Screen == FirstRun.Wait) Next(); else Skip();
+                if (Screen == FirstRun.Done || Screen == FirstRun.Wait) Finish(false, false);
+                else Skip();
             }
 
             internal void Back()
             {
-                if (Screen == FirstRun.Voice) { Go(FirstRun.Me); return; }
-                if (Screen == FirstRun.Extras) { Go(FirstRun.Voice); return; }
-                if (Screen == FirstRun.Job) { Go(FirstRun.Extras); return; }
-                if (Screen == FirstRun.Alone) capri.SetNoAi(false);
-                Brain = Brain == FirstRun.Connecting ? FirstRun.NoBrain : Brain;
-                Go(FirstRun.Pick);
+                if (Screen == FirstRun.Get || Screen == FirstRun.Done) return;
+                if (Screen == FirstRun.Pick) { Go(FirstRun.Get); return; }
+                if (Screen == FirstRun.Key || Screen == FirstRun.Plan || Screen == FirstRun.Online || Screen == FirstRun.Alone)
+                {
+                    if (Screen == FirstRun.Alone) capri.SetNoAi(false);
+                    Brain = Brain == FirstRun.Connecting ? FirstRun.NoBrain : Brain;
+                    Go(FirstRun.Pick);
+                    return;
+                }
+                int[] route = Route();
+                int at = Index(Screen);
+                Go(at > 0 ? route[at - 1] : FirstRun.Pick);
             }
 
-            internal void SkipAll() { Finish(true); }
+            internal void SkipAll() { Finish(true, false); }
+
+            private void Jump(int to)
+            {
+                int[] route = Route();
+                int at = Index(Screen);
+                if (to < 0 || to >= route.Length || to == at) return;
+                if (to > 1 && (Screen == FirstRun.Get || Screen == FirstRun.Pick || Screen == FirstRun.Key || Screen == FirstRun.Plan) && Brain != FirstRun.Coming && Brain != FirstRun.Ready && Brain != FirstRun.Connecting)
+                {
+                    BrainSkipped = true;
+                    Brain = FirstRun.NoBrain;
+                    waitingOllama = false;
+                    route = Route();
+                    if (to >= route.Length) to = route.Length - 1;
+                }
+                Go(route[to]);
+            }
 
             private void StartLocal()
             {
                 Brain = FirstRun.Coming;
                 pendingLocal = !capri.FirstRunLocal();
-                // A brain already on this PC, like Ollama's, counts as ready straight away.
                 if (!pendingLocal && capri.BrainModel != null && !capri.SettingUp) capri.FirstRunGreet();
             }
 
             internal void Resume(int screen)
             {
-                if (Picked == FirstRun.Local && capri.BrainModel == null && (screen == FirstRun.Me || screen == FirstRun.Voice || screen == FirstRun.Extras || screen == FirstRun.Job || screen == FirstRun.Wait)) StartLocal();
+                if (Picked == FirstRun.Local && capri.BrainModel == null && (screen == FirstRun.Me || screen == FirstRun.Voice || screen == FirstRun.Ears || screen == FirstRun.Discord || screen == FirstRun.Holo || screen == FirstRun.Lite || screen == FirstRun.Extras || screen == FirstRun.Job || screen == FirstRun.Wait)) StartLocal();
                 else if (capri.BrainModel != null) Brain = FirstRun.Ready;
                 ExtrasSeen = screen == FirstRun.Wait;
             }
 
-            // Her new brain has said hi: the BRAIN ONLINE screen, then back to where they were.
             internal void BrainOnline()
             {
                 if (Finished || Brain == FirstRun.Ready && Screen == FirstRun.Online) return;
                 if (Screen == FirstRun.Wait) returnTo = FirstRun.None;
-                else if (Screen == FirstRun.Voice || Screen == FirstRun.Extras || Screen == FirstRun.Me || Screen == FirstRun.Job) returnTo = Screen;
+                else if (Screen == FirstRun.Voice || Screen == FirstRun.Extras || Screen == FirstRun.Me || Screen == FirstRun.Job || Screen == FirstRun.Ears || Screen == FirstRun.Holo || Screen == FirstRun.Lite || Screen == FirstRun.Discord) returnTo = Screen;
                 Brain = FirstRun.Ready;
                 pendingLocal = waitingOllama = false;
                 checking = null;
                 Go(FirstRun.Online);
             }
 
-            private void Finish(bool all)
+            private void Finish(bool all, bool openMainframe = false)
             {
                 if (Finished) return;
                 if (Screen == FirstRun.Me) KeepName();
                 Finished = true;
-                pulse.Stop();
-                if (owner.MicTesting) capri.TestMic();
-                capri.FirstRunDone(Brain == FirstRun.Coming || pendingLocal);
-                // Her language menu doesn't stay up hanging off a card that's gone.
-                if (owner.languageMenu.Visible && owner.languageMenu.SourceControl == languagePick) owner.languageMenu.Close();
-                Close();
+                if (!Mock)
+                {
+                    if (owner.MicTesting) capri.TestMic();
+                    capri.FirstRunDone(Brain == FirstRun.Coming || pendingLocal, openMainframe);
+                }
+                if (Shutting != null) Shutting();
             }
 
-            private void Pulse()
+            internal void Pulse()
             {
-                if (Finished) return;
-                // A pick made in the Mainframe while the card is open.
-                SyncLanguage();
-                if (!moved && capri.Bounds != placedBy) Place();
+                if (Finished || Mock) return;
+                tick++;
                 if (pendingLocal)
                 {
                     pendingLocal = !capri.FirstRunLocal();
                     if (!pendingLocal && capri.BrainModel != null && !capri.SettingUp) capri.FirstRunGreet();
                 }
-                else if (Brain == FirstRun.Coming && !capri.SettingUp && capri.BrainModel == null)
-                {
-                    Brain = FirstRun.Stopped;
-                    if (gauge != null) { gauge.Label = "MY BRAIN"; }
-                }
+                else if (Brain == FirstRun.Coming && !capri.SettingUp && capri.BrainModel == null) Brain = FirstRun.Stopped;
                 else if (Brain == FirstRun.Stopped && capri.SettingUp) Brain = FirstRun.Coming;
-                // Her download stopping, or starting again, changes what's along the bottom.
                 if (Brain != shownBrain && (Brain == FirstRun.Stopped || shownBrain == FirstRun.Stopped) && Screen != FirstRun.Online) { quiet = true; Go(Screen); quiet = false; }
+                shownBrain = Brain;
                 if (Screen == FirstRun.Pick && Brain == FirstRun.NoBrain && capri.BrainModel != null && !capri.SettingUp) { Brain = FirstRun.Coming; capri.FirstRunGreet(); }
                 if (waitingOllama && capri.BrainModel != null) { waitingOllama = false; capri.FirstRunGreet(); }
-                Gauged();
-                if (voiceFree != null && voiceFree.Aside != capri.FreeVoiceAside) { voiceFree.Aside = capri.FreeVoiceAside; voiceFree.Invalidate(); }
-                if (micPick != null)
+                if (Screen == FirstRun.Ears)
                 {
-                    string mic = "Mic: " + capri.FirstRunMicName;
-                    if (micPick.Text != mic) micPick.Text = mic;
-                }
-                if (bars != null)
-                {
+                    if (capri.HeyHeard != heyAt) heyHeard = true;
                     bool testing = owner.MicTesting;
-                    if (testing) { bars.Push((float)owner.micTest.Meter); micTest.Text = "Stop"; }
-                    else if (micTest.Text != "Test") micTest.Text = "Test";
+                    if (testing)
+                    {
+                        Array.Copy(levels, 1, levels, 0, levels.Length - 1);
+                        levels[levels.Length - 1] = Math.Max(0, Math.Min(1, ((float)owner.micTest.Meter - 0.45f) / 0.45f));
+                    }
                     if (wasTesting && !testing)
                     {
                         string said = owner.VoiceNoteText;
-                        heard.ForeColor = said == FirstRun.Heard ? Cyan : Hot;
-                        heard.Text = said == FirstRun.Heard ? "I can hear you." : said;
+                        problem = said == FirstRun.Heard ? null : said;
+                        Told = said == FirstRun.Heard ? "I can hear you." : said;
                     }
                     wasTesting = testing;
                 }
+                if (Screen == FirstRun.Discord && tick % 5 == 0 && capri.DiscordBot != null) bot = capri.DiscordBot.Snapshot();
+                if (Screen == FirstRun.Lite && !sampling && clock.ElapsedMilliseconds - sampledAt > 2000)
+                {
+                    sampling = true;
+                    sampledAt = clock.ElapsedMilliseconds;
+                    int brainId = capri.BrainServerId;
+                    System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try { use = liteUse.Sample(brainId, true); }
+                        catch (Exception) { }
+                        sampling = false;
+                    });
+                }
             }
 
-            // Anything that overlaps, pokes out of the card or doesn't fit its own text, or null.
-            internal string Crowded()
+            public bool Moving(double now)
             {
-                Rectangle area = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
-                for (int i = 0; i < Controls.Count; i++)
+                if (Shut) return false;
+                return Anim.Moving(now) || Down || Screen == FirstRun.Ears || Screen == FirstRun.Holo || BrainDownloading;
+            }
+
+            private static string Cut(string text, int max)
+            {
+                return text == null || text.Length <= max ? text : text.Substring(0, max - 1) + "...";
+            }
+
+            private GlassRow Row(string id)
+            {
+                if (Mock) return null;
+                foreach (GlassSection section in owner.GlassSections())
+                    foreach (GlassRow row in section.Rows) if (row.Id == id) return row;
+                return null;
+            }
+
+            private string[] Heading(out string label, out string title, out string sub)
+            {
+                int at = Index(Screen), n = Route().Length;
+                string tag = StageName(StageOf(Screen));
+                label = "STEP " + (at + 1) + " OF " + n + " " + (char)0xB7 + " " + tag;
+                switch (Screen)
                 {
-                    Control a = Controls[i];
-                    if (!a.Visible) continue;
-                    string name = a.Text.Length > 0 ? a.Text : a.AccessibleName;
-                    if (!area.Contains(a.Bounds) || a.Right > area.Right - Z(16)) return "pokes out: " + name + " " + a.Bounds + " in " + ClientSize;
-                    Label label = a as Label;
-                    if (label != null && !(a is Head))
-                    {
-                        Size need = TextRenderer.MeasureText(label.Text, label.Font, new Size(label.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-                        if (need.Height > label.Height + 1 || label.Text.IndexOf(' ') < 0 && need.Width > label.Width) return "doesn't fit: " + label.Text + " needs " + need + " in " + label.Size;
-                    }
-                    Key key = a as Key;
-                    if (key != null && TextRenderer.MeasureText(key.Text, key.Font).Width + (key.Chevron ? Z(40) : Z(8)) > key.Width) return "doesn't fit: " + key.Text;
-                    Pickable pick = a as Pickable;
-                    if (pick != null && pick.Overflows) return "doesn't fit: " + pick.Title;
-                    Toggle box = a as Toggle;
-                    if (box != null && TextRenderer.MeasureText(box.Text, box.Font).Width > box.NameRoom) return "doesn't fit: " + box.Text;
-                    for (int j = i + 1; j < Controls.Count; j++)
-                        if (Controls[j].Visible && a.Bounds.IntersectsWith(Controls[j].Bounds)) return "overlap: " + name + " / " + (Controls[j].Text.Length > 0 ? Controls[j].Text : Controls[j].AccessibleName);
+                    case FirstRun.Get: title = "WHERE THIS CAPRI LIVES"; sub = "An unofficial desktop companion by lachysdev."; break;
+                    case FirstRun.Pick: title = "PICK HER BRAIN"; sub = "So I can talk back. You can change it any time."; break;
+                    case FirstRun.Key: title = "FREE KEY"; sub = FirstRun.ProviderNotes[Provider]; break;
+                    case FirstRun.Plan: title = "YOUR PLAN OR KEY"; sub = "A plan you pay for, a key of your own, or Ollama."; break;
+                    case FirstRun.Online: title = "BRAIN ONLINE"; sub = "She can think now."; break;
+                    case FirstRun.Alone: title = "JUST ME"; sub = "No brain, nothing sent anywhere."; break;
+                    case FirstRun.Wait: title = "ALMOST THERE"; sub = "I'll say hi the second my brain's in."; break;
+                    case FirstRun.Me: title = "MAKE HER YOURS"; sub = "All of it changes any time in the Mainframe."; break;
+                    case FirstRun.Voice: title = "PICK HER VOICE"; sub = "How she sounds, and where."; break;
+                    case FirstRun.Ears: title = "CHECK HER EARS"; sub = "Pick your mic, then say hi."; break;
+                    case FirstRun.Discord: title = "BRING HER TO DISCORD"; sub = "Optional. She joins as your own bot."; break;
+                    case FirstRun.Holo: title = "SHOW HER OFF"; sub = "A hologram of her, on your desktop."; break;
+                    case FirstRun.Lite: title = "LIGHTER ON THIS PC"; sub = "For weak PCs. Turn it on any time."; break;
+                    case FirstRun.Extras: title = "YOUR PICK"; sub = "These start off. Each costs a little or uses your mic."; break;
+                    case FirstRun.Job: title = "GIVE HER A JOB"; sub = BrainReady ? "She does it the moment you press DO IT." : "She does it the second her brain's in."; break;
+                    default: label = "ALL SET"; title = "SHE'S READY"; sub = "Everything lives in the Mainframe."; break;
                 }
                 return null;
             }
 
-            protected override void OnSizeChanged(EventArgs e)
-            {
-                base.OnSizeChanged(e);
-                Clip(this, Unit);
-                Invalidate(true);
-            }
+            private float Heights(int screen) { return heights[Math.Max(0, Math.Min(heights.Length - 1, screen))]; }
 
-            protected override void OnPaint(PaintEventArgs e)
+            public void Draw(GlassCanvas g, double now)
             {
-                base.OnPaint(e);
-                Graphics graphics = e.Graphics;
-                graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                Backdrop(graphics, this, Unit);
-                using (Pen rule = new Pen(Edge, Math.Max(1, Unit))) graphics.DrawLine(rule, Z(28), Z(62), ClientSize.Width - Z(28), Z(62));
-                if (Screen == FirstRun.Online)
-                    using (Pen rule = new Pen(Edge, Math.Max(1, Unit))) graphics.DrawLine(rule, Z(28), Z(156), ClientSize.Width - Z(28), Z(156));
-                if (Screen == FirstRun.Voice)
-                    using (Pen rule = new Pen(Edge, Math.Max(1, Unit))) graphics.DrawLine(rule, Z(28), Z(290), ClientSize.Width - Z(28), Z(290));
-                if (Screen == FirstRun.Extras)
-                    using (Pen rule = new Pen(Edge, Math.Max(1, Unit))) graphics.DrawLine(rule, Z(28), Z(428), ClientSize.Width - Z(28), Z(428));
-                Neon.Frame(graphics, ClientSize, Unit, 16 * Unit, 6 * Unit, 74 * Unit, 54 * Unit);
-            }
-
-            // Closing it with Alt + F4 skips the rest. Her quitting closes it too, and that keeps the step for next time.
-            protected override void OnFormClosing(FormClosingEventArgs e)
-            {
-                if (!Finished && e.CloseReason == CloseReason.UserClosing) Finish(true);
-                base.OnFormClosing(e);
-            }
-
-            protected override void OnFormClosed(FormClosedEventArgs e)
-            {
-                pulse.Stop();
-                capri.FirstRunGone(this);
-                base.OnFormClosed(e);
-            }
-
-            protected override void Dispose(bool disposing)
-            {
-                base.Dispose(disposing);
-                if (disposing)
+                if (Shut) return;
+                if (double.IsNaN(opened))
                 {
-                    // The Mainframe outlives the card, so its menu items let go of the card.
-                    foreach (ToolStripMenuItem item in LanguageItems(owner.languageMenu.Items)) item.Click -= LanguagePicked;
-                    pulse.Dispose(); foreach (Font font in fonts) font.Dispose(); fonts.Clear();
+                    opened = Settled ? now - 5000 : now;
+                    Anim.Play("fr.open", opened);
+                }
+                if (playPending)
+                {
+                    playPending = false;
+                    playKey = "fr.p" + (++playSeq);
+                    double at = Settled ? 0 : now;
+                    Anim.Play(playKey, at);
+                    Anim.Play("fr.pop" + playSeq, at);
+                }
+                GlassMotionMode mode = GlassMotion.Effective;
+                bool fade = mode == GlassMotionMode.Reduced;
+                float t = Anim.Run("fr.open", 0, fade ? GlassMoves.ReducedInMs : 260, now);
+                if (t < 0) t = 1;
+                float grow = fade || t >= 1 ? 1 : GlassEase.Out.At(t);
+                GlassUi ui = Ui;
+                ui.G = g;
+                ui.Anim = Anim;
+                ui.Now = now;
+                ui.Window = null;
+                ui.Down = Down;
+                ui.Pressed = Pressed;
+                ui.Released = Released;
+                ui.DoubleClick = false;
+                ui.Wheel = Wheel;
+                ui.WantCursor = null;
+                ui.Mouse = Mouse;
+                ui.Begin(g, Anim, now);
+                g.Save();
+                if (fade && t < 1) g.PushOpacity(t);
+                g.PushClip(GlassPath.Rect(R(0, 0, 40, 860 * grow)));
+                g.Fill(SpineShape, Color.FromArgb(238, 90, 82));
+                g.Fill(GlassPath.Rect(R(0, 0, 30, 860)), GlassSheetKit.SpineScan, R(0, 0, 30, 860));
+                g.Fill(R(9, 429, 12, 2), Color.FromArgb(58, 20, 24));
+                DrawSpine(g);
+                g.Pop();
+                g.PushClip(Panel(grow));
+                g.Fill(Panel(1), GlassUi.Panel);
+                RectangleF all = R(36, 0, 484, 860);
+                g.Fill(all, GlassSheetKit.Grid1, all);
+                g.Fill(all, GlassSheetKit.Grid2, all);
+                g.Fill(all, GlassSheetKit.Scan, all);
+                DrawChrome(ui, now);
+                DrawBody(ui, now);
+                DrawFooter(ui, now);
+                ui.End();
+                g.Stroke(GlassPath.Poly(36.75f, .75f, 497.7f, .75f, 519.25f, 22.3f, 519.25f, 335.7f, 511.25f, 343.7f, 511.25f, 839.7f, 491.7f, 859.25f, 36.75f, 859.25f), Color.FromArgb(232, 66, 70), 1.5f);
+                g.Pop();
+                if (fade && t < 1) g.Pop();
+                g.Restore();
+                Pressed = Released = false;
+                Wheel = 0;
+                if (CursorWanted != null) CursorWanted(ui.WantCursor);
+            }
+
+            private void DrawSpine(GlassCanvas g)
+            {
+                string text = "SET UP " + (char)0xB7 + " " + (Mock ? "CAPRI" : Companion.ShownVersion(false, false));
+                float length = GlassSheetKit.Width(g, text, GlassSheetKit.SpineText);
+                float cx = 15, cy = 844 - length / 2;
+                g.Save();
+                g.RotateAt(-90, cx, cy);
+                GlassSheetKit.Left(g, text, GlassSheetKit.SpineText, Color.FromArgb(42, 16, 21), cx - length / 2, cy - GlassSheetKit.SpineText.Line / 2);
+                g.Restore();
+            }
+
+            private void DrawChrome(GlassUi ui, double now)
+            {
+                GlassCanvas g = ui.G;
+                GlassSheetKit.Left(g, "SET UP", fTitle, Rose, 56, 16);
+                RectangleF min = R(430, 18, 30, 30), shut = R(464, 18, 30, 30);
+                if (ui.Button("fr.min", min, "", GlassButton.KGhost) && Minimising != null) Minimising();
+                GlassIcons.Plain(g, "minimize", R(min.X + 9, min.Y + 9, 12, 12), GlassSheetKit.Val);
+                if (ui.Button("fr.close", shut, "", GlassButton.KGhost)) Finish(false);
+                GlassIcons.Plain(g, "close", R(shut.X + 9, shut.Y + 9, 12, 12), GlassSheetKit.Val);
+                g.Fill(R(56, 58, 438, 1), Color.FromArgb(191, 232, 66, 70));
+                int[] route = Route();
+                int n = route.Length, at = Index(Screen);
+                bool done = Screen == FirstRun.Done;
+                float bw = Math.Min(70, (438 - 2 * (n - 1)) / (float)n);
+                for (int i = 0; i < n; i++)
+                {
+                    string id = "fr.rail." + i;
+                    RectangleF box = R(56 + i * (bw + 2), 66, bw, 52);
+                    bool current = i == at && !done, finished = done || i < at;
+                    if (ui.Hit(id, box)) Jump(i);
+                    float hover = ui.HoverT(id, 140);
+                    Color rim = current ? GlassSheetKit.Cyan : finished ? GlassSheetKit.A(GlassSheetKit.Edge, .9f) : GlassSheetKit.A(GlassSheetKit.Edge, .45f + .4f * hover);
+                    GlassSheetKit.Card(g, box, 7, Color.FromArgb(current ? 120 : 70, 24, 10, 16), rim);
+                    float press = 1 - .12f * ui.PressT(id);
+                    float pop = 1;
+                    if (current) { float pt = Anim.Run("fr.pop" + playSeq, 0, GlassMoves.PopMs, now); if (pt >= 0 && pt < 1) pop = GlassMoves.Pop(pt); }
+                    RectangleF num = R(box.X + (bw - 20) / 2, box.Y + 8, 20, 20);
+                    g.Save();
+                    g.ScaleAt(press * pop, press * pop, num.X + 10, num.Y + 10);
+                    if (finished) g.Fill(num, GlassSheetKit.A(GlassSheetKit.Edge, .9f)); else g.Inset(num, current ? GlassSheetKit.Cyan : GlassSheetKit.Dim, 1);
+                    GlassSheetKit.Centre(g, finished ? "v" : (i + 1).ToString(), fNum, finished ? GlassSheetKit.Dark : current ? GlassSheetKit.Cyan : GlassSheetKit.Dim, num);
+                    g.Restore();
+                    GlassSheetKit.Centre(g, StageName(route[i]), fRail, current ? GlassSheetKit.Cyan : finished ? GlassSheetKit.Val : GlassSheetKit.Dim, R(box.X, box.Y + 30, bw, 14));
+                    if (ui.Focus == id && ui.KeyboardUsed) ui.FocusRing(id, box);
+                }
+                float target = 56 + Math.Max(0, at) * (bw + 2) + (bw - 38) / 2;
+                float barX = Anim.Value("fr.bar", target, GlassMoves.NavSnapMs, GlassEase.Snap, GlassKind.Move, now);
+                float barA = Anim.Value("fr.bara", done ? 0 : 1, 200, GlassEase.Linear, GlassKind.Look, now);
+                if (barA > 0) g.Fill(R(barX, 116, 38, 2), GlassSheetKit.A(GlassSheetKit.Cyan, barA));
+                g.Fill(R(56, 122, 438, 4), GlassSheetKit.Ticks, R(56, 122, 438, 4));
+            }
+
+            private void DrawFooter(GlassUi ui, double now)
+            {
+                GlassCanvas g = ui.G;
+                g.Fill(R(56, 800, 438, 1), Color.FromArgb(179, 232, 66, 70));
+                bool first = Screen == FirstRun.Get || Screen == FirstRun.Done;
+                RectangleF back = R(56, 806, 84, 34);
+                if (first)
+                {
+                    g.PushOpacity(.4f);
+                    GlassSheetKit.Card(g, back, 7, Color.FromArgb(70, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .85f));
+                    GlassSheetKit.Centre(g, "BACK", GlassSheetKit.KeyText, GlassSheetKit.Val, back);
+                    g.Pop();
+                }
+                else if (ui.BackButton("fr.back", back, "BACK")) Back();
+                int at = Index(Screen), n = Route().Length;
+                string progress = Screen == FirstRun.Done ? "DONE" : (at + 1) + " / " + n;
+                GlassSheetKit.Left(g, progress, GlassSheetKit.Mt, GlassSheetKit.Dim, 152, 817);
+                bool done = Screen == FirstRun.Done;
+                string cta = done ? "OPEN MAINFRAME >" : Screen == FirstRun.Key || Screen == FirstRun.Plan ? "CONNECT >" : Screen == FirstRun.Job ? "DO IT >" : Screen == FirstRun.Wait ? "HIDE THIS" : at == n - 1 ? "FINISH >" : "NEXT >";
+                float cw = Math.Max(96, ui.ButtonFit(cta, GlassButton.CtaSmall) + 8);
+                if (done)
+                {
+                    RectangleF again = R(494 - cw - 8 - 96, 806, 96, 34);
+                    if (ui.Button("fr.skip", again, "Set up again", GlassButton.Link)) Skip();
+                }
+                else
+                {
+                    RectangleF skipAll = R(494 - cw - 12 - 58, 806, 58, 34);
+                    RectangleF skip = R(skipAll.X - 10 - 38, 806, 38, 34);
+                    if (ui.Button("fr.skip", skip, "Skip", GlassButton.Link)) Skip();
+                    if (ui.Button("fr.skipall", skipAll, "Skip all", GlassButton.Link)) SkipAll();
+                }
+                if (ui.Button("fr.next", R(494 - cw, 806, cw, 34), cta, GlassButton.CtaSmall)) Next();
+            }
+
+            private void DrawBody(GlassUi ui, double now)
+            {
+                GlassCanvas g = ui.G;
+                string label, title, sub;
+                Heading(out label, out title, out sub);
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                GlassSheetKit.Left(g, label, GlassSheetKit.Label, GlassSheetKit.Lbl, 56, 140);
+                GlassSheetKit.Left(g, title, fHead, Rose, 56, 158);
+                GlassSheetKit.Wrap(g, sub, GlassSheetKit.Pline, GlassSheetKit.Dim, 56, 189, 438, 2);
+                ui.EndRise();
+                string gauge, amount;
+                float share;
+                bool bad;
+                bool strip = Gauge(out gauge, out amount, out share, out bad);
+                bool faster = FasterShown, again = Brain == FirstRun.Stopped;
+                float stripH = strip ? 36 + (again ? 20 : 0) + (faster ? 34 : 0) : 0;
+                float bottom = 794 - stripH;
+                RectangleF box = R(0, 0, 438, bottom - 232);
+                float content = Heights(Screen);
+                g.Save();
+                g.Translate(56, 232);
+                ui.Mouse = new PointF(Mouse.X - 56, Mouse.Y - 232);
+                float used = 0;
+                bool scroll = content > box.Height;
+                if (scroll) ui.BeginScroll("fr.body." + Screen, box, content);
+                switch (Screen)
+                {
+                    case FirstRun.Get: used = PageGet(ui, now); break;
+                    case FirstRun.Pick: used = PagePick(ui); break;
+                    case FirstRun.Key: used = PageKey(ui); break;
+                    case FirstRun.Plan: used = PagePlan(ui); break;
+                    case FirstRun.Online: used = PageOnline(ui); break;
+                    case FirstRun.Alone: used = PageAlone(ui); break;
+                    case FirstRun.Wait: used = PageWait(ui); break;
+                    case FirstRun.Me: used = PageMe(ui); break;
+                    case FirstRun.Voice: used = PageVoice(ui); break;
+                    case FirstRun.Ears: used = PageEars(ui, now); break;
+                    case FirstRun.Discord: used = PageDiscord(ui); break;
+                    case FirstRun.Holo: used = PageHolo(ui, now); break;
+                    case FirstRun.Lite: used = PageLite(ui); break;
+                    case FirstRun.Extras: used = PageExtras(ui); break;
+                    case FirstRun.Job: used = PageJob(ui); break;
+                    default: used = PageDone(ui); break;
+                }
+                if (scroll) ui.EndScroll();
+                heights[Math.Max(0, Math.Min(heights.Length - 1, Screen))] = used;
+                g.Restore();
+                ui.Mouse = Mouse;
+                if (strip) DrawStrip(ui, bottom + 4, gauge, amount, share, bad, again, faster);
+            }
+
+            private void DrawStrip(GlassUi ui, float y, string label, string amount, float share, bool bad, bool again, bool faster)
+            {
+                GlassCanvas g = ui.G;
+                Color ink = bad ? GlassSheetKit.Red : GlassSheetKit.Cyan;
+                GlassSheetKit.Left(g, label, GlassSheetKit.Stat, ink, 56, y);
+                GlassSheetKit.Right(g, Cut(amount, 44), GlassSheetKit.Mt, GlassSheetKit.Dim, 494, y);
+                g.Fill(R(56, y + 18, 438, 4), Color.FromArgb(40, 255, 255, 255));
+                g.Fill(R(56, y + 18, 438 * Math.Max(0, Math.Min(1, share)), 4), ink);
+                float at = y + 28;
+                if (again)
+                {
+                    if (ui.Button("fr.again", R(56, at, 90, 18), "Try again", GlassButton.Link)) { StartLocal(); Go(Screen); }
+                    at += 20;
+                }
+                if (faster)
+                {
+                    GlassSheetKit.Wrap(g, FirstRun.Faster, GlassSheetKit.Note, GlassSheetKit.Cyan, 56, at, 438, 2);
+                    if (ui.Hit("fr.faster", R(56, at, 438, 32))) Faster();
                 }
             }
 
-            // Dragged by any spot that isn't a control, like the Mainframe.
-            protected override void WndProc(ref Message message)
-            {
-                if (message.Msg == 0x0231) moved = true;
-                base.WndProc(ref message);
-                if (message.Msg == 0x0084 && message.Result == new IntPtr(1)) message.Result = new IntPtr(2);
-            }
-        }
+            private void Rule(GlassCanvas g, string text, float y) { GlassSheetKit.Left(g, text, GlassSheetKit.Sec, GlassSheetKit.Lbl, 0, y); }
 
-        // One of the card's big choices: a diamond, its name in white (cyan once picked), an amber flag after it, a mono note on
-        // the right and a line or two under it.
-        private sealed class Pickable : Control
-        {
-            internal string Title, Flag, Aside, Body;
-            internal Font TitleFont, FlagFont, AsideFont;
-            internal bool Picked;
-            private bool hot;
-
-            internal Pickable()
+            private void Para(GlassCanvas g, string text, float x, float y, float w, int lines, Color ink)
             {
-                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Selectable, true);
-                BackColor = Ground;
-                Cursor = Look.Hand;
-                TabStop = true;
-                AccessibleRole = AccessibleRole.RadioButton;
+                GlassSheetKit.Wrap(g, text, GlassSheetKit.Note, ink, x, y, w, lines);
             }
 
-            internal bool Overflows
+            private static string[] Split(string keys)
             {
-                get
+                return (keys ?? "").Split(new string[] { " + " }, StringSplitOptions.RemoveEmptyEntries);
+            }
+
+            private float Caps(GlassUi ui, string id, string keys, float x, float y)
+            {
+                GlassCanvas g = ui.G;
+                string[] parts = Split(keys);
+                for (int i = 0; i < parts.Length; i++)
                 {
-                    float s = ScaleOf(this);
-                    int room = Width - (int)(30 * s);
-                    Size need = TextRenderer.MeasureText(Body ?? "", Font, new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-                    int title = TextRenderer.MeasureText(Title, TitleFont).Width + (Flag == null ? 0 : TextRenderer.MeasureText(Flag, FlagFont).Width + (int)(14 * s)) + (Aside == null ? 0 : TextRenderer.MeasureText(Aside, AsideFont).Width + (int)(30 * s));
-                    return need.Height > Height - (int)(32 * s) || title > room;
-                }
-            }
-
-            protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
-
-            protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
-
-            protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
-
-            protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
-
-            protected override void OnMouseDown(MouseEventArgs e) { Focus(); base.OnMouseDown(e); }
-
-            protected override void OnKeyDown(KeyEventArgs e)
-            {
-                if (e.KeyCode == Keys.Space) { e.Handled = true; OnClick(EventArgs.Empty); return; }
-                base.OnKeyDown(e);
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                float s = ScaleOf(this);
-                Graphics graphics = e.Graphics;
-                Backdrop(graphics, this, s);
-                graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                bool lit = hot || (Focused && ShowFocusCues);
-                if (lit)
-                {
-                    float line = Math.Max(1f, s);
-                    using (GraphicsPath plate = Cut(new RectangleF(line / 2, line / 2, Width - line, Height - line), 0, 0, 5 * s, 0))
+                    string cap = parts[i].ToUpperInvariant();
+                    float w = Math.Max(20, GlassSheetKit.Width(g, cap, fCap) + 10);
+                    ui.KeyCap(id + i, R(x, y, w, 20), cap);
+                    x += w + 4;
+                    if (i < parts.Length - 1)
                     {
-                        using (Brush wash = new SolidBrush(Color.FromArgb(18, Cyan))) graphics.FillPath(wash, plate);
-                        using (Pen pen = new Pen(Color.FromArgb(150, Cyan), line)) graphics.DrawPath(pen, plate);
+                        GlassSheetKit.Left(g, "+", fCap, GlassSheetKit.Dim, x, y + 4.5f);
+                        x += 12;
                     }
                 }
-                float x = 11 * s, y = 15 * s, size = 7 * s;
-                PointF[] diamond = { new PointF(x, y - size), new PointF(x + size, y), new PointF(x, y + size), new PointF(x - size, y) };
-                if (Picked) using (Brush mark = new SolidBrush(Cyan)) graphics.FillPolygon(mark, diamond);
-                else using (Pen pen = new Pen(lit ? Cyan : Faint, 1.2f * s)) graphics.DrawPolygon(pen, diamond);
-                TextFormatFlags one = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-                int left = (int)(30 * s), top = (int)(2 * s);
-                string title = Lingo.Of(Title);
-                Size name = TextRenderer.MeasureText(graphics, title, TitleFont, Size.Empty, one);
-                TextRenderer.DrawText(graphics, title, TitleFont, new Point(left, top), Picked ? Cyan : White, one);
-                // The flag and the note sit on the name's baseline.
-                int baseline = top + (int)(TitleFont.FontFamily.GetCellAscent(TitleFont.Style) * TitleFont.Size / TitleFont.FontFamily.GetEmHeight(TitleFont.Style));
-                if (Flag != null)
+                return x;
+            }
+
+            private float PageGet(GlassUi ui, double now)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                ui.Card(R(0, 0, 438, 82));
+                GlassSheetKit.FaceAt(g, R(12, 12, 58, 58));
+                GlassSheetKit.Left(g, "FIRST RUN", GlassSheetKit.BandT, GlassSheetKit.Cyan, 84, 14);
+                GlassSheetKit.Left(g, Route().Length + " QUICK STEPS", GlassSheetKit.Stat, GlassSheetKit.Val, 84, 36);
+                Para(g, "Skip any step. All of it lives in the Mainframe.", 84, 54, 340, 1, GlassSheetKit.Dim);
+                ui.EndRise();
+                ui.BeginRise(playKey, 1, dir, GlassMoves.RiseX);
+                Rule(g, "GET HER", 98);
+                string[] names = { "CAPRIAI.APP", "GITHUB RELEASES" };
+                string[] notes = { "Her site, with every download.", "Each build, one by one." };
+                for (int i = 0; i < 2; i++)
                 {
-                    int flagTop = baseline - (int)(FlagFont.FontFamily.GetCellAscent(FlagFont.Style) * FlagFont.Size / FlagFont.FontFamily.GetEmHeight(FlagFont.Style));
-                    TextRenderer.DrawText(graphics, Lingo.Of(Flag), FlagFont, new Point(left + name.Width + (int)(14 * s), flagTop), Neon.Amber, one);
+                    RectangleF row = R(0, 120 + 62 * i, 438, 54);
+                    string id = "fr.src." + i;
+                    bool click = ui.Hit(id, row);
+                    float hover = ui.HoverT(id, 140);
+                    GlassSheetKit.Card(g, row, 8, Color.FromArgb((int)(60 + 60 * hover), 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .6f + .3f * hover));
+                    GlassSheetKit.Left(g, names[i], GlassSheetKit.Pn, GlassSheetKit.Val, 14, row.Y + 11);
+                    GlassSheetKit.Left(g, notes[i], GlassSheetKit.Note, GlassSheetKit.Dim, 14, row.Y + 30);
+                    GlassSheetKit.Key(ui, id + ".open", R(row.Right - 74, row.Y + 15, 62, 24), "OPEN", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, 1);
+                    if (click && !Mock) capri.FirstRunSite(i);
                 }
-                if (Aside != null)
+                ui.EndRise();
+                ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
+                Rule(g, "UPDATES", 252);
+                GlassSheetKit.Card(g, R(0, 274, 438, 44), 8, Color.FromArgb(70, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .6f));
+                GlassSheetKit.Left(g, Mock ? "CAPRI" : "CAPRI " + Companion.ShownVersion(false, true), GlassSheetKit.Pn, GlassSheetKit.Val, 14, 280);
+                GlassSheetKit.Left(g, "She checks for updates by herself.", GlassSheetKit.Note, GlassSheetKit.Dim, 14, 298);
+                if (ui.Button("fr.check", R(0, 328, 188, 30), "CHECK FOR UPDATES", GlassButton.KSmall) && !Mock) capri.CheckUpdates();
+                ui.EndRise();
+                ui.BeginRise(playKey, 3, dir, GlassMoves.RiseX);
+                string[] facts = { "FREE", "NO ACCOUNT", "UNOFFICIAL" };
+                for (int i = 0; i < 3; i++)
                 {
-                    int asideTop = baseline - (int)(AsideFont.FontFamily.GetCellAscent(AsideFont.Style) * AsideFont.Size / AsideFont.FontFamily.GetEmHeight(AsideFont.Style));
-                    TextRenderer.DrawText(graphics, Lingo.Of(Aside), AsideFont, new Rectangle(0, asideTop, Width - (int)(2 * s), Height), Picked ? Cyan : Faint, TextFormatFlags.Right | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                    RectangleF cell = R(i * 148, 376, 142, 34);
+                    GlassSheetKit.Card(g, cell, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .5f));
+                    GlassSheetKit.Centre(g, facts[i], GlassSheetKit.Stat, GlassSheetKit.Cyan, cell);
                 }
-                TextRenderer.DrawText(graphics, Lingo.Of(Body ?? ""), Font, new Rectangle(left, (int)(32 * s), Width - left, Height - (int)(32 * s)), Faint, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            }
-        }
-
-        // A numbered step on the free key screen: a cyan ring with its number, and the step beside it.
-        private sealed class Numbered : Control
-        {
-            internal int Number;
-            internal Font Small;
-
-            internal Numbered() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                float s = ScaleOf(this);
-                Graphics graphics = e.Graphics;
-                Backdrop(graphics, this, s);
-                graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                RectangleF ring = new RectangleF(2 * s, Height / 2f - 14 * s, 28 * s, 28 * s);
-                using (Pen pen = new Pen(Cyan, 2 * s)) graphics.DrawEllipse(pen, ring);
-                TextRenderer.DrawText(graphics, Number.ToString(), Small ?? Font, Rectangle.Round(ring), Cyan, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-                TextRenderer.DrawText(graphics, Text, Font, new Rectangle((int)(46 * s), 0, Width - (int)(46 * s), Height), White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                ui.EndRise();
+                return 420;
             }
 
-            protected override void WndProc(ref Message message)
+            private string FitLine()
             {
-                if (message.Msg == 0x0084) { message.Result = new IntPtr(-1); return; }
-                base.WndProc(ref message);
+                if (Mock) return "Free, private and offline. Best fit for this PC.";
+                string fit = capri.FitName, size = capri.FitSize;
+                return fit == null ? "Free, private and offline." : "Free and offline. " + fit + " (" + size + ", " + capri.FitMinutes + ").";
             }
-        }
 
-        // BRAIN ONLINE's tick: a dark teal ring with a cyan tick in it.
-        private sealed class Ticked : Control
-        {
-            internal Ticked() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); }
-
-            protected override void OnPaint(PaintEventArgs e)
+            private float PagePick(GlassUi ui)
             {
-                float s = ScaleOf(this);
-                Graphics graphics = e.Graphics;
-                Backdrop(graphics, this, s);
-                graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                RectangleF ring = new RectangleF(2 * s, 2 * s, Width - 4 * s, Height - 4 * s);
-                using (Brush fill = new SolidBrush(Deep)) graphics.FillEllipse(fill, ring);
-                using (Pen pen = new Pen(DeepEdge, 1.2f * s)) graphics.DrawEllipse(pen, ring);
-                float x = Width / 2f, y = Height / 2f;
-                using (Pen tick = new Pen(Cyan, 3 * s))
+                GlassCanvas g = ui.G;
+                int[] order = { FirstRun.Local, FirstRun.Free, FirstRun.Own, FirstRun.NoAi };
+                string[] names = { "ON THIS PC", "FREE KEY", "MY PLAN OR KEY", "NO AI" };
+                string[] about = { FitLine(), "Google AI Studio, NVIDIA or OpenRouter key.", "A Claude or ChatGPT plan, a paid key or Ollama.", "No download, nothing sent. No replies." };
+                string[] tags = { "START HERE", Mock ? "1 MIN" : "ABOUT 1 MIN", Mock ? "1 MIN" : "ABOUT 1 MIN", null };
+                for (int i = 0; i < 4; i++)
                 {
-                    tick.LineJoin = LineJoin.Miter;
-                    graphics.DrawLines(tick, new[] { new PointF(x - 7 * s, y), new PointF(x - 2 * s, y + 6 * s), new PointF(x + 8 * s, y - 6 * s) });
+                    ui.BeginRise(playKey, i, dir, GlassMoves.RiseX);
+                    if (ui.BrainCard("fr.brain." + i, R(0, i * 52, 438, 44), names[i], about[i], tags[i], Picked == order[i])) PickBrain(order[i]);
+                    ui.EndRise();
                 }
-            }
-        }
-
-        private sealed class Swatch : Control
-        {
-            internal string[] Colours;
-            internal bool Picked;
-            private bool hot;
-
-            internal Swatch()
-            {
-                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Selectable, true);
-                Cursor = Look.Hand;
-                TabStop = true;
-            }
-
-            protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
-
-            protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
-
-            protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
-
-            protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
-
-            protected override void OnKeyDown(KeyEventArgs e)
-            {
-                if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { OnClick(EventArgs.Empty); e.Handled = true; }
-                base.OnKeyDown(e);
-            }
-
-            private static Color Of(string hex, Color usual)
-            {
-                if (hex == null || hex.Length != 7) return usual;
-                try { return ColorTranslator.FromHtml(hex); }
-                catch (Exception) { return usual; }
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                float s = ScaleOf(this);
-                Graphics graphics = e.Graphics;
-                Backdrop(graphics, this, s);
-                graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                float line = Math.Max(1f, s);
-                RectangleF box = new RectangleF(line / 2, line / 2, Width - line, Height - line);
-                using (GraphicsPath plate = Cut(box, 0, 0, 5 * s, 0))
+                ui.BeginRise(playKey, 4, dir, GlassMoves.RiseX);
+                Rule(g, "I'LL TALK IN", 226);
+                string language = Mock ? "English" : Mainframe.LanguageName(capri.Language);
+                if (ui.Button("fr.lang", R(0, 248, 438, 32), language, GlassButton.K)) langOpen = !langOpen;
+                float end = 284;
+                if (langOpen)
                 {
-                    using (Brush brush = new SolidBrush(hot ? Hover : Field)) graphics.FillPath(brush, plate);
-                    using (Pen pen = new Pen(Picked ? Cyan : hot || Focused ? Hot : Edge, Picked ? 2 * line : line)) graphics.DrawPath(pen, plate);
-                }
-                string[] usual = ArtColors.Usual;
-                Color hair = Of(Colours[0], Of(usual[0], Rose)), accent = Of(Colours[1], Of(usual[1], Cyan)), eyes = Of(Colours[2], Of(usual[2], Cyan)), body = Of(Colours[4], Of(usual[4], Ground));
-                float size = Math.Min(Width - 20 * s, Height - 34 * s), x = (Width - size) / 2f, y = 8 * s;
-                RectangleF ring = new RectangleF(x, y, size, size);
-                using (Brush fill = new SolidBrush(body)) graphics.FillEllipse(fill, ring);
-                using (Brush fill = new SolidBrush(hair)) graphics.FillPie(fill, ring.X, ring.Y, ring.Width, ring.Height, 180, 180);
-                using (Pen pen = new Pen(accent, 2.5f * s)) graphics.DrawEllipse(pen, ring);
-                float eye = Math.Max(3 * s, size * 0.14f);
-                using (Brush fill = new SolidBrush(eyes))
-                {
-                    graphics.FillEllipse(fill, x + size * 0.3f - eye / 2, y + size * 0.62f - eye / 2, eye, eye);
-                    graphics.FillEllipse(fill, x + size * 0.7f - eye / 2, y + size * 0.62f - eye / 2, eye, eye);
-                }
-                TextRenderer.DrawText(graphics, Lingo.Of(Text), Font, new Rectangle(0, (int)(y + size + 2 * s), Width, Height - (int)(y + size + 2 * s)), Picked ? Cyan : White, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            }
-
-        }
-
-        // A progress row: a rule above it, its name and how far on in her mono, and the brain setup's dotted bar under them.
-        private sealed class Gauge : Control
-        {
-            internal string Label = "", Amount = "";
-            internal float Share = -1;
-            internal bool Problem;
-
-            internal Gauge() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                float s = ScaleOf(this);
-                Graphics graphics = e.Graphics;
-                Backdrop(graphics, this, s);
-                using (Pen rule = new Pen(Edge, Math.Max(1, s))) graphics.DrawLine(rule, 0, 0, Width, 0);
-                TextFormatFlags one = TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-                int top = (int)(14 * s);
-                int named = TextRenderer.MeasureText(graphics, Label, Font, Size.Empty, one).Width;
-                TextRenderer.DrawText(graphics, Label, Font, new Point(0, top), Faint, one);
-                int from = named + (int)(16 * s);
-                TextRenderer.DrawText(graphics, Amount ?? "", Font, new Rectangle(from, top, Width - from, Height), Problem ? Hot : Faint, one | TextFormatFlags.Right | TextFormatFlags.EndEllipsis);
-                if (Share < 0) return;
-                float pitch = 6 * s, y = 36 * s;
-                int count = (int)(Width / pitch);
-                int lit = (int)Math.Round(count * Math.Max(0, Math.Min(1, Share)));
-                using (Brush on = new SolidBrush(Problem ? Hot : Cyan))
-                using (Brush off = new SolidBrush(Dash))
-                    for (int i = 0; i < count; i++) graphics.FillRectangle(i < lit ? on : off, i * pitch, y, pitch - 2 * s, 6 * s);
-            }
-
-            protected override void WndProc(ref Message message)
-            {
-                if (message.Msg == 0x0084) { message.Result = new IntPtr(-1); return; }
-                base.WndProc(ref message);
-            }
-        }
-
-        // The mic test's level as a row of bars, newest on the right, while the test runs.
-        private sealed class Bars : Control
-        {
-            private readonly float[] levels = new float[24];
-
-            internal Bars() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); }
-
-            // The Mainframe's meter runs 0 to 1 over -96 to 0 dB; speech sits in its top half.
-            internal void Push(float meter)
-            {
-                Array.Copy(levels, 1, levels, 0, levels.Length - 1);
-                levels[levels.Length - 1] = Math.Max(0, Math.Min(1, (meter - 0.45f) / 0.45f));
-                Invalidate();
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                float s = ScaleOf(this);
-                Graphics graphics = e.Graphics;
-                Backdrop(graphics, this, s);
-                float bottom = Height - 2 * s, tallest = Height - 4 * s;
-                using (Brush on = new SolidBrush(Cyan))
-                using (Brush off = new SolidBrush(Neon.Tone(40, 60, 66)))
-                    for (int i = 0; i < levels.Length; i++)
+                    int count = Brain_Languages();
+                    RectangleF list = R(0, 284, 438, 170);
+                    ui.Card(list);
+                    ui.BeginScroll("fr.langs", list, count * 28);
+                    for (int i = 0; i < count; i++)
                     {
-                        float tall = Math.Max(2 * s, levels[i] * tallest);
-                        graphics.FillRectangle(levels[i] > 0.02f ? on : off, i * 14 * s, bottom - tall, 8 * s, tall);
+                        RectangleF row = R(0, i * 28, 438, 28);
+                        string name = Mainframe.LanguageName(i);
+                        bool on = !Mock && Brain_LanguageAt(i) == capri.Language;
+                        bool click = ui.Hit("fr.lang." + i, row);
+                        float hover = ui.HoverT("fr.lang." + i, 120);
+                        if (hover > 0) g.Fill(row, Color.FromArgb((int)(40 * hover), 232, 66, 70));
+                        GlassSheetKit.Left(g, name, GlassSheetKit.Note, on ? GlassSheetKit.Cyan : GlassSheetKit.Val, 12, row.Y + 6);
+                        if (click)
+                        {
+                            if (!Mock) { capri.SetLanguage(Brain_LanguageAt(i)); capri.ShowFreeVoices(); owner.Sync(); }
+                            langOpen = false;
+                        }
                     }
-            }
-
-            protected override void WndProc(ref Message message)
-            {
-                if (message.Msg == 0x0084) { message.Result = new IntPtr(-1); return; }
-                base.WndProc(ref message);
-            }
-        }
-
-        // Words that act like a button, like Skip and Back: faint semi-bold, white under the mouse, underlined with keyboard focus.
-        private sealed class Link : Button, Tinted
-        {
-            internal Color Ink = Faint;
-            private bool hot;
-
-            public void Recolour(Func<Color, Color> swap) { Ink = swap(Ink); }
-
-            internal Link()
-            {
-                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
-                BackColor = Ground;
-                Cursor = Look.Hand;
-                UseMnemonic = false;
-            }
-
-            protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
-
-            protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                float s = ScaleOf(this);
-                Graphics graphics = e.Graphics;
-                Backdrop(graphics, this, s);
-                Color ink = hot ? (Ink == Faint ? White : ControlPaint.Light(Ink, 0.3f)) : Ink;
-                TextFormatFlags one = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-                TextRenderer.DrawText(graphics, Lingo.Of(Text), Font, new Rectangle((int)(2 * s), 0, Width, Height), ink, one);
-                if (Focused && ShowFocusCues)
-                {
-                    int wide = TextRenderer.MeasureText(graphics, Lingo.Of(Text), Font, Size.Empty, one).Width;
-                    using (Pen line = new Pen(Cyan, Math.Max(1, s))) graphics.DrawLine(line, 2 * s, Height - 2 * s, 2 * s + wide, Height - 2 * s);
+                    ui.EndScroll();
+                    end = 454;
                 }
+                ui.EndRise();
+                return end;
+            }
+
+            private static int Brain_Languages() { return CapriDesktop.Brain.Languages.GetLength(0); }
+
+            private static string Brain_LanguageAt(int row) { return CapriDesktop.Brain.Languages[row, 1]; }
+
+            private void KeyRow(GlassUi ui, float y, bool pageLink)
+            {
+                GlassCanvas g = ui.G;
+                Rule(g, "YOUR KEY", y);
+                bool submitted;
+                string typed = ui.Field("fr.key", R(0, y + 22, 318, 34), Typed, "Paste your key here", false, true, out submitted);
+                if (typed != Typed) Typed = typed;
+                if (ui.Button("fr.paste", R(326, y + 22, 112, 34), "PASTE", GlassButton.K)) Paste();
+                Para(g, "Paste reads your clipboard once, when you press it.", 0, y + 62, 438, 1, GlassSheetKit.Dim);
+                float at = y + 86;
+                if (pageLink)
+                {
+                    if (ui.Button("fr.page", R(0, at, 200, 22), "Open the page again", GlassButton.Link) && !Mock) capri.FirstRunPage(Provider);
+                    at += 28;
+                }
+                if (submitted && !string.IsNullOrEmpty(Typed) && Brain != FirstRun.Connecting) Connect();
+                string line = Told;
+                if (!string.IsNullOrEmpty(line)) Para(g, line, 0, at, 438, 3, problem != null ? GlassSheetKit.Red : GlassSheetKit.Cyan);
+            }
+
+            private float PageKey(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                for (int i = 0; i < 3; i++)
+                    if (ui.DotButton("fr.prov." + i, R(i * 148, 0, 142, 34), FirstRun.Providers[i], i == Provider)) Tab(i, true);
+                ui.EndRise();
+                string[] steps = { "Sign in", FirstRun.MakeSteps[Provider], "Copy the key" };
+                for (int i = 0; i < 3; i++)
+                {
+                    ui.BeginRise(playKey, i + 1, dir, GlassMoves.RiseX);
+                    RectangleF row = R(0, 50 + 44 * i, 438, 36);
+                    GlassSheetKit.Card(g, row, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .5f));
+                    RectangleF num = R(8, row.Y + 8, 20, 20);
+                    g.Inset(num, GlassSheetKit.Cyan, 1);
+                    GlassSheetKit.Centre(g, (i + 1).ToString(), fNum, GlassSheetKit.Cyan, num);
+                    GlassSheetKit.Left(g, steps[i], GlassSheetKit.Tn, GlassSheetKit.Val, 38, row.Y + 10);
+                    ui.EndRise();
+                }
+                ui.BeginRise(playKey, 4, dir, GlassMoves.RiseX);
+                KeyRow(ui, 196, true);
+                ui.EndRise();
+                return 360;
+            }
+
+            private float PagePlan(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                Rule(g, "YOUR PLAN", 0);
+                if (ui.Button("fr.claude", R(0, 22, 214, 34), "CLAUDE PLAN", GlassButton.K) && !Mock) Plan("claudecode");
+                if (ui.Button("fr.chatgpt", R(224, 22, 214, 34), "CHATGPT PLAN", GlassButton.K) && !Mock) Plan("codex");
+                Para(g, "Runs Claude Code or Codex on this PC, signed in.", 0, 62, 438, 1, GlassSheetKit.Dim);
+                ui.EndRise();
+                ui.BeginRise(playKey, 1, dir, GlassMoves.RiseX);
+                Rule(g, "OLLAMA", 96);
+                if (ui.Button("fr.ollama", R(0, 118, 260, 34), "OPEN OLLAMA, I'LL FIND IT", GlassButton.KSmall) && !Mock) Ollama();
+                ui.EndRise();
+                ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
+                Para(g, "OpenAI, Claude, DeepSeek, Google, NVIDIA or OpenRouter. Paid keys connect on Paid by itself.", 0, 166, 438, 2, GlassSheetKit.Dim);
+                KeyRow(ui, 202, false);
+                ui.EndRise();
+                return 370;
+            }
+
+            private float PageOnline(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                ui.Card(R(0, 0, 438, 64));
+                GlassSheetKit.Left(g, Mock ? "gemma-3 " + (char)0xB7 + " on this PC" : Cut(capri.FirstRunBrainName, 40), GlassSheetKit.H2, GlassSheetKit.Cyan, 14, 10);
+                GlassSheetKit.Left(g, "Saved under " + (Mock ? "Local" : capri.FirstRunTierName) + " in the Mainframe.", GlassSheetKit.Note, GlassSheetKit.Dim, 14, 38);
+                ui.EndRise();
+                ui.BeginRise(playKey, 1, dir, GlassMoves.RiseX);
+                Rule(g, "TALK TO ME", 84);
+                GlassSheetKit.Left(g, "TYPE", GlassSheetKit.Stat, GlassSheetKit.Cyan, 0, 114);
+                Caps(ui, "fr.cap.type.", Mock ? "Ctrl + Alt + T" : capri.TypeKeyName, 70, 110);
+                GlassSheetKit.Left(g, "TALK", GlassSheetKit.Stat, GlassSheetKit.Cyan, 0, 146);
+                Caps(ui, "fr.cap.talk.", Mock ? "Ctrl + Alt + Space" : capri.TalkKeyName, 70, 142);
+                if (ui.Button("fr.typeto", R(0, 184, 150, 30), "TYPE TO ME", GlassButton.KSmall) && !Mock) capri.FirstRunType();
+                ui.EndRise();
+                return 230;
+            }
+
+            private float PageAlone(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                Para(g, "I won't talk back, and nothing is sent anywhere. I'll still hang out, dance to your music and do the quick things you ask, like the volume.", 0, 0, 438, 4, GlassSheetKit.Dim);
+                Para(g, "Right-click me any time for the Mainframe. A brain switches on under BRAIN.", 0, 80, 438, 3, GlassSheetKit.Val);
+                ui.EndRise();
+                return 140;
+            }
+
+            private float PageWait(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                string text = Queued != null ? "My brain is coming down. The second it's in, I'll do your first job: " + (char)0x201C + Queued + (char)0x201D : "My brain is coming down. I'll say hi the second it's in, and you can talk to me then.";
+                Para(g, text, 0, 0, 438, 4, GlassSheetKit.Dim);
+                Para(g, "You can hide this. It keeps going, and the Mainframe shows it too.", 0, 90, 438, 2, GlassSheetKit.Val);
+                ui.EndRise();
+                return 140;
+            }
+
+            private float PageMe(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                Rule(g, "CALL YOU", 0);
+                bool submitted;
+                string typed = ui.Field("fr.name", R(0, 22, 438, 34), Named, Onboarding.NameCue, false, out submitted);
+                if (typed.Length > 24) typed = typed.Substring(0, 24);
+                Named = typed;
+                ui.EndRise();
+                ui.BeginRise(playKey, 1, dir, GlassMoves.RiseX);
+                Rule(g, "VIBE", 76);
+                int vibe = Mock ? 1 : Onboarding.VibeOf(capri.Wordiness);
+                float across = (438 - 12) / 3f;
+                for (int i = 0; i < Onboarding.Vibes.Length; i++)
+                    if (ui.DotButton("fr.vibe." + i, R(i * (across + 6), 98, across, 34), Onboarding.Vibes[i].ToUpperInvariant(), i == vibe) && !Mock) Vibe(i);
+                Para(g, Onboarding.VibeNotes[Math.Max(0, vibe)], 0, 140, 438, 1, GlassSheetKit.Dim);
+                ui.EndRise();
+                ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
+                Rule(g, "LOOK", 176);
+                int now = Mock ? 0 : capri.FirstRunLookNow;
+                float cell = (438 - 2 * 8) / 3f;
+                for (int i = 0; i < Onboarding.Looks.Length; i++)
+                {
+                    RectangleF box = R(i % 3 * (cell + 8), 198 + i / 3 * 80, cell, 72);
+                    string id = "fr.look." + i;
+                    bool click = ui.Hit(id, box);
+                    float hover = ui.HoverT(id, 120);
+                    GlassSheetKit.Card(g, box, 8, Color.FromArgb((int)(50 + 50 * hover), 24, 10, 16), i == now ? GlassSheetKit.Cyan : GlassSheetKit.A(GlassSheetKit.Edge, .6f));
+                    string[] colours = Onboarding.Looks[i].Colours ?? ArtColors.Usual;
+                    int shown = 0;
+                    foreach (string hex in colours)
+                    {
+                        if (hex == null) continue;
+                        Color c;
+                        try { c = ColorTranslator.FromHtml(hex); } catch (Exception) { continue; }
+                        g.Fill(R(box.X + 10 + shown * 22, box.Y + 10, 18, 18), c);
+                        if (++shown >= 5) break;
+                    }
+                    GlassSheetKit.Left(g, Onboarding.Looks[i].Name, GlassSheetKit.Tn, i == now ? GlassSheetKit.Cyan : GlassSheetKit.Val, box.X + 10, box.Y + 42);
+                    if (click && !Mock) Dress(i);
+                }
+                float end = 198 + ((Onboarding.Looks.Length + 2) / 3) * 80;
+                if (!string.IsNullOrEmpty(problem)) Para(g, problem, 0, end, 438, 2, GlassSheetKit.Red);
+                if (ui.Button("fr.mods", R(0, end + 4, 300, 22), "More looks and outfits in Mods", GlassButton.Link) && !Mock) capri.FirstRunMods();
+                ui.EndRise();
+                return end + 40;
+            }
+
+            private string[] VoiceNames()
+            {
+                string[] names = new string[LocalVoice.Styles.Length];
+                for (int i = 0; i < names.Length; i++) names[i] = LocalVoice.Styles[i].Name;
+                return names;
+            }
+
+            private float PageVoice(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                GlassRow modes = Row("voice_mode");
+                string[] names = { "OFF", "PREBUILT LOCAL", "CUSTOM LOCAL", "CLOUD VOICE" };
+                string[] about = { "Text only. She stays quiet.", "Her own voices, on this PC. No key.", "A voice model you set up on this PC.", "Fish Audio, ElevenLabs or OpenAI." };
+                string[] tags = { null, "START HERE", null, null };
+                int on = Mock ? 1 : modes != null ? modes.Index() : capri.Silent ? 0 : 1;
+                for (int i = 0; i < 4; i++)
+                {
+                    ui.BeginRise(playKey, i, dir, GlassMoves.RiseX);
+                    RectangleF box = R(0, i * 52, 438, 44);
+                    float reserve = i >= 2 ? 62 : 0;
+                    if (ui.BrainCard("fr.vm." + i, box, names[i], about[i], tags[i], on == i, reserve) && !Mock)
+                    {
+                        if (i == 0) Voice(false);
+                        else if (i == 1) Voice(true);
+                        else if (modes != null) modes.Pick(i);
+                    }
+                    if (i >= 2)
+                    {
+                        string rowId = i == 2 ? "custom_voice_setup" : "voice_guide";
+                        if (GlassSheetKit.Key(ui, "fr.vmact." + i, R(box.Right - 58, box.Y + 10, 50, 24), i == 2 ? "SET UP" : "GUIDE") && !Mock)
+                        {
+                            GlassRow act = Row(rowId);
+                            if (act != null && act.Press != null) act.Press();
+                        }
+                    }
+                    ui.EndRise();
+                }
+                ui.BeginRise(playKey, 4, dir, GlassMoves.RiseX);
+                Rule(g, "FREE VOICE", 220);
+                string[] voices = VoiceNames();
+                int at = 0;
+                string current = Mock ? voices[0] : capri.FreeStyleName;
+                for (int i = 0; i < voices.Length; i++) if (voices[i] == current) at = i;
+                int step = ui.Picker("fr.voice", R(0, 242, 330, 30), voices[at]);
+                if (step != 0 && !Mock) Style(voices[(at + step + voices.Length) % voices.Length]);
+                if (ui.Button("fr.hear", R(338, 242, 100, 30), "HEAR", GlassButton.KSmall) && !Mock) Style(voices[at]);
+                Rule(g, "HER SPEAKER", 286);
+                GlassRow speaker = Row("speaker");
+                string[] options = speaker == null ? new string[] { "Default" } : speaker.Options();
+                int index = speaker == null ? 0 : Math.Max(0, speaker.Index());
+                int move = ui.Picker("fr.speaker", R(0, 308, 438, 30), Cut(options.Length == 0 ? "Default" : options[Math.Min(index, options.Length - 1)], 48));
+                if (move != 0 && speaker != null && options.Length > 0 && speaker.Pick != null) speaker.Pick((index + move + options.Length) % options.Length);
+                string note = Mock ? "Downloads while you pick." : capri.FreeVoiceAside;
+                Para(g, "Her free voice: " + note, 0, 348, 438, 2, GlassSheetKit.Dim);
+                ui.EndRise();
+                return 400;
+            }
+
+            private float PageEars(GlassUi ui, double now)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                Rule(g, "YOUR MIC", 0);
+                GlassRow mic = Row("mic");
+                string[] options = mic == null ? new string[] { "Windows default" } : mic.Options();
+                int index = mic == null ? 0 : Math.Max(0, mic.Index());
+                string shown = Mock ? "Windows default" : capri.FirstRunMicName;
+                int move = ui.Picker("fr.mic", R(0, 22, 318, 30), Cut(shown, 38));
+                if (move != 0 && mic != null && options.Length > 0 && mic.Pick != null) mic.Pick((index + move + options.Length) % options.Length);
+                bool testing = !Mock && owner.MicTesting;
+                if (ui.Button("fr.test", R(326, 22, 112, 30), testing ? "STOP" : "TEST", GlassButton.KSmall)) TestMic();
+                bool listen = !Mock && capri.ListenCapriOn;
+                if (ui.Check("fr.listen", R(0, 62, 0, 20), "Listen for Capri", listen) && !Mock) capri.FirstRunExtra(3);
+                ui.EndRise();
+                ui.BeginRise(playKey, 1, dir, GlassMoves.RiseX);
+                Rule(g, "LEVEL", 100);
+                float bw = (438 - 23 * 3) / 24f;
+                for (int i = 0; i < 24; i++)
+                {
+                    float level = Mock ? (float)(.15 + .6 * Math.Abs(Math.Sin(i * .55 + now / 400))) * (i < 18 ? 1 : .4f) : levels[i];
+                    float h = Math.Max(2, level * 40);
+                    g.Fill(R(i * (bw + 3), 124 + 40 - h, bw, h), level > .02f ? GlassSheetKit.Cyan : Color.FromArgb(40, 60, 66));
+                }
+                string told = Told;
+                if (!string.IsNullOrEmpty(told)) Para(g, Cut(told, 90), 0, 170, 438, 2, problem != null ? GlassSheetKit.Red : GlassSheetKit.Cyan);
+                ui.EndRise();
+                ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
+                Rule(g, "SAY " + (char)0x201C + "HEY CAPRI" + (char)0x201D, 206);
+                RectangleF card = R(0, 228, 438, 56);
+                ui.Card(card, heyHeard ? GlassSheetKit.A(GlassSheetKit.Cyan, .8f) : (Color?)null);
+                RectangleF light = R(16, 248, 16, 16);
+                g.Fill(GlassPath.Ellipse(light), heyHeard ? GlassSheetKit.Cyan : Color.FromArgb(70, 255, 95, 88));
+                GlassSheetKit.Left(g, "HEY CAPRI", GlassSheetKit.H2, GlassSheetKit.Val, 44, 244);
+                GlassSheetKit.Right(g, heyHeard ? "HEARD" : "LISTENING", GlassSheetKit.Stat, heyHeard ? GlassSheetKit.Cyan : GlassSheetKit.Dim, 422, 248);
+                ui.EndRise();
+                ui.BeginRise(playKey, 3, dir, GlassMoves.RiseX);
+                Rule(g, "KEYS", 304);
+                GlassSheetKit.Left(g, "TALK", GlassSheetKit.Stat, GlassSheetKit.Cyan, 0, 332);
+                Caps(ui, "fr.cap.talk.", Mock ? "Ctrl + Alt + Space" : capri.TalkKeyName, 70, 328);
+                GlassSheetKit.Left(g, "MUTE", GlassSheetKit.Stat, GlassSheetKit.Cyan, 0, 364);
+                Caps(ui, "fr.cap.mute.", Mock ? "Ctrl + Alt + M" : capri.MuteKeyName, 70, 360);
+                Para(g, "Nothing? Windows Settings > Privacy & security > Microphone.", 0, 396, 438, 2, GlassSheetKit.Dim);
+                ui.EndRise();
+                return 440;
+            }
+
+            private float PageDiscord(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                DiscordCompanion.View v = bot;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                RectangleF logo = R(0, 0, 56, 56);
+                g.Fill(GlassPath.CutBottomRight(logo, 9), Color.FromArgb(88, 101, 242));
+                GlassIcons.Plain(g, "discord", R(11, 11, 34, 34), Color.White);
+                GlassSheetKit.Left(g, "Bring Capri into your server", GlassSheetKit.H2, GlassSheetKit.Red, 70, 4);
+                Para(g, "She uses the model and voice picked in the Mainframe.", 70, 28, 368, 2, GlassSheetKit.Dim);
+                ui.EndRise();
+                string[] steps = { "Create an application and a bot", "Copy the token from its Bot tab", "Paste it below and add her to a server" };
+                for (int i = 0; i < 3; i++)
+                {
+                    ui.BeginRise(playKey, i + 1, dir, GlassMoves.RiseX);
+                    RectangleF row = R(0, 72 + 40 * i, 438, 34);
+                    GlassSheetKit.Card(g, row, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .5f));
+                    RectangleF num = R(8, row.Y + 7, 20, 20);
+                    g.Inset(num, GlassSheetKit.Cyan, 1);
+                    GlassSheetKit.Centre(g, (i + 1).ToString(), fNum, GlassSheetKit.Cyan, num);
+                    GlassSheetKit.Left(g, steps[i], GlassSheetKit.Note, GlassSheetKit.Val, 38, row.Y + 9);
+                    ui.EndRise();
+                }
+                ui.BeginRise(playKey, 4, dir, GlassMoves.RiseX);
+                if (GlassSheetKit.Key(ui, "fr.portal", R(0, 200, 208, 24), "DISCORD DEVELOPER PORTAL", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), true, 1) && !Mock)
+                {
+                    try { McpSignIn.Open(DiscordCompanion.Portal); problem = null; }
+                    catch (System.ComponentModel.Win32Exception) { problem = "Windows could not open your browser."; }
+                }
+                Rule(g, "BOT TOKEN", 240);
+                bool submitted;
+                token = ui.Field("fr.token", R(0, 262, 318, 34), token, "Paste from Discord", false, true, out submitted);
+                string text = GlassDiscordSheet.ConnectText(v.Saved, token);
+                bool connect = GlassSheetKit.Key(ui, "fr.connect", R(326, 266, 112, 26), text, GlassSheetKit.Cyan, GlassSheetKit.A(GlassSheetKit.Cyan, .8f), false, v.Running ? .45f : 1);
+                if ((connect || submitted) && !v.Running && !Mock && capri.DiscordBot != null)
+                {
+                    string value = token;
+                    token = "";
+                    capri.DiscordBot.Connect(value);
+                    bot = capri.DiscordBot.Snapshot();
+                }
+                string line = problem ?? v.Status;
+                if (!string.IsNullOrEmpty(line)) Para(g, line, 0, 304, 438, 3, problem != null || v.Problem ? GlassSheetKit.Red : GlassSheetKit.Cyan);
+                GlassSheetKit.Left(g, v.Running ? "CONNECTED" : "NOT CONNECTED", GlassSheetKit.Stat, v.Running ? GlassSheetKit.Cyan : GlassSheetKit.Dim, 0, 360);
+                if (GlassSheetKit.Key(ui, "fr.forget", R(372, 354, 66, 24), "FORGET", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, v.Saved ? 1 : .45f) && !Mock && capri.DiscordBot != null) { capri.DiscordBot.Stop(true); bot = capri.DiscordBot.Snapshot(); }
+                ui.EndRise();
+                return 396;
+            }
+
+            private static GlassImage stand;
+            private static bool standTried;
+
+            private static GlassImage Stand()
+            {
+                if (stand != null || standTried) return stand;
+                standTried = true;
+                try
+                {
+                    Bitmap art = CompanionArt.Sprite("Capri.Sprite.idle.png");
+                    if (art == null) return null;
+                    Bitmap tinted = new Bitmap(art.Width, art.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    for (int y = 0; y < art.Height; y++)
+                        for (int x = 0; x < art.Width; x++)
+                        {
+                            Color c = art.GetPixel(x, y);
+                            if (c.A == 0) continue;
+                            int light = (c.R * 3 + c.G * 6 + c.B) / 10;
+                            int a = y % 3 == 0 ? c.A / 3 : c.A;
+                            tinted.SetPixel(x, y, Color.FromArgb(a, 40 + light / 4, 170 + light / 3, 190 + light / 4));
+                        }
+                    art.Dispose();
+                    stand = new GlassImage(tinted);
+                }
+                catch (Exception) { stand = null; }
+                return stand;
+            }
+
+            private float PageHolo(GlassUi ui, double now)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                bool on = !Mock && capri.HologramOn;
+                RectangleF demo = R(0, 0, 438, 112);
+                GlassSheetKit.Card(g, demo, 10, Color.FromArgb(120, 6, 14, 24), GlassSheetKit.A(GlassSheetKit.Cyan, .5f));
+                g.PushClip(demo);
+                g.Fill(demo, GlassSheetKit.Scan, demo);
+                GlassImage art = Stand();
+                if (art != null)
+                {
+                    float h = 96, w = h * art.Width / art.Height;
+                    g.Image(art, R(demo.X + 24, demo.Y + 8, w, h), .9f);
+                }
+                else g.Fill(R(40, 14, 70, 90), Color.FromArgb(60, 94, 240, 246));
+                float slide = (float)((now % 4000) / 700.0);
+                slide = Math.Min(1, slide);
+                float px = 22 + GlassEase.Out.At(slide) * 70;
+                GlassIcons.Plain(g, "ptr", R(px, 44, 20, 20), Color.White);
+                GlassSheetKit.Left(g, on ? "HOLOGRAM ON" : "HOLOGRAM OFF", GlassSheetKit.Label, GlassSheetKit.Lbl, 136, 28);
+                GlassSheetKit.Left(g, on ? "CLICKS GO THROUGH HER" : "SHE TAKES CLICKS", fBig, on ? GlassSheetKit.Cyan : GlassSheetKit.Red, 136, 46);
+                GlassSheetKit.Left(g, "Try it: HOLOGRAM below.", GlassSheetKit.Note, GlassSheetKit.Dim, 136, 70);
+                g.Pop();
+                ui.EndRise();
+                ui.BeginRise(playKey, 1, dir, GlassMoves.RiseX);
+                Rule(g, "THE WAY BACK", 130);
+                string[] steps = { "Turn it on below. She floats as a hologram.", "Right-click her, then Hologram, to turn it off.", "The tray icon has Hologram too." };
+                for (int i = 0; i < 3; i++)
+                {
+                    float y = 154 + 30 * i;
+                    RectangleF num = R(0, y, 20, 20);
+                    g.Inset(num, GlassSheetKit.Cyan, 1);
+                    GlassSheetKit.Centre(g, (i + 1).ToString(), fNum, GlassSheetKit.Cyan, num);
+                    GlassSheetKit.Left(g, steps[i], GlassSheetKit.Note, GlassSheetKit.Val, 30, y + 2);
+                }
+                ui.EndRise();
+                ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
+                RectangleF row = R(0, 260, 438, 44);
+                GlassSheetKit.Card(g, row, 8, Color.FromArgb(60, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .6f));
+                GlassSheetKit.Left(g, "CAPRI", GlassSheetKit.Pn, GlassSheetKit.Val, 14, 273);
+                if (ui.DotButton("fr.holo", R(300, 266, 126, 32), on ? "HOLOGRAM ON" : "HOLOGRAM OFF", on) && !Mock) capri.ToggleHologram();
+                GlassSheetKit.Left(g, "TRAY", GlassSheetKit.Stat, GlassSheetKit.Dim, 0, 322);
+                GlassSheetKit.Left(g, "Right-click the tray icon for Hologram.", GlassSheetKit.Note, GlassSheetKit.Dim, 70, 320);
+                GlassSheetKit.Left(g, "FRAME", GlassSheetKit.Stat, GlassSheetKit.Dim, 0, 352);
+                Caps(ui, "fr.cap.frame.", Mock ? "Ctrl + Alt + F" : capri.FrameKeyName, 70, 348);
+                ui.EndRise();
+                return 390;
+            }
+
+            private float PageLite(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                ui.BeginRise(playKey, 0, dir, GlassMoves.RiseX);
+                GlassRow lite = Row("lite");
+                bool on = lite != null && lite.On != null && lite.On();
+                RectangleF box = R(0, 0, 438, 64);
+                if (ui.BrainCard("fr.lite", box, on ? "LITE MODE ON" : "LITE MODE OFF", "Her brain stays off here. She draws lighter.", null, on) && lite != null && lite.Flip != null) lite.Flip();
+                ui.EndRise();
+                ui.BeginRise(playKey, 1, dir, GlassMoves.RiseX);
+                string[] facts = { "Her brain on this PC stays off", "She draws lighter", "She uses her free voice" };
+                for (int i = 0; i < 3; i++) GlassSheetKit.Left(g, "- " + facts[i], GlassSheetKit.Note, GlassSheetKit.Val, 0, 84 + 22 * i);
+                ui.EndRise();
+                ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
+                Rule(g, "CAPRI USES NOW", 164);
+                ui.Card(R(0, 186, 438, 112));
+                string[] text = new string[3];
+                float[] her = new float[3], rest = new float[3];
+                UseView view = use;
+                if (view != null) GlassHome.Numbers(view, text, her, rest);
+                else { text[0] = text[1] = text[2] = "-"; }
+                string[] names = { "CPU", "RAM", "GPU" };
+                for (int i = 0; i < 3; i++)
+                {
+                    float y = 200 + 32 * i;
+                    GlassSheetKit.Left(g, names[i], GlassSheetKit.Stat, GlassSheetKit.Dim, 14, y);
+                    GlassSheetKit.Right(g, text[i], GlassSheetKit.Mt, GlassSheetKit.Val, 424, y);
+                    ui.Mini(R(14, y + 16, 410, 4), her[i], rest[i], Color.FromArgb(120, 255, 95, 88));
+                }
+                if (ui.Button("fr.resources", R(0, 314, 150, 30), "RESOURCES", GlassButton.KSmall)) OpenResources();
+                ui.EndRise();
+                return 360;
+            }
+
+            private void OpenResources()
+            {
+                if (Mock) return;
+                MainframeGlass window = MainframeGlass.VisibleWindow;
+                if (window != null) { window.OpenSheet("resources"); return; }
+                owner.Restore();
+                window = MainframeGlass.VisibleWindow;
+                if (window != null) window.OpenSheet("resources");
+            }
+
+            private float PageExtras(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                string[] names = { "Watch my screen", "Comment on my games", "Clip my games" };
+                string[] notes = { "I glance at your screen and comment. Costs a little on a paid brain.", "I talk about your game as you play. Costs a little on a paid brain.", "I keep your last two minutes of game. Say " + (char)0x201C + "clip that" + (char)0x201D + " to save it." };
+                for (int i = 0; i < 3; i++)
+                {
+                    ui.BeginRise(playKey, i, dir, GlassMoves.RiseX);
+                    float y = i * 84;
+                    bool on = !Mock && capri.FirstRunExtraOn(i);
+                    if (ui.Check("fr.extra." + i, R(0, y, 438, 22), names[i], on) && !Mock) FlipExtra(i);
+                    Para(g, notes[i], 26, y + 28, 412, 3, GlassSheetKit.Dim);
+                    ui.EndRise();
+                }
+                ui.BeginRise(playKey, 3, dir, GlassMoves.RiseX);
+                Para(g, "Right-click me any time for the Mainframe, Help and the Discord.", 0, 268, 438, 2, GlassSheetKit.Val);
+                ui.EndRise();
+                return 310;
+            }
+
+            private float PageJob(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                int count = offered == null ? 0 : offered.Length;
+                if (JobPicked >= count) JobPicked = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    ui.BeginRise(playKey, i, dir, GlassMoves.RiseX);
+                    if (ui.BrainCard("fr.job." + i, R(0, i * 52, 438, 44), offered[i].Label.ToUpperInvariant(), Cut(offered[i].Said, 64), null, JobPicked == i)) PickJob(i);
+                    ui.EndRise();
+                }
+                float y = count * 52 + 8;
+                ui.BeginRise(playKey, count, dir, GlassMoves.RiseX);
+                bool submitted;
+                string typed = ui.Field("fr.own", R(0, y, 438, 34), OwnJob, Onboarding.OwnCue, false, out submitted);
+                if (typed != OwnJob) { OwnJob = typed; if (typed.Length > 0) JobPicked = -1; }
+                if (!string.IsNullOrEmpty(problem)) Para(g, problem, 0, y + 42, 438, 2, GlassSheetKit.Red);
+                ui.EndRise();
+                return y + 80;
+            }
+
+            private float PageDone(GlassUi ui)
+            {
+                GlassCanvas g = ui.G;
+                string brain = Mock ? "ON THIS PC" : BrainSkipped ? "NONE YET" : Picked == FirstRun.NoAi ? "NO AI" : BrainReady ? "ONLINE" : BrainComing ? "COMING DOWN" : "NOT SET";
+                string voice = Mock ? "HER FREE VOICE" : capri.GlassHomeVoice().ToUpperInvariant();
+                string ears = Mock ? "WINDOWS DEFAULT" : capri.FirstRunMicName.ToUpperInvariant();
+                string discord = !discordIn ? "NOT INCLUDED" : bot.Running ? "CONNECTED" : "NOT CONNECTED";
+                string holo = !Mock && capri.HologramOn ? "ON" : "OFF";
+                string[] names = { "BRAIN", "VOICE", "EARS", "DISCORD", "HOLOGRAM" };
+                string[] values = { brain, voice, Cut(ears, 24), discord, holo };
+                for (int i = 0; i < 5; i++)
+                {
+                    ui.BeginRise(playKey, i, dir, GlassMoves.RiseX);
+                    RectangleF row = R(0, i * 34, 438, 28);
+                    GlassSheetKit.Card(g, row, 6, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .5f));
+                    GlassSheetKit.Left(g, names[i], GlassSheetKit.Stat, GlassSheetKit.Dim, 12, row.Y + 8);
+                    GlassSheetKit.Right(g, values[i], GlassSheetKit.Mt, GlassSheetKit.Cyan, 426, row.Y + 8);
+                    ui.EndRise();
+                }
+                ui.BeginRise(playKey, 5, dir, GlassMoves.RiseX);
+                if (ui.Button("fr.help", R(0, 190, 150, 30), "OPEN HELP", GlassButton.KSmall) && !Mock)
+                {
+                    Finish(false, true);
+                    MainframeGlass window = MainframeGlass.VisibleWindow;
+                    if (window != null) GlassHome.GoSettings(window, "help");
+                }
+                ui.EndRise();
+                return 240;
+            }
+
+            internal static IGlassScene Shot(string name)
+            {
+                if (name == null || !name.StartsWith("setup-", StringComparison.OrdinalIgnoreCase)) return null;
+                string tail = name.Substring(6).ToLowerInvariant();
+                int[] screens = { FirstRun.Get, FirstRun.Pick, FirstRun.Me, FirstRun.Voice, FirstRun.Ears, FirstRun.Discord, FirstRun.Holo, FirstRun.Lite, FirstRun.Extras, FirstRun.Job, FirstRun.Done, FirstRun.Key, FirstRun.Plan, FirstRun.Online, FirstRun.Alone, FirstRun.Wait };
+                int n;
+                if (!int.TryParse(tail, out n) || n < 1 || n > screens.Length) return null;
+                FirstRunView view = new FirstRunView(null);
+                view.Settled = true;
+                view.Picked = FirstRun.Local;
+                view.Go(screens[n - 1]);
+                return view;
             }
         }
     }
@@ -1570,7 +1810,7 @@ namespace CapriDesktop
             if (!resumed)
             {
                 preferences.Welcomed = true;
-                preferences.FirstRunStep = FirstRun.Pick;
+                preferences.FirstRunStep = FirstRun.Get;
                 preferences.FirstRunPick = FirstRun.Local;
                 SetWanderLevel(1);
                 nextWander = -1;
@@ -1598,7 +1838,7 @@ namespace CapriDesktop
             Said.Know(FirstRun.Lines);
             if (FirstRunShowing) firstRun.Dispose();
             // Picking up after a quit: her brain-online screen has had its turn, and the free key page isn't opened again.
-            int screen = step == FirstRun.Online ? FirstRun.Voice : step < FirstRun.Pick || step > FirstRun.Job ? FirstRun.Pick : step;
+            int screen = step == FirstRun.Online ? FirstRun.Voice : step < FirstRun.Pick || step > FirstRun.Done ? FirstRun.Get : step;
             if (pick < FirstRun.Free || pick > FirstRun.NoAi) pick = FirstRun.Local;
             if (screen == FirstRun.Wait && pick == FirstRun.Local && (engine.Installed() != null || brain.Model != null)) { FirstRunDone(false); return null; }
             firstRun = mainframe.NewFirstRun(scale);
@@ -1694,6 +1934,12 @@ namespace CapriDesktop
 
         internal void FirstRunType() { if (!typer.Visible) OpenTyper(); }
 
+        private int nameHeard;
+
+        internal int HeyHeard { get { return wakeHeard + nameHeard; } }
+
+        internal void FirstRunSite(int which) { OpenPage(which == 0 ? SitePage : ReleasesPage); }
+
         private string firstJob;
         private bool namedOnCard;
 
@@ -1752,13 +1998,13 @@ namespace CapriDesktop
         // or with No AI picked, she just stands there ready; with none, the Mainframe opens on Set up her brain so they can see
         // where to get one.
         // EXTRAS never pops up after it. Her news and holiday lines wait for her hello, which the card stood in for.
-        internal void FirstRunDone(bool brainComing)
+        internal void FirstRunDone(bool brainComing, bool openMainframe = false)
         {
             firstRun = null;
             preferences.FirstRunStep = FirstRun.None;
             SavePreferences();
             greetTried = true;
-            if (!brainComing && brain.Model == null && !preferences.NoAi) mainframe.Restore();
+            if (openMainframe || (!brainComing && brain.Model == null && !preferences.NoAi)) mainframe.Restore();
         }
 
         // NO AI on the card: No AI goes on, and her voice and ears, which only a brain's replies and their talking need, stop coming

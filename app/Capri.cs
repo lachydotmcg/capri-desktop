@@ -3170,6 +3170,8 @@ namespace CapriDesktop
         private const string RouterKeyPage = "https://openrouter.ai/keys";
         private const string GuidePage = "https://capriai.app/setup/#voice";
         internal const string DiscordPage = "https://discord.gg/capridesktop";
+        private const string SitePage = "https://capriai.app/";
+        private const string ReleasesPage = "https://github.com/lachydotmcg/capri-desktop/releases";
         private const string HelpPage = ProblemKeys.HelpPage;
         internal const string SupportPage = "https://ko-fi.com/lachysdev";
         private const string IssuesPage = ProblemKeys.IssuesPage;
@@ -4597,7 +4599,7 @@ namespace CapriDesktop
 
         private static void OpenPage(string page)
         {
-            if (page != OllamaPage && page != FreeKeyPage && page != GeminiKeyPage && page != RouterKeyPage && page != GuidePage && page != DiscordPage && page != HelpPage && page != SupportPage && page != CableSetup.Page && page != IssuesPage && page != ModRulesPage) return;
+            if (page != OllamaPage && page != FreeKeyPage && page != GeminiKeyPage && page != RouterKeyPage && page != GuidePage && page != DiscordPage && page != SitePage && page != ReleasesPage && page != HelpPage && page != SupportPage && page != CableSetup.Page && page != IssuesPage && page != ModRulesPage) return;
             Browse(page);
         }
 
@@ -16823,6 +16825,7 @@ namespace CapriDesktop
                 }
                 if (string.IsNullOrEmpty(text)) Interlocked.Increment(ref earsEmpty);
                 else Interlocked.Increment(ref earsWords);
+                if (!string.IsNullOrEmpty(text) && text.IndexOf("capri", StringComparison.OrdinalIgnoreCase) >= 0) Interlocked.Increment(ref nameHeard);
             }
             nameOver = false;
             NextLine();

@@ -995,7 +995,7 @@ namespace CapriDesktop
 
         private static Func<IGlassScene> Find(string name)
         {
-            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot };
+            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot, Mainframe.FirstRunView.Shot };
             foreach (Func<string, IGlassScene> page in pages)
             {
                 IGlassScene scene = page(name);
@@ -1036,6 +1036,7 @@ namespace CapriDesktop
             foreach (string id in GlassSettings.Samples) names.Add("settings-" + id);
             foreach (string sheet in new[] { "resources", "spend", "remote", "security", "discord", "layers", "helpers" }) names.Add("sheet-" + sheet);
             names.AddRange(new[] { "quick", "quick-use", "quick-toast", "card", "capri" });
+            for (int step = 1; step <= 16; step++) names.Add("setup-" + step);
             return names.ToArray();
         }
 
