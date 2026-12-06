@@ -2954,6 +2954,7 @@ namespace CapriDesktop
         private readonly ToolStripMenuItem updateItem;
         private readonly ToolStripMenuItem checkItem;
         private readonly ToolStripMenuItem helpItem;
+        private readonly ToolStripMenuItem exitHoloItem;
         private readonly Updater updater;
         private Action updateExit;
         // Deleted once she's been up a while, so a crash while starting leaves it behind for the next start to find.
@@ -3034,7 +3035,7 @@ namespace CapriDesktop
         private double replyStart;
         private double replyDone = -1;
         private int remarkTicket = -1;
-        private double pillUntil = 10;
+        private double pillUntil = -1;
         private int asking;
         private bool finding;
         internal Func<string, string> Think;
@@ -3598,8 +3599,16 @@ namespace CapriDesktop
             menu = new ContextMenuStrip();
             ToolStripRenderer menuLook = new Mainframe.MenuLook();
             GlassCallMenu callLook = MainframeGlass.On ? new GlassCallMenu() : null;
+            exitHoloItem = Tip(new ToolStripMenuItem("Exit Holocall", null, delegate { LeaveHolo(); }), "Close Holocall and bring Capri back to your desktop");
             // Before her look's own Opening, which measures the words with the fonts they'll open with.
-            menu.Opening += delegate { ScaleMenus(); TakeMenuFocus(); };
+            menu.Opening += delegate
+            {
+                bool hasExit = menu.Items.Contains(exitHoloItem);
+                if (HoloShowing && !hasExit) menu.Items.Insert(Math.Min(menu.Items.Count, callLook == null ? 2 : 1), exitHoloItem);
+                else if (!HoloShowing && hasExit) menu.Items.Remove(exitHoloItem);
+                ScaleMenus();
+                TakeMenuFocus();
+            };
             menu.Renderer = callLook == null ? menuLook : callLook;
             menu.ForeColor = Mainframe.MenuLook.Ink;
             menu.BackColor = callLook == null ? Mainframe.MenuLook.Panel : GlassCallMenu.Background;
@@ -3739,7 +3748,7 @@ namespace CapriDesktop
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Tip(new ToolStripMenuItem("Quit Capri", null, delegate { Quit(); }), "Close her until you start her again"));
             menu.Opened += delegate { Computer.MenuOpen = true; };
-            menu.Closed += delegate { Computer.MenuOpen = false; Post(GiveFocusBack); };
+            menu.Closed += delegate { Computer.MenuOpen = false; Post(delegate { if (!menu.Visible && !HoloShowing && menu.Items.Contains(exitHoloItem)) menu.Items.Remove(exitHoloItem); GiveFocusBack(); }); };
             playerMenu = new ContextMenuStrip();
             playerMenu.Opening += delegate { ScaleMenus(); TakeMenuFocus(); };
             playerMenu.Renderer = menuLook;
@@ -5472,10 +5481,32 @@ namespace CapriDesktop
 
         private void Stroke(Point cursor) { Stroke(cursor, clock.ElapsedMilliseconds); }
 
+        private Rectangle HeadBounds()
+        {
+            Rectangle body = BodyOnScreen(Point.Empty, lying || seat != null ? PerchedBody : Body);
+            if (lying)
+            {
+                int headW = Math.Max(1, (int)Math.Round(body.Width * 0.48f));
+                int headH = Math.Max(1, (int)Math.Round(body.Height * 0.62f));
+                int top = body.Top - (int)Math.Ceiling(preferences.Size * 0.06f);
+                return facingLeft
+                    ? Rectangle.FromLTRB(body.Right - headW, top, body.Right, body.Top + headH)
+                    : Rectangle.FromLTRB(body.Left, top, body.Left + headW, body.Top + headH);
+            }
+            float share = seat != null ? 0.48f : 0.38f;
+            return Rectangle.FromLTRB(body.Left, body.Top - (int)Math.Ceiling(preferences.Size * 0.08f), body.Right, body.Top + Math.Max(1, (int)Math.Round(body.Height * share)));
+        }
+
+        private bool OnHead(Point client)
+        {
+            return HeadBounds().Contains(client);
+        }
+
         private void Stroke(Point cursor, long now)
         {
+            Point client = PointToClient(cursor);
             // Voice chat doesn't stop pats: she still reacts, and PetLine puts her line in her bubble.
-            if (preferences.Hologram || preferences.NoHeadPats || pressed || dragging || riding || hidden || working != null || frame == null || !Solid(PointToClient(cursor))) { ForgetStroke(); return; }
+            if (preferences.Hologram || preferences.NoHeadPats || pressed || dragging || riding || hidden || working != null || frame == null || !OnHead(client) || !Solid(client)) { ForgetStroke(); return; }
             int step = PatStroke, reach = PatReach, within = PatTimes[step];
             bool turned = Turned(cursor.X, ref petX, ref petWay, petTurns, now, reach, within) | Turned(cursor.Y, ref petY, ref petRise, petRises, now, reach, within);
             if (!turned || (petTurns.Count < PatTurns[step] && petRises.Count < PatTurns[step]) || (now - petAt < 20000 && !Sulking)) return;
@@ -11439,6 +11470,7 @@ namespace CapriDesktop
 
         private void RestoreAtCursor()
         {
+            if (HoloShowing) LeaveHolo();
             WakeRest(true);
             StopRide();
             LeavePanel(false);
@@ -15900,7 +15932,7 @@ namespace CapriDesktop
         private void UpdatePill(double now)
         {
             if (!IsHandleCreated) return;
-            bool allowed = !hidden && !HoloShowing && !riding && !onPanel && !dragging && !pressed && !falling;
+            bool allowed = !hidden && !HoloShowing && !IntroRunning && !veiled && now >= veilUntil && !riding && !onPanel && !dragging && !pressed && !falling;
             Point cursor = Cursor.Position;
             Point inside = PointToClient(cursor);
             bool near = frame != null && inside.X >= 0 && inside.Y >= 0 && inside.X < Width && inside.Y < Height && Solid(inside, true);
@@ -20600,7 +20632,7 @@ namespace CapriDesktop
                 Point patSpot = Point.Empty;
                 for (int patRow = 0; patRow < frame.Height && patSpot.IsEmpty; patRow += 8)
                     for (int patColumn = 0; patColumn + 10 < frame.Width && patSpot.IsEmpty; patColumn += 8)
-                        if (Solid(new Point(patColumn, patRow)) && Solid(new Point(patColumn + 10, patRow))) patSpot = new Point(patColumn, patRow);
+                        if (OnHead(new Point(patColumn, patRow)) && OnHead(new Point(patColumn + 10, patRow)) && Solid(new Point(patColumn, patRow)) && Solid(new Point(patColumn + 10, patRow))) patSpot = new Point(patColumn, patRow);
                 patSpot = PointToScreen(patSpot);
                 Func<int> patRub = delegate
                 {
@@ -23923,8 +23955,8 @@ namespace CapriDesktop
                 {
                     for (int row = 0; row + 10 < frame.Height; row += 8)
                         for (int column = 0; column + 10 < frame.Width; column += 8)
-                            if (Solid(new Point(column, row)) && Solid(new Point(column + step.Width, row + step.Height))) return PointToScreen(new Point(column, row));
-                    throw new Exception("Her frame had no solid spot to pat.");
+                            if (OnHead(new Point(column, row)) && OnHead(new Point(column + step.Width, row + step.Height)) && Solid(new Point(column, row)) && Solid(new Point(column + step.Width, row + step.Height))) return PointToScreen(new Point(column, row));
+                    throw new Exception("Her frame had no solid spot on her head to pat.");
                 };
                 Func<Size, int> rub = delegate(Size step)
                 {
@@ -41399,7 +41431,11 @@ namespace CapriDesktop
                 checks.Add("PASS messages first: a chat hangs up a running local fold, answers within five seconds, and the fold waits for quiet and writes memories.md without a failure or backoff");
                 Brain.Keeper = null;
                 File.Delete(Brain.MemoriesPath);
-                File.WriteAllText(queue, queued);
+                for (int writeTry = 0; ; writeTry++)
+                {
+                    try { File.WriteAllText(queue, queued); break; }
+                    catch (IOException) { if (writeTry >= 10) throw; Thread.Sleep(25); }
+                }
                 System.Collections.Generic.List<string> chatAsked = new System.Collections.Generic.List<string>();
                 System.Collections.Generic.List<string> cloudAsked = new System.Collections.Generic.List<string>();
                 Brain.Ollama = FakeServer(new[] { "{\"message\":{\"content\":\"Right here.\"}}", "{\"message\":{\"content\":\"All good.\"}}" }, chatAsked, out server, release: chatRelease);
@@ -41437,7 +41473,14 @@ namespace CapriDesktop
                 chat.Cancel(); cloudChat.Cancel();
                 try
                 {
-                    if (queue != null && File.Exists(queue)) File.WriteAllText(queue, "");
+                    if (queue != null && File.Exists(queue))
+                    {
+                        for (int writeTry = 0; ; writeTry++)
+                        {
+                            try { File.WriteAllText(queue, ""); break; }
+                            catch (IOException) { if (writeTry >= 10) break; Thread.Sleep(25); }
+                        }
+                    }
                     Brain running = (Brain)foldingBrain.GetValue(null);
                     if (running != null) running.Cancel();
                     if (chatStarted) WaitVoice(delegate { return chatDone.WaitOne(0); }, "The local chat check left a request running.");
@@ -45704,7 +45747,7 @@ namespace CapriDesktop
                 using (MemoryStream stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"))) old = (Preferences)json.ReadObject(stream);
                 if (old.LastVersion != null) throw new Exception("Old settings invented a last version.");
                 greetTried = true;
-                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.1" })
+                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.2" })
                 {
                     CloseTalk(); preferences.LastVersion = last; StartNews(true); CheckNews(0);
                     if (reply != News.Line || heard != "updated" || voiceUntil != 0 || voices != 0 || newsPending || LoadPreferences().LastVersion != News.Version) throw new Exception("Update news did not show and save once from " + (last ?? "missing") + ".");
@@ -54594,6 +54637,9 @@ namespace CapriDesktop
                     window.Show();
                     window.Backdrop(null, Color.Empty);
                     if (Native.GetWindow(window.Handle, 4) != previous) throw new Exception("The glass backdrop kept its owner.");
+                    window.Backdrop(GlassPath.CutBottomRight(new RectangleF(4, 4, 48, 48), 12), Color.FromArgb(40, 52, 30, 36));
+                    if (window.BackdropWorking) throw new Exception("A chamfered glass window attached a rectangular Acrylic backdrop that bleeds past cut corners.");
+                    window.Backdrop(null, Color.Empty);
                     frames = window.Clock.Frames;
                     GlassGpu.Rebuild();
                     if (!GlassPump(3000, delegate { return window.Clock.Frames > frames; }))
@@ -56231,12 +56277,40 @@ namespace CapriDesktop
                                 checks.Add(miniLive == null ? "LIMIT mini player live read: Windows' media session has nothing with a title on this PC right now, so only the stand-in songs above were shown" : "PASS mini player live read: Windows' media session has a song " + (miniLive.Playing ? "playing" : "paused") + " in " + Tunes.AppName(miniLive.App) + ", with its title and artist" + (miniLive.Length > 0 ? " and a " + MiniPlayer.Clock(miniLive.Length) + " timeline" : " and no timeline"));
                             }
                             Point petSpot = Point.Empty;
-                            for (int py = frame.Height / 4; py < frame.Height * 3 / 4 && petSpot.IsEmpty; py += 3)
+                            for (int py = 0; py < frame.Height && petSpot.IsEmpty; py += 3)
                                 for (int px = 30; px < frame.Width - 30 && petSpot.IsEmpty; px += 3)
-                                    if (Solid(new Point(px - 20, py)) && Solid(new Point(px + 20, py))) petSpot = new Point(px, py);
-                            if (petSpot.IsEmpty) throw new Exception("Couldn't find her body to pet.");
+                                    if (OnHead(new Point(px - 20, py)) && OnHead(new Point(px + 20, py)) && Solid(new Point(px - 20, py)) && Solid(new Point(px + 20, py))) petSpot = new Point(px, py);
+                            if (petSpot.IsEmpty) throw new Exception("Couldn't find her head to pet.");
+                            Point feetSpot = Point.Empty;
+                            Rectangle feetBody = BodyOnScreen(Point.Empty, lying || seat != null ? PerchedBody : Body);
+                            for (int fy = feetBody.Bottom - 2; fy > feetBody.Top + feetBody.Height * 2 / 3 && feetSpot.IsEmpty; fy -= 2)
+                                for (int fx = Math.Max(12, feetBody.Left); fx + 12 < Math.Min(frame.Width, feetBody.Right) && feetSpot.IsEmpty; fx += 2)
+                                    if (Solid(new Point(fx, fy)) && Solid(new Point(fx + 10, fy))) feetSpot = new Point(fx, fy);
+                            if (feetSpot.IsEmpty) throw new Exception("Couldn't find her lower body/feet to verify non-head strokes.");
                             int askedBeforePets = asking;
                             int petsBefore = petTicket;
+                            Point feetLeft = PointToScreen(feetSpot);
+                            Point feetRight = PointToScreen(new Point(feetSpot.X + 10, feetSpot.Y));
+                            petAt = -60000;
+                            ForgetStroke();
+                            for (int i = 0; i < 8; i++) Stroke(i % 2 == 0 ? feetRight : feetLeft);
+                            if (petTicket != petsBefore || OnHead(feetSpot)) throw new Exception("Rubbing her feet triggered a head pat.");
+                            bool lieWasPat = lying, leftWasPat = facingLeft;
+                            try
+                            {
+                                lying = true;
+                                facingLeft = false;
+                                Rectangle lieBodyR = BodyOnScreen(Point.Empty, PerchedBody);
+                                if (!OnHead(new Point(lieBodyR.Left + lieBodyR.Width / 4, lieBodyR.Top + lieBodyR.Height / 3))
+                                    || OnHead(new Point(lieBodyR.Right - 4, lieBodyR.Bottom - 4)))
+                                    throw new Exception("Lying right head/feet bounds were inverted.");
+                                facingLeft = true;
+                                Rectangle lieBodyL = BodyOnScreen(Point.Empty, PerchedBody);
+                                if (!OnHead(new Point(lieBodyL.Right - lieBodyL.Width / 4, lieBodyL.Top + lieBodyL.Height / 3))
+                                    || OnHead(new Point(lieBodyL.Left + 4, lieBodyL.Bottom - 4)))
+                                    throw new Exception("Lying left head/feet bounds were inverted.");
+                            }
+                            finally { lying = lieWasPat; facingLeft = leftWasPat; }
                             Point petLeft = PointToScreen(new Point(petSpot.X - 20, petSpot.Y));
                             Point petRight = PointToScreen(new Point(petSpot.X + 20, petSpot.Y));
                             for (int i = 0; i < 6; i++) { Location = new Point(Left + (i % 2 == 0 ? 40 : -40), Top); Stroke(petLeft); }
@@ -56257,7 +56331,7 @@ namespace CapriDesktop
                             petAt = -60000;
                             Play(seat != null ? perch : idle);
                             if (earlyPet || !smiled || !spoke || !cooled) throw new Exception("Petting her went wrong: early " + earlyPet + ", smiled " + smiled + ", spoke " + spoke + ", cooled " + cooled + " (" + petReply + ")");
-                            checks.Add("PASS petting: rubbing the cursor back and forth over her makes her smile and say a short line, not too easily, not again for 20 s, and not when she moves under a still cursor");
+                            checks.Add("PASS petting: rubbing the cursor back and forth over her head makes her smile and say a short line, ignores her feet/lower body, not too easily, not again for 20 s, and not when she moves under a still cursor");
                             // Pat stroke (issue #222): Short keeps today's pat, and Medium and Long wait for a longer stroke. Each rub
                             // gets its own times, so slow strokes take no real waiting.
                             int patStrokeWas = preferences.PatStroke;
@@ -56272,12 +56346,12 @@ namespace CapriDesktop
                                 int patWidth = PatReach + 4;
                                 Func<int, long[], int> rub = delegate(int width, long[] times)
                                 {
-                                    // A pat changes her pose, so each rub finds its own spot with both ends on her.
+                                    // A pat changes her pose, so each rub finds its own spot with both ends on her head.
                                     Point spot = Point.Empty;
-                                    for (int row = frame.Height / 4; row < frame.Height * 3 / 4 && spot.IsEmpty; row += 3)
+                                    for (int row = 0; row < frame.Height && spot.IsEmpty; row += 3)
                                         for (int column = 4; column + width < frame.Width && spot.IsEmpty; column += 3)
-                                            if (Solid(new Point(column, row)) && Solid(new Point(column + width, row))) spot = new Point(column, row);
-                                    if (spot.IsEmpty) throw new Exception("Couldn't find her body for a " + width + " px pat stroke.");
+                                            if (OnHead(new Point(column, row)) && OnHead(new Point(column + width, row)) && Solid(new Point(column, row)) && Solid(new Point(column + width, row))) spot = new Point(column, row);
+                                    if (spot.IsEmpty) throw new Exception("Couldn't find her head for a " + width + " px pat stroke.");
                                     Point start = PointToScreen(spot), end = new Point(start.X + width, start.Y);
                                     int patBefore = petTicket;
                                     petAt = -60000;
@@ -66608,6 +66682,23 @@ namespace CapriDesktop
                             }
                             finally { talkState = pillStateWas; chatting = pillChatWas; seat = pillSeatWas; }
                             checks.Add("PASS her reply does not hold the talk pill with the cursor off her and the pill, sitting on a window or not; hovering still holds it");
+                            double pillNow = clock.Elapsed.TotalSeconds;
+                            double veilWasPill = veilUntil;
+                            bool veiledWasPill = veiled;
+                            try
+                            {
+                                pill.Hide();
+                                pillUntil = pillNow + 30;
+                                veiled = true;
+                                UpdatePill(pillNow);
+                                if (pill.Visible) throw new Exception("The pill/sigil appeared while Capri was veiled.");
+                                veiled = false;
+                                veilUntil = pillNow + 30;
+                                UpdatePill(pillNow);
+                                if (pill.Visible) throw new Exception("The pill/sigil appeared during startup intro veil before Capri arrived.");
+                            }
+                            finally { veiled = veiledWasPill; veilUntil = veilWasPill; }
+                            checks.Add("PASS the pill/sigil stays hidden while Capri is veiled or waiting for her startup chip intro");
                             pillUntil = clock.Elapsed.TotalSeconds + 30;
                             UpdatePill(clock.Elapsed.TotalSeconds);
                             if (!pill.Visible || pill.Top < Bottom - 60 || Math.Abs(pill.Left + pill.Width / 2 - (Left + Width / 2)) > Width / 2) throw new Exception("Talk pill is not under her.");
@@ -66615,8 +66706,9 @@ namespace CapriDesktop
                             if (pillLook != null) throw new Exception(pillLook);
                             if (!pill.GlitchesIn()) throw new Exception("The pill didn't glitch in when it showed, or a redraw while it was up glitched it again.");
                             checks.Add("PASS hover pill: black cut-corner plates with a pink-to-cyan neon edge, TYPE and TALK, a segmented mic level and a red MUTED, crisp at 100%, 150% and 200% with the same size and hit areas, and a glitch only when it shows");
+                            bool typerWasBefore = typer.Visible;
                             pill.Press(1);
-                            if (!typer.Visible || typer.Bottom > Top + PaddingSize) throw new Exception("Pencil did not open the typing box above her.");
+                            if (!typer.Visible || typer.Bottom > Top + PaddingSize) throw new Exception("Pencil did not open the typing box above her (was=" + typerWasBefore + ", visible=" + typer.Visible + ", typer=" + typer.Bounds + ", capri=" + Bounds + ", anchor=" + anchor + ", head=" + Head() + ", box=" + box.Visible + " " + box.PanelOnScreen + ", holo=" + HoloShowing + ", docked=" + docked + ", seat=" + (seat != null) + ").");
                             typer.Send("hi");
                             if (!typer.Visible) throw new Exception("Sending closed the typing box.");
                             if (typer.Draft.Length > 0 || talkState != TalkState.Thinking || heard != "hi" || slowWarned || double.IsNaN(thinkingSince)) throw new Exception("Sending did not start thinking: " + talkState + " draft '" + typer.Draft + "'");

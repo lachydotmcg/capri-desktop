@@ -638,6 +638,7 @@ namespace CapriDesktop
 
         private void WaitForIntro(Action arrival, double patience, string pick)
         {
+            if (pill.Visible) pill.Hide();
             veilUntil = clock.Elapsed.TotalSeconds + patience + LongestIntro + 5;
             Play(idle);
             RenderFrame();
@@ -707,6 +708,7 @@ namespace CapriDesktop
                     if (veilUntil > now) veilUntil = Math.Max(veilUntil, now + LongestIntro + 5);
                 };
             }
+            if (pill.Visible) pill.Hide();
             IntroScreen playing = new IntroScreen(intro, screen, body, length, finished, waiting);
             introScreen = playing;
             playing.Begin();

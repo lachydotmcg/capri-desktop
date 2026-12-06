@@ -4286,7 +4286,7 @@ namespace CapriDesktop
         {
             float s = scale;
             bool glass = GlassLook.On;
-            Height = (int)((calling ? 122 : 76) * s);
+            Height = (int)((jobEdit ? 74 : calling ? 92 : 48) * s);
             BackColor = glass ? GlassLook.Base : Neon.Well;
             Color ground = glass ? Color.FromArgb(17, 8, 12) : Neon.Well;
             input.BackColor = ground;

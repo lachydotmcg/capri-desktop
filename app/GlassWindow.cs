@@ -311,6 +311,7 @@ namespace CapriDesktop
             GlassGpu.Resetting += OnGpuResetting;
             subscribed = true;
             UpdateLayout(0);
+            GlassWindowNative.NoRounding(Handle);
             ApplyShape();
             EnsureTarget();
             SyncBackdrop(true);
@@ -662,6 +663,11 @@ namespace CapriDesktop
 
         internal static GlassBackdrop TryCreate(IntPtr owner, Rectangle bounds, GlassPath path, Color tint, float scale)
         {
+            // Win32 SetWindowCompositionAttribute (Acrylic) ignores GDI SetWindowRgn on Windows 11, painting
+            // a rectangular frosted sheet that bleeds grey triangles outside chamfered corners and notches.
+            // Only attach the Win32 Acrylic backdrop for axis-aligned rectangles; chamfered glass windows
+            // render directly through DirectComposition's per-pixel alpha swap chain instead.
+            if (path == null || !GlassWindowNative.IsAxisAlignedRectangle(path)) return null;
             GlassBackdrop result = new GlassBackdrop(owner);
             bool success = false;
             try
@@ -698,7 +704,7 @@ namespace CapriDesktop
 
         internal bool SetShape(GlassPath path, float scale)
         {
-            return GlassWindowNative.SetShape(Handle, new[] { path }, scale);
+            return GlassWindowNative.SetShape(Handle, new[] { path }, scale, false);
         }
 
         internal bool Move(Rectangle bounds, bool visible)
@@ -835,6 +841,56 @@ namespace CapriDesktop
         internal static extern int D3DKMTWaitForVerticalBlankEvent(ref GlassVBlank wait);
         [DllImport("dwmapi.dll")]
         internal static extern int DwmFlush();
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        internal static void NoRounding(IntPtr window)
+        {
+            try
+            {
+                int preference = 1; // DWMWCP_DONOTROUND
+                DwmSetWindowAttribute(window, 33, ref preference, sizeof(int));
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+        }
+
+        internal static bool IsAxisAlignedRectangle(GlassPath path)
+        {
+            if (path == null || path.Ops.Count < 4) return false;
+            RectangleF box = path.Bounds();
+            if (!(box.Width > 0) || !(box.Height > 0)) return false;
+            List<PointF> vertices = new List<PointF>();
+            int at = 0, figures = 0;
+            foreach (GlassOp op in path.Ops)
+            {
+                if (op == GlassOp.Quad || op == GlassOp.Cubic || op == GlassOp.Arc) return false;
+                if (op == GlassOp.Close) continue;
+                if (op == GlassOp.Move)
+                {
+                    if (++figures > 1) return false;
+                }
+                PointF pt = new PointF(path.Args[at++], path.Args[at++]);
+                if (vertices.Count == 0 || Math.Abs(vertices[vertices.Count - 1].X - pt.X) > 0.01f || Math.Abs(vertices[vertices.Count - 1].Y - pt.Y) > 0.01f)
+                    vertices.Add(pt);
+            }
+            if (vertices.Count > 1 && Math.Abs(vertices[0].X - vertices[vertices.Count - 1].X) <= 0.01f && Math.Abs(vertices[0].Y - vertices[vertices.Count - 1].Y) <= 0.01f)
+                vertices.RemoveAt(vertices.Count - 1);
+            if (vertices.Count != 4) return false;
+            int corners = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                PointF a = vertices[i], b = vertices[(i + 1) % 4];
+                bool horiz = Math.Abs(a.Y - b.Y) <= 0.01f;
+                bool vert = Math.Abs(a.X - b.X) <= 0.01f;
+                if (!horiz && !vert) return false;
+                bool left = Math.Abs(a.X - box.Left) <= 0.01f, right = Math.Abs(a.X - box.Right) <= 0.01f;
+                bool top = Math.Abs(a.Y - box.Top) <= 0.01f, bottom = Math.Abs(a.Y - box.Bottom) <= 0.01f;
+                if (!((left || right) && (top || bottom))) return false;
+                corners |= 1 << ((left ? 0 : 1) | (top ? 0 : 2));
+            }
+            return corners == 0xF;
+        }
 
         internal static int WindowDpi(IntPtr window)
         {
@@ -910,7 +966,7 @@ namespace CapriDesktop
             return SetWindowCompositionAttribute(window, ref attribute);
         }
 
-        internal static bool SetShape(IntPtr window, GlassPath[] paths, float scale)
+        internal static bool SetShape(IntPtr window, GlassPath[] paths, float scale, bool outset = true)
         {
             if (paths == null) return SetWindowRgn(window, IntPtr.Zero, true) != 0;
             IntPtr combined = CreateRectRgn(0, 0, 0, 0);
@@ -924,6 +980,11 @@ namespace CapriDesktop
                     if (region == IntPtr.Zero) return false;
                     try
                     {
+                        if (!outset)
+                        {
+                            if (CombineRgn(combined, combined, region, 2) == 0) return false;
+                            continue;
+                        }
                         int lastX = 0, lastY = 0;
                         for (int y = -1; y <= 1; y++)
                         {

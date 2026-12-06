@@ -943,7 +943,7 @@ namespace CapriDesktop
 
         internal string QuickHolo()
         {
-            if (HoloCompactSelected) LeaveHolo();
+            if (HoloShowing) LeaveHolo();
             else ShowHolo(false, holoWindow == null ? ActiveHoloCall() : holoCallSource, false);
             return null;
         }
