@@ -251,8 +251,11 @@ namespace CapriDesktop
         private int shownBalance, fromBalance, toBalance;
         private int lastStake, lastPayout, streak;
         private bool[] roll = { true, true, true };
-        private bool lastWon, settledSound;
-        private string hoverId;
+        private bool lastWon, settledSound, awaitingServer;
+        private string hoverId, serverNote;
+        private int spinTicket;
+        private readonly object serverGate = new object();
+        private PointsServerResult pendingResult;
         private uint fxRng = 0xC01BF11Du;
 
         internal GlassCasinoState State = GlassCasinoState.Idle;
@@ -315,6 +318,42 @@ namespace CapriDesktop
             if (!CanFlip() || shop == null) return false;
             int stake = CurrentStake();
             int balBefore = shop.Balance;
+            serverNote = null;
+
+            if (shop.HasServer && rng == null)
+            {
+                int coins = CoinCount;
+                int ticket = ++spinTicket;
+                lastStake = stake;
+                lastPayout = 0;
+                roll = new bool[coins];
+                lastWon = false;
+                State = GlassCasinoState.Spinning;
+                awaitingServer = true;
+                lock (serverGate) pendingResult = null;
+                spinAt = now;
+                settleAt = 0;
+                lastTickSound = now;
+                settledSound = false;
+                for (int i = 0; i < 3; i++) landedSound[i] = false;
+                sparks.Clear();
+                fromBalance = balBefore;
+                toBalance = Math.Max(0, balBefore - stake);
+                shownBalance = toBalance;
+                balanceRollAt = now;
+                Play("slot-lever");
+                string dir = shop.SyncDir;
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    PointsServerResult res = MaxPass.PointsFlip(dir, stake, coins);
+                    lock (serverGate)
+                    {
+                        if (ticket == spinTicket) pendingResult = res ?? new PointsServerResult { Ok = false, Message = "Couldn't reach the points server." };
+                    }
+                });
+                return true;
+            }
+
             bool[] heads;
             int payout;
             if (!shop.Gamble(stake, CoinCount, out heads, out payout, rng)) return false;
@@ -324,6 +363,7 @@ namespace CapriDesktop
             roll = heads;
             lastWon = payout > 0;
             State = GlassCasinoState.Spinning;
+            awaitingServer = false;
             spinAt = now;
             settleAt = 0;
             lastTickSound = now;
@@ -375,6 +415,39 @@ namespace CapriDesktop
         {
             if (State == GlassCasinoState.Spinning)
             {
+                if (awaitingServer)
+                {
+                    PointsServerResult res;
+                    lock (serverGate) { res = pendingResult; pendingResult = null; }
+                    if (res != null)
+                    {
+                        awaitingServer = false;
+                        if (res.HasState) shop.ApplyServerState(res);
+                        if (res.Ok && res.Heads != null && res.Heads.Length == CoinCount)
+                        {
+                            roll = res.Heads;
+                            lastPayout = res.Payout;
+                            lastWon = res.Payout > 0;
+                            if (now - spinAt > LandTimes[0] - 180) spinAt = now - (LandTimes[0] - 180);
+                            NotifyChanged();
+                        }
+                        else
+                        {
+                            State = GlassCasinoState.Idle;
+                            serverNote = !string.IsNullOrEmpty(res.Message) ? res.Message.ToUpperInvariant() : "COULDN'T VERIFY FLIP WITH SERVER";
+                            fromBalance = toBalance = shownBalance = shop.Balance;
+                            Play("slot-bust");
+                            NotifyChanged();
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        if (now - lastTickSound >= 58) { lastTickSound = now; Play("slot-tick"); }
+                        if (now - spinAt > LandTimes[0] - 120) spinAt = now - (LandTimes[0] - 120);
+                        return;
+                    }
+                }
                 double elapsed = now - spinAt;
                 double finalLand = LandTimes[CoinCount - 1];
 
@@ -520,6 +593,39 @@ namespace CapriDesktop
             float shakeX = 0, shakeY = 0;
             if (State == GlassCasinoState.Spinning)
             {
+                if (awaitingServer)
+                {
+                    PointsServerResult res;
+                    lock (serverGate) { res = pendingResult; pendingResult = null; }
+                    if (res != null)
+                    {
+                        awaitingServer = false;
+                        if (res.HasState) shop.ApplyServerState(res);
+                        if (res.Ok && res.Heads != null && res.Heads.Length == CoinCount)
+                        {
+                            roll = res.Heads;
+                            lastPayout = res.Payout;
+                            lastWon = res.Payout > 0;
+                            if (now - spinAt > LandTimes[0] - 180) spinAt = now - (LandTimes[0] - 180);
+                            NotifyChanged();
+                        }
+                        else
+                        {
+                            State = GlassCasinoState.Idle;
+                            serverNote = !string.IsNullOrEmpty(res.Message) ? res.Message.ToUpperInvariant() : "COULDN'T VERIFY FLIP WITH SERVER";
+                            fromBalance = toBalance = shownBalance = shop.Balance;
+                            Play("slot-bust");
+                            NotifyChanged();
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        if (now - lastTickSound >= 58) { lastTickSound = now; Play("slot-tick"); }
+                        if (now - spinAt > LandTimes[0] - 120) spinAt = now - (LandTimes[0] - 120);
+                        return;
+                    }
+                }
                 double elapsed = now - spinAt;
                 for (int i = 0; i < CoinCount; i++)
                 {
@@ -640,9 +746,11 @@ namespace CapriDesktop
             RectangleF marq = new RectangleF(cab.X + 20, cab.Y + 14, cab.Width - 40, 34);
             g.Fill(marq, Color.FromArgb(200, 10, 6, 16));
             g.Inset(marq, Color.FromArgb(110, frameRim), 1);
-            string marqText = tension
-                ? "★  2/2 HEADS — JACKPOT INCOMING!!  ★"
-                : "1 COIN = 2×   ·   2 COINS = 4×   ·   3 COINS = 8× JACKPOT";
+            string marqText = !string.IsNullOrEmpty(serverNote)
+                ? serverNote
+                : tension
+                    ? "★  2/2 HEADS — JACKPOT INCOMING!!  ★"
+                    : "1 COIN = 2×   ·   2 COINS = 4×   ·   3 COINS = 8× JACKPOT";
             g.Text(marqText, MarqueeFont, tension || jackpotGlow ? Gold : Bright,
                 new RectangleF(marq.X, marq.Y + 9, marq.Width, 16), GlassAlign.Center, 1, false);
 
@@ -962,6 +1070,7 @@ namespace CapriDesktop
         internal static void Open(PointsShop shop, Action onChanged)
         {
             if (shop == null) return;
+            shop.SyncFromServer();
             if (open != null && !open.IsDisposed)
             {
                 open.Activate();
@@ -1058,7 +1167,15 @@ namespace CapriDesktop
             if (!played.Contains("slot-lever") || !played.Contains("slot-land-1") || !played.Contains("slot-land-2") || !played.Contains("slot-land-3") || !played.Contains("slot-jackpot"))
                 throw new Exception("Casino audio sequence missed expected slot cues: " + string.Join(", ", played.ToArray()));
 
-            checks.Add("PASS casino 3-coin slot flip: atomic 2x/4x/8x math, invalid-bet guards, staggered 3-coin state machine, and all 10 synthesized slot audio cues verified");
+            // Verify DPAPI local tamper-detection seal catches plain-text edits
+            string seal = MaxPass.SealLocal(100, 100, 0, 0, 0);
+            if (!string.IsNullOrEmpty(seal))
+            {
+                if (!MaxPass.VerifyLocal(seal, 100, 100, 0, 0, 0)) throw new Exception("Valid DPAPI points seal failed verification.");
+                if (MaxPass.VerifyLocal(seal, 67676767, 100, 0, 0, 0)) throw new Exception("Tampered points balance bypassed DPAPI seal.");
+            }
+
+            checks.Add("PASS casino 3-coin slot flip: atomic 2x/4x/8x math, invalid-bet guards, staggered 3-coin state machine, DPAPI seal tamper check, and all 10 synthesized slot audio cues verified");
         }
     }
 }

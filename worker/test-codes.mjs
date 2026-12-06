@@ -22,7 +22,7 @@ class Database {
   updates = [];
   statements = [];
   batches = [];
-  constructor(files = ['0007_codes.sql', '0012_code_kinds.sql', '0015_max_passes.sql']) {
+  constructor(files = ['0007_codes.sql', '0012_code_kinds.sql', '0015_max_passes.sql', '0016_points_ledger.sql']) {
     for (const file of files) this.sqlite.exec(readFileSync(join(here, 'migrations', file), 'utf8'));
   }
   get rows() { return this.sqlite.prepare('SELECT * FROM codes ORDER BY id').all().map(row => ({ ...row })); }
@@ -842,6 +842,7 @@ try {
     noCors(response);
     const { device } = await response.json();
     assert.match(device, /^[0-9a-f-]{36}$/);
+    db.sqlite.prepare('INSERT OR IGNORE INTO device_points (device, balance, lifetime, day, updated) VALUES (?, 5000, 5000, ?, ?)').run(device, '2026-12-06', now);
     return { ...who, device };
   };
   const sign = async ({ device, key }, method, path, purpose, timestamp = now, nonce = crypto.randomUUID()) => {
@@ -893,6 +894,59 @@ try {
   await maxError(await redeem(await redeemBody(first, 'hour', undefined, now - 120001)), 401, 'bad_proof');
   await maxError(await redeem({ ...initial, pass: 'day' }), 401, 'bad_proof');
   assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS count FROM max_proofs').get().count, proofsBefore);
+
+  // Server-side points validation: zero-balance device MUST be refused on /max/redeem, then earn/buy/flip/redeem end-to-end!
+  {
+    const broke = await makeDevice();
+    const bResp = await postDevice(broke.public_key, '198.51.100.77');
+    assert.equal(bResp.status, 200);
+    const { device: bId } = await bResp.json();
+    const bWho = { ...broke, device: bId };
+    db.sqlite.prepare('UPDATE max_devices SET created = ? WHERE id = ?').run(midnight - hour, bId);
+
+    // 0 points in D1 -> /max/redeem MUST fail with 400 insufficient_points!
+    const denied = await redeem(await redeemBody(bWho, 'hour'), '198.51.100.77');
+    assert.equal(denied.status, 400);
+    assert.equal((await denied.json()).error, 'insufficient_points');
+
+    // /points/state starts at 0
+    const stReq = { device: bId, proof: await sign(bWho, 'POST', '/points/state', 'state') };
+    const stRes = await call('/points/state', 'POST', stReq, maxHeaders, maxEnv);
+    assert.equal(stRes.status, 200);
+    assert.equal((await stRes.json()).balance, 0);
+
+    // /points/earn follow 0 (+75 PTS) + mission 0 (+5 PTS) = 80 PTS; duplicate follow rejected
+    const fReq = { device: bId, kind: 'follow', id: 0, double_flip: false, proof: await sign(bWho, 'POST', '/points/earn', 'earn\nfollow\n0\n0') };
+    const fRes = await (await call('/points/earn', 'POST', fReq, maxHeaders, maxEnv)).json();
+    assert.equal(fRes.ok, true);
+    assert.equal(fRes.balance, 75);
+    const fDup = await (await call('/points/earn', 'POST', { device: bId, kind: 'follow', id: 0, double_flip: false, proof: await sign(bWho, 'POST', '/points/earn', 'earn\nfollow\n0\n0') }, maxHeaders, maxEnv)).json();
+    assert.equal(fDup.ok, false);
+    assert.equal(fDup.balance, 75);
+
+    const mReq = { device: bId, kind: 'mission', id: 0, double_flip: false, proof: await sign(bWho, 'POST', '/points/earn', 'earn\nmission\n0\n0') };
+    const mRes = await (await call('/points/earn', 'POST', mReq, maxHeaders, maxEnv)).json();
+    assert.equal(mRes.ok, true);
+    assert.equal(mRes.balance, 80);
+
+    // /points/buy item 0 (150 PTS) refused with 80 PTS
+    const buyFail = await call('/points/buy', 'POST', { device: bId, item: 0, proof: await sign(bWho, 'POST', '/points/buy', 'buy\n0') }, maxHeaders, maxEnv);
+    assert.equal(buyFail.status, 400);
+
+    // /points/flip rejects stake > balance (81 > 80)
+    const flipFail = await call('/points/flip', 'POST', { device: bId, stake: 81, coins: 3, proof: await sign(bWho, 'POST', '/points/flip', 'flip\n81\n3') }, maxHeaders, maxEnv);
+    assert.equal(flipFail.status, 400);
+
+    // /points/flip with valid stake 10 on 1 coin updates D1 atomically
+    const flipOk = await (await call('/points/flip', 'POST', { device: bId, stake: 10, coins: 1, proof: await sign(bWho, 'POST', '/points/flip', 'flip\n10\n1') }, maxHeaders, maxEnv)).json();
+    assert.equal(flipOk.ok, true);
+    assert.equal(flipOk.heads.length, 1);
+    assert.equal(flipOk.balance, flipOk.heads[0] ? 90 : 70);
+
+    // Clean up test device so pool numbers below remain untouched
+    db.sqlite.prepare('DELETE FROM device_points WHERE device = ?').run(bId);
+    db.sqlite.prepare('DELETE FROM max_devices WHERE id = ?').run(bId);
+  }
 
   const contested = await Promise.all([redeem(initial), redeem(await redeemBody(first, 'hour'))]);
   assert.deepEqual(contested.map(response => response.status).sort(), [200, 409]);

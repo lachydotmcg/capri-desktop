@@ -32,7 +32,13 @@ const maxProofAge = 120000;
 const maxWait = 300000;
 const maxAtOnce = 2;
 const maxUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const maxTiers = { hour: { life: 3600000, budget: 60000, requests: 150 }, day: { life: maxDay, budget: 240000, requests: 600 } };
+const maxTiers = { hour: { life: 3600000, budget: 60000, requests: 150, cost: 80 }, day: { life: maxDay, budget: 240000, requests: 600, cost: 290 } };
+const pointsPay = [5, 5, 3, 4, 3, 6];
+const pointsLimits = [8, 6, 3, 5, 5, 4];
+const pointsFollowPay = [75, 25, 25, 25, 25, 25, 25];
+const pointsMilePay = [50, 70, 30, 20];
+const pointsItemPrices = [150, 300, 500, 900, 1200, 0, 300, 600, 900, 0, 300, 500];
+const pointsDailyFlips = 10;
 const maxClosed = 'Max is off for now.';
 
 const sha256 = async (text) => {
@@ -147,10 +153,146 @@ const maxChoice = `SELECT CASE
   WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND device = args.device AND day = args.day) >= 2 THEN 'device_limit'
   WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND address = args.address AND day = args.day) >= 4 THEN 'address_limit'
   WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND network = args.network AND day = args.day) >= 20 THEN 'network_limit'
+  WHEN NOT EXISTS (SELECT 1 FROM device_points WHERE device = args.device AND balance >= args.cost) THEN 'insufficient_points'
   WHEN ${maxHeld('giveaway')} + args.budget <= args.opened THEN 'giveaway'
   WHEN ${maxHeld('staff')} + args.budget <= args.opened THEN 'staff'
   ELSE 'pool_empty' END AS result
-  FROM (SELECT ? AS device, ? AS day, ? AS address, ? AS network, ? AS at, ? AS budget, ? AS opened) args`;
+  FROM (SELECT ? AS device, ? AS day, ? AS address, ? AS network, ? AS at, ? AS budget, ? AS opened, ? AS cost) args`;
+
+const pointsFormat = row => ({
+  balance: row ? row.balance : 0,
+  lifetime: row ? row.lifetime : 0,
+  owned: row ? row.owned : 0,
+  follows: row ? row.follows : 0,
+  milestones: row ? row.milestones : 0,
+  day: row ? row.day : '',
+  today: row ? [row.m0, row.m1, row.m2, row.m3, row.m4, row.m5] : [0, 0, 0, 0, 0, 0],
+  flips: row ? row.flips : 0
+});
+
+const ensurePoints = async (env, device, day, now) => {
+  await env.DB.batch([
+    env.DB.prepare('INSERT OR IGNORE INTO device_points (device, day, updated) VALUES (?, ?, ?)').bind(device, day, now),
+    env.DB.prepare('UPDATE device_points SET day = ?, m0 = 0, m1 = 0, m2 = 0, m3 = 0, m4 = 0, m5 = 0, flips = 0, updated = ? WHERE device = ? AND day <> ?').bind(day, now, device, day)
+  ]);
+};
+
+const pointsRoute = async (request, env, path) => {
+  const reply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+  if (request.method !== 'POST' || !['/points/state', '/points/earn', '/points/buy', '/points/flip'].includes(path)) return reply({ error: 'Not found' }, 404);
+  if (request.headers.has('Origin') || request.headers.get('capri-max') !== '1' ||
+      request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return reply({ error: 'Use the Capri app.' }, 403);
+  let sent;
+  try { sent = JSON.parse(await maxText(request, 4096)); } catch { }
+  if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return reply({ error: 'Bad request' }, 400);
+  const { device } = sent;
+  if (typeof device !== 'string' || !maxUuid.test(device) || device.length !== 36) return reply({ error: 'Bad request' }, 400);
+
+  let purpose = 'state';
+  if (path === '/points/earn') {
+    const { kind, id, double_flip } = sent;
+    if (!['mission', 'follow', 'milestone'].includes(kind) || !Number.isSafeInteger(id) || id < 0) return reply({ error: 'Bad request' }, 400);
+    purpose = `earn\n${kind}\n${id}\n${double_flip ? 1 : 0}`;
+  } else if (path === '/points/buy') {
+    if (!Number.isSafeInteger(sent.item) || sent.item < 0 || sent.item >= pointsItemPrices.length) return reply({ error: 'Bad request' }, 400);
+    purpose = `buy\n${sent.item}`;
+  } else if (path === '/points/flip') {
+    if (!Number.isSafeInteger(sent.stake) || sent.stake < 1 || sent.stake > 1000000 || !Number.isSafeInteger(sent.coins) || sent.coins < 1 || sent.coins > 3)
+      return reply({ error: 'Bad request' }, 400);
+    purpose = `flip\n${sent.stake}\n${sent.coins}`;
+  }
+
+  if (!await maxProof(env, request, path, device, purpose, sent.proof)) return reply({ error: 'bad_proof', message: 'That device proof was refused.' }, 401);
+
+  const now = Date.now(), day = maxDayText(now);
+  await ensurePoints(env, device, day, now);
+
+  if (path === '/points/state') {
+    const row = await env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device).first();
+    return reply({ ok: true, ...pointsFormat(row) });
+  }
+
+  if (path === '/points/earn') {
+    const { kind, id } = sent;
+    const doubleFlip = sent.double_flip === true;
+    if (kind === 'mission') {
+      if (id < 0 || id >= pointsPay.length) return reply({ error: 'Bad request' }, 400);
+      const col = 'm' + id;
+      const limit = pointsLimits[id];
+      const base = pointsPay[id];
+      let flip = -1;
+      let amount = base;
+      let useFlip = 0;
+      if (doubleFlip) {
+        const cur = await env.DB.prepare('SELECT flips FROM device_points WHERE device = ?').bind(device).first();
+        if (cur && cur.flips < pointsDailyFlips) {
+          useFlip = 1;
+          flip = (crypto.getRandomValues(new Uint8Array(1))[0] & 1) === 0 ? 0 : 2;
+          amount = base * flip;
+        }
+      }
+      const res = await env.DB.batch([
+        env.DB.prepare(`UPDATE device_points SET balance = balance + ?, lifetime = lifetime + ?, ${col} = ${col} + 1, flips = flips + ?, updated = ? WHERE device = ? AND day = ? AND ${col} < ? AND (? = 0 OR flips < ?)`).bind(amount, amount, useFlip, now, device, day, limit, useFlip, pointsDailyFlips),
+        env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device)
+      ]);
+      const row = res[1].results[0];
+      if (res[0].meta.changes === 0) return reply({ ok: false, error: 'daily_limit', ...pointsFormat(row) }, 200);
+      return reply({ ok: true, amount, flip, ...pointsFormat(row) });
+    }
+    if (kind === 'follow') {
+      if (id < 0 || id >= pointsFollowPay.length) return reply({ error: 'Bad request' }, 400);
+      const bit = 1 << id, pay = pointsFollowPay[id];
+      const res = await env.DB.batch([
+        env.DB.prepare('UPDATE device_points SET balance = balance + ?, lifetime = lifetime + ?, follows = follows | ?, updated = ? WHERE device = ? AND (follows & ?) = 0').bind(pay, pay, bit, now, device, bit),
+        env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device)
+      ]);
+      const row = res[1].results[0];
+      if (res[0].meta.changes === 0) return reply({ ok: false, error: 'already_claimed', ...pointsFormat(row) }, 200);
+      return reply({ ok: true, amount: pay, flip: -1, ...pointsFormat(row) });
+    }
+    if (kind === 'milestone') {
+      if (id < 0 || id >= pointsMilePay.length) return reply({ error: 'Bad request' }, 400);
+      const bit = 1 << id, pay = pointsMilePay[id];
+      const res = await env.DB.batch([
+        env.DB.prepare('UPDATE device_points SET balance = balance + ?, lifetime = lifetime + ?, milestones = milestones | ?, updated = ? WHERE device = ? AND (milestones & ?) = 0').bind(pay, pay, bit, now, device, bit),
+        env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device)
+      ]);
+      const row = res[1].results[0];
+      if (res[0].meta.changes === 0) return reply({ ok: false, error: 'already_claimed', ...pointsFormat(row) }, 200);
+      return reply({ ok: true, amount: pay, flip: -1, ...pointsFormat(row) });
+    }
+  }
+
+  if (path === '/points/buy') {
+    const item = sent.item, price = pointsItemPrices[item], bit = 1 << item;
+    const res = await env.DB.batch([
+      env.DB.prepare('UPDATE device_points SET balance = balance - ?, owned = owned | ?, updated = ? WHERE device = ? AND balance >= ? AND (owned & ?) = 0').bind(price, bit, now, device, price, bit),
+      env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device)
+    ]);
+    const row = res[1].results[0];
+    if (res[0].meta.changes === 0) {
+      const already = row && (row.owned & bit) !== 0;
+      return reply({ ok: false, error: already ? 'already_owned' : 'insufficient_points', message: already ? 'Already owned.' : 'Not enough points on your account.', ...pointsFormat(row) }, already ? 200 : 400);
+    }
+    return reply({ ok: true, ...pointsFormat(row) });
+  }
+
+  // POST /points/flip — server-side cryptographic RNG for 1-3 coin slot flip!
+  const stake = sent.stake, coins = sent.coins;
+  const rand = crypto.getRandomValues(new Uint8Array(coins));
+  const heads = Array.from(rand, b => (b & 1) === 0);
+  const allHeads = heads.every(Boolean);
+  const payout = allHeads ? stake * (1 << coins) : 0;
+  const delta = payout - stake;
+  const lifeAdd = delta > 0 ? delta : 0;
+  const res = await env.DB.batch([
+    env.DB.prepare('UPDATE device_points SET balance = balance + ?, lifetime = lifetime + ?, updated = ? WHERE device = ? AND balance >= ?').bind(delta, lifeAdd, now, device, stake),
+    env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device)
+  ]);
+  const row = res[1].results[0];
+  if (res[0].meta.changes === 0) return reply({ ok: false, error: 'insufficient_points', message: 'Not enough points on your account.', ...pointsFormat(row) }, 400);
+  return reply({ ok: true, heads, payout, ...pointsFormat(row) });
+};
 
 const maxRoute = async (request, env, path) => {
   const reply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -191,27 +333,32 @@ const maxRoute = async (request, env, path) => {
   const now = Date.now(), day = maxDayText(now), tier = maxTiers[pass];
   const address = await sha256('max:' + prefixes.address + ':' + day + ':' + env.SALT);
   const network = await sha256('max:' + prefixes.network + ':' + day + ':' + env.SALT);
-  const check = [device, day, address, network, now, tier.budget, maxOpened(now)];
+  const check = [device, day, address, network, now, tier.budget, maxOpened(now), tier.cost];
   const rows = await env.DB.batch([
     env.DB.prepare(`INSERT INTO codes (hash, name, kind, tag, budget, expires, created, share, device, day, address, network, redemption, request_limit)
       SELECT ?, 'Max pass', 'max', 'MAX', ?, ?, ?, result, ?, ?, ?, ?, ?, ? FROM (${maxChoice})
       WHERE result IN ('giveaway', 'staff') AND NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)
       ON CONFLICT (redemption) DO NOTHING`).bind(hash, tier.budget, now + tier.life, now, device, day, address, network, redemption, tier.requests, ...check, redemption),
+    env.DB.prepare('UPDATE device_points SET balance = balance - ?, updated = ? WHERE device = ? AND balance >= ? AND EXISTS (SELECT 1 FROM codes WHERE redemption = ? AND device = ?) AND NOT EXISTS (SELECT 1 FROM points_debits WHERE redemption = ?)').bind(tier.cost, now, device, tier.cost, redemption, device, redemption),
+    env.DB.prepare('INSERT OR IGNORE INTO points_debits (redemption, device, cost, created) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM codes WHERE redemption = ? AND device = ?)').bind(redemption, device, tier.cost, now, redemption, device),
     env.DB.prepare('SELECT device, request_limit, expires, hash FROM codes WHERE redemption = ?').bind(redemption),
-    env.DB.prepare(`SELECT result FROM (${maxChoice}) WHERE NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)`).bind(...check, redemption)
+    env.DB.prepare(`SELECT result FROM (${maxChoice}) WHERE NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)`).bind(...check, redemption),
+    env.DB.prepare('SELECT balance FROM device_points WHERE device = ?').bind(device)
   ]);
-  const row = rows[1].results[0];
+  const curBalance = rows[5].results[0] ? rows[5].results[0].balance : 0;
+  const row = rows[3].results[0];
   if (row) {
     if (row.device !== device || row.request_limit !== tier.requests) return reply({ error: 'redemption_conflict', message: 'That redemption id was already used.' }, 409);
     if (row.hash !== hash) return reply({ error: "Couldn't restore that Max pass." }, 503);
-    return reply({ code: 'CAPRI-MAX' + plain.slice(5), pass, expires: row.expires });
+    return reply({ code: 'CAPRI-MAX' + plain.slice(5), pass, expires: row.expires, balance: curBalance });
   }
-  const result = rows[2].results[0]?.result;
+  const result = rows[4].results[0]?.result;
   if (result === 'too_new') return reply({ error: result, message: 'Wait an hour after registering.' }, 429);
   if (result === 'one_active') return reply({ error: result, message: 'This device already has a Max pass.' }, 409);
   if (result === 'device_limit') return reply({ error: result, message: 'This device has used its two passes today.' }, 429);
   if (result === 'address_limit') return reply({ error: result, message: 'This connection has used its four passes today.' }, 429);
   if (result === 'network_limit') return reply({ error: result, message: 'This network has used its passes today.' }, 429);
+  if (result === 'insufficient_points') return reply({ error: result, message: 'Not enough verified points on your account (update to Capri 1.0.1 to sync points).', balance: curBalance }, 400);
   return reply({ error: 'pool_empty', message: 'Max is used up for now.', next_release: maxRelease(now) }, 429);
 };
 
@@ -1525,6 +1672,7 @@ export default {
     if (path === '/stats') return stats(request, env);
     if (path === '/brain' || path.startsWith('/brain/')) return codeBrain(request, env, ctx, path);
     if (path === '/max' || path.startsWith('/max/')) return maxRoute(request, env, path);
+    if (path === '/points' || path.startsWith('/points/')) return pointsRoute(request, env, path);
     const cors = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',

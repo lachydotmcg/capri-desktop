@@ -33,6 +33,7 @@ namespace CapriDesktop
         [DataMember(EmitDefaultValue = false)] public int PointsSkin;
         [DataMember(EmitDefaultValue = false)] public int PointsSigil;
         [DataMember(EmitDefaultValue = false)] public int PointsAboveMode;
+        [DataMember(EmitDefaultValue = false)] public string PointsSeal;
     }
 
     internal sealed partial class Companion
@@ -257,6 +258,75 @@ namespace CapriDesktop
         internal bool MaxReady { get { return FundedMax && !MaxActive && !Redeeming && Balance >= PassPrices[0]; } }
         internal bool CanBuyPass(int id) { return MaxReady && id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id]; }
 
+        internal string SyncDir;
+        internal Action<Action> PostUi;
+        internal bool HasServer { get { return !string.IsNullOrEmpty(SyncDir); } }
+
+        internal void CheckLocalSeal()
+        {
+            if (string.IsNullOrEmpty(prefs.PointsSeal)) return;
+            if (MaxPass.VerifyLocal(prefs.PointsSeal, prefs.PointsBalance, prefs.PointsLifetime, prefs.PointsOwned, prefs.PointsFollows, prefs.PointsMilestones)) return;
+            prefs.PointsBalance = 0;
+            prefs.PointsLifetime = 0;
+            prefs.PointsOwned = 0;
+            prefs.PointsTitle = 0;
+            prefs.PointsFrame = false;
+            prefs.PointsSkin = 0;
+            prefs.PointsSigil = 0;
+            Write();
+            Changed();
+        }
+
+        internal void ApplyServerState(PointsServerResult res)
+        {
+            if (res == null || !res.HasState) return;
+            prefs.PointsBalance = Math.Max(0, res.Balance);
+            prefs.PointsLifetime = Math.Max(0, res.Lifetime);
+            prefs.PointsOwned = res.Owned;
+            prefs.PointsFollows = res.Follows;
+            prefs.PointsMilestones = res.Milestones;
+            prefs.PointsFlips = res.Flips;
+            if (res.Today != null && res.Today.Length == Missions.Length)
+            {
+                prefs.PointsDay = Day(Now);
+                Array.Copy(res.Today, prefs.PointsToday, Missions.Length);
+                prefs.PointsEarned = null;
+            }
+            Write();
+            Changed();
+        }
+
+        internal void ApplyServerBalance(int balance)
+        {
+            prefs.PointsBalance = Math.Max(0, balance);
+            Write();
+            Changed();
+        }
+
+        internal void SyncFromServer()
+        {
+            string dir = SyncDir;
+            Action<Action> post = PostUi;
+            if (string.IsNullOrEmpty(dir) || post == null) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                PointsServerResult res = MaxPass.PointsState(dir);
+                if (res != null && res.HasState) post(delegate { ApplyServerState(res); });
+            });
+        }
+
+        private void SyncEarn(string kind, int id, bool doubleFlip)
+        {
+            string dir = SyncDir;
+            Action<Action> post = PostUi;
+            if (string.IsNullOrEmpty(dir) || post == null) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                PointsServerResult res = MaxPass.PointsEarn(dir, kind, id, doubleFlip);
+                if (res != null && res.HasState) post(delegate { ApplyServerState(res); });
+            });
+        }
+
         internal bool BeginRedeem(int id)
         {
             if (!CanBuyPass(id)) return false;
@@ -266,17 +336,20 @@ namespace CapriDesktop
             return true;
         }
 
-        internal void FinishRedeem(int id, DateTimeOffset expires)
+        internal void FinishRedeem(int id, DateTimeOffset expires, int? serverBalance = null)
         {
             Redeeming = false;
             Snapshot before = new Snapshot(prefs);
             int price = id >= 0 && id < PassPrices.Length ? PassPrices[id] : 0;
-            if (price > 0 && prefs.PointsBalance >= price) prefs.PointsBalance -= price;
+            if (serverBalance.HasValue) prefs.PointsBalance = Math.Max(0, serverBalance.Value);
+            else if (price > 0 && prefs.PointsBalance >= price) prefs.PointsBalance -= price;
             MaxEnds = expires;
             MaxNote = "Max pass active!";
             List<PointsPay> pays = new List<PointsPay>();
+            bool firstPassMile = false;
             if ((prefs.PointsMilestones & (1 << FirstPass)) == 0)
             {
+                firstPassMile = true;
                 prefs.PointsMilestones |= 1 << FirstPass;
                 int beforeBal = Balance;
                 prefs.PointsBalance = beforeBal + MilePay[FirstPass];
@@ -284,11 +357,13 @@ namespace CapriDesktop
                 pays.Add(new PointsPay("FIRST MAX PASS", beforeBal, Balance, -1));
             }
             Commit(before, pays.Count > 0 ? pays : null);
+            if (firstPassMile) SyncEarn("milestone", FirstPass, false);
         }
 
-        internal void FailRedeem(string message)
+        internal void FailRedeem(string message, int? serverBalance = null)
         {
             Redeeming = false;
+            if (serverBalance.HasValue) ApplyServerBalance(serverBalance.Value);
             MaxNote = string.IsNullOrEmpty(message) ? "Couldn't redeem right now." : message;
             Changed();
         }
@@ -405,6 +480,7 @@ namespace CapriDesktop
             Credit(pays, Sources[mission], amount, flip);
             prefs.PointsEarned = Math.Min(DailyMax, total + amount);
             if (amount > 0) CountStreak(pays);
+            SyncEarn("mission", mission, flip >= 0);
         }
 
         private bool Earn(int first, int second = -1)
@@ -501,6 +577,7 @@ namespace CapriDesktop
             if (progress < MileGoals[id]) return;
             prefs.PointsMilestones |= 1 << id;
             Credit(pays, Milestones[id].ToUpperInvariant(), MilePay[id]);
+            SyncEarn("milestone", id, false);
         }
 
         private bool FollowDone(int id) { return (prefs.PointsFollows & (1 << id)) != 0; }
@@ -528,7 +605,9 @@ namespace CapriDesktop
             prefs.PointsFollows |= 1 << id;
             followNotes[id] = null;
             Credit(pays, Follows[id].Name.ToUpperInvariant(), Follows[id].Pay);
-            return Commit(before, pays);
+            bool saved = Commit(before, pays);
+            if (saved) SyncEarn("follow", id, false);
+            return saved;
         }
 
         internal static PointsShop Sample(bool rewards = false)
@@ -577,6 +656,14 @@ namespace CapriDesktop
         {
             string reason = BuyReason(id);
             if (reason != null) return reason;
+            if (HasServer)
+            {
+                PointsServerResult res = MaxPass.PointsBuy(SyncDir, id);
+                if (res != null && res.HasState) ApplyServerState(res);
+                if (res == null || !res.Ok)
+                    return (res != null && !string.IsNullOrEmpty(res.Message)) ? res.Message : "Couldn't verify points with the server.";
+                return null;
+            }
             Snapshot before = new Snapshot(prefs);
             prefs.PointsBalance = Balance - Prices[id];
             prefs.PointsOwned |= 1 << id;
@@ -597,6 +684,8 @@ namespace CapriDesktop
 
         private bool Write()
         {
+            if (HasServer)
+                prefs.PointsSeal = MaxPass.SealLocal(prefs.PointsBalance, prefs.PointsLifetime, prefs.PointsOwned, prefs.PointsFollows, prefs.PointsMilestones);
             bool ok;
             try { ok = save(); }
             catch (Exception) { ok = false; }

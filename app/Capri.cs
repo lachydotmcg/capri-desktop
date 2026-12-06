@@ -2682,14 +2682,14 @@ namespace CapriDesktop
                     if (quitting) return;
                     if (res.Ok)
                     {
-                        shop.FinishRedeem(id, res.Expires);
+                        shop.FinishRedeem(id, res.Expires, res.Balance);
                         ConnectText(res.Code, 2);
                         GlassSound.Play("max-ready");
                         FirstRunSay("Max pass active! My Claude brain is switched on.");
                     }
                     else
                     {
-                        shop.FailRedeem(res.Message);
+                        shop.FailRedeem(res.Message, res.Balance);
                         GlassSound.Play("notify");
                     }
                 });
@@ -3962,7 +3962,10 @@ namespace CapriDesktop
             {
                 StartNews(hadSettings);
                 string maxDir = Path.GetDirectoryName(settingsPath);
-                ThreadPool.QueueUserWorkItem(delegate { MaxPass.RegisterInBackground(maxDir); });
+                Points.SyncDir = maxDir;
+                Points.PostUi = Post;
+                Points.CheckLocalSeal();
+                Points.SyncFromServer();
             }
         }
 

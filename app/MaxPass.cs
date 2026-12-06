@@ -14,6 +14,17 @@ namespace CapriDesktop
         internal string Code;
         internal DateTimeOffset Expires;
         internal string Message;
+        internal int? Balance;
+    }
+
+    internal sealed class PointsServerResult
+    {
+        internal bool Ok;
+        internal bool HasState;
+        internal int Balance, Lifetime, Owned, Follows, Milestones, Flips, Amount, Flip, Payout;
+        internal int[] Today;
+        internal bool[] Heads;
+        internal string Error, Message;
     }
 
     // Registers this PC with a DPAPI-sealed P-256 device key and redeems Max passes from the shared daily pool
@@ -37,8 +48,53 @@ namespace CapriDesktop
             [DataMember(Name = "code")] public string Code;
             [DataMember(Name = "pass")] public string Pass;
             [DataMember(Name = "expires")] public long Expires;
+            [DataMember(Name = "balance")] public int? Balance;
             [DataMember(Name = "message")] public string Message;
             [DataMember(Name = "error")] public string Error;
+        }
+
+        [DataContract]
+        private sealed class PointsReply
+        {
+            [DataMember(Name = "ok")] public bool Ok;
+            [DataMember(Name = "balance")] public int? Balance;
+            [DataMember(Name = "lifetime")] public int Lifetime;
+            [DataMember(Name = "owned")] public int Owned;
+            [DataMember(Name = "follows")] public int Follows;
+            [DataMember(Name = "milestones")] public int Milestones;
+            [DataMember(Name = "flips")] public int Flips;
+            [DataMember(Name = "today")] public int[] Today;
+            [DataMember(Name = "amount")] public int Amount;
+            [DataMember(Name = "flip")] public int Flip;
+            [DataMember(Name = "heads")] public bool[] Heads;
+            [DataMember(Name = "payout")] public int Payout;
+            [DataMember(Name = "message")] public string Message;
+            [DataMember(Name = "error")] public string Error;
+        }
+
+        private static readonly byte[] SealEntropy = Encoding.UTF8.GetBytes("capri-pts-seal-v1");
+
+        internal static string SealLocal(int balance, int lifetime, int owned, int follows, int milestones)
+        {
+            try
+            {
+                string raw = balance + "|" + lifetime + "|" + owned + "|" + follows + "|" + milestones;
+                byte[] sealedBytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(raw), SealEntropy, DataProtectionScope.CurrentUser);
+                return Convert.ToBase64String(sealedBytes);
+            }
+            catch (Exception) { return null; }
+        }
+
+        internal static bool VerifyLocal(string seal, int balance, int lifetime, int owned, int follows, int milestones)
+        {
+            if (string.IsNullOrEmpty(seal)) return false;
+            try
+            {
+                byte[] plain = ProtectedData.Unprotect(Convert.FromBase64String(seal), SealEntropy, DataProtectionScope.CurrentUser);
+                string expected = balance + "|" + lifetime + "|" + owned + "|" + follows + "|" + milestones;
+                return string.Equals(Encoding.UTF8.GetString(plain), expected, StringComparison.Ordinal);
+            }
+            catch (Exception) { return false; }
         }
 
         private static string Base64Url(byte[] bytes)
@@ -183,16 +239,11 @@ namespace CapriDesktop
             try { string ignored; EnsureDevice(dataDir, out ignored); } catch (Exception) { }
         }
 
-        internal static MaxRedeemResult Redeem(string dataDir, int passIndex)
+        private static string SignProofJson(string dataDir, string path, string device, string purpose)
         {
-            string regError;
-            string device = EnsureDevice(dataDir, out regError);
-            if (device == null) return new MaxRedeemResult { Ok = false, Message = regError ?? "Couldn't register this PC." };
-            string pass = passIndex == 1 ? "day" : "hour";
-            string redemption = Guid.NewGuid().ToString("D");
             string nonce = Guid.NewGuid().ToString("D");
             long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            string payload = "capri-max-v1\nPOST\n/max/redeem\n" + device + "\n" + ts + "\n" + nonce + "\n" + pass + "\n" + redemption;
+            string payload = "capri-max-v1\nPOST\n" + path + "\n" + device + "\n" + ts + "\n" + nonce + "\n" + purpose;
             string sig;
             lock (Gate)
             {
@@ -205,8 +256,78 @@ namespace CapriDesktop
                     sig = Base64Url(rawSig);
                 }
             }
-            string json = "{\"device\":\"" + device + "\",\"pass\":\"" + pass + "\",\"redemption\":\"" + redemption
-                + "\",\"proof\":{\"timestamp\":" + ts + ",\"nonce\":\"" + nonce + "\",\"signature\":\"" + sig + "\"}}";
+            return "{\"timestamp\":" + ts + ",\"nonce\":\"" + nonce + "\",\"signature\":\"" + sig + "\"}";
+        }
+
+        private static PointsServerResult PostPoints(string dataDir, string path, string purpose, string extraFields)
+        {
+            string regError;
+            string device = EnsureDevice(dataDir, out regError);
+            if (device == null) return new PointsServerResult { Ok = false, Message = regError ?? "Couldn't reach the points server." };
+            string proof = SignProofJson(dataDir, path, device, purpose);
+            string json = "{\"device\":\"" + device + "\"" + (string.IsNullOrEmpty(extraFields) ? "" : "," + extraFields) + ",\"proof\":" + proof + "}";
+            try
+            {
+                int status;
+                string raw = PostJson(path, json, out status);
+                PointsReply reply = Parse<PointsReply>(raw);
+                if (reply == null) return new PointsServerResult { Ok = false, Message = "Couldn't read points server response." };
+                return new PointsServerResult
+                {
+                    Ok = status == 200 && reply.Ok,
+                    HasState = reply.Balance.HasValue,
+                    Balance = reply.Balance ?? 0,
+                    Lifetime = reply.Lifetime,
+                    Owned = reply.Owned,
+                    Follows = reply.Follows,
+                    Milestones = reply.Milestones,
+                    Flips = reply.Flips,
+                    Today = reply.Today,
+                    Amount = reply.Amount,
+                    Flip = reply.Flip,
+                    Heads = reply.Heads,
+                    Payout = reply.Payout,
+                    Error = reply.Error,
+                    Message = reply.Message
+                };
+            }
+            catch (Exception)
+            {
+                return new PointsServerResult { Ok = false, Message = "Couldn't reach the points server." };
+            }
+        }
+
+        internal static PointsServerResult PointsState(string dataDir)
+        {
+            return PostPoints(dataDir, "/points/state", "state", null);
+        }
+
+        internal static PointsServerResult PointsEarn(string dataDir, string kind, int id, bool doubleFlip)
+        {
+            string purpose = "earn\n" + kind + "\n" + id + "\n" + (doubleFlip ? "1" : "0");
+            string fields = "\"kind\":\"" + kind + "\",\"id\":" + id + ",\"double_flip\":" + (doubleFlip ? "true" : "false");
+            return PostPoints(dataDir, "/points/earn", purpose, fields);
+        }
+
+        internal static PointsServerResult PointsBuy(string dataDir, int item)
+        {
+            return PostPoints(dataDir, "/points/buy", "buy\n" + item, "\"item\":" + item);
+        }
+
+        internal static PointsServerResult PointsFlip(string dataDir, int stake, int coins)
+        {
+            return PostPoints(dataDir, "/points/flip", "flip\n" + stake + "\n" + coins, "\"stake\":" + stake + ",\"coins\":" + coins);
+        }
+
+        internal static MaxRedeemResult Redeem(string dataDir, int passIndex)
+        {
+            string regError;
+            string device = EnsureDevice(dataDir, out regError);
+            if (device == null) return new MaxRedeemResult { Ok = false, Message = regError ?? "Couldn't register this PC." };
+            string pass = passIndex == 1 ? "day" : "hour";
+            string redemption = Guid.NewGuid().ToString("D");
+            string proof = SignProofJson(dataDir, "/max/redeem", device, pass + "\n" + redemption);
+            string json = "{\"device\":\"" + device + "\",\"pass\":\"" + pass + "\",\"redemption\":\"" + redemption + "\",\"proof\":" + proof + "}";
             try
             {
                 int status;
@@ -215,12 +336,12 @@ namespace CapriDesktop
                 if (status == 200 && reply != null && !string.IsNullOrEmpty(reply.Code))
                 {
                     DateTimeOffset exp = reply.Expires > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(reply.Expires) : DateTimeOffset.UtcNow.AddHours(passIndex == 1 ? 24 : 1);
-                    return new MaxRedeemResult { Ok = true, Code = reply.Code, Expires = exp };
+                    return new MaxRedeemResult { Ok = true, Code = reply.Code, Expires = exp, Balance = reply.Balance };
                 }
                 string msg = (reply != null && !string.IsNullOrEmpty(reply.Message)) ? reply.Message
                     : (reply != null && !string.IsNullOrEmpty(reply.Error)) ? reply.Error
                     : "Couldn't redeem a Max pass right now.";
-                return new MaxRedeemResult { Ok = false, Message = msg };
+                return new MaxRedeemResult { Ok = false, Message = msg, Balance = reply != null ? reply.Balance : null };
             }
             catch (Exception)
             {
