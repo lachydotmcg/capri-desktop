@@ -2165,7 +2165,7 @@ namespace CapriDesktop
     internal sealed class GlassPoints : GlassPage
     {
         internal const int Max = 0, Daily = 1, OneTime = 2, Rewards = 3;
-        internal const string BackKey = "points.back", TitleKey = "frame.points", DoubleKey = "points.double", CasinoKey = "points.casino";
+        internal const string BackKey = "points.back", TitleKey = "frame.points", DoubleKey = "points.double";
         internal static readonly RectangleF BackBox = new RectangleF(0, 3, 66, 24), TitleBox = new RectangleF(284, 21, 100, 24);
         internal static readonly string[] Tabs = { "MAX", "DAILY", "ONE-TIME", "REWARDS" };
         internal static readonly string[] TabKeys = { "points.max", "points.daily", "points.onetime", "points.rewards" };
@@ -2698,25 +2698,9 @@ namespace CapriDesktop
             ui.EndRise();
 
             ui.BeginRise(Change, 1, dir, GlassMoves.RiseX);
-            RectangleF casinoBox = new RectangleF(0, 98, 438, 68);
-            Mini(g, casinoBox);
-            GlassCoin.Preview(g, 19, 132, 18, shop.Skin, shop.Sigil);
-            GlassCoin.Preview(g, 30, 128, 22, shop.Skin, shop.Sigil);
-            GlassCoin.Preview(g, 41, 132, 18, shop.Skin, shop.Sigil);
-            Put(g, "TRIPLE COIN FLIP", titleFont, gold, 60, 117, 260);
-            g.Text("Flip 1–3 coins at once for up to 8×.", wrapNote, dim, new RectangleF(60, 129, 270, 16.1f), GlassAlign.Left, 1, false);
-            g.Text("Full screen · uses your points balance.", wrapNote, dim, new RectangleF(60, 146, 270, 16.1f), GlassAlign.Left, 1, false);
-            if (ui.Button(CasinoKey, new RectangleF(352, 119, 76, 26), "PLAY", GlassButton.CtaSmall))
-            {
-                ui.PageSound();
-                GlassCasino.Open(shop, delegate { if (Window != null) Window.Changed(); });
-            }
+            float y = Band(ui, 100, "DAILY", "resets at midnight", "+" + shop.TodayTotal(now) + " / " + PointsShop.DailyMax);
             ui.EndRise();
-
             ui.BeginRise(Change, 2, dir, GlassMoves.RiseX);
-            float y = Band(ui, 176, "DAILY", "resets at midnight", "+" + shop.TodayTotal(now) + " / " + PointsShop.DailyMax);
-            ui.EndRise();
-            ui.BeginRise(Change, 3, dir, GlassMoves.RiseX);
             for (int i = 0; i < PointsShop.Missions.Length; i++)
             {
                 if (i == PointsShop.Computer) Arcade(ui, y + i * 45);

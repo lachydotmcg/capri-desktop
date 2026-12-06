@@ -933,12 +933,17 @@ try {
     const buyFail = await call('/points/buy', 'POST', { device: bId, item: 0, proof: await sign(bWho, 'POST', '/points/buy', 'buy\n0') }, maxHeaders, maxEnv);
     assert.equal(buyFail.status, 400);
 
-    // /points/flip rejects stake > balance (81 > 80)
-    const flipFail = await call('/points/flip', 'POST', { device: bId, stake: 81, coins: 3, proof: await sign(bWho, 'POST', '/points/flip', 'flip\n81\n3') }, maxHeaders, maxEnv);
+    // /points/flip is disabled by default unless POINTS_FLIP_ENABLED === '1'
+    const flipDisabled = await call('/points/flip', 'POST', { device: bId, stake: 10, coins: 1, proof: await sign(bWho, 'POST', '/points/flip', 'flip\n10\n1') }, maxHeaders, maxEnv);
+    assert.equal(flipDisabled.status, 403);
+
+    // /points/flip rejects stake > balance (81 > 80) when enabled
+    const flipEnv = { ...maxEnv, POINTS_FLIP_ENABLED: '1' };
+    const flipFail = await call('/points/flip', 'POST', { device: bId, stake: 81, coins: 3, proof: await sign(bWho, 'POST', '/points/flip', 'flip\n81\n3') }, maxHeaders, flipEnv);
     assert.equal(flipFail.status, 400);
 
-    // /points/flip with valid stake 10 on 1 coin updates D1 atomically
-    const flipOk = await (await call('/points/flip', 'POST', { device: bId, stake: 10, coins: 1, proof: await sign(bWho, 'POST', '/points/flip', 'flip\n10\n1') }, maxHeaders, maxEnv)).json();
+    // /points/flip with valid stake 10 on 1 coin updates D1 atomically when enabled
+    const flipOk = await (await call('/points/flip', 'POST', { device: bId, stake: 10, coins: 1, proof: await sign(bWho, 'POST', '/points/flip', 'flip\n10\n1') }, maxHeaders, flipEnv)).json();
     assert.equal(flipOk.ok, true);
     assert.equal(flipOk.heads.length, 1);
     assert.equal(flipOk.balance, flipOk.heads[0] ? 90 : 70);

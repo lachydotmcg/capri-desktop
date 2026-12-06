@@ -197,6 +197,8 @@ const pointsRoute = async (request, env, path) => {
     if (!Number.isSafeInteger(sent.item) || sent.item < 0 || sent.item >= pointsItemPrices.length) return reply({ error: 'Bad request' }, 400);
     purpose = `buy\n${sent.item}`;
   } else if (path === '/points/flip') {
+    if (env.POINTS_FLIP_ENABLED !== '1')
+      return reply({ ok: false, error: 'flip_disabled', message: 'Triple Coin Flip is closed right now.' }, 403);
     if (!Number.isSafeInteger(sent.stake) || sent.stake < 1 || sent.stake > 1000000 || !Number.isSafeInteger(sent.coins) || sent.coins < 1 || sent.coins > 3)
       return reply({ error: 'Bad request' }, 400);
     purpose = `flip\n${sent.stake}\n${sent.coins}`;
