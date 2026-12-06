@@ -851,11 +851,181 @@ const modRaw = async (path, cors) => {
   return Response.json({ error: answer ? 'GitHub said ' + answer.status : 'GitHub could not be reached' }, { status: 502, headers });
 };
 
+const modSubmitBlockedExt = /\.(?:exe|dll|bat|cmd|ps1|vbs|msi|scr|com|pif|lnk|jar|so|dylib|sh)$/i;
+const modSubmitCodeExt = /\.(?:cs|js|mjs|cjs|ts|py|lua|rb|php)$/i;
+
+const ghApi = async (env, url, method = 'GET', body = undefined) => {
+  const res = await fetch(url, {
+    method,
+    headers: {
+      'Authorization': 'Bearer ' + env.GITHUB_MODS_TOKEN,
+      'Accept': 'application/vnd.github+json',
+      'User-Agent': 'capri-reactions',
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => null);
+  return { ok: res.ok, status: res.status, data };
+};
+
+const modSubmit = async (request, env, reply) => {
+  if (!env.GITHUB_MODS_TOKEN) {
+    return reply({ error: 'submit_not_ready', message: 'Direct publishing is almost ready — use Fork capri-mods for now.' }, 503);
+  }
+  const sent = await request.json().catch(() => null);
+  if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return reply({ error: 'Bad request' }, 400);
+
+  const username = typeof sent.username === 'string' ? sent.username.trim() : '';
+  const id = typeof sent.id === 'string' ? sent.id.trim().toLowerCase() : '';
+  const name = typeof sent.name === 'string' ? sent.name.trim() : '';
+  const about = typeof sent.about === 'string' ? sent.about.trim() : '';
+  const kind = typeof sent.kind === 'string' ? sent.kind.trim().toLowerCase() : 'settings';
+
+  if (!/^[A-Za-z0-9][A-Za-z0-9._ -]{1,31}$/.test(username))
+    return reply({ error: 'bad_username', message: 'Enter a username (2–32 letters, numbers, spaces, . _ -).' }, 400);
+  if (!/^[a-z0-9][a-z0-9-]{1,47}$/.test(id))
+    return reply({ error: 'bad_id', message: 'Mod ID must be lowercase letters, numbers, and hyphens (2–48 chars).' }, 400);
+  if (!name || name.length > 64)
+    return reply({ error: 'bad_name', message: 'Mod name must be 1–64 characters.' }, 400);
+  if (about.length > 500)
+    return reply({ error: 'bad_about', message: 'Description must be 500 characters or fewer.' }, 400);
+  if (!['settings', 'skin', 'skill', 'plugin', 'code', 'companion'].includes(kind))
+    return reply({ error: 'bad_kind', message: 'Unknown mod kind.' }, 400);
+  if (!Array.isArray(sent.files) || sent.files.length === 0 || sent.files.length > 40)
+    return reply({ error: 'bad_files', message: 'Include between 1 and 40 mod files.' }, 400);
+
+  const prepared = [];
+  let totalBytes = 0;
+  let hasCode = kind === 'code';
+  const seenPaths = new Set();
+
+  for (const f of sent.files) {
+    if (!f || typeof f.path !== 'string' || typeof f.content_base64 !== 'string')
+      return reply({ error: 'bad_files', message: 'Invalid file entry.' }, 400);
+    const rel = f.path.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!rel || rel.length > 120 || rel.includes('..') || !/^[A-Za-z0-9._/-]+$/.test(rel) || seenPaths.has(rel.toLowerCase()))
+      return reply({ error: 'bad_file_path', message: 'Invalid file path: ' + rel }, 400);
+    if (modSubmitBlockedExt.test(rel))
+      return reply({ error: 'blocked_file', message: 'Executable or binary files are not allowed: ' + rel }, 400);
+    if (modSubmitCodeExt.test(rel)) hasCode = true;
+    const estBytes = Math.ceil(f.content_base64.length * 3 / 4);
+    totalBytes += estBytes;
+    if (totalBytes > 6 * 1024 * 1024)
+      return reply({ error: 'too_large', message: 'Total mod size must be under 6 MB for direct submit.' }, 413);
+    seenPaths.add(rel.toLowerCase());
+    prepared.push({ rel, b64: f.content_base64, estBytes });
+  }
+
+  if (typeof sent.preview_base64 === 'string' && sent.preview_base64.length > 0 && !seenPaths.has('preview.png')) {
+    const pBytes = Math.ceil(sent.preview_base64.length * 3 / 4);
+    if (pBytes > 2 * 1024 * 1024) return reply({ error: 'preview_too_large', message: 'Preview image must be under 2 MB.' }, 413);
+    prepared.push({ rel: 'preview.png', b64: sent.preview_base64, estBytes: pBytes });
+    seenPaths.add('preview.png');
+  }
+
+  // Rate limit: max 3 accountless PR submissions per IP per day
+  const visitor = request.headers.get('CF-Connecting-IP') || 'local';
+  const day = Math.floor(Date.now() / 86400000);
+  let slotTaken = false;
+  for (let slot = 0; slot < 3; slot++) {
+    const key = await sha256('mod-submit:' + visitor + ':' + day + ':' + slot + ':' + (env.SALT || 'dev'));
+    const tap = await env.DB.prepare('INSERT OR IGNORE INTO taps (key, day) VALUES (?, ?)').bind(key, day).run();
+    if (tap.meta.changes === 1) { slotTaken = true; break; }
+  }
+  if (!slotTaken) return reply({ error: 'rate_limit', message: 'Too many mod submissions from this connection today (limit 3/day).' }, 429);
+
+  if (!seenPaths.has('readme.md')) {
+    const readme = `# ${name}\n\n${about || 'Community mod submitted from Capri Desktop.'}\n\n- **Author:** ${username} *(unverified — accountless submission)*\n- **Type:** ${kind}\n- **Folder:** \`mods/${id}/\`\n`;
+    const rBytes = new TextEncoder().encode(readme);
+    let bin = '';
+    for (let i = 0; i < rBytes.length; i++) bin += String.fromCharCode(rBytes[i]);
+    prepared.push({ rel: 'README.md', b64: btoa(bin), estBytes: rBytes.length });
+  }
+
+  const repo = env.MODS_REPO || 'lachydotmcg/capri-mods';
+  const apiBase = 'https://api.github.com/repos/' + repo;
+
+  const repoInfo = await ghApi(env, apiBase);
+  if (!repoInfo.ok || !repoInfo.data?.default_branch)
+    return reply({ error: 'github_error', message: 'Could not reach the mods repo on GitHub.' }, 502);
+  const baseBranch = repoInfo.data.default_branch;
+
+  const refInfo = await ghApi(env, `${apiBase}/git/ref/heads/${baseBranch}`);
+  if (!refInfo.ok || !refInfo.data?.object?.sha)
+    return reply({ error: 'github_error', message: 'Could not read base branch on GitHub.' }, 502);
+  const baseSha = refInfo.data.object.sha;
+
+  const commitInfo = await ghApi(env, `${apiBase}/git/commits/${baseSha}`);
+  if (!commitInfo.ok || !commitInfo.data?.tree?.sha)
+    return reply({ error: 'github_error', message: 'Could not read base commit tree.' }, 502);
+  const baseTreeSha = commitInfo.data.tree.sha;
+
+  const treeEntries = [];
+  const fileSummary = [];
+  for (const item of prepared) {
+    const blob = await ghApi(env, `${apiBase}/git/blobs`, 'POST', { content: item.b64, encoding: 'base64' });
+    if (!blob.ok || !blob.data?.sha)
+      return reply({ error: 'github_error', message: 'Failed uploading ' + item.rel + ' to GitHub.' }, 502);
+    const fullPath = `mods/${id}/${item.rel}`;
+    treeEntries.push({ path: fullPath, mode: '100644', type: 'blob', sha: blob.data.sha });
+    fileSummary.push(`- \`${fullPath}\` (~${Math.max(1, Math.round(item.estBytes / 1024))} KB, blob \`${blob.data.sha.slice(0, 10)}\`)`);
+  }
+
+  const newTree = await ghApi(env, `${apiBase}/git/trees`, 'POST', { base_tree: baseTreeSha, tree: treeEntries });
+  if (!newTree.ok || !newTree.data?.sha)
+    return reply({ error: 'github_error', message: 'Failed creating git tree on GitHub.' }, 502);
+
+  const newCommit = await ghApi(env, `${apiBase}/git/commits`, 'POST', {
+    message: `Add mod ${id} (${name}) — unverified submission by ${username}`,
+    tree: newTree.data.sha,
+    parents: [baseSha]
+  });
+  if (!newCommit.ok || !newCommit.data?.sha)
+    return reply({ error: 'github_error', message: 'Failed creating commit on GitHub.' }, 502);
+
+  const rand = [...crypto.getRandomValues(new Uint8Array(4))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const branch = `submit/${id}-${rand}`;
+  const createdRef = await ghApi(env, `${apiBase}/git/refs`, 'POST', { ref: `refs/heads/${branch}`, sha: newCommit.data.sha });
+  if (!createdRef.ok)
+    return reply({ error: 'github_error', message: 'Failed creating submission branch on GitHub.' }, 502);
+
+  const prBody = [
+    `> ⚠️ **Unverified Accountless Submission** — Submitted directly from Capri Desktop without a GitHub account. Username \`${username}\` is self-reported and unverified.`,
+    hasCode ? `\n> 🚨 **CONTAINS CODE** — Inspect all scripts/source files carefully for malware before merging!\n` : '',
+    `### Mod Details`,
+    `- **Name:** ${name}`,
+    `- **Folder:** \`mods/${id}/\``,
+    `- **Submitted Author:** ${username} *(unverified)*`,
+    `- **Kind:** ${kind}`,
+    about ? `- **Description:** ${about}` : '',
+    `\n### Files (${prepared.length})`,
+    ...fileSummary,
+    `\n### Review Checklist`,
+    `- [ ] Checked all files for malware / malicious code / prompt injection`,
+    `- [ ] Verified mod manifest & preview image look clean`,
+    `- [ ] Safe to merge into marketplace`
+  ].filter(Boolean).join('\n');
+
+  const pr = await ghApi(env, `${apiBase}/pulls`, 'POST', {
+    title: `[Unverified] ${name} by ${username}`,
+    head: branch,
+    base: baseBranch,
+    body: prBody
+  });
+  if (!pr.ok || !pr.data?.html_url)
+    return reply({ error: 'github_error', message: 'Commit uploaded, but opening the pull request failed.' }, 502);
+
+  return reply({ ok: true, pr_url: pr.data.html_url, pr_number: pr.data.number, branch });
+};
+
 const mods = async (request, env, ctx, path, reply, cors) => {
   if (path === '/mods') {
     if (request.method !== 'GET') return reply({ error: 'Not found' }, 404);
     return reply({ mods: await modList(env, ctx) });
   }
+  if (path === '/mods/submit') return request.method === 'POST' ? modSubmit(request, env, reply) : reply({ error: 'Not found' }, 404);
   if (path.startsWith('/mods/raw/')) return request.method === 'GET' ? modRaw(path, cors) : reply({ error: 'Not found' }, 404);
   if (request.method !== 'POST' || (path !== '/mods/download' && path !== '/mods/rate')) return reply({ error: 'Not found' }, 404);
   const sent = await request.json().catch(() => null);
