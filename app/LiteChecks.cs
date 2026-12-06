@@ -288,6 +288,18 @@ namespace CapriDesktop
                     throw new Exception("Lite mode turned game comments back on after they picked Off while it was on: " + Commentary.PaceNames[CommentPace] + " / " + pickedNote);
                 checks.Add("PASS Lite mode leaves Mainframe > Settings > GAMES > Comments where they put it while it was on, so an Off they picked then stays Off when Lite mode goes off, and the rest come back as before");
 
+                preferences.Watch = true;
+                SetCommentPace(Commentary.Off);
+                preferences.ClipGames = true;
+                preferences.ClipMoments = false;
+                SetLite(true, false);
+                string alreadyOff = Hands.Do("capri_settings", new ToolArguments { Action = "off", Name = "watch_my_screen" });
+                string watchOffNote = SetLite(false, false);
+                Preferences savedAfterWatchOff = LoadPreferences();
+                if (alreadyOff != "Watch my screen was already off." || preferences.Watch || savedAfterWatchOff.Watch || !preferences.ClipGames || preferences.Lite || preferences.LiteKept != null || watchOffNote != "Back on as before: Clip my games.")
+                    throw new Exception("Lite mode turned Watch my screen back on after an off ask while it was on: reply=" + alreadyOff + ", watch=" + preferences.Watch + ", note=" + watchOffNote);
+                checks.Add("PASS Lite mode leaves Watch my screen off after an already-off settings ask while it was on, and restores the rest");
+
                 preferences.Watch = false;
                 SetCommentPace(Commentary.Off);
                 preferences.ClipGames = preferences.ClipMoments = false;

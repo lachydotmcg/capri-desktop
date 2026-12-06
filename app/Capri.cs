@@ -12686,6 +12686,15 @@ namespace CapriDesktop
         private string SetSetting(string name, bool on, bool fromAgent)
         {
             if (InvokeRequired) return (string)Invoke(new Func<string, bool, bool, string>(SetSetting), name, on, fromAgent);
+            if (!on && name == "watch_my_screen" && preferences.Lite && preferences.LiteKept != null)
+            {
+                string[] remaining = Array.FindAll(preferences.LiteKept, kept => kept != "watch_my_screen");
+                if (remaining.Length != preferences.LiteKept.Length)
+                {
+                    preferences.LiteKept = remaining;
+                    SavePreferences();
+                }
+            }
             if (SettingOn(name) == on) return null;
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) { ToggleCare((CareKind)careKind); return null; }
