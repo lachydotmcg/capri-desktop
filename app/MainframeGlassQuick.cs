@@ -449,7 +449,12 @@ namespace CapriDesktop
             }
             if (State != GlassQuickState.Open) return;
             bool chord = Chord();
-            if (!Sticky && holding && !chord)
+            if (Sticky)
+            {
+                // Physical-key fallback: if Windows/game eats the second WM_HOTKEY, pressing the chord again still cancels.
+                if (chord && !holding && now - openAt >= 180) Close(now);
+            }
+            else if (holding && !chord)
             {
                 if (now - openAt < StickyMs) Sticky = true;
                 else LetGo(now);
@@ -1169,6 +1174,13 @@ namespace CapriDesktop
                     message.Result = IntPtr.Zero;
                     return;
                 }
+                if (message.Msg == 0x0205)
+                {
+                    mouseDown = -1;
+                    view.Close(GlassClock.Now);
+                    message.Result = IntPtr.Zero;
+                    return;
+                }
                 if (message.Msg == 0x020A)
                 {
                     int delta = unchecked((short)(message.WParam.ToInt64() >> 16));
@@ -1553,8 +1565,9 @@ namespace CapriDesktop
             down = false;
             quick.Update(100);
             if (quick.State != GlassQuickState.Open || !quick.Sticky || Ran(runs) != 0) throw new Exception("A quick tap did not keep the tools open.");
-            quick.Close(200);
-            if (quick.State == GlassQuickState.Open || Ran(runs) != 0) throw new Exception("Closing the sticky wheel ran a tool.");
+            down = true;
+            quick.Update(200);
+            if (quick.State == GlassQuickState.Open || Ran(runs) != 0) throw new Exception("Pressing the hotkey chord again on a sticky wheel did not cancel without running a tool.");
 
             runs = new int[7];
             down = true;
