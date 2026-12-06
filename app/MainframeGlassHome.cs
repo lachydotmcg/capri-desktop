@@ -34,6 +34,7 @@ namespace CapriDesktop
         [DataMember(EmitDefaultValue = false)] public int PointsSigil;
         [DataMember(EmitDefaultValue = false)] public int PointsAboveMode;
         [DataMember(EmitDefaultValue = false)] public string PointsSeal;
+        [DataMember(EmitDefaultValue = false)] public bool PeekOff;
     }
 
     internal sealed partial class Companion

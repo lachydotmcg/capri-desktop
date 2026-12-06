@@ -663,6 +663,14 @@ namespace CapriDesktop
             GlassBand(section, "Confirm", confirmKeys, "Confirm keys");
             GlassBand(section, "Cancel", cancelKeys, "Cancel keys");
             GlassKeys(section, "k_talk", "Talk", "keys", false, "Her talk key. Click, press new keys, then Confirm.", talkKeys, "Talk key");
+            GlassRow peekRow = new GlassRow
+            {
+                Id = "k_peek", Label = "Peek auto-hide", Kind = "sw",
+                Hint = "When hidden, pressing Talk pops her in with mic live and auto-hides her after she answers.",
+                On = delegate { return capri.PeekAutoHide; },
+                Flip = delegate { capri.SetPeekAutoHide(!capri.PeekAutoHide); }
+            };
+            section.Rows.Add(peekRow);
             GlassKeys(section, "k_mute", "Mute mic", "keys", false, "Her mute key. Click, press new keys, then Confirm.", muteKeys, "Mute mic key");
             GlassKeys(section, "k_type", "Type", "keys", false, "Her typing key. Click, press new keys, then Confirm.", typeKeys, "Type key");
             GlassKeys(section, "k_hide", "Hide/show", "keys", false, "Her hide key. Click, press new keys, then Confirm.", hideKeys, "Hide / Show key");

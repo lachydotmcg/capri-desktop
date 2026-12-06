@@ -20,7 +20,7 @@ namespace CapriDesktop
             "She comes into your room through your webcam", "Capri Remote: text her, call her, watch your PC"
         };
         private static readonly string[] LiveTips = { "In Holocall", "In full size", "On camera in your calls", "In your room", "Calling from your phone" };
-        internal const int OpenMainframe = 0, OpenComputer = 1, OpenFiles = 2, ToggleHologram = 3, HideHer = 4;
+        internal const int OpenMainframe = 0, OpenComputer = 1, OpenFiles = 2, ToggleHologram = 3, HideHer = 4, PeekHer = 5;
         private static readonly string[] Extras = { "Mainframe", "Her computer", "Her files", "Hologram", "Hide" };
         private static readonly string[] ExtraIcons = { "sliders", "computer", "files", "eye", "hide" };
         private static readonly string[] ExtraTips = {
@@ -28,7 +28,7 @@ namespace CapriDesktop
             "Clicks go through her until you turn it off", "Hide her until you bring her back"
         };
         private static readonly Stopwatch clock = Stopwatch.StartNew();
-        internal const int Call = 4, End = 5, First = 6, More = 11, Glyph = 12, ExtraFirst = 13;
+        internal const int Call = 4, End = 5, First = 6, More = 11, Glyph = 12, ExtraFirst = 13, PeekPart = ExtraFirst + PeekHer;
         internal const int Fold = 0, Stacked = 1, Moded = 2, Extra = 3;
         private const float Wide = 380, BladeX = 146, Top = 8, CaptionHeight = 55, CaptionWidth = 330;
         private const float SigilMs = 260, OutMs = 140, OutStepMs = 12, InLeadMs = 30, InMs = 200, InStepMs = 16, SizeLeadMs = 0, SizeMs = 280;
@@ -368,7 +368,11 @@ namespace CapriDesktop
                 if (mode == GlassMotionMode.Reduced) GlassCallSigil.DrawSigil(g, k, BladeX, middle, scale, 1, shown, glow);
                 else GlassCallSigil.DrawSigil(g, k, BladeX, middle, scale, shown, 1, glow);
                 if (view == Moded) DrawCaption(g, k, Names[glance], Tips[glance], below, modes[0].At(now));
-                else if (view == Extra) DrawCaption(g, k, Extras[other], ExtraTips[other], below, extras[0].At(now));
+                else if (view == Extra)
+                {
+                    if (hover == PeekPart) DrawCaption(g, k, "Peek", "Hide now; tap Talk key anytime to summon with mic live, auto-hides after", below, extras[0].At(now));
+                    else DrawCaption(g, k, Extras[other], ExtraTips[other], below, extras[0].At(now));
+                }
                 else if (view == Stacked && active >= 0)
                 {
                     string line;
@@ -430,7 +434,7 @@ namespace CapriDesktop
             else
                 for (int i = 0; i < Extras.Length; i++)
                     Plate(g, k, GlassCallSigil.Modes, middle, i, ExtraFirst + i, Extras[i], ExtraIcons[i], TalkPill.Caption, BubbleLook.Ink, false, extras[i],
-                        null, Color.Empty, 0, null, label, mode, now);
+                        i == HideHer ? "PEEK" : null, i == HideHer ? GlassCallSigil.Cyan : Color.Empty, i == HideHer ? PeekPart : 0, null, label, mode, now);
         }
 
         private void DrawStack(Graphics g, float k, float middle, int active, Font font, GlassMotionMode mode, double now)
@@ -922,8 +926,9 @@ namespace CapriDesktop
                     row.Render(fitted, 2).Dispose();
                     Click(row, More, 3);
                     using (Bitmap open = row.Render(fitted, 3))
-                        if (closed.Size != open.Size || !work.Contains(new Rectangle(at, open.Size)) || row.Hit(row.ExtraPoint(4, fitted)) != ExtraFirst + 4)
-                            throw new Exception("The fitted MORE menu moved its window or lost its bottom action.");
+                        if (closed.Size != open.Size || !work.Contains(new Rectangle(at, open.Size)) || row.Hit(row.ExtraPoint(4, fitted)) != ExtraFirst + 4
+                            || row.Hit(Spot(GlassCallSigil.Modes, Extra, HideHer, true, fitted)) != PeekPart)
+                            throw new Exception("The fitted MORE menu moved its window or lost its Hide/Peek action.");
                 }
             }
             Rectangle small = new Rectangle(-300, -160, 300, 160);

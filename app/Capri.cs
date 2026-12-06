@@ -3228,6 +3228,63 @@ namespace CapriDesktop
         private static readonly int[,] HopKeys = { { 0x0001 | 0x0002, 0x43 }, { 0x0001 | 0x0002 | 0x0004, 0x43 }, { 0x0001 | 0x0002, 0x58 }, { 0x0001 | 0x0002, 0x48 } };
         private static readonly string[] HopNames = { "Ctrl + Alt + C", "Ctrl + Shift + Alt + C", "Ctrl + Alt + X", "Ctrl + Alt + H" };
         private string hopName;
+        private bool peeking, peekAnswered;
+        private double peekStartedAt = -1, peekHideAt = -1;
+        internal bool PeekAutoHide { get { return preferences == null || !preferences.PeekOff; } }
+
+        internal void SetPeekAutoHide(bool on)
+        {
+            if (preferences == null) return;
+            preferences.PeekOff = !on;
+            if (!on) { peeking = false; peekHideAt = -1; }
+            SavePreferences();
+        }
+
+        internal void EnterPeekMode()
+        {
+            if (preferences != null && preferences.PeekOff) { preferences.PeekOff = false; SavePreferences(); }
+            peeking = false;
+            peekAnswered = false;
+            peekHideAt = -1;
+            if (VoiceChatOn) ToggleVoiceChat();
+            GlassSound.Play("ui-press");
+            if (mainframe != null) mainframe.VoiceNote("Peek mode ready — press " + TalkKeyName + " anytime to summon her with mic live.", false);
+            SetHidden(true);
+        }
+
+        private void SummonPeek()
+        {
+            SetHidden(false);
+            WakeRest(true);
+            GlassSound.Play("page-open");
+            if (!VoiceChatOn) ToggleVoiceChat();
+            if (ears != null && ears.Muted) ToggleMic();
+            if (PeekAutoHide)
+            {
+                peeking = true;
+                peekAnswered = false;
+                peekStartedAt = clock.Elapsed.TotalSeconds;
+                peekHideAt = -1;
+            }
+        }
+
+        private void DismissPeek()
+        {
+            peeking = false;
+            peekAnswered = false;
+            peekHideAt = -1;
+            if (VoiceChatOn) ToggleVoiceChat();
+            GlassSound.Play("ui-hover");
+            SetHidden(true);
+        }
+
+        private void TalkKeyPressed()
+        {
+            if (hidden) { SummonPeek(); return; }
+            if (peeking) { DismissPeek(); return; }
+            ToggleVoiceChat();
+        }
+
         private const int TalkKeyId = 0x4356;
         private const int MuteKeyId = 0x434D;
         private const int TypeKeyId = 0x4354;
@@ -3640,6 +3697,7 @@ namespace CapriDesktop
                     else if (what == GlassCallRow.OpenFiles) OpenFiles(0);
                     else if (what == GlassCallRow.ToggleHologram) SetHologram(!preferences.Hologram);
                     else if (what == GlassCallRow.HideHer) ToggleHidden();
+                    else if (what == GlassCallRow.PeekHer) EnterPeekMode();
                 };
             }
             taskPanel.ContextMenuStrip = menu;
@@ -4657,6 +4715,23 @@ namespace CapriDesktop
         {
             // A hide they asked for waits until she's said her line.
             if (hideAsked && !hidden && !dragging && !pressed && speech == null && talkState != TalkState.Thinking && talkState != TalkState.Talking && clock.Elapsed.TotalSeconds >= voiceUntil && !speaker.Busy) { hideAsked = false; SetHidden(true); return; }
+            if (peeking)
+            {
+                if (hidden) { peeking = false; peekHideAt = -1; }
+                else
+                {
+                    bool answering = speech != null || talkState == TalkState.Thinking || talkState == TalkState.Talking || now < voiceUntil || speaker.Busy || answerVoice == asking || hdSpeaking == asking;
+                    if (answering) peekAnswered = true;
+                    bool busy = answering || dragging || pressed || typer.Visible || working != null || noiseHold;
+                    if (busy) peekHideAt = -1;
+                    else if (peekAnswered)
+                    {
+                        if (peekHideAt < 0) peekHideAt = now + 4.5;
+                        else if (now >= peekHideAt) { DismissPeek(); return; }
+                    }
+                    else if (now - peekStartedAt >= 15.0) { DismissPeek(); return; }
+                }
+            }
             if (napping && !Asleep) napping = false;
             if (napAsked)
             {
@@ -5751,7 +5826,7 @@ namespace CapriDesktop
                 }
             }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == DismountId) { StopRide(); return; }
-            if (message.Msg == 0x0312 && message.WParam.ToInt32() == TalkKeyId) { if (hidden) SetHidden(false); ToggleVoiceChat(); return; }
+            if (message.Msg == 0x0312 && message.WParam.ToInt32() == TalkKeyId) { TalkKeyPressed(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == MuteKeyId) { ToggleMic(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == TypeKeyId) { if (hidden) SetHidden(false); OpenTyper(); return; }
             if (message.Msg == 0x0312 && message.WParam.ToInt32() == HideKeyId) { ToggleHidden(); return; }
