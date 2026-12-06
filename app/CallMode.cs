@@ -342,6 +342,9 @@ namespace CapriDesktop
         private int callAnswers, callCounted = -1;
         private string callWho, callSaid;
         private DateTime callSaidAt, callEndedAt;
+        private DateTime appWordsAt, appAudioAt;
+        private CallApp appDecoded;
+        private int appDecodedVersion;
         private TimeSpan callLength;
         private DateTime callSince = DateTime.UtcNow;
         // Your mic's loudness as her ears last measured it, for the call panel.
@@ -416,6 +419,7 @@ namespace CapriDesktop
         private void ToggleCallDiscord()
         {
             preferences.CallDiscordOff = !preferences.CallDiscordOff;
+            appDecoded = null;
             SavePreferences();
             UpdateCallEars();
             mainframe.VoiceNote(preferences.CallDiscordOff ? "On calls she hears only your mic now." : "On calls she hears " + CallApps.Current.Name + " too.", false);
@@ -798,16 +802,23 @@ namespace CapriDesktop
             if (on) CallCaptionNext(DateTime.UtcNow);
             MicMix mix = MicMix.Current;
             bool inMic = on && mix != null && mix.Mixing;
+            CallApp app = CallApps.Current;
+            DateTime now = DateTime.UtcNow;
+            double level = on && !preferences.CallDiscordOff ? callEars.Level : 0;
+            bool recent = on && appDecoded == app && callSession.Current(appDecodedVersion) && (now - appAudioAt).TotalSeconds < 5;
             return new CallView
             {
                 Listening = chatting && local,
-                App = CallApps.Current,
+                App = app,
+                AppSignal = level >= 0.003,
+                AppDecoded = recent,
+                AppWords = recent && appWordsAt == appAudioAt,
                 Muted = ears.Muted,
                 Discord = !preferences.CallDiscordOff,
                 DiscordNote = preferences.CallDiscordOff ? null : CallDiscordNote,
                 Talking = on && (talkState == TalkState.Talking || clock.Elapsed.TotalSeconds < voiceUntil),
                 You = on ? callYou : 0,
-                Call = on && !preferences.CallDiscordOff ? callEars.Level : 0,
+                Call = level,
                 Her = on ? CallHerLevel(clock.Elapsed.TotalSeconds) : 0,
                 InMic = inMic,
                 Mic = inMic ? mix.Output : 0,
@@ -832,6 +843,17 @@ namespace CapriDesktop
                 if (chatting && local && dictation != null) return "Windows speech can't hear " + CallApps.Current.Name + ". Pick her own ears under VOICE.";
                 return null;
             }
+        }
+
+        private void NoteCallAudio(CallTranscript line, int version)
+        {
+            if (line == null || preferences.CallDiscordOff || line.App != CallApps.Current || !callSession.Current(version)) return;
+            bool words = line.Parts.Exists(part => part.FromCall);
+            if (!words && !line.CallSound) return;
+            appDecoded = line.App;
+            appDecodedVersion = version;
+            appAudioAt = DateTime.UtcNow;
+            appWordsAt = words ? appAudioAt : DateTime.MinValue;
         }
 
         private void CallHear(short[] chunk)
@@ -867,17 +889,17 @@ namespace CapriDesktop
                 }
                 part = new CallChunk(part.User, new short[chunk.Length], false, part.Echo);
                 CallKeep(part);
-                Gather(part.Samples);
+                Gather(part.Samples, part);
                 return;
             }
             foreach (short[] held in callOver.Release())
             {
                 CallChunk kept = new CallChunk(new short[held.Length], held);
                 CallKeep(kept);
-                Gather(kept.Samples);
+                Gather(kept.Samples, kept);
             }
             CallKeep(part);
-            Gather(part.Samples);
+            Gather(part.Samples, part);
         }
 
         // Her conversation-only answer to a call line beside the job: in her bubble over its status, in the call's captions, and
@@ -904,6 +926,7 @@ namespace CapriDesktop
                     string seen = Brain.Visible(said);
                     callAnswers++;
                     CallSaid(CallInk.Her, seen);
+                    PointsChat(seen);
                     if (!MidJob(running) || job != running) { AsideAfter(seen, 0); return; }
                     double now = clock.Elapsed.TotalSeconds;
                     asideShown = seen;
@@ -1067,6 +1090,7 @@ namespace CapriDesktop
             voice.Stop();
             voiceUntil = 0;
             int ticket = ++asking;
+            pointsReply = ticket;
             callAnswer = ticket;
             heard = line.Parts.Count == 1 ? line.Parts[0].Words : text;
             box.Prompt = user.Length == 0 ? "> " + CallApps.Current.Name.ToLowerInvariant() + ": " : "> call: ";

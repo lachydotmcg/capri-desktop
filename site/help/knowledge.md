@@ -30,7 +30,7 @@ A desktop companion. She sits on your windows and taskbar, chats with you, talks
 Capri is free. To support the people who make her, tip them on Ko-fi. The links are also at the bottom of every page of the website.
 - Lachy, developer: https://ko-fi.com/lachysdev
 - Lance and xoru, managers: https://ko-fi.com/xorulance
-- BaldDcMod, Discord moderator: https://ko-fi.com/balddcmod
+- BaldDcMod, Discord helper: https://ko-fi.com/balddcmod
 
 ### Do I need anything else installed?
 No. On Windows the installer has everything. You don't need Claude Code, Python, Ollama or anything else. Ollama is optional.
@@ -81,7 +81,7 @@ Press Y in the headset to open her settings. Her brain and voice keys stay on th
 ### Steps
 1. Download Capri-Setup.exe from the website.
 2. Open it.
-3. If you see "Windows protected your PC", check the official source and checksum using the warning guidance below before deciding whether to run it. If antivirus names malware, stop and report the exact detection.
+3. If you see "Windows protected your PC", check the GitHub release and checksum using the warning guidance below before deciding whether to run it. If antivirus names malware, stop and report the exact detection.
 4. In the "Install Capri" window, press Install Capri.
 5. It then says "Installing the local speech model": that's her free voice, about 316 MB. "This may take some time. For a better sounding, faster voice, get an API key." You can press Skip and get it later from the Mainframe.
 6. Capri opens when it's done (the "Open Capri when finished" box is ticked by default).
@@ -93,10 +93,10 @@ From 0.7.7 the installer looks like the Mainframe and has no Windows title bar: 
 If the speech model fails it says "Couldn't install the local speech model" and "Capri is installed. Get it later in the Mainframe, or add an API key." Press Finish. Capri still works; get her free voice later with Get free voice under VOICE.
 
 ### Why does Windows warn me?
-Capri-Setup.exe is unsigned, so SmartScreen can call it an unrecognized app or show an unknown publisher. This is a reputation warning, not a named malware detection. Start at the official release: https://github.com/lachydotmcg/capri-desktop/releases/latest and compare your file with that release's SHA256SUMS.txt: https://github.com/lachydotmcg/capri-desktop/releases/latest/download/SHA256SUMS.txt . See the checksum steps below before deciding whether to run it. A matching hash confirms the published file; it does not prove it is safe. If antivirus names malware or quarantines the file, do not run, restore or allow it; report the exact detection for human review.
+Capri-Setup.exe is unsigned, so SmartScreen can call it an unrecognized app or show an unknown publisher. This is a reputation warning, not a named malware detection. Start at the GitHub release: https://github.com/lachydotmcg/capri-desktop/releases/latest and compare your file with that release's SHA256SUMS.txt: https://github.com/lachydotmcg/capri-desktop/releases/latest/download/SHA256SUMS.txt . See the checksum steps below before deciding whether to run it. A matching hash confirms the published file; it does not prove it is safe. If antivirus names malware or quarantines the file, do not run, restore or allow it; report the exact detection for human review.
 
 ### Is Capri on the Microsoft Store?
-Not right now. The Microsoft Store copy (CapriAI) isn't available to download. On Windows, get Capri-Setup.exe from https://capriai.app/#download or from GitHub: https://github.com/lachydotmcg/capri-desktop/releases/latest/download/Capri-Setup.exe . Capri-Setup.exe updates herself as soon as a new version is out. It isn't signed yet, so SmartScreen may show an unrecognized-app warning. Verify the official release and checksum before deciding whether to run it. A named malware detection is different: leave the file quarantined and report the exact detection for human review.
+Not right now. The Microsoft Store copy (CapriAI) isn't available to download. On Windows, get Capri-Setup.exe from https://capriai.app/#download or from GitHub: https://github.com/lachydotmcg/capri-desktop/releases/latest/download/Capri-Setup.exe . Capri-Setup.exe updates herself as soon as a new version is out. It isn't signed yet, so SmartScreen may show an unrecognized-app warning. Verify the GitHub release and checksum before deciding whether to run it. A named malware detection is different: leave the file quarantined and report the exact detection for human review.
 
 If you already have the Store copy:
 - It updates through the Store when a new version is sent there, and says "Update through the Microsoft Store." where the website copy would update itself.
@@ -121,14 +121,14 @@ Only if you turn it on. Open the Mainframe, click Settings, and turn on Start wi
 That's her Discord status. While Discord is open on the same PC, your profile shows "Playing Capri" with what she's doing in a few plain words, how long she's been running, and buttons to get Capri and join her Discord. It never shows song names or what her jobs are about. To turn it off, open the Mainframe, click Settings, and turn off Show on Discord under HABITS. On Mac and Linux it's right-click her > Settings > Show on Discord. If friends can't see it, turn on Share your activity in Discord's User Settings > Activity Privacy.
 
 ### "Item Not Found" or the installer disappeared
-Check the exact reason in browser downloads and antivirus history. For an unrecognized-app or unknown-publisher warning, verify the official release and SHA256SUMS.txt before deciding whether to run the file. If antivirus removed or quarantined it, do not restore or allow it; send the product, exact detection, file path, source and Capri version for human review.
+Check the exact reason in browser downloads and antivirus history. For an unrecognized-app or unknown-publisher warning, verify the GitHub release and SHA256SUMS.txt before deciding whether to run the file. If antivirus removed or quarantined it, do not restore or allow it; send the product, exact detection, file path, source and Capri version for human review.
 
 The same distinction applies to "Windows cannot access the specified device, path, or file".
 
 ### My antivirus says it's a virus or Trojan
 Do not run, restore or allow the file. Keep antivirus on and leave it quarantined while the detection is reviewed. Send the antivirus product, exact detection text, file path, download source and Capri version to the maintainers in your existing support ticket or the Discord.
 
-This includes named detections such as Wacatac, Zusy, Gen:Suspicious, MachineLearning/Anomalous, PDM:Trojan, HEUR:Trojan and UDS:DangerousObject, as well as VirusTotal malware verdicts. A detection can require investigation even when the file is unsigned or came from the official website or GitHub. Do not call it a false alarm based on the detection name, engine count or source alone.
+This includes named detections such as Wacatac, Zusy, Gen:Suspicious, MachineLearning/Anomalous, PDM:Trojan, HEUR:Trojan and UDS:DangerousObject, as well as VirusTotal malware verdicts. A detection can require investigation even when the file is unsigned or came from capriai.app or GitHub. Do not call it a false alarm based on the detection name, engine count or source alone.
 
 Use https://github.com/lachydotmcg/capri-desktop/releases/latest and its SHA256SUMS.txt to check which published file you have. A matching hash establishes provenance, not safety. If the report only says SmartScreen does not recognize the app or publisher, use the reputation-warning checks above; if unclear, ask for the exact words first.
 
@@ -146,8 +146,8 @@ If you're not sure about your file, check the download's SHA256 (below) and ask 
 - Opera "Failed - Insufficient permissions" (French: "Échec - Autorisations insuffisantes"): try another browser like Chrome or Edge, or download it from https://github.com/lachydotmcg/capri-desktop/releases/latest.
 - On a phone you may see a "dangerous download" warning. Download Capri-Setup.exe on your Windows PC. To use her from a phone, see "Capri Remote".
 
-### Is Capri safe, and how do I check my download is the real one?
-Use the official website or GitHub release. A Microsoft Store copy you already have, listed as CapriAI, is real too. Fake copies on other download sites can carry malware. The code is open on GitHub.
+### Is Capri safe, and how do I check my download?
+This Capri is on https://capriai.app/ and her GitHub releases. A Microsoft Store copy you already have, listed as CapriAI, is this Capri too. Whatever site you got a file from, compare it with SHA256SUMS.txt on the GitHub release. The code is open on GitHub.
 
 Each release has a SHA256SUMS.txt file on its GitHub release page.
 1. Open PowerShell in your Downloads folder.
@@ -155,15 +155,15 @@ Each release has a SHA256SUMS.txt file on its GitHub release page.
 3. The long code should match the line for Capri-Setup.exe in SHA256SUMS.txt.
 
 ### PC acting on its own, or Capri came back after you removed her?
-If your mouse moved by itself, your PC did things on its own, Capri came back after removal, or you are worried about a hacked PC or fake copy, use these checks. A black screen or missing app entry can also need these checks.
+If your mouse moved by itself, your PC did things on its own, Capri came back after removal, or you are worried about a hacked PC or a copy from another site, use these checks. A black screen or missing app entry can also need these checks.
 
 If you pressed Uninstall and she opened again, first check Settings > Apps > Installed apps for Capri or CapriAI. On some PCs Uninstall opens her instead of removing her; see "Clicking Uninstall opens her again". Deleting her shortcut or folder does not uninstall her. After a completed uninstall she has no way to reinstall herself.
 
-The real Capri uses your mouse or keys only while she is running: for a job you asked for (typed, spoken or sent from Capri Remote), in a game she plays, when Explore after is set to a time, or when her clones grab your cursor. While she does (0.8.5 and newer), a pink and cyan glow goes round that screen with a badge that says "Capri's using your mouse. Esc stops her." It shows even while she's hidden, so if your mouse moved with no glow, it wasn't her.
+This Capri uses your mouse or keys only while she is running: for a job you asked for (typed, spoken or sent from Capri Remote), in a game she plays, when Explore after is set to a time, or when her clones grab your cursor. While she does (0.8.5 and newer), a pink and cyan glow goes round that screen with a badge that says "Capri's using your mouse. Esc stops her." It shows even while she's hidden, so if your mouse moved with no glow, it wasn't her.
 
 Quit Capri closes her completely. Closing Mainframe only minimizes it. If her window freezes for a minute she closes herself and starts again, at most once every ten minutes. Before 0.8.7 the installed Capri turned Start with Windows on by herself, and that old entry can stay on after updates. If she opens when you sign in to Windows, check Mainframe > Settings > HABITS > Start with Windows.
 
-1. Check where you downloaded her. The real Capri comes from https://capriai.app/ and https://github.com/lachydotmcg/capri-desktop/releases, and a Microsoft Store copy listed as CapriAI is real too. Other download sites can carry malware. The Windows file is Capri-Setup.exe. See "Is Capri safe, and how do I check my download is the real one?" for the file check.
+1. Check where you downloaded her. This Capri is on https://capriai.app/ and https://github.com/lachydotmcg/capri-desktop/releases, and a Microsoft Store copy listed as CapriAI is this Capri too. The Windows file is Capri-Setup.exe. See "Is Capri safe, and how do I check my download?" for the file check.
 2. Check Settings > Apps > Installed apps for Capri, or CapriAI for the Store copy. To remove her, pick her there and press Uninstall. "What does the installer add?" lists what she adds.
 3. Open Windows Security > Virus & threat protection > Scan options, pick the offline scan, then Scan now. Never turn your antivirus off.
 4. If the download was from anywhere else, change passwords from another device, email first, and sign out of other sessions.
@@ -2271,11 +2271,11 @@ Updating to the latest version gets you everything in this guide.
 Then check the exact message, your Capri version (top of the Mainframe), and the exact BRAIN line, like "Built-in · Gemma 4 E4B" or "Ollama · gemma4:e4b". Try one fix at a time and check if it helped.
 
 ### Install and antivirus
-If antivirus, Defender, SmartScreen or VirusTotal flags or blocks Capri, first distinguish an unrecognized-app or unknown-publisher warning from a malware detection. If unclear, ask for the exact message. An official source or matching checksum does not establish a false alarm.
+If antivirus, Defender, SmartScreen or VirusTotal flags or blocks Capri, first distinguish an unrecognized-app or unknown-publisher warning from a malware detection. If unclear, ask for the exact message. A GitHub release or matching checksum does not establish a false alarm.
 
 - "Windows protected your PC" with only an unrecognized-app or unknown-publisher warning: verify https://github.com/lachydotmcg/capri-desktop/releases/latest and its SHA256SUMS.txt before deciding whether to run it.
 - "Item Not Found", or the installer vanished: check browser downloads and antivirus history for the exact reason. Leave quarantined files alone and report their detection.
-- Antivirus says Trojan, Wacatac, Zusy, Gen:Suspicious or MachineLearning/Anomalous, or VirusTotal reports malware: do not run, restore or allow the file. Keep protection on and request human review of the exact detection, even for an official download.
+- Antivirus says Trojan, Wacatac, Zusy, Gen:Suspicious or MachineLearning/Anomalous, or VirusTotal reports malware: do not run, restore or allow the file. Keep protection on and request human review of the exact detection, even for a download from capriai.app or GitHub.
 - Opera "Insufficient permissions": use Chrome or Edge, or download from GitHub releases.
 - Phone says "dangerous download": download Capri-Setup.exe on your Windows PC. To use her from a phone, see "Capri Remote".
 - "Quit Capri from her tray menu, then install again.": quit Capri first.

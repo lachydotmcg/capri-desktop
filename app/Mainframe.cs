@@ -858,7 +858,7 @@ namespace CapriDesktop
             screens.AccessibleName = "Screens to watch: All screens";
             caughtUp = Switch("Remember what she sees", c, 260, delegate { if (!syncing) capri.ToggleCaughtUp(); });
             caughtUp.AccessibleName = "Remember what she sees. What she saw on your screen stays in her memory for three hours even when she said nothing about it, which uses a little more of your API";
-            gap = Setting("Every", GapNames, c, 288, "Watch my screen: time between glances. Off stops her commenting now and then about the desktop. Game comments have their own Comments setting under GAMES");
+            gap = Setting("Every", GapNames, c, 288, "Time between desktop glances. Off also stops background looks at your game.");
             gapName = new Readout(gap);
             gap.Changed += delegate { if (syncing) return; gapName.Text = GapNames[gap.Value]; capri.SetWatchEvery(gap.Value == 0 ? 0 : Gaps[gap.Value - 1]); };
             watchMemory = Setting("Watch-along memory", WatchLineNames, c, 316, "Lines of PC dialogue held in memory while watching together. The oldest half becomes a note when Remember what she sees is on");
@@ -982,7 +982,7 @@ namespace CapriDesktop
             gameNotes = Make("Controls", 244, 911, 112, 20, delegate { ShowGameNotes(); });
             gameNotes.AccessibleName = "Game controls: teach her the keys before she plays";
             // What she says about a game they're playing, from what happens in it rather than on a timer.
-            comments = Setting("Comments", Commentary.PaceNames, 0, 938, "Game comments run separately from Watch my screen. Off stops them, in Gaming Mode too; Events only and Chatty let her watch your game");
+            comments = Setting("Comments", Commentary.PaceNames, 0, 938, "Game audio and supported game logs can still trigger reactions with Watch off. Chatty adds occasional screen looks when Watch is on.");
             commentsName = new Readout(comments);
             comments.Changed += delegate { if (syncing) return; commentsName.Text = Commentary.PaceNames[comments.Value]; capri.SetCommentPace(comments.Value); };
             // Her live reactions (F67), on by default, under Comments since they only run while her comments do.
@@ -4581,7 +4581,18 @@ namespace CapriDesktop
             if (sheet != null && !sheet.IsDisposed && !sheet.Visible && sheet.Zoom != zoom) sheet.Close();
             if (sheet == null || sheet.IsDisposed) sheet = new ServerSheet(this, zoom);
             sheet.Fill(cloud, api);
-            if (!sheet.Visible) sheet.Show(this);
+            if (!sheet.Visible)
+            {
+                if (!Visible)
+                {
+                    Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+                    sheet.StartPosition = FormStartPosition.Manual;
+                    sheet.Location = new Point(
+                        area.Left + Math.Max(0, (area.Width - sheet.Width) / 2),
+                        area.Top + Math.Max(0, (area.Height - sheet.Height) / 2));
+                }
+                sheet.Show(Visible ? (IWin32Window)this : null);
+            }
             sheet.Activate();
         }
 

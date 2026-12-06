@@ -16,6 +16,7 @@ namespace CapriDesktop
         internal CallApp App = CallApps.Apps[0];
         internal bool Listening, Muted, Discord, Talking, InMic, Thinking, Ended;
         internal bool Captions = true, Motion = true;
+        internal bool AppSignal, AppDecoded, AppWords;
         internal double You, Call, Her, Mic;
         internal string DiscordNote, Who, Said;
         internal DateTime SaidAt;
@@ -63,7 +64,7 @@ namespace CapriDesktop
             if (v.Ended) return "ended|" + CallPanel.Clock(v.Length) + "|" + v.Answers;
             string state = string.Join("|", new object[] { You, Her, Discord, v.Listening, v.Muted, v.Discord, v.DiscordNote != null,
                 v.Motion, v.App.Name, CallPanel.Clock(v.Length), Step(Level(0)), Step(Level(1)), Step(Level(2)) });
-            if (!pill) state += "|" + v.InMic + "|" + v.Thinking + "|" + v.Captions + "|" + v.DiscordNote + "|" + (v.InMic ? Step(CallInk.Loud(v.Mic)) : 0);
+            if (!pill) state += "|" + v.AppSignal + "|" + v.AppDecoded + "|" + v.AppWords + "|" + v.InMic + "|" + v.Thinking + "|" + v.Captions + "|" + v.DiscordNote + "|" + (v.InMic ? Step(CallInk.Loud(v.Mic)) : 0);
             if (v.Captions && (!pill || v.Recent(DateTime.UtcNow)))
                 state += "|" + v.Who + "|" + v.Said + "|" + v.SaidAt.Ticks + "|" + (pill ? 100 : (int)(CallInk.Fade(v, DateTime.UtcNow) * 100));
             return state;
@@ -652,7 +653,7 @@ namespace CapriDesktop
 
         private string Talking() { return live.Her ? "CAPRI is talking" : live.You ? "YOU are talking" : live.Discord ? Speaker(live.View.App) : "On call"; }
 
-        internal static string Speaker(CallApp app) { return app.Caption + (app.Name == "Discord" ? " is talking" : " talking"); }
+        internal static string Speaker(CallApp app) { return app.Caption + " audio"; }
 
         private void DrawBars(Graphics graphics)
         {
@@ -777,7 +778,7 @@ namespace CapriDesktop
                                 CallPanel.Inside(pill.Body, words, "pill speaker"); CallPanel.Inside(pill.Body, timer, "pill timer"); CallPanel.Inside(pill.Body, bars, "pill bars");
                                 CallPanel.Apart(words, bars, "pill words and bars");
                                 CallPanel.Apart(words, timer, "pill speaker and timer");
-                                foreach (string who in new[] { "CAPRI is talking", "YOU are talking", "DISCORD is talking", "On call" }) CallPanel.Fits(graphics, who, pill.fonts.Name, words, "pill speaker");
+                                foreach (string who in new[] { "CAPRI is talking", "YOU are talking", "DISCORD audio", "On call" }) CallPanel.Fits(graphics, who, pill.fonts.Name, words, "pill speaker");
                                 CallPanel.Fits(graphics, "100:00:25", pill.fonts.Mono, timer, "pill clock");
                                 List<RectangleF> buttons = new List<RectangleF>();
                                 foreach (int part in new[] { 1, 7, 4 })
@@ -1112,9 +1113,13 @@ namespace CapriDesktop
         internal static string Status(CallView view)
         {
             if (!view.Listening) return "She isn't listening.";
-            if (view.Muted) return "Muted: she hears no one.";
-            if (!view.Discord) return "She hears you only.";
-            return view.DiscordNote ?? "She hears you and " + view.App.Said + ".";
+            if (!view.Discord) return view.Muted ? "Your mic is muted." : "She hears you only.";
+            string mic = view.Muted ? "Mic muted. " : "";
+            if (view.DiscordNote != null) return mic + view.DiscordNote;
+            if (view.AppSignal) return mic + view.App.Said + " audio detected.";
+            if (view.AppWords) return mic + "Made out words from " + view.App.Said + ".";
+            if (view.AppDecoded) return mic + "Heard " + view.App.Said + " audio. No words yet.";
+            return view.Muted ? mic + "Listening to " + view.App.Said + "." : "She hears you and " + view.App.Said + ".";
         }
 
         internal static string Clock(TimeSpan length)
@@ -1515,7 +1520,15 @@ namespace CapriDesktop
                 || EndLine(new CallView { Length = TimeSpan.FromSeconds(754), Answers = 6 }) != "12:34 · she answered 6 times"
                 || Clock(TimeSpan.FromSeconds(3725)) != "1:02:05" || Clock(TimeSpan.FromSeconds(-1)) != "00:00") throw new Exception("The ended call wording or clock changed.");
             if (Short(CallEars.NotOpen) != "not open" || Short("failed") != "can't hear it"
-                || Status(states[2]) != "Muted: she hears no one." || Status(states[3]) != "She isn't listening.") throw new Exception("Call status or Discord notes changed.");
+                || Status(states[2]) != "Mic muted. Discord isn't open." || Status(states[3]) != "She isn't listening.") throw new Exception("Call status or Discord notes changed.");
+            CallView source = new CallView { Listening = true, Muted = true, Discord = true };
+            if (Status(source) != "Mic muted. Listening to Discord.") throw new Exception("Muting the mic hid the app listener.");
+            source.AppSignal = true;
+            if (Status(source) != "Mic muted. Discord audio detected.") throw new Exception("App audio was not shown independently of the mic.");
+            source.AppSignal = false; source.AppDecoded = true;
+            if (Status(source) != "Mic muted. Heard Discord audio. No words yet.") throw new Exception("App audio was reported as words before recognition.");
+            source.AppWords = true;
+            if (Status(source) != "Mic muted. Made out words from Discord.") throw new Exception("Recognized app words did not get their own status.");
             if (CallInk.Dot(false, 0) != 255 || CallInk.Dot(false, 0.7) != 255 || CallInk.Dot(true, 0) != 255 || CallInk.Dot(true, 0.7) > 91) throw new Exception("The call dot does not follow Motion.");
             if (CallInk.Fade(states[1], now.AddSeconds(9)) != 1 || Math.Abs(CallInk.Fade(states[1], now.AddSeconds(12)) - 0.4) > 0.001
                 || !states[1].Recent(now.AddSeconds(9)) || states[1].Recent(now.AddSeconds(10))) throw new Exception("Call caption fading or expiry changed.");

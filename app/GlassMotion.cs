@@ -119,6 +119,7 @@ namespace CapriDesktop
 
         private static GlassMotionMode WindowsMode(bool read, int enabled) { return read && enabled == 0 ? GlassMotionMode.Reduced : GlassMotionMode.Full; }
         public static GlassMotionMode Effective { get { return Setting == GlassMotionMode.Auto ? systemMode : Setting; } }
+        internal static bool PointsReduced { get { return Effective != GlassMotionMode.Full; } }
 
         private static void Near(double value, double expected, string name)
         {

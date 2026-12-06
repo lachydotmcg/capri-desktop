@@ -21,7 +21,7 @@ namespace CapriDesktop
         {
             string usual = Path.Combine(local, "Capri");
             bool shared = string.Equals(Path.GetFullPath(home ?? usual).TrimEnd('\\'), usual.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-            if (kind == KindStore && !shared) return "Windows deletes everything she knows on this PC when it uninstalls the Store copy.";
+            if (kind == KindStore && !shared) return "Windows removes the Store copy's saved data when it uninstalls her.";
             if (kind != KindInstalled && File.Exists(Path.Combine(usual, ".capri-install"))) return "Capri is also installed on this PC. To delete what she knows, uninstall her in Settings > Apps > Installed apps.";
             return null;
         }
@@ -38,6 +38,11 @@ namespace CapriDesktop
         internal string Uninstall(bool forget)
         {
             int kind = Goodbye;
+            if (kind == KindStore)
+            {
+                try { using (Process.Start(new ProcessStartInfo(AppsPage) { UseShellExecute = true })) { } }
+                catch (System.ComponentModel.Win32Exception error) { return "Capri couldn't open Installed apps. " + error.Message; }
+            }
             Removal plan;
             using (Process me = Process.GetCurrentProcess()) plan = Farewell(kind, forget && ForgetNote == null, Application.ExecutablePath, me.Id, me.StartTime.ToUniversalTime().Ticks);
             if (plan != null)
@@ -48,8 +53,7 @@ namespace CapriDesktop
                 catch (UnauthorizedAccessException error) { return "Capri couldn't start her uninstaller. " + error.Message; }
                 catch (System.ComponentModel.Win32Exception error) { return "Capri couldn't start her uninstaller. " + error.Message; }
             }
-            if (kind == KindStore) Browse(AppsPage);
-            if (plan != null) Quit();
+            Quit();
             return null;
         }
     }
@@ -71,7 +75,7 @@ namespace CapriDesktop
 
         internal static string UninstallWords(int kind)
         {
-            if (kind == Companion.KindStore) return "Windows removes the Store copy. Settings > Apps > Installed apps opens: find CapriAI, press the three dots, then Uninstall.";
+            if (kind == Companion.KindStore) return "Installed apps opens and Capri closes. Find CapriAI (the Microsoft Store copy), then choose Uninstall.";
             if (kind == Companion.KindLoose) return "She closes, then this copy of Capri.exe and her Start with Windows entry are deleted.";
             return "She closes, then her app, brain and voice downloads, shortcuts and Installed apps entry are removed.";
         }
@@ -99,7 +103,7 @@ namespace CapriDesktop
                 Label say = Hint(UninstallWords(kind), 38, 34);
                 CheckBox wipe = new CheckBox { Text = "Also delete everything she knows", Bounds = new Rectangle(16, 82, 488, 24), FlatStyle = FlatStyle.Flat, BackColor = Neon.Sheet, ForeColor = Neon.SheetInk };
                 wipe.AccessibleName = "Also delete everything she knows: " + ForgetWords;
-                Label wipeNote = Hint(blocked ?? ForgetWords, 110, 34);
+                Label wipeNote = Hint(blocked ?? (kind == Companion.KindStore ? "Leave this unchecked to keep her shared data. " + ForgetWords : ForgetWords), 110, 42);
                 wipe.Enabled = blocked == null;
                 wipe.Visible = blocked == null || kind != Companion.KindStore;
                 Button go = DialogButton(kind == Companion.KindStore ? "Open Settings" : "Uninstall", 16, 158, 180, Hot);

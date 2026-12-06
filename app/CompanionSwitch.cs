@@ -14,6 +14,7 @@ namespace CapriDesktop
             if (mainframe == null || mainframe.IsDisposed) return;
             ShowVoice(false);
             mainframe.ShowPersonality();
+            MainframeGlass.Poke(mainframe);
         }
 
         // Her face for taking over apps, and on the call windows, which stay made between calls. The three share one picture,

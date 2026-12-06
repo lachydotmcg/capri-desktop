@@ -865,6 +865,143 @@ namespace CapriDesktop
             return new ModStats { Downloads = Math.Max(0, entry.Downloads), Rating = Math.Max(0, Math.Min(5, entry.Rating)), Votes = Math.Max(0, entry.Votes) };
         }
 
+        internal sealed class ModSubmitResult
+        {
+            internal bool Ok;
+            internal string PrUrl, Message;
+            internal int PrNumber;
+        }
+
+        [DataContract]
+        private sealed class SubmitReply
+        {
+            [DataMember(Name = "ok")] public bool Ok;
+            [DataMember(Name = "pr_url")] public string PrUrl;
+            [DataMember(Name = "pr_number")] public int PrNumber;
+            [DataMember(Name = "message")] public string Message;
+            [DataMember(Name = "error")] public string Error;
+        }
+
+        private static string JsonStr(string s)
+        {
+            if (s == null) return "\"\"";
+            StringBuilder sb = new StringBuilder(s.Length + 8);
+            sb.Append('"');
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c == '\\') sb.Append("\\\\");
+                else if (c == '"') sb.Append("\\\"");
+                else if (c == '\r') sb.Append("\\r");
+                else if (c == '\n') sb.Append("\\n");
+                else if (c == '\t') sb.Append("\\t");
+                else if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        internal static ModSubmitResult SubmitDirect(Mod mod, string username, string about, string previewPath)
+        {
+            if (mod == null || string.IsNullOrEmpty(mod.Path) || !File.Exists(mod.Path))
+                return new ModSubmitResult { Ok = false, Message = "Couldn't find your mod file on disk." };
+            string user = (username ?? "").Trim();
+            if (user.Length < 2 || user.Length > 32)
+                return new ModSubmitResult { Ok = false, Message = "Enter a username (2–32 characters)." };
+            string id = (mod.File != null ? mod.File.Id : null) ?? Path.GetFileNameWithoutExtension(mod.Path);
+            id = Regex.Replace(id.Trim().ToLowerInvariant(), @"[^a-z0-9-]+", "-").Trim('-');
+            if (id.Length < 2) id = "mod-" + id;
+            if (id.Length > 48) id = id.Substring(0, 48).TrimEnd('-');
+            string name = (mod.File != null && !string.IsNullOrEmpty(mod.File.Name)) ? mod.File.Name.Trim() : id;
+            string kind = mod.Code ? "code" : mod.Skin ? "skin" : mod.Skill ? "skill" : mod.Plugin ? "plugin" : "settings";
+
+            byte[] modBytes;
+            try { modBytes = File.ReadAllBytes(mod.Path); }
+            catch (Exception error) { return new ModSubmitResult { Ok = false, Message = "Couldn't read mod file: " + error.Message }; }
+            if (modBytes.Length > 5 * 1024 * 1024)
+                return new ModSubmitResult { Ok = false, Message = "Mod file is over 5 MB — use Fork capri-mods instead." };
+
+            string previewB64 = null;
+            if (!string.IsNullOrEmpty(previewPath) && File.Exists(previewPath))
+            {
+                try
+                {
+                    byte[] pBytes = File.ReadAllBytes(previewPath);
+                    if (pBytes.Length > 2 * 1024 * 1024)
+                        return new ModSubmitResult { Ok = false, Message = "Preview image must be under 2 MB." };
+                    previewB64 = Convert.ToBase64String(pBytes);
+                }
+                catch (Exception error) { return new ModSubmitResult { Ok = false, Message = "Couldn't read preview image: " + error.Message }; }
+            }
+
+            string fileName = Path.GetFileName(mod.Path);
+            StringBuilder json = new StringBuilder(modBytes.Length * 4 / 3 + 512);
+            json.Append("{\"username\":").Append(JsonStr(user))
+                .Append(",\"id\":").Append(JsonStr(id))
+                .Append(",\"name\":").Append(JsonStr(name))
+                .Append(",\"about\":").Append(JsonStr((about ?? "").Trim()))
+                .Append(",\"kind\":").Append(JsonStr(kind))
+                .Append(",\"files\":[{\"path\":").Append(JsonStr(fileName))
+                .Append(",\"content_base64\":\"").Append(Convert.ToBase64String(modBytes)).Append("\"}]");
+            if (previewB64 != null) json.Append(",\"preview_base64\":\"").Append(previewB64).Append("\"");
+            json.Append('}');
+
+            try
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://capri-reactions.lachydotmcg.workers.dev/mods/submit");
+                req.Method = "POST";
+                req.UserAgent = "Capri-Desktop";
+                req.ContentType = "application/json";
+                req.Timeout = 30000;
+                req.ReadWriteTimeout = 30000;
+                byte[] body = Encoding.UTF8.GetBytes(json.ToString());
+                req.ContentLength = body.Length;
+                using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+                int status = 0;
+                string raw = null;
+                try
+                {
+                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    {
+                        status = (int)resp.StatusCode;
+                        using (StreamReader r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) raw = r.ReadToEnd();
+                    }
+                }
+                catch (WebException ex)
+                {
+                    HttpWebResponse err = ex.Response as HttpWebResponse;
+                    if (err == null) return new ModSubmitResult { Ok = false, Message = "Couldn't reach the Capri marketplace server." };
+                    using (err)
+                    {
+                        status = (int)err.StatusCode;
+                        using (StreamReader r = new StreamReader(err.GetResponseStream(), Encoding.UTF8)) raw = r.ReadToEnd();
+                    }
+                }
+                SubmitReply reply = null;
+                if (!string.IsNullOrEmpty(raw))
+                {
+                    try
+                    {
+                        using (MemoryStream ms = new MemoryStream(Encoding.UTF8.GetBytes(raw)))
+                            reply = (SubmitReply)new DataContractJsonSerializer(typeof(SubmitReply)).ReadObject(ms);
+                    }
+                    catch (Exception) { }
+                }
+                if (status == 200 && reply != null && reply.Ok && !string.IsNullOrEmpty(reply.PrUrl))
+                    return new ModSubmitResult { Ok = true, PrUrl = reply.PrUrl, PrNumber = reply.PrNumber };
+                string msg = (reply != null && !string.IsNullOrEmpty(reply.Message)) ? reply.Message
+                    : (reply != null && !string.IsNullOrEmpty(reply.Error)) ? reply.Error
+                    : "Couldn't submit mod right now (HTTP " + status + ").";
+                return new ModSubmitResult { Ok = false, Message = msg };
+            }
+            catch (Exception error)
+            {
+                return new ModSubmitResult { Ok = false, Message = "Couldn't submit mod: " + error.Message };
+            }
+        }
+
         internal static string PublishSteps(Mod mod)
         {
             string id = mod.File.Id, file = Path.GetFileName(mod.Path);

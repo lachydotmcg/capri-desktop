@@ -567,7 +567,7 @@ Capri is free. To support the people who make her, tip them on Ko-fi:
 
 - [Lachy](https://ko-fi.com/lachysdev), developer
 - [Lance and xoru](https://ko-fi.com/xorulance), managers
-- [BaldDcMod](https://ko-fi.com/balddcmod), Discord moderator
+- [BaldDcMod](https://ko-fi.com/balddcmod), Discord helper
 
 Big thanks to **Vocyn** for the mods, **fadievr** for Capri VR, **Qewiw** for Holocall and Peek, **nathanZW** for the Windows and UI fixes, **Denoax** for the Mac and Linux Mainframe's look, **danielxxomg** for provider keys, silent installs and the Mac and Linux updates, **dodo986** for custom endpoints, everyone making mods in [capri-mods](https://github.com/lachydotmcg/capri-mods), and everyone in the Discord who sends ideas and bug reports.
 

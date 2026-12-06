@@ -78,7 +78,14 @@ namespace CapriDesktop
             herComputer.Finished = delegate(HerJob done) { Post(delegate { HerErrandDone(done); }); };
             herComputer.CheckedIn = HerErrandCheckIn;
             herComputer.Asked = delegate(HerJob asking) { Post(delegate { HerErrandAsked(asking); }); };
-            herComputer.StateChanged = delegate(HerJob job, string state) { Post(delegate { RemoteErrand(job, state); }); };
+            herComputer.StateChanged = delegate(HerJob job, string state)
+            {
+                Post(delegate
+                {
+                    if (state == "done" && EarnPoints) Points.Job();
+                    RemoteErrand(job, state);
+                });
+            };
             ErrandOpenNote = delegate(string note) { if (!preferences.HerComputer) return; HerComputerWindow window = ShowHerComputer(); window.ShowNote(note); };
             ErrandWatch = delegate(string task) { if (!preferences.HerComputer) return; HerComputerWindow window = ShowHerComputer(false); string said = window.Watch(task); if (said != null) Remark("", said, InChat || Hushed || FullScreen()); };
             if (mainframe.Icon != null) herComputer.Icon = mainframe.Icon;

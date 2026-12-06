@@ -311,6 +311,7 @@ namespace CapriDesktop
             GlassGpu.Resetting += OnGpuResetting;
             subscribed = true;
             UpdateLayout(0);
+            GlassWindowNative.NoRounding(Handle);
             ApplyShape();
             EnsureTarget();
             SyncBackdrop(true);
@@ -404,7 +405,7 @@ namespace CapriDesktop
                 float dpiScale = dpi / 96f * zoom;
                 SizeF size = scene.Size;
                 sceneSize = size;
-                Fit = info.Work.Bottom > info.Work.Top && size.Height > 0
+                Fit = FitsWork && info.Work.Bottom > info.Work.Top && size.Height > 0
                     ? Math.Min(1, (info.Work.Bottom - info.Work.Top - 16) / (size.Height * dpiScale))
                     : 1;
                 float nextScale = dpiScale * Fit;
@@ -505,6 +506,8 @@ namespace CapriDesktop
             return new PointF(client.X / scale, client.Y / scale);
         }
 
+        protected virtual bool FitsWork { get { return true; } }
+
         protected virtual int HitTest(PointF point) { return 1; }
 
         private void DrawFrame(int token)
@@ -587,14 +590,20 @@ namespace CapriDesktop
 
         public void Shape(params GlassPath[] parts)
         {
-            shape = parts == null || parts.Length == 0 ? null : (GlassPath[])parts.Clone();
-            ApplyShape();
+            TryShape(parts);
         }
 
-        private void ApplyShape()
+        // The quick tools use this to fail closed if a passive overlay cannot be clipped.
+        internal bool TryShape(params GlassPath[] parts)
         {
-            if (!IsHandleCreated || closingHandle) return;
-            GlassWindowNative.SetShape(Handle, shape, scale);
+            shape = parts == null || parts.Length == 0 ? null : (GlassPath[])parts.Clone();
+            return ApplyShape();
+        }
+
+        private bool ApplyShape()
+        {
+            if (!IsHandleCreated || closingHandle) return true;
+            return GlassWindowNative.SetShape(Handle, shape, scale);
         }
 
         public void Backdrop(GlassPath shape, Color tint)
@@ -654,6 +663,11 @@ namespace CapriDesktop
 
         internal static GlassBackdrop TryCreate(IntPtr owner, Rectangle bounds, GlassPath path, Color tint, float scale)
         {
+            // Win32 SetWindowCompositionAttribute (Acrylic) ignores GDI SetWindowRgn on Windows 11, painting
+            // a rectangular frosted sheet that bleeds grey triangles outside chamfered corners and notches.
+            // Only attach the Win32 Acrylic backdrop for axis-aligned rectangles; chamfered glass windows
+            // render directly through DirectComposition's per-pixel alpha swap chain instead.
+            if (path == null || !GlassWindowNative.IsAxisAlignedRectangle(path)) return null;
             GlassBackdrop result = new GlassBackdrop(owner);
             bool success = false;
             try
@@ -690,7 +704,7 @@ namespace CapriDesktop
 
         internal bool SetShape(GlassPath path, float scale)
         {
-            return GlassWindowNative.SetShape(Handle, new[] { path }, scale);
+            return GlassWindowNative.SetShape(Handle, new[] { path }, scale, false);
         }
 
         internal bool Move(Rectangle bounds, bool visible)
@@ -827,6 +841,56 @@ namespace CapriDesktop
         internal static extern int D3DKMTWaitForVerticalBlankEvent(ref GlassVBlank wait);
         [DllImport("dwmapi.dll")]
         internal static extern int DwmFlush();
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        internal static void NoRounding(IntPtr window)
+        {
+            try
+            {
+                int preference = 1; // DWMWCP_DONOTROUND
+                DwmSetWindowAttribute(window, 33, ref preference, sizeof(int));
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+        }
+
+        internal static bool IsAxisAlignedRectangle(GlassPath path)
+        {
+            if (path == null || path.Ops.Count < 4) return false;
+            RectangleF box = path.Bounds();
+            if (!(box.Width > 0) || !(box.Height > 0)) return false;
+            List<PointF> vertices = new List<PointF>();
+            int at = 0, figures = 0;
+            foreach (GlassOp op in path.Ops)
+            {
+                if (op == GlassOp.Quad || op == GlassOp.Cubic || op == GlassOp.Arc) return false;
+                if (op == GlassOp.Close) continue;
+                if (op == GlassOp.Move)
+                {
+                    if (++figures > 1) return false;
+                }
+                PointF pt = new PointF(path.Args[at++], path.Args[at++]);
+                if (vertices.Count == 0 || Math.Abs(vertices[vertices.Count - 1].X - pt.X) > 0.01f || Math.Abs(vertices[vertices.Count - 1].Y - pt.Y) > 0.01f)
+                    vertices.Add(pt);
+            }
+            if (vertices.Count > 1 && Math.Abs(vertices[0].X - vertices[vertices.Count - 1].X) <= 0.01f && Math.Abs(vertices[0].Y - vertices[vertices.Count - 1].Y) <= 0.01f)
+                vertices.RemoveAt(vertices.Count - 1);
+            if (vertices.Count != 4) return false;
+            int corners = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                PointF a = vertices[i], b = vertices[(i + 1) % 4];
+                bool horiz = Math.Abs(a.Y - b.Y) <= 0.01f;
+                bool vert = Math.Abs(a.X - b.X) <= 0.01f;
+                if (!horiz && !vert) return false;
+                bool left = Math.Abs(a.X - box.Left) <= 0.01f, right = Math.Abs(a.X - box.Right) <= 0.01f;
+                bool top = Math.Abs(a.Y - box.Top) <= 0.01f, bottom = Math.Abs(a.Y - box.Bottom) <= 0.01f;
+                if (!((left || right) && (top || bottom))) return false;
+                corners |= 1 << ((left ? 0 : 1) | (top ? 0 : 2));
+            }
+            return corners == 0xF;
+        }
 
         internal static int WindowDpi(IntPtr window)
         {
@@ -902,7 +966,7 @@ namespace CapriDesktop
             return SetWindowCompositionAttribute(window, ref attribute);
         }
 
-        internal static bool SetShape(IntPtr window, GlassPath[] paths, float scale)
+        internal static bool SetShape(IntPtr window, GlassPath[] paths, float scale, bool outset = true)
         {
             if (paths == null) return SetWindowRgn(window, IntPtr.Zero, true) != 0;
             IntPtr combined = CreateRectRgn(0, 0, 0, 0);
@@ -916,6 +980,11 @@ namespace CapriDesktop
                     if (region == IntPtr.Zero) return false;
                     try
                     {
+                        if (!outset)
+                        {
+                            if (CombineRgn(combined, combined, region, 2) == 0) return false;
+                            continue;
+                        }
                         int lastX = 0, lastY = 0;
                         for (int y = -1; y <= 1; y++)
                         {
@@ -993,7 +1062,7 @@ namespace CapriDesktop
 
         private static Func<IGlassScene> Find(string name)
         {
-            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot };
+            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot, GlassCasino.Shot, Mainframe.FirstRunView.Shot };
             foreach (Func<string, IGlassScene> page in pages)
             {
                 IGlassScene scene = page(name);
@@ -1025,6 +1094,246 @@ namespace CapriDesktop
             }
             catch (Exception error) { Console.Error.WriteLine(error.ToString()); return 1; }
             finally { GlassGpu.Stop(); }
+        }
+
+        internal static string[] TextScenes()
+        {
+            List<string> names = new List<string> { "frame", "home", "home-sort", "points-max", "points-daily", "points-onetime", "points-rewards",
+                "calls", "calls-live", "mods", "settings", "settings-adv", "settings-setup", "settings-help" };
+            foreach (string id in GlassSettings.Samples) names.Add("settings-" + id);
+            foreach (string sheet in new[] { "resources", "spend", "remote", "security", "discord", "layers", "helpers" }) names.Add("sheet-" + sheet);
+            names.AddRange(new[] { "quick", "quick-use", "quick-toast", "card", "capri" });
+            for (int step = 1; step <= 16; step++) names.Add("setup-" + step);
+            return names.ToArray();
+        }
+
+        internal static IGlassScene Make(string name)
+        {
+            Func<IGlassScene> make;
+            if (!Scenes.TryGetValue(name, out make)) make = Find(name);
+            return make == null ? null : make();
+        }
+
+        internal static GlassTextProbe Probe(IGlassScene scene, double settle)
+        {
+            GlassGpu.Start();
+            if (GlassGpu.Type == null) throw new InvalidOperationException("The Glass fonts did not open.");
+            GlassTextProbe probe = new GlassTextProbe(GlassGpu.Type, scene.Size);
+            scene.Draw(probe, settle);
+            return probe;
+        }
+
+        internal static int Scan(string[] names, double settle, System.Text.StringBuilder report)
+        {
+            int problems = 0;
+            foreach (string name in names)
+            {
+                IGlassScene scene = Make(name);
+                if (scene == null) { report.AppendLine("== " + name + ": no such scene"); problems++; continue; }
+                try
+                {
+                    GlassTextProbe probe = Probe(scene, settle);
+                    List<string> notes;
+                    List<string> issues = probe.Issues(out notes);
+                    report.AppendLine("== " + name + ": " + probe.Runs.Count + " texts, " + issues.Count + " problems, " + notes.Count + " notes");
+                    foreach (string issue in issues) report.AppendLine("  " + issue);
+                    foreach (string note in notes) report.AppendLine("  note " + note);
+                    problems += issues.Count;
+                }
+                finally { IDisposable done = scene as IDisposable; if (done != null) done.Dispose(); }
+            }
+            return problems;
+        }
+
+        private static string Plain(string line) { return System.Text.RegularExpressions.Regex.Replace(line, @"\[[^\]]*\]", "[]"); }
+
+        internal static int ScanScrolling(string name, IGlassScene scene, GlassUi ui, System.Text.StringBuilder report)
+        {
+            GlassGpu.Start();
+            if (GlassGpu.Type == null) throw new InvalidOperationException("The Glass fonts did not open.");
+            HashSet<string> seen = new HashSet<string>();
+            List<string> issues = new List<string>(), notes = new List<string>();
+            double at = 3000;
+            int texts = 0, steps = 0;
+            scene.Draw(new GlassTextProbe(GlassGpu.Type, scene.Size), at);
+            for (; steps < 80; steps++)
+            {
+                bool more = ui.ScrollAllTo(steps * 240);
+                scene.Draw(new GlassTextProbe(GlassGpu.Type, scene.Size), at += 50);
+                GlassTextProbe probe = new GlassTextProbe(GlassGpu.Type, scene.Size);
+                scene.Draw(probe, at += 1000);
+                texts += probe.Runs.Count;
+                List<string> found;
+                foreach (string issue in probe.Issues(out found)) if (seen.Add(Plain(issue))) issues.Add(issue);
+                foreach (string note in found) if (seen.Add(Plain(note))) notes.Add(note);
+                if (!more) break;
+            }
+            ui.ScrollAllTo(0);
+            report.AppendLine("== " + name + ": " + texts + " texts over " + (steps + 1) + " scroll steps, " + issues.Count + " problems, " + notes.Count + " notes");
+            foreach (string issue in issues) report.AppendLine("  " + issue);
+            foreach (string note in notes) report.AppendLine("  note " + note);
+            return issues.Count;
+        }
+
+        internal static int TextRun(string[] args)
+        {
+            try
+            {
+                if (args.Length < 3 || args.Length > 4) throw new ArgumentException("Use --glass-text scene|all report.txt [now-ms].");
+                double settle = 3000;
+                if (args.Length > 3 && (!double.TryParse(args[3], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out settle) || double.IsNaN(settle) || double.IsInfinity(settle)))
+                    throw new ArgumentException("Frame time must be a number.");
+                string[] names = args[1] == "all" ? TextScenes() : args[1].Split(',');
+                System.Text.StringBuilder report = new System.Text.StringBuilder();
+                int problems = Scan(names, settle, report);
+                report.AppendLine("TOTAL " + problems + " problems");
+                System.IO.File.WriteAllText(args[2], report.ToString());
+                return problems == 0 ? 0 : 2;
+            }
+            catch (Exception error) { Console.Error.WriteLine(error.ToString()); return 1; }
+            finally { GlassGpu.Stop(); }
+        }
+    }
+
+    internal sealed class GlassTextProbe : GlassBlankCanvas
+    {
+        internal sealed class Run
+        {
+            internal string Text;
+            internal RectangleF Box, Ink, Seen;
+            internal float Alpha, Spill;
+            internal bool Turned, Cut, Trimmed;
+        }
+
+        private readonly List<string> tight = new List<string>();
+
+        private readonly GlassType type;
+        private readonly float width, height;
+        private readonly Stack<GlassMatrix> saved = new Stack<GlassMatrix>();
+        private readonly Stack<KeyValuePair<RectangleF, float>> pushed = new Stack<KeyValuePair<RectangleF, float>>();
+        private GlassMatrix m = GlassGpu.Identity;
+        private RectangleF clip;
+        private float alpha = 1;
+        internal readonly List<Run> Runs = new List<Run>();
+
+        internal GlassTextProbe(GlassType type, SizeF size)
+        {
+            this.type = type;
+            width = size.Width;
+            height = size.Height;
+            clip = new RectangleF(0, 0, width, height);
+        }
+
+        public override float Width { get { return width; } }
+        public override float Height { get { return height; } }
+        public override void Save() { saved.Push(m); }
+        public override void Restore() { m = saved.Pop(); }
+
+        private void Transform(float a, float b, float c, float d, float x, float y)
+        {
+            GlassMatrix o = m;
+            m = new GlassMatrix(a * o.M11 + b * o.M21, a * o.M12 + b * o.M22, c * o.M11 + d * o.M21, c * o.M12 + d * o.M22,
+                x * o.M11 + y * o.M21 + o.DX, x * o.M12 + y * o.M22 + o.DY);
+        }
+
+        public override void Translate(float dx, float dy) { Transform(1, 0, 0, 1, dx, dy); }
+        public override void ScaleAt(float sx, float sy, float cx, float cy) { Transform(sx, 0, 0, sy, cx * (1 - sx), cy * (1 - sy)); }
+
+        public override void RotateAt(float degrees, float cx, float cy)
+        {
+            double radians = degrees * Math.PI / 180;
+            float s = (float)Math.Sin(radians), c = (float)Math.Cos(radians);
+            Transform(c, s, -s, c, cx * (1 - c) + cy * s, cy * (1 - c) - cx * s);
+        }
+
+        public override void SkewAt(float degreesX, float degreesY, float cx, float cy)
+        {
+            float x = (float)Math.Tan(degreesX * Math.PI / 180), y = (float)Math.Tan(degreesY * Math.PI / 180);
+            Transform(1, y, x, 1, -cy * x, -cx * y);
+        }
+
+        private RectangleF Map(RectangleF r)
+        {
+            float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+            foreach (PointF p in new[] { new PointF(r.Left, r.Top), new PointF(r.Right, r.Top), new PointF(r.Left, r.Bottom), new PointF(r.Right, r.Bottom) })
+            {
+                float x = p.X * m.M11 + p.Y * m.M21 + m.DX, y = p.X * m.M12 + p.Y * m.M22 + m.DY;
+                left = Math.Min(left, x); right = Math.Max(right, x);
+                top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+            }
+            return RectangleF.FromLTRB(left, top, right, bottom);
+        }
+
+        private void Push() { pushed.Push(new KeyValuePair<RectangleF, float>(clip, alpha)); }
+        public override void PushClip(RectangleF r) { Push(); clip = RectangleF.Intersect(clip, Map(r)); }
+        public override void PushClip(GlassPath shape) { PushClip(shape.Bounds()); }
+        public override void PushOpacity(float a) { Push(); alpha *= Math.Max(0, Math.Min(1, a)); }
+
+        public override void Pop()
+        {
+            KeyValuePair<RectangleF, float> top = pushed.Pop();
+            clip = top.Key;
+            alpha = top.Value;
+        }
+
+        public override SizeF Measure(string text, GlassFont font, float w, int lines) { return type.Measure(text, font, w, lines); }
+
+        public override void Text(string text, GlassFont font, Color c, RectangleF box, GlassAlign align, int lines, bool ellipsis)
+        {
+            if (string.IsNullOrEmpty(text) || c.A == 0 || box.Width <= 0) return;
+            bool boxed = lines != 1 || ellipsis;
+            SizeF natural = type.Measure(text, font, 100000, 1);
+            SizeF laid = lines == 1 ? natural : type.Measure(text, font, box.Width, lines);
+            float trail = Math.Max(0, font.Spacing * font.Size);
+            float w = Math.Max(0, (boxed ? Math.Min(laid.Width, box.Width) : laid.Width) - trail);
+            float h = lines == 1 ? font.Line : Math.Max(font.Line, laid.Height);
+            float x = align == GlassAlign.Left ? box.X : align == GlassAlign.Right ? box.Right - trail - w : box.X + (box.Width - trail - w) / 2;
+            float band = Math.Max(0, font.Line / 2 - font.Size * .4f);
+            Run run = new Run { Text = text, Box = box, Alpha = alpha * c.A / 255f, Turned = Math.Abs(m.M12) > .001f || Math.Abs(m.M21) > .001f };
+            run.Ink = Map(new RectangleF(x, box.Y + band, w, Math.Max(1, h - 2 * band)));
+            run.Seen = RectangleF.Intersect(run.Ink, clip);
+            if (boxed) run.Seen = RectangleF.Intersect(run.Seen, Map(new RectangleF(box.X, box.Y, box.Width, lines == 0 ? 100000 : lines * font.Line)));
+            run.Trimmed = ellipsis && (lines == 1 ? natural.Width - trail > box.Width + .5f : type.Measure(text, font, box.Width, 0).Height > laid.Height + .5f);
+            run.Spill = boxed || box.Width >= 50000 ? 0 : Math.Max(0, natural.Width - trail - box.Width);
+            run.Cut = run.Seen.Width > 0 && run.Seen.Height > 0 && run.Seen.Width < run.Ink.Width - 1.5f;
+            Runs.Add(run);
+        }
+
+        internal void Fit(string text, RectangleF button, float label)
+        {
+            float pad = (button.Width - label) / 2;
+            if (pad < 5) tight.Add("tight " + Quote(text) + " leaves " + pad.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " each side in its button " + Box(Map(button)));
+        }
+
+        private static string Box(RectangleF r)
+        {
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "[{0:0.#},{1:0.#} {2:0.#}x{3:0.#}]", r.X, r.Y, r.Width, r.Height);
+        }
+
+        private static string Quote(string text) { return "\"" + text.Replace("\n", " ") + "\""; }
+
+        internal List<string> Issues(out List<string> notes)
+        {
+            List<string> issues = new List<string>();
+            notes = new List<string>();
+            List<Run> shown = Runs.FindAll(delegate(Run r) { return r.Alpha >= .35f && !r.Turned && r.Seen.Width > 1 && r.Seen.Height > 1; });
+            for (int i = 0; i < shown.Count; i++)
+                for (int j = i + 1; j < shown.Count; j++)
+                {
+                    RectangleF a = shown[i].Seen, b = shown[j].Seen, both = RectangleF.Intersect(a, b);
+                    if (both.Width <= 2 || both.Height <= 1.5f) continue;
+                    if (shown[i].Text == shown[j].Text && both.Width * both.Height > .6f * Math.Min(a.Width * a.Height, b.Width * b.Height)) continue;
+                    issues.Add("overlap " + Quote(shown[i].Text) + " " + Box(a) + " and " + Quote(shown[j].Text) + " " + Box(b));
+                }
+            issues.AddRange(tight);
+            foreach (Run r in shown)
+            {
+                if (r.Cut) issues.Add("cut " + Quote(r.Text) + " " + Box(r.Ink) + " shows only " + Box(r.Seen));
+                if (r.Spill > 1) notes.Add("spill " + Quote(r.Text) + " is " + r.Spill.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " wider than its box " + Box(r.Box));
+                if (r.Trimmed) notes.Add("trimmed " + Quote(r.Text) + " ends in ... in " + Box(r.Box));
+            }
+            return issues;
         }
     }
 

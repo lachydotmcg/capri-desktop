@@ -326,7 +326,7 @@ namespace CapriDesktop
                     graphics.FillEllipse(glow, 11 * scale, rowY + rowH / 2 - 6 * scale, 12 * scale, 12 * scale);
                 using (SolidBrush core = new SolidBrush(dot))
                     graphics.FillEllipse(core, 14 * scale, rowY + rowH / 2 - 3 * scale, 6 * scale, 6 * scale);
-                float right = (Portrait.Right + 1) * scale;
+                float right = ActionBox(HoloAction.Exit, scale, false, Size.Empty).Left - 6 * scale;
                 string name = Reveal(Label(graphics, title, mono, scale), reveal * 1.6f);
                 SizeF named = Write(graphics, name, title, Chalk, new PointF(26 * scale, rowY), rowH);
                 string tag = Reveal(view.InCall ? "// HOLOCALL" : "// HOLO", reveal * 1.3f - 0.3f);
@@ -338,6 +338,10 @@ namespace CapriDesktop
                     SizeF size = graphics.MeasureString(clock, mono, PointF.Empty, StringFormat.GenericTypographic);
                     Write(graphics, clock, mono, Chalk, new PointF(right - size.Width, rowY), rowH);
                 }
+
+                RectangleF exitBox = ActionBox(HoloAction.Exit, scale, false, Size.Empty);
+                using (SolidBrush hit = new SolidBrush(Color.FromArgb(1, Color.Black))) graphics.FillRectangle(hit, exitBox);
+                DrawGlyph(graphics, HoloAction.Exit, exitBox, scene.Hover == HoloAction.Exit ? Speaker : Quiet, view);
 
                 float baseY = (Portrait.Bottom + 12) * scale;
                 string status = StatusOf(view);
@@ -386,7 +390,8 @@ namespace CapriDesktop
                 }
 
             Font mono = GlassLook.Mono(12.5f * scale), title = GlassLook.Title(15 * scale), label = GlassLook.Label(12.5f * scale);
-            float track = 1.6f * scale, rowY = 9 * scale, rowH = 18 * scale, right = (Portrait.Right + 1) * scale;
+            RectangleF exitBox = ActionBox(HoloAction.Exit, scale, false, Size.Empty);
+            float track = 1.6f * scale, rowY = 9 * scale, rowH = 18 * scale, right = exitBox.Left - 6 * scale;
             RectangleF row = new RectangleF(0, rowY, right, rowH);
             string clock = view.InCall ? Clock(view.Elapsed) : "";
             float clockW = view.InCall ? GlassLook.Measure(graphics, clock, mono) : 0;
@@ -408,6 +413,18 @@ namespace CapriDesktop
             }
             if (view.InCall)
                 GlassLook.Text(graphics, clock, mono, new RectangleF(right - clockW - 4 * scale, rowY, clockW + 6 * scale, rowH), view.Speaking ? GlassLook.Cyan : GlassLook.White, StringAlignment.Near);
+
+            using (SolidBrush hit = new SolidBrush(Color.FromArgb(1, Color.Black))) graphics.FillRectangle(hit, exitBox);
+            bool exitHover = scene.Hover == HoloAction.Exit;
+            Color exitInk = exitHover ? GlassLook.Red : GlassLook.Ink;
+            Color exitRim = exitHover ? GlassLook.Red : Color.FromArgb(200, GlassLook.Edge);
+            RectangleF exitChip = RectangleF.Inflate(exitBox, -1f * scale, -1f * scale);
+            using (GraphicsPath shape = GlassLook.Cut(exitChip, 0, 0, 5 * scale, 0))
+            {
+                using (SolidBrush fill = new SolidBrush(exitHover ? Color.FromArgb(230, 54, 16, 22) : Color.FromArgb(215, 30, 12, 17))) graphics.FillPath(fill, shape);
+                using (Pen line = new Pen(exitRim, Math.Max(1, scale))) graphics.DrawPath(line, shape);
+            }
+            DrawGlyph(graphics, HoloAction.Exit, exitBox, exitInk, view);
 
             float baseY = (Portrait.Bottom + 12) * scale;
             string status = StatusOf(view);
@@ -605,10 +622,10 @@ namespace CapriDesktop
             }
         }
 
-        // Her name over the compact Holocall, or the worn companion's, stopping short of the tag and the call clock.
+        // Her name over the compact Holocall, or the worn companion's, stopping short of the tag, call clock and close button.
         internal static string Label(Graphics graphics, Font title, Font mono, float scale)
         {
-            float room = (Portrait.Right + 1) * scale - 44 * scale - graphics.MeasureString("// HOLOCALL", mono, PointF.Empty, StringFormat.GenericTypographic).Width
+            float room = ActionBox(HoloAction.Exit, scale, false, Size.Empty).Left - 6 * scale - 44 * scale - graphics.MeasureString("// HOLOCALL", mono, PointF.Empty, StringFormat.GenericTypographic).Width
                 - graphics.MeasureString("00:00:00", mono, PointF.Empty, StringFormat.GenericTypographic).Width;
             return CallInk.Name(graphics, title, room);
         }
@@ -717,7 +734,7 @@ namespace CapriDesktop
                 if (action != HoloAction.Exit) return RectangleF.Empty;
                 return new RectangleF(bounds.Width - 250 * scale, 26 * scale, 220 * scale, 36 * scale);
             }
-            if (action == HoloAction.Exit) return new RectangleF((Width - 12 - 20) * scale, 8 * scale, 20 * scale, 20 * scale);
+            if (action == HoloAction.Exit) return new RectangleF((Width - 12 - 20) * scale, 6 * scale, 20 * scale, 20 * scale);
             int index = Array.IndexOf(Keys, action);
             if (index < 0) return RectangleF.Empty;
             int after = Keys.Length - 1 - index;
@@ -730,6 +747,7 @@ namespace CapriDesktop
         internal static HoloAction ActionAt(Point point, HoloView view, float scale, bool fullSize, Size bounds, float chip)
         {
             if (fullSize) return chip > 0.05f && ActionBox(HoloAction.Exit, scale, true, bounds).Contains(point) ? HoloAction.Exit : HoloAction.None;
+            if (ActionBox(HoloAction.Exit, scale, false, bounds).Contains(point)) return HoloAction.Exit;
             foreach (HoloAction key in Keys)
                 if (ActionAvailable(key, view) && ActionBox(key, scale, false, bounds).Contains(point)) return key;
             return HoloAction.None;

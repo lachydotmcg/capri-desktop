@@ -676,6 +676,155 @@ namespace CapriDesktop
     // Bonk is her thud when she's thrown into an edge of her screen or the taskbar.
     internal enum Cue { Arrive, Leave, Hop, Click, Bonk, Clap, Glitch, Pop, Open, Shut }
 
+#if !CROSS
+    internal sealed class GlassSound
+    {
+        internal const int Block = Sfx.Rate / 50;
+        internal static volatile GlassSound Main;
+        private readonly object gate = new object();
+        private readonly Action<short[]> write;
+        private readonly Func<double> left;
+        private readonly Func<string, short[]> load;
+        private readonly Dictionary<string, short[]> cues = new Dictionary<string, short[]>(StringComparer.Ordinal);
+        private readonly Dictionary<string, long> last = new Dictionary<string, long>(StringComparer.Ordinal);
+        private readonly List<Playing> voices = new List<Playing>();
+        private Thread pump;
+        private AutoResetEvent wake;
+        internal volatile bool Off = true;
+
+        private sealed class Playing
+        {
+            internal short[] Samples;
+            internal int At;
+        }
+
+        internal GlassSound(Action<short[]> write, Func<double> left, Func<string, short[]> load = null)
+        {
+            this.write = write;
+            this.left = left;
+            this.load = load ?? Load;
+        }
+
+        internal static string Resource(string cue) { return "Capri.Sfx." + cue + ".wav"; }
+
+        internal static short[] Load(string cue)
+        {
+            if (cue != null && cue.StartsWith("slot-", StringComparison.Ordinal))
+            {
+                short[] synth = SlotSfx.Make(cue);
+                if (synth != null && synth.Length > 0) return synth;
+            }
+            using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Resource(cue)))
+            {
+                if (stream == null) return null;
+                using (MemoryStream wav = new MemoryStream())
+                {
+                    stream.CopyTo(wav);
+                    int rate;
+                    short[] samples = Voice.Samples(wav.ToArray(), out rate);
+                    return rate == Sfx.Rate && samples.Length > 0 ? samples : null;
+                }
+            }
+        }
+
+        internal static void Play(string cue)
+        {
+            GlassSound sound = Main;
+            if (sound != null) sound.Start(cue);
+        }
+
+        internal static void Play(PointsMoment moment, double now)
+        {
+            GlassSound sound = Main;
+            if (sound == null) moment.Sound(now, Play);
+            else sound.Start(moment, now);
+        }
+
+        internal void Start(PointsMoment moment, double now) { lock (gate) moment.Sound(now, Start); }
+
+        internal void Start(string cue)
+        {
+            lock (gate)
+            {
+                if (Off || Sfx.Level <= 0) return;
+                short[] samples;
+                if (!cues.TryGetValue(cue, out samples))
+                {
+                    samples = load(cue);
+                    cues.Add(cue, samples);
+                }
+                if (samples == null || samples.Length == 0) return;
+                long now = Stopwatch.GetTimestamp(), before;
+                if (last.TryGetValue(cue, out before) && now - before < Stopwatch.Frequency * 35 / 1000) return;
+                last[cue] = now;
+                if (voices.Count == 6) voices.RemoveAt(0);
+                voices.Add(new Playing { Samples = samples });
+                if (pump != null) return;
+                wake = new AutoResetEvent(false);
+                pump = new Thread(Pump) { IsBackground = true, Name = "Capri Mainframe sounds" };
+                pump.Start(wake);
+            }
+        }
+
+        internal bool Busy { get { lock (gate) return pump != null; } }
+
+        internal void Silence()
+        {
+            lock (gate)
+            {
+                voices.Clear();
+                if (pump != null) wake.Set();
+            }
+        }
+
+        private short[] Mix(int count, int level)
+        {
+            int length = 0;
+            foreach (Playing voice in voices) length = Math.Max(length, voice.Samples.Length - voice.At);
+            short[] block = new short[Math.Min(count, length)];
+            for (int i = 0; i < block.Length; i++)
+            {
+                int sum = 0;
+                foreach (Playing voice in voices)
+                    if (voice.At < voice.Samples.Length) sum += voice.Samples[voice.At++];
+                sum = sum * level / 100;
+                block[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, sum));
+            }
+            for (int i = voices.Count - 1; i >= 0; i--)
+                if (voices[i].At == voices[i].Samples.Length) voices.RemoveAt(i);
+            return block;
+        }
+
+        private void Pump(object signal)
+        {
+            using (AutoResetEvent changed = (AutoResetEvent)signal)
+            try
+            {
+                using (ClipWait wait = new ClipWait())
+                for (;;)
+                {
+                    short[] block = null;
+                    double queued;
+                    lock (gate)
+                    {
+                        int level = Math.Min(100, Sfx.Level);
+                        if (Off || level <= 0) voices.Clear();
+                        if (voices.Count == 0) { pump = null; return; }
+                        queued = Math.Max(0, left());
+                        if (queued <= .005) block = Mix(Block - (int)Math.Ceiling(queued * Sfx.Rate), level);
+                    }
+                    if (block == null) wait.Until(changed, ClipBuffer.Now + (long)((queued - .005) * 10000000));
+                    else if (!Off && Sfx.Level > 0) write(block);
+                }
+            }
+            catch (Exception)
+            {
+                lock (gate) { voices.Clear(); pump = null; }
+            }
+        }
+    }
+#endif
+
     internal static class Sfx
     {
         internal const int Rate = 24000;

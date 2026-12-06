@@ -1054,23 +1054,112 @@ namespace CapriDesktop
 
         private sealed class PublishSheet : ModSheet
         {
-            internal const int Wide = 520, Tall = 366;
+            internal const int Wide = 520, Tall = 416;
             private readonly Mod mod;
-            private readonly Label status;
+            private readonly Label status, previewName;
+            private readonly TextBox userBox, aboutBox;
+            private readonly Key submitBtn, pickBtn;
+            private string previewPath, prUrl;
             internal readonly string Steps;
 
             internal PublishSheet(Mainframe owner, float zoom, Mod mod) : base(owner, zoom, "Publish mod", "PUBLISH MOD >", Wide, Tall)
             {
                 this.mod = mod;
                 Steps = ModDirectory.PublishSteps(mod);
-                Words("Share " + mod.File.Name + " in the mods directory with a pull request.", 28, 52, 464, 18, Font, White);
-                Words(Steps, 28, 78, 464, 216, Font, Faint);
-                Key fork = Make("Fork capri-mods", 28, 298, 150, 26, delegate { Open(ModDirectory.Page + "/fork", null); });
-                fork.Accent = Cyan;
-                fork.Loud = true;
-                Make("Show my mod file", 186, 298, 150, 26, delegate { Open("explorer.exe", "/select,\"" + mod.Path + "\""); });
-                status = Words("", 28, 330, 464, 26, Small(), Rose);
+                string defaultPreview = !string.IsNullOrEmpty(mod.Path) ? Path.Combine(Path.GetDirectoryName(mod.Path) ?? "", "preview.png") : null;
+                if (defaultPreview != null && File.Exists(defaultPreview)) previewPath = defaultPreview;
+
+                Words("Publish " + mod.File.Name + " directly — no GitHub account required.", 28, 50, 464, 18, Font, White);
+                Words("Every submission opens an unverified pull request reviewed for malware before going live.", 28, 70, 464, 18, Small(), Faint);
+
+                Words("Your username (shown as unverified)", 28, 100, 464, 16, Small(), Faint);
+                userBox = MakeInput(mod.File.Author ?? "", 28, 118, 464, 24);
+
+                Words("Short description (optional)", 28, 152, 464, 16, Small(), Faint);
+                aboutBox = MakeInput(mod.File.Description ?? "", 28, 170, 464, 24);
+
+                Words("Preview picture (optional, 16:9 PNG/JPG)", 28, 204, 464, 16, Small(), Faint);
+                pickBtn = Make("Pick preview...", 28, 224, 130, 26, delegate { PickPreview(); });
+                previewName = Words(previewPath != null ? Path.GetFileName(previewPath) : "None selected", 166, 229, 326, 18, Small(), Faint);
+
+                submitBtn = Make("Submit to Marketplace", 28, 264, 200, 28, delegate { SubmitOrOpen(); });
+                submitBtn.Accent = Cyan;
+                submitBtn.Loud = true;
+
+                Words("Or submit with your own GitHub account for verified author credit:", 28, 306, 464, 16, Small(), Faint);
+                Make("Fork capri-mods", 28, 326, 148, 26, delegate { Open(ModDirectory.Page + "/fork", null); });
+                Make("Show my mod file", 184, 326, 152, 26, delegate { Open("explorer.exe", "/select,\"" + mod.Path + "\""); });
+
+                status = Words("", 28, 362, 464, 34, Small(), Rose);
                 Frame.Fit(this);
+            }
+
+            private TextBox MakeInput(string text, int x, int y, int w, int h)
+            {
+                TextBox box = new TextBox
+                {
+                    Text = text ?? "",
+                    Location = new Point(x, y),
+                    Size = new Size(w, h),
+                    BackColor = Color.FromArgb(24, 14, 22),
+                    ForeColor = White,
+                    BorderStyle = BorderStyle.FixedSingle,
+                    Font = Font
+                };
+                Controls.Add(box);
+                return box;
+            }
+
+            private void PickPreview()
+            {
+                using (OpenFileDialog dlg = new OpenFileDialog { Title = "Pick mod preview image", Filter = "Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg" })
+                {
+                    if (dlg.ShowDialog(this) == DialogResult.OK)
+                    {
+                        previewPath = dlg.FileName;
+                        previewName.Text = Path.GetFileName(previewPath);
+                        previewName.ForeColor = White;
+                    }
+                }
+            }
+
+            private void SubmitOrOpen()
+            {
+                if (!string.IsNullOrEmpty(prUrl)) { Open(prUrl, null); return; }
+                string user = (userBox.Text ?? "").Trim();
+                string about = (aboutBox.Text ?? "").Trim();
+                if (user.Length < 2)
+                {
+                    status.ForeColor = Rose;
+                    status.Text = "Enter a username (at least 2 characters) before submitting.";
+                    return;
+                }
+                submitBtn.Enabled = false;
+                pickBtn.Enabled = false;
+                status.ForeColor = Cyan;
+                status.Text = "Uploading mod and opening pull request for review...";
+                string preview = previewPath;
+                Run(delegate
+                {
+                    ModDirectory.ModSubmitResult res = ModDirectory.SubmitDirect(mod, user, about, preview);
+                    Back(delegate
+                    {
+                        submitBtn.Enabled = true;
+                        pickBtn.Enabled = true;
+                        if (res.Ok)
+                        {
+                            prUrl = res.PrUrl;
+                            submitBtn.Text = "Open Review PR #" + res.PrNumber;
+                            status.ForeColor = Cyan;
+                            status.Text = "Submitted! Pull request #" + res.PrNumber + " is queued for malware review.";
+                        }
+                        else
+                        {
+                            status.ForeColor = Rose;
+                            status.Text = res.Message ?? "Couldn't submit mod right now.";
+                        }
+                    });
+                });
             }
 
             private void Open(string what, string how)
@@ -1079,6 +1168,7 @@ namespace CapriDesktop
                 catch (Exception error)
                 {
                     if (!(error is IOException || error is UnauthorizedAccessException || error is System.ComponentModel.Win32Exception)) throw;
+                    status.ForeColor = Rose;
                     status.Text = "Couldn't open that: " + error.Message;
                 }
             }

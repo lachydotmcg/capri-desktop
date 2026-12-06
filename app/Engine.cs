@@ -13,6 +13,13 @@ using Microsoft.Win32;
 
 namespace CapriDesktop
 {
+    internal sealed class EngineDevice
+    {
+        internal int Id;
+        internal bool RamOnly, Fallback, Pinned;
+        internal string Reason;
+    }
+
     internal sealed class Pick
     {
         internal readonly string Name;
@@ -165,6 +172,8 @@ namespace CapriDesktop
         private int busy;
         private readonly Stopwatch quiet = Stopwatch.StartNew();
         private bool retryGpu;
+        private string fallbackReason;
+        private bool fallbackPinned;
 
         internal bool Loading { get { return Interlocked.CompareExchange(ref loading, 0, 0) > 0; } }
 
@@ -176,12 +185,20 @@ namespace CapriDesktop
             // markers had reasons, gets one more try on the graphics card: up to 0.8.9 a single garbled reply kept a PC on the CPU
             // for good, and minutes per reply (Mirit0, #226). A marker she can't read keeps the CPU, as it always did.
             CpuOnly = true;
+            fallbackPinned = true;
             try
             {
                 string[] lines = File.ReadAllLines(CpuMark);
-                bool reasoned = Array.Exists(lines, line => line.StartsWith("Reason:", StringComparison.Ordinal) && line.Substring(7).Trim().Length > 0);
+                string reason = Array.Find(lines, line => line.StartsWith("Reason:", StringComparison.Ordinal) && line.Substring(7).Trim().Length > 0);
+                bool reasoned = reason != null;
                 retryGpu = !reasoned || !Array.Exists(lines, line => line == "Version: " + News.Version);
                 CpuOnly = !retryGpu;
+                fallbackPinned = CpuOnly;
+                if (CpuOnly)
+                {
+                    string exit = Array.Find(lines, line => line.StartsWith("Exit code: ", StringComparison.Ordinal));
+                    fallbackReason = DescribeFallback(reason.Substring(7).Trim(), exit == null ? null : exit.Substring(11));
+                }
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -189,11 +206,56 @@ namespace CapriDesktop
 
         private string CpuMark { get { return Path.Combine(Folder, "cpu-only.txt"); } }
 
-        internal void KeepCpu(string reason)
+        private bool KeepCpu(string reason, string exit = null)
         {
-            try { if (Directory.Exists(Folder)) File.WriteAllText(CpuMark, "Her brain runs on the CPU because the graphics card failed. After an update she tries the graphics card once more. Delete this file to try it now.\nReason: " + reason + "\nVersion: " + News.Version + "\n"); }
+            try
+            {
+                if (!Directory.Exists(Folder)) return false;
+                File.WriteAllText(CpuMark, "Her brain runs on the CPU because the graphics card failed. After an update she tries the graphics card once more. Delete this file to try it now.\nReason: " + reason + "\nVersion: " + News.Version + "\n" + (exit == null ? "" : "Exit code: " + exit + "\n"));
+                return true;
+            }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            return false;
+        }
+
+        private static string DescribeFallback(string reason, string code = null)
+        {
+            if (reason.StartsWith("llama-server stopped while loading ", StringComparison.Ordinal))
+            {
+                Match exit = Regex.Match(reason, @" with exit code (0x[0-9A-F]{8}), restarting it on the CPU\z", RegexOptions.CultureInvariant);
+                if (exit.Success) return "The local brain stopped while loading with graphics acceleration (exit code " + exit.Groups[1].Value + ").";
+            }
+            if (reason == "The brain crashed, restarting it on the CPU")
+                return "The local brain stopped while answering with graphics acceleration" + (code != null && Regex.IsMatch(code, @"\A0x[0-9A-F]{8}\z", RegexOptions.CultureInvariant) ? " (exit code " + code + ")." : ".");
+            if (reason == "The graphics card garbled the brain's reply, restarting it on the CPU") return "The local brain returned a garbled reply while using graphics acceleration.";
+            if (reason == "Graphics card dropped the brain, restarting it on the CPU") return "The local brain lost access to its graphics device while answering.";
+            if (reason == "trying the graphics card again") return "The last attempt to retry graphics acceleration didn't finish.";
+            return null;
+        }
+
+        internal void FallBack(string reason, bool keep)
+        {
+            lock (gate)
+            {
+                string code = null;
+                if (reason == "The brain crashed, restarting it on the CPU" && server != null && server.HasExited)
+                    code = "0x" + ((uint)ExitCode(server)).ToString("X8");
+                fallbackReason = DescribeFallback(reason, code);
+                fallbackPinned = keep && KeepCpu(reason, code);
+                retryGpu = false;
+                CpuOnly = true;
+            }
+        }
+
+        internal EngineDevice Device()
+        {
+            lock (gate)
+            {
+                int id = ServerId;
+                bool ram = (id != 0 ? serverLimit : Brain.GpuLimit) < 0;
+                return new EngineDevice { Id = id, RamOnly = ram, Fallback = !ram && (id != 0 ? serverCpu : CpuOnly), Reason = fallbackReason, Pinned = fallbackPinned };
+            }
         }
 
         internal static Pick Fit(Machine machine)
@@ -527,7 +589,7 @@ namespace CapriDesktop
                     Brain.Log("brain", -1, reason);
                     if (barred) throw new BrainException(Refused, true);
                     if (!retry || careful) throw new BrainException("Brain crashed loading. Close games, press Refresh.") { Careful = careful };
-                    lock (gate) { KeepCpu(reason); retryGpu = false; CpuOnly = true; }
+                    FallBack(reason, true);
                     Ensure(pick);
                     return;
                 }

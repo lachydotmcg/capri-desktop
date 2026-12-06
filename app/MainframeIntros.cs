@@ -146,8 +146,7 @@ namespace CapriDesktop
             private readonly Stopwatch clock = Stopwatch.StartNew();
             private readonly Label note;
             private readonly Key play;
-            private readonly Size stage;
-            private readonly Rectangle herOnStage, herNear;
+            private readonly Rectangle stage, monitorOnStage, herOnStage, herNear;
             private Bitmap backdrop, nearBackdrop;
 
             internal IntroSheet(Mainframe owner, float zoom)
@@ -168,13 +167,13 @@ namespace CapriDesktop
                 Rectangle her;
                 Rectangle screen = owner.capri.IntroStage(out her);
                 double k = StageWide / (double)Math.Max(1, screen.Width);
-                stage = new Size(StageWide, Math.Max(120, Math.Min(400, (int)Math.Round(screen.Height * k))));
-                herOnStage = new Rectangle((int)Math.Round(her.X * k), (int)Math.Round(her.Y * k), Math.Max(1, (int)Math.Round(her.Width * k)), Math.Max(1, (int)Math.Round(her.Height * k)));
-                backdrop = Snap(screen, stage);
-                Rectangle near = Near(screen.Size, her, stage);
-                double n = stage.Width / (double)near.Width;
-                herNear = new Rectangle((int)Math.Round((her.X - near.X) * n), (int)Math.Round((her.Y - near.Y) * n), Math.Max(1, (int)Math.Round(her.Width * n)), Math.Max(1, (int)Math.Round(her.Height * n)));
-                nearBackdrop = Snap(new Rectangle(screen.X + near.X, screen.Y + near.Y, near.Width, near.Height), stage);
+                stage = new Rectangle(0, 0, StageWide, Math.Max(120, Math.Min(400, (int)Math.Round(screen.Height * k))));
+                monitorOnStage = ArtIntro.Fit(stage, screen.Size);
+                herOnStage = OnStage(her, new Rectangle(Point.Empty, screen.Size), monitorOnStage);
+                backdrop = Snap(screen, monitorOnStage.Size);
+                Rectangle near = Near(screen.Size, her, stage.Size);
+                herNear = OnStage(her, near, stage);
+                nearBackdrop = Snap(new Rectangle(screen.X + near.X, screen.Y + near.Y, near.Width, near.Height), stage.Size);
                 List<string> ids = new List<string>();
                 foreach (string id in Intros.Built) if (Intros.Offered(id)) ids.Add(id);
                 string modName = owner.capri.IntroModName;
@@ -207,7 +206,7 @@ namespace CapriDesktop
                     card.Preview = owner.capri.IntroPreview(id);
                     if (card.Preview != null)
                     {
-                        try { card.Preview.Begin(card.Near ? nearBackdrop : backdrop, new Rectangle(Point.Empty, stage), card.Near ? herNear : herOnStage); }
+                        try { card.Preview.Begin(card.Near ? nearBackdrop : backdrop, card.Near ? stage : monitorOnStage, card.Near ? herNear : herOnStage); }
                         catch (ArgumentException error) { Brain.Log("intro preview", -1, error.ToString()); card.Free(); }
                     }
                     card.Chosen = delegate { Pick(id); };
@@ -339,7 +338,9 @@ namespace CapriDesktop
                         paper.CompositingMode = CompositingMode.SourceCopy;
                         paper.InterpolationMode = InterpolationMode.NearestNeighbor;
                         Bitmap behind = card.Near ? nearBackdrop : backdrop;
-                        paper.DrawImage(behind, new Rectangle(Point.Empty, stage), 0, 0, behind.Width, behind.Height, GraphicsUnit.Pixel);
+                        Rectangle view = card.Near ? stage : monitorOnStage;
+                        if (view != stage) paper.Clear(Ground);
+                        paper.DrawImage(behind, view, 0, 0, behind.Width, behind.Height, GraphicsUnit.Pixel);
                         paper.CompositingMode = CompositingMode.SourceOver;
                         if (card.Preview == null) { Placard(paper, card.Id == Intros.FromMods ? "Its own intro" : "No preview"); }
                         else
@@ -350,7 +351,7 @@ namespace CapriDesktop
                             {
                                 try
                                 {
-                                    card.Preview.Draw(paper, new Rectangle(Point.Empty, stage), card.Near ? herNear : herOnStage, at);
+                                    card.Preview.Draw(paper, view, card.Near ? herNear : herOnStage, at);
                                     card.Drawn++;
                                 }
                                 catch (ArgumentException error) { Brain.Log("intro preview", -1, error.ToString()); card.Free(); }
@@ -368,9 +369,16 @@ namespace CapriDesktop
 
             private void Placard(Graphics paper, string words)
             {
-                using (Brush dim = new SolidBrush(Color.FromArgb(150, Ground))) paper.FillRectangle(dim, new Rectangle(Point.Empty, stage));
+                using (Brush dim = new SolidBrush(Color.FromArgb(150, Ground))) paper.FillRectangle(dim, stage);
                 using (Font big = Mainframe.Type(18f, true))
-                    TextRenderer.DrawText(paper, words, big, new Rectangle(Point.Empty, stage), White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(paper, words, big, stage, White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+
+            private static Rectangle OnStage(Rectangle body, Rectangle source, Rectangle target)
+            {
+                double across = target.Width / (double)source.Width, down = target.Height / (double)source.Height;
+                return new Rectangle(target.X + (int)Math.Round((body.X - source.X) * across), target.Y + (int)Math.Round((body.Y - source.Y) * down),
+                    Math.Max(1, (int)Math.Round(body.Width * across)), Math.Max(1, (int)Math.Round(body.Height * down)));
             }
 
             private static Rectangle Near(Size screen, Rectangle her, Size stage)
