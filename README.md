@@ -165,7 +165,7 @@ That opens a pull request on [capri-mods](https://github.com/lachydotmcg/capri-m
   <br><sub>The companion maker. One drawing in, a companion out, with a name, a personality, greetings and a voice.</sub>
 </p>
 
-**Getting mods:** **BROWSE MODS** lists 120+ mods with previews, downloads and ratings, and Install turns one on. **IMPORT MOD** takes a file.
+**Getting mods:** **BROWSE MODS** lists 110+ mods with previews, downloads and ratings, and Install turns one on. **IMPORT MOD** takes a file.
 
 - **Settings mods** (`.capri-mod`) change her settings, and **skins** (`.capri-skin`) change how she looks. Skins **stack**, so a cat ears skin goes over any outfit
 - **Code mods** (`.capri-code`) run code on your PC, so she asks before one runs, and again if it's edited. The approve box lists what each one asks for. See [mods/MODDING.md](mods/MODDING.md)
