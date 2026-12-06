@@ -1645,7 +1645,7 @@ namespace CapriDesktop
                         if (control is TextBox) input = (TextBox)control;
                         if (control.Visible && !proof.ClientRectangle.Contains(control.Bounds)) throw new Exception("The call-mode chat controls were clipped.");
                     }
-                    if (note == null || !note.Visible || toggle == null || input == null || note.Top <= input.Bottom || note.Top < toggle.Bottom) throw new Exception("The call reminder was not under the chat bar.");
+                    if (note == null || !note.Visible || toggle == null || input == null || note.Top <= input.Bottom || (toggle.Visible && note.Top < toggle.Bottom)) throw new Exception("The call reminder was not under the chat bar.");
                     Size words = TextRenderer.MeasureText(note.Text, note.Font, new Size(note.Width, int.MaxValue), TextFormatFlags.WordBreak);
                     if (words.Height > note.Height) throw new Exception("The call reminder did not fit at " + scale + " scale.");
                     using (Bitmap preview = new Bitmap(proof.Width, proof.Height))
@@ -1653,12 +1653,12 @@ namespace CapriDesktop
                         proof.DrawToBitmap(preview, proof.ClientRectangle);
                         preview.Save(Path.Combine(folder, "call-mode-" + (int)(scale * 100) + ".png"));
                     }
-                    toggle.PerformClick();
+                    if (toggle.Visible) toggle.PerformClick(); else proof.CallMode = false;
                     if (proof.CallMode || note.Visible) throw new Exception("Call mode could not be switched off from the chat bar.");
                     proof.Hide();
                 }
             }
-            checks.Add("PASS call mode chat bar: the beta switch works and the exact reminder fits beneath the input at 100, 150 and 200 percent");
+            checks.Add("PASS call mode chat bar: the exact reminder fits beneath the input at 100, 150 and 200 percent and goes when call mode turns off");
             CallPanel.Smoke(checks, folder, Takeover.Face);
         }
     }

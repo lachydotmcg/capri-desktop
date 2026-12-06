@@ -182,7 +182,7 @@ namespace CapriDesktop
             Action<string> wasPlan = FirstRunUsePlan;
             Action<string> wasBrowse = Browse;
             string wasLanguage = Brain.Language, wasNick = Brain.Nickname, wasModel = brain.Model;
-            bool wasSettingUp = SettingUp, wasGreeted = greetTried, mainframeShown = mainframe.Visible;
+            bool wasSettingUp = SettingUp, wasGreeted = greetTried, mainframeShown = mainframe.Visible, wasOff = Brain.Off;
             FormWindowState mainframeState = mainframe.WindowState;
             List<string> browsed = new List<string>();
             string planned = null;
@@ -362,6 +362,7 @@ namespace CapriDesktop
                 brain.Model = wasModel;
                 Brain.Language = wasLanguage;
                 Brain.Nickname = wasNick;
+                Brain.Off = wasOff;
                 SettingUp = wasSettingUp;
                 greetTried = wasGreeted;
                 mainframe.CloseExtras();
