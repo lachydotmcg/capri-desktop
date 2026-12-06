@@ -23,6 +23,11 @@ const codeAtOnce = 4;
 const codeWait = 840000;
 const codeFlightAge = 900000;
 const codeModel = 'claude-haiku-5-5';
+const sharedAtOnce = 40;
+const sharedEachAtOnce = 3;
+const sharedEach = 500000;
+const sharedDay = 86400000;
+const sharedImage = 5000;
 const codeLetters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const maxDay = 86400000;
 const maxTranche = 21600000;
@@ -365,7 +370,7 @@ const maxRoute = async (request, env, path) => {
 };
 
 const codeStale = (env, old) => [
-  env.DB.prepare('UPDATE codes SET spent = spent + (SELECT COALESCE(SUM(guess), 0) FROM code_flights WHERE code = codes.id AND started <= ?), requests = requests + (SELECT COUNT(*) FROM code_flights WHERE code = codes.id AND started <= ?), used = MAX(used, (SELECT MAX(started) FROM code_flights WHERE code = codes.id AND started <= ?)) WHERE id IN (SELECT code FROM code_flights WHERE started <= ?)').bind(old, old, old, old),
+  env.DB.prepare('UPDATE codes SET spent = spent + (SELECT COALESCE(SUM(guess), 0) FROM code_flights WHERE code = codes.id AND started <= ?), pool_spent = pool_spent + (SELECT COALESCE(SUM(guess), 0) FROM code_flights WHERE code = codes.id AND started <= ?), requests = requests + (SELECT COUNT(*) FROM code_flights WHERE code = codes.id AND started <= ?), used = MAX(used, (SELECT MAX(started) FROM code_flights WHERE code = codes.id AND started <= ?)) WHERE id IN (SELECT code FROM code_flights WHERE started <= ?)').bind(old, old, old, old, old),
   env.DB.prepare('DELETE FROM code_flights WHERE started <= ?').bind(old)
 ];
 
@@ -380,8 +385,9 @@ const codes = async (request, env, path) => {
   if (!env.SALT) return reply({ error: "Capri codes aren't ready." }, 503);
   if (path === '/codes' && request.method === 'GET') {
     await env.DB.batch(codeStale(env, Date.now() - codeFlightAge));
-    const { results } = await env.DB.prepare("SELECT id, name, kind, tag, budget, spent, expires, off, requests, used FROM codes WHERE kind <> 'max' ORDER BY id DESC").all();
-    return reply({ codes: results.map(row => ({ id: row.id, name: row.name, kind: row.kind, tag: row.tag, dollars: row.budget / 1000000, spent: row.spent / 1000000, left: row.kind === 'staff' && row.budget === 0 ? null : Math.max(0, row.budget - row.spent) / 1000000, expires: row.expires, off: row.off, requests: row.requests, used: row.used })) });
+    const { results } = await env.DB.prepare("SELECT id, name, kind, tag, budget, spent, expires, off, requests, used, created, pool_day, pool_spent FROM codes WHERE kind <> 'max' ORDER BY id DESC").all();
+    const now = Date.now();
+    return reply({ codes: results.map(row => ({ id: row.id, name: row.name, kind: row.kind, tag: row.tag, dollars: row.budget / 1000000, spent: row.spent / 1000000, left: row.kind === 'staff' && row.budget === 0 ? null : Math.max(0, row.budget - (row.kind === 'shared' ? (row.pool_day === Math.floor((now - row.created) / sharedDay) ? row.pool_spent : 0) : row.spent)) / 1000000, ...(row.kind === 'shared' ? { today: row.pool_day === Math.floor((now - row.created) / sharedDay) ? row.pool_spent / 1000000 : 0 } : {}), expires: row.expires, off: row.off, requests: row.requests, used: row.used })) });
   }
   if (path === '/codes/stats-key' && request.method === 'POST') {
     const sent = await request.json().catch(() => ({}));
@@ -422,7 +428,8 @@ const codes = async (request, env, path) => {
   }
   const name = typeof sent.name === 'string' ? sent.name.trim() : '';
   const kind = sent.kind === undefined ? 'giveaway' : sent.kind;
-  if (!['giveaway', 'staff'].includes(kind)) return reply({ error: 'Give a code kind of giveaway or staff.' }, 400);
+  if (!['giveaway', 'staff', 'shared'].includes(kind)) return reply({ error: 'Give a code kind of giveaway, staff or shared.' }, 400);
+  if (kind === 'shared' && (typeof sent.days !== 'number' || !(sent.days > 0))) return reply({ error: 'A shared code needs days, and its dollars are a limit for each day.' }, 400);
   const tag = sent.tag === undefined ? name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) : typeof sent.tag === 'string' ? sent.tag.toUpperCase() : null;
   if (sent.tag !== undefined && (tag === null || tag.length < 2 || tag.length > 12 || /[^A-Za-z0-9]/.test(sent.tag))) return reply({ error: 'Give a tag of 2 to 12 letters or numbers.' }, 400);
   const dollars = sent.dollars === undefined && kind === 'staff' ? 0 : sent.dollars;
@@ -459,6 +466,29 @@ const codeCost = usage => {
 };
 
 const codeGuess = output => Math.ceil(codeWindow * codeLongInput * codeWrite60 + output * codeLongOutput);
+
+const sharedGuess = (body, wire) => {
+  let images = 0, pictures = 0;
+  const walk = (value, depth) => {
+    if (depth > 20 || !value || typeof value !== 'object') return;
+    if (Array.isArray(value)) { for (const item of value) walk(item, depth + 1); return; }
+    if (value.type === 'image' && value.source && typeof value.source.data === 'string') { images++; pictures += value.source.data.length; return; }
+    for (const item of Object.values(value)) walk(item, depth + 1);
+  };
+  walk(body.system, 0);
+  walk(body.messages, 0);
+  const input = Math.ceil(Math.max(0, wire.length - pictures) / 2) + images * sharedImage;
+  const long = input > codeLongPrompt;
+  return Math.ceil((long ? codeLongInput : codeInput) * input * codeWrite60 + (long ? codeLongOutput : codeOutput) * body.max_tokens);
+};
+
+const sharedWho = address => {
+  if (!address.includes(':')) return address;
+  const [head, tail] = address.toLowerCase().split('::');
+  const front = head ? head.split(':') : [], back = tail ? tail.split(':') : [];
+  const full = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
+  return full.slice(0, 4).map(part => part.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+};
 
 const codeContent = (value, depth = 0) => {
   if (depth > 20) return false;
@@ -533,7 +563,7 @@ const codeUnavailable = (row, now) => {
   if (!row) return "That Capri code isn't right.";
   if (row.off) return 'That Capri code was switched off.';
   if (row.expires && row.expires <= now) return 'That Capri code has expired.';
-  if ((row.kind !== 'staff' || row.budget > 0) && row.spent >= row.budget) return 'That Capri code has used up its budget.';
+  if (row.kind !== 'shared' && (row.kind !== 'staff' || row.budget > 0) && row.spent >= row.budget) return 'That Capri code has used up its budget.';
   return '';
 };
 
@@ -544,12 +574,15 @@ const codeBrain = async (request, env, ctx, path) => {
   const code = normalCode(request.headers.get('x-api-key'));
   if (!code) return fail(401, 'authentication_error', "That Capri code isn't right.");
   const hash = await sha256(code.plain + ':' + env.SALT);
-  const row = await env.DB.prepare('SELECT id, kind, tag, budget, spent, expires, off, share, device, requests, request_limit FROM codes WHERE hash = ?').bind(hash).first();
+  const row = await env.DB.prepare('SELECT id, kind, tag, budget, spent, expires, off, share, device, requests, request_limit, created, pool_day, pool_spent FROM codes WHERE hash = ?').bind(hash).first();
   if (!row || (code.tag && code.tag !== row.tag)) return fail(401, 'authentication_error', "That Capri code isn't right.");
   const max = row.kind === 'max';
   if (max && env.MAX_OFF === '1') return fail(503, 'api_error', maxClosed);
   const limited = row.kind !== 'staff' || row.budget > 0;
-  headers.set('capri-code-left', limited ? (Math.max(0, row.budget - row.spent) / 1000000).toFixed(2) : '');
+  const shared = row.kind === 'shared';
+  const block = shared ? Math.max(0, Math.floor((Date.now() - row.created) / sharedDay)) : 0;
+  const left = shared ? row.budget - (row.pool_day === block ? row.pool_spent : 0) : row.budget - row.spent;
+  headers.set('capri-code-left', limited ? (Math.max(0, left) / 1000000).toFixed(2) : '');
   headers.set('capri-code-expires', row.expires ? new Date(row.expires).toISOString() : '');
   const unavailable = codeUnavailable(row, Date.now());
   if (unavailable) return fail(403, 'permission_error', unavailable);
@@ -633,29 +666,52 @@ const codeBrain = async (request, env, ctx, path) => {
   if (dropped.size) console.log([...dropped].join(', '));
   const atOnce = max ? maxAtOnce : codeAtOnce, wait = max ? maxWait : codeWait;
   const countLimit = max ? ` AND requests + ${codeCount} < request_limit` : '';
+  const who = shared ? (await sha256('shared:' + sharedWho(request.headers.get('CF-Connecting-IP') || 'local') + ':' + env.SALT)).slice(0, 32) : '';
+  const mine = '(SELECT COUNT(*) FROM code_flights f WHERE f.code = codes.id AND f.who = ?)';
+  const person = '(COALESCE((SELECT spent FROM code_people p WHERE p.code = codes.id AND p.day = ? AND p.who = ?), 0) + (SELECT COALESCE(SUM(guess), 0) FROM code_flights f WHERE f.code = codes.id AND f.who = ?))';
   const work = (async () => {
     const started = Date.now(), flight = crypto.randomUUID(), wire = JSON.stringify(body);
-    const taken = await env.DB.batch([
+    if (shared) guess = sharedGuess(body, wire);
+    const taken = await env.DB.batch(shared ? [
+      ...codeStale(env, started - codeFlightAge),
+      env.DB.prepare('UPDATE codes SET pool_day = ?, pool_spent = 0 WHERE id = ? AND pool_day < ?').bind(block, row.id, block),
+      env.DB.prepare('DELETE FROM code_people WHERE code = ? AND day < ?').bind(row.id, block - 1),
+      env.DB.prepare(`INSERT INTO code_flights (id, code, started, guess, who) SELECT ?, id, ?, ?, ? FROM codes WHERE id = ? AND ${codeLive} AND ${codeCount} < ? AND ${mine} < ? AND budget - pool_spent - ${codeReserved} >= ? AND ${person} + ? <= ?`).bind(flight, started, guess, who, row.id, started, sharedAtOnce, who, sharedEachAtOnce, guess, block, who, who, guess, sharedEach),
+      env.DB.prepare(`SELECT id, kind, off, expires, budget, spent, pool_spent, ${codeCount} AS flights, ${mine} AS mine, ${person} AS person FROM codes WHERE id = ?`).bind(who, block, who, who, row.id)
+    ] : [
       ...codeStale(env, started - codeFlightAge),
       env.DB.prepare(`INSERT INTO code_flights (id, code, started, guess) SELECT ?, id, ?, ? FROM codes WHERE id = ? AND ${codeLive} AND ((${codeUnlimited}) OR (${codeCount} < ? AND budget - spent - ${codeReserved} >= ?${countLimit}))`).bind(flight, started, guess, row.id, started, atOnce, guess),
       env.DB.prepare(`SELECT id, kind, off, expires, budget, spent, requests, request_limit, ${codeCount} AS flights FROM codes WHERE id = ?`).bind(row.id)
     ]);
-    const current = taken[3].results[0];
+    const current = taken[taken.length - 1].results[0];
     const blocked = fresh => {
       const reason = codeUnavailable(fresh, Date.now());
       if (reason) return fail(403, 'permission_error', reason);
+      if (shared) {
+        if (fresh.flights >= sharedAtOnce || fresh.mine >= sharedEachAtOnce) {
+          headers.set('retry-after', '5');
+          return fail(429, 'rate_limit_error', 'That Capri code is busy. Try again in a moment.');
+        }
+        const refill = row.created + (block + 1) * sharedDay;
+        if (fresh.expires && refill >= fresh.expires) return fail(403, 'permission_error', 'That Capri code has used up its budget.');
+        const after = Math.max(60, Math.ceil((refill - Date.now()) / 1000));
+        const hours = Math.max(1, Math.round(after / 3600));
+        headers.set('retry-after', String(after));
+        if (fresh.person + guess > sharedEach) return fail(429, 'rate_limit_error', "You've used your share of this Capri code for today. It refills in about " + hours + (hours === 1 ? ' hour.' : ' hours.'));
+        return fail(429, 'rate_limit_error', "This Capri code is used up for today. It refills in about " + hours + (hours === 1 ? ' hour.' : ' hours.'));
+      }
       if (max && fresh.requests >= fresh.request_limit) return fail(429, 'rate_limit_error', 'That Max pass has reached its request limit.');
       if (fresh.flights >= atOnce || (max && fresh.requests + fresh.flights >= fresh.request_limit)) return fail(429, 'rate_limit_error', 'That Capri code is busy. Try again in a moment.');
       return fail(403, 'permission_error', 'That Capri code has too little budget left for this request.');
     };
-    if (!taken[2].meta.changes) return blocked(current);
+    if (!taken[taken.length - 2].meta.changes) return blocked(current);
     const signal = AbortSignal.timeout(Math.max(1, started + wait - Date.now()));
     let cost = 0, share;
     try {
       if (current.expires && current.expires <= Date.now()) return blocked(current);
       for (const [index, [name, key]] of keys.entries()) {
         if (index) {
-          const fresh = await env.DB.prepare(`SELECT id, kind, off, expires, budget, spent, ${codeCount} AS flights FROM codes WHERE id = ? AND ${codeLive} AND EXISTS (SELECT 1 FROM code_flights WHERE id = ?) AND ((${codeUnlimited}) OR budget - spent >= ${codeReserved})`).bind(row.id, Date.now(), flight).first();
+          const fresh = await env.DB.prepare(`SELECT id, kind, off, expires, budget, spent, ${codeCount} AS flights FROM codes WHERE id = ? AND ${codeLive} AND EXISTS (SELECT 1 FROM code_flights WHERE id = ?) AND (${shared ? `budget - pool_spent >= ${codeReserved}` : `(${codeUnlimited}) OR budget - spent >= ${codeReserved}`})`).bind(row.id, Date.now(), flight).first();
           if (!fresh || (fresh.expires && fresh.expires <= Date.now())) return fail(403, 'permission_error', 'That Capri code can no longer start this request.');
         }
         if (signal.aborted || Date.now() >= started + wait) return fail(502, 'api_error', "Couldn't reach Claude. Try again.");
@@ -692,15 +748,20 @@ const codeBrain = async (request, env, ctx, path) => {
       return fail(402, 'billing_error', max ? 'Max is used up for now.' : 'Capri codes have run out for now.');
     } finally {
       const changes = [
+        ...(shared ? [
+          env.DB.prepare('UPDATE codes SET pool_spent = MAX(0, pool_spent + ? - CASE WHEN EXISTS (SELECT 1 FROM code_flights WHERE id = ?) THEN 0 ELSE ? END) WHERE id = ?').bind(cost, flight, guess, row.id),
+          env.DB.prepare('INSERT INTO code_people (code, day, who, spent, requests) VALUES (?, ?, ?, ?, 1) ON CONFLICT (code, day, who) DO UPDATE SET spent = spent + excluded.spent, requests = requests + 1').bind(row.id, block, who, cost)
+        ] : []),
         env.DB.prepare('UPDATE codes SET spent = MAX(0, spent + ? - CASE WHEN EXISTS (SELECT 1 FROM code_flights WHERE id = ?) THEN 0 ELSE ? END), requests = requests + CASE WHEN EXISTS (SELECT 1 FROM code_flights WHERE id = ?) THEN 1 ELSE 0 END, used = MAX(used, ?) WHERE id = ?').bind(cost, flight, guess, flight, started, row.id),
         env.DB.prepare('DELETE FROM code_flights WHERE id = ?').bind(flight)
       ];
+      const base = changes.length;
       if (cost && share) changes.push(env.DB.prepare('INSERT INTO max_spend (month, share, spent, max_spent) VALUES (?, ?, ?, ?) ON CONFLICT (month, share) DO UPDATE SET spent = spent + excluded.spent, max_spent = max_spent + excluded.max_spent').bind(maxDayText(started).slice(0, 7), share, cost, max ? cost : 0));
-      if (changes.length > 2) {
+      if (changes.length > base) {
         const limit = maxLimit(env, share);
         if (limit) changes.push(env.DB.prepare('SELECT spent FROM max_spend WHERE month = ? AND share = ?').bind(maxDayText(started).slice(0, 7), share));
         const done = await env.DB.batch(changes);
-        const total = done[3]?.results[0].spent;
+        const total = done[base + 1]?.results[0].spent;
         const alarm = limit * 800000;
         if (total > alarm && total - cost <= alarm) console.warn('Max ' + share + ' workspace above 80% of its monthly limit.');
       } else await env.DB.batch(changes);
