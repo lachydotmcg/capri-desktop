@@ -1006,7 +1006,7 @@ namespace CapriDesktop
         private int level;
         private int tear;
         private int seed;
-        private Rectangle work;
+        private Rectangle work, callBody;
         private GlassCallEscape callEscape;
         internal GlassCallRow Calls;
         internal bool Motion = true;
@@ -1047,7 +1047,7 @@ namespace CapriDesktop
             Redraw();
         }
 
-        internal void PlaceCalls(Point topCentre, float value, Rectangle area, int active)
+        internal void PlaceCalls(Point topCentre, Rectangle body, float value, Rectangle area, int active)
         {
             bool changed = Calls.SetLive(active);
             if (Calls.Open && callEscape != null && !callEscape.Listening && (Native.GetAsyncKeyState((int)Keys.Escape) & 0x8001) != 0)
@@ -1055,8 +1055,14 @@ namespace CapriDesktop
                 changed = Calls.Close() || changed;
                 WatchEscape();
             }
-            if (Visible && !changed && topCentre == centre && value == scale && area == work) return;
+            if (Visible && value == scale && area == work &&
+                (topCentre == centre && body == callBody || Calls.Down != 0 || Calls.Open && Holds(Cursor.Position)))
+            {
+                if (changed) Redraw();
+                return;
+            }
             centre = topCentre;
+            callBody = body;
             scale = value;
             work = area;
             Redraw();
@@ -1064,7 +1070,7 @@ namespace CapriDesktop
 
         internal bool Holds(Point screen)
         {
-            return Calls == null ? Bounds.Contains(screen) : Calls.Holds(new Point(screen.X - Left, screen.Y - Top), scale, chatting);
+            return Calls == null ? Bounds.Contains(screen) : Calls.Down != 0 || Calls.Holds(new Point(screen.X - Left, screen.Y - Top));
         }
 
         internal void SetChat(bool on, bool micMuted)
@@ -1105,15 +1111,16 @@ namespace CapriDesktop
         {
             double now = GlassCallRow.Now;
             tear = 0;
-            Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName));
-            Bitmap image = Calls.Render(scale, null, now);
-            int x = centre.X - Measure(scale).Width / 2 - Calls.Gutter(scale), y = centre.Y;
-            x = Math.Max(work.Left, Math.Min(x, work.Right - image.Width));
-            y = Math.Max(work.Top, Math.Min(y, work.Bottom - image.Height - 2));
-            try { Present(image, new Point(x, y)); }
+            Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName), level);
+            float fitted;
+            Point at = GlassCallRow.Place(centre, callBody, scale, work, out fitted);
+            Bitmap image = Calls.Render(fitted, now);
+            try { Present(image, at); }
             catch { image.Dispose(); throw; }
-            ticks.Interval = 16;
-            ticks.Enabled = Calls.Moving(now);
+            WatchEscape();
+            bool moving = Calls.Moving(now);
+            ticks.Interval = moving ? 16 : 1000;
+            ticks.Enabled = moving || Calls.Timed;
         }
 
         // For the smoke test: it glitches in when it shows, and a redraw while it's up stays clean.
@@ -1417,7 +1424,7 @@ namespace CapriDesktop
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (Calls != null) { HoverCalls(Calls.Hit(e.Location, scale, chatting)); return; }
+            if (Calls != null) { HoverCalls(Calls.Hit(e.Location)); return; }
             int part = PartAt(e.X);
             if (part != hover) { hover = part; Redraw(); }
         }
@@ -1425,7 +1432,7 @@ namespace CapriDesktop
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (Calls != null) { HoverCalls(0); return; }
+            if (Calls != null) { HoverCalls(Calls.Hit(PointToClient(Cursor.Position))); return; }
             if (hover != 0) { hover = 0; Redraw(); }
         }
 
@@ -1440,8 +1447,8 @@ namespace CapriDesktop
         {
             base.OnMouseDown(e);
             if (Calls == null || e.Button != MouseButtons.Left) return;
-            int part = Calls.Hit(e.Location, scale, chatting);
-            if (part > 0) { Calls.Press(part); Redraw(); }
+            int part = Calls.Hit(e.Location);
+            if (part > 0) { Calls.Press(part, PointToScreen(e.Location)); Redraw(); }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -1449,16 +1456,20 @@ namespace CapriDesktop
             base.OnMouseUp(e);
             if (Calls != null && e.Button == MouseButtons.Left)
             {
-                int part = Calls.Hit(e.Location, scale, chatting);
-                if (Calls.Release(part, GlassCallRow.Now))
-                {
-                    WatchEscape();
-                    if (Visible) Redraw();
-                }
-                else if (part > 0 && part < GlassCallRow.Call) Press(part);
+                int part = Calls.ReleasedPart(e.Location, PointToScreen(e.Location));
+                bool wasDown = Calls.Down != 0;
+                bool call = Calls.Release(part, GlassCallRow.Now);
+                if (!call && part > 0) Press(part);
+                if (wasDown && Visible) Redraw();
                 return;
             }
             if (e.Button == MouseButtons.Left) Press(PartAt(e.X));
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture && Calls != null && Calls.CancelPress() && Visible) Redraw();
         }
 
         private void WatchEscape()
@@ -1472,6 +1483,13 @@ namespace CapriDesktop
 
         protected override void WndProc(ref Message message)
         {
+            if (message.Msg == 0x0084 && Calls != null)
+            {
+                long value = message.LParam.ToInt64();
+                Point point = PointToClient(new Point((short)(value & 65535), (short)((value >> 16) & 65535)));
+                message.Result = new IntPtr(!ClickThrough && Calls.Hit(point) > 0 ? 1 : -1);
+                return;
+            }
             if (message.Msg == GlassCallEscape.Message && Calls != null)
             {
                 if (Calls.Close()) { WatchEscape(); if (Visible) Redraw(); }
@@ -4223,7 +4241,7 @@ namespace CapriDesktop
             callMode.Paint += delegate(object sender, PaintEventArgs paint) { PaintCallMode(paint.Graphics); };
             callNote = new Label { Text = jobEdit ? "Enter applies. Click away to cancel." : CallSession.Reminder, ForeColor = Neon.White, BackColor = Neon.Well, UseMnemonic = false, Visible = jobEdit };
             Controls.Add(callMode);
-            callMode.Visible = !jobEdit;
+            callMode.Visible = false;
             Controls.Add(callNote);
             Deactivate += delegate { Hide(); };
         }
@@ -4268,7 +4286,7 @@ namespace CapriDesktop
         {
             float s = scale;
             bool glass = GlassLook.On;
-            Height = (int)((calling ? 122 : 76) * s);
+            Height = (int)((jobEdit ? 74 : calling ? 92 : 48) * s);
             BackColor = glass ? GlassLook.Base : Neon.Well;
             Color ground = glass ? Color.FromArgb(17, 8, 12) : Neon.Well;
             input.BackColor = ground;
@@ -4284,7 +4302,7 @@ namespace CapriDesktop
             input.Location = new Point(prompt.Right + (int)((glass ? 20 : 10) * s), ((int)(44 * s) - input.PreferredHeight) / 2 + (int)s);
             input.Width = Width - input.Left - (int)((glass ? 24 : 16) * s);
             callMode.SetBounds((int)(24 * s), (int)(44 * s), Width - (int)(48 * s), (int)(26 * s));
-            callNote.SetBounds((int)(24 * s), (int)((jobEdit ? 48 : 76) * s), Width - (int)(48 * s), (int)((jobEdit ? 20 : 38) * s));
+            callNote.SetBounds((int)(24 * s), (int)(48 * s), Width - (int)(48 * s), (int)((jobEdit ? 20 : 38) * s));
             callMode.Font = label;
             callNote.Font = glass ? GlassLook.Semi(11.5f * s) : label;
             if (glass) GlassLook.Clip(this, s); else Neon.Clip(this, 10 * s, 4 * s);
@@ -4305,7 +4323,7 @@ namespace CapriDesktop
                 if (oldTyped != null) { oldTyped.Dispose(); oldLabel.Dispose(); }
             }
             int width = (int)SpeechBox.PanelWidth(s);
-            int height = (int)((calling ? 122 : 76) * s);
+            int height = (int)((jobEdit ? 74 : calling ? 92 : 48) * s);
             bool below = head.Y - height - 20 * s < area.Top;
             int left = Math.Max(area.Left, Math.Min(area.Right - width, (int)(head.X - width * 0.7f)));
             int top = below ? feet.Y + (int)(8 * s) : head.Y - height - (int)(18 * s);

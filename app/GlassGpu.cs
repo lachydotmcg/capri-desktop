@@ -198,12 +198,17 @@ namespace CapriDesktop
 
         internal static void Shot(IGlassScene scene, double now, float scale, string png)
         {
+            using (Bitmap pixels = FrameBitmap(scene, now, scale)) pixels.Save(png, ImageFormat.Png);
+        }
+
+        internal static Bitmap FrameBitmap(IGlassScene scene, double now, float scale)
+        {
             if (!(scale > 0) || float.IsInfinity(scale)) throw new ArgumentOutOfRangeException("scale");
             Start();
             for (int attempt = 0; ; attempt++)
             {
                 if (canvas == null) throw new InvalidOperationException(Problem);
-                try { SaveFrame(scene, now, scale, png); return; }
+                try { return ReadFrame(scene, now, scale); }
                 catch (GlassGpuException error)
                 {
                     if (attempt != 0 || !Lost(error.Code)) throw;
@@ -212,12 +217,13 @@ namespace CapriDesktop
             }
         }
 
-        private static void SaveFrame(IGlassScene scene, double now, float scale, string png)
+        private static Bitmap ReadFrame(IGlassScene scene, double now, float scale)
         {
             int w = checked((int)Math.Ceiling(scene.Size.Width * (double)scale));
             int h = checked((int)Math.Ceiling(scene.Size.Height * (double)scale));
             if (w <= 0 || h <= 0) throw new ArgumentException("The scene has no area.");
             ID2D1Bitmap1 target = null, read = null;
+            Bitmap pixels = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
             try
             {
                 target = Bitmap(Context, w, h, scale, Target);
@@ -229,17 +235,15 @@ namespace CapriDesktop
                 Check(read.Map(1, out map), "Read the frame");
                 try
                 {
-                    using (Bitmap pixels = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
-                    {
-                        pixels.SetResolution(96 * scale, 96 * scale);
-                        BitmapData data = pixels.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-                        try { CopyRows(map.Bits, checked((int)map.Pitch), data.Scan0, data.Stride, w, h); }
-                        finally { pixels.UnlockBits(data); }
-                        pixels.Save(png, ImageFormat.Png);
-                    }
+                    pixels.SetResolution(96 * scale, 96 * scale);
+                    BitmapData data = pixels.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                    try { CopyRows(map.Bits, checked((int)map.Pitch), data.Scan0, data.Stride, w, h); }
+                    finally { pixels.UnlockBits(data); }
                 }
                 finally { Check(read.Unmap(), "Release the frame pixels"); }
+                return pixels;
             }
+            catch { pixels.Dispose(); throw; }
             finally { Detach(target); Release(read); Release(target); }
         }
 

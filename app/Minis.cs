@@ -783,6 +783,7 @@ namespace CapriDesktop
             int result = chess.Game.Result;
             if (result != 0)
             {
+                if (EarnPoints && chess.Game.TakePoints()) Points.Board(result);
                 Commentary.Stage.Mood(result == 2 ? GameMood.Happy : result == 1 ? GameMood.Hit : GameMood.Surprise);
                 if (preferences.Motion) AnimateTool(result == 2 ? "grin" : "glitch");
             }
@@ -799,6 +800,7 @@ namespace CapriDesktop
             string done = DoTool(tool, args, ticket);
             if (args.Action != "move")
             {
+                if (!Security.FromMod(typed ?? text) && modSendDepth == 0) pointsReply = ticket;
                 brain.Remember(text, done, typed); heard = typed == null ? text : shown ?? RemotePictures.Shown(typed); box.Prompt = "> you: ";
                 if (args.Name == "chess") ChessSay(done, ticket); else Answer(ticket, done, TalkState.Talking);
             }
@@ -843,6 +845,7 @@ namespace CapriDesktop
             int result = minis.Game.Result;
             if (result != 0)
             {
+                if (EarnPoints) Points.Board(result);
                 Commentary.Stage.Mood(result == 2 ? GameMood.Happy : result == 1 ? GameMood.Hit : GameMood.Surprise);
                 if (preferences.Motion) AnimateTool(result == 2 ? "grin" : "glitch");
             }
@@ -890,7 +893,7 @@ namespace CapriDesktop
                 return;
             }
             if (chatting && !local && agent != null && agent.Ready) { dropping = repeating = false; stirred = Environment.TickCount; agent.Say("(Say this word for word: " + Voice.Quote(line) + ")"); }
-            else if (MidJob(job)) AsideSay(line, job, "(Our desktop game.)");
+            else if (MidJob(job)) AsideSay(line, job, "(Our desktop game.)", chat: false);
             else Remark("", line);
         }
 

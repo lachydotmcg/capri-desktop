@@ -296,6 +296,7 @@ namespace CapriDesktop
             holoWindow = null;
             BindHoloCall(HoloCallSource.None);
             holoReturnToCompact = false;
+            if (exitHoloItem != null && menu != null && menu.Items.Contains(exitHoloItem)) menu.Items.Remove(exitHoloItem);
             leaving.Dispose();
             if (quitting) return;
             if (!hidden && !docked)
@@ -453,7 +454,11 @@ namespace CapriDesktop
         {
             using (Bitmap shot = new Bitmap(Math.Max(1, area.Width), Math.Max(1, area.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
-                using (Graphics canvas = Graphics.FromImage(shot)) canvas.CopyFromScreen(area.Location, Point.Empty, area.Size);
+                using (Graphics canvas = Graphics.FromImage(shot))
+                {
+                    try { canvas.CopyFromScreen(area.Location, Point.Empty, area.Size); }
+                    catch (System.ComponentModel.Win32Exception) { canvas.Clear(Color.Black); }
+                }
                 shot.Save(file, System.Drawing.Imaging.ImageFormat.Png);
             }
         }
@@ -499,7 +504,7 @@ namespace CapriDesktop
                     if (!bracket || layer.GetPixel(1, size.Height - 2).A != 0 || HoloInk.ActionBox(HoloAction.End, scale, false, size) != RectangleF.Empty)
                         throw new Exception("The Holocall frame didn't draw its corner brackets and see-through edge.");
                     RectangleF previous = RectangleF.Empty;
-                    foreach (HoloAction action in new[] { HoloAction.Talk, HoloAction.Type, HoloAction.Mic, HoloAction.FullSize })
+                    foreach (HoloAction action in new[] { HoloAction.Exit, HoloAction.Talk, HoloAction.Type, HoloAction.Mic, HoloAction.FullSize })
                     {
                         RectangleF button = HoloInk.ActionBox(action, scale, false, size);
                         Point point = Point.Round(new PointF(button.Left + 2, button.Top + 2));
@@ -519,7 +524,7 @@ namespace CapriDesktop
                 if (CapriCamera.Decode(camera, out w, out h) == null || w != 1280 || h != 720 || intro == null || CapriCamera.Decode(intro, out iw, out ih) == null || iw != 1280 || ih != 720)
                     throw new Exception("Capri Camera's Holocall frames aren't 1280x720 pictures.");
             }
-            checks.Add("PASS Holocall's portrait and opening, truthful idle and mic status, four compact icon hit areas, and Capri Camera's 1280x720 frames");
+            checks.Add("PASS Holocall's portrait and opening, truthful idle and mic status, five compact icon hit areas (including top-right close X), and Capri Camera's 1280x720 frames");
 
             bool shownBefore = Visible;
             try
@@ -557,6 +562,11 @@ namespace CapriDesktop
                 SaveScreen(holoWindow.Bounds, Path.Combine(output, "holocall-full-size.png"));
                 ToggleHoloFullSize();
                 if (holoWindow == null || holoWindow.FullSize) throw new Exception("Leaving full size opened from Holocall didn't go back to Holocall.");
+                press.Invoke(holoWindow, new object[] { HoloAction.Exit });
+                if (holoWindow != null) throw new Exception("Clicking the compact Holocall close button didn't exit Holocall.");
+                ShowHolo(false, HoloCallSource.None, false);
+                RestoreAtCursor();
+                if (holoWindow != null) throw new Exception("Restoring Capri from tray or Bring Here didn't exit Holocall.");
             }
             finally { LeaveHolo(); }
             if (holoWindow != null || HolocallStamp != 0 || shownBefore && !hidden && !docked && !Visible) throw new Exception("Leaving Holocall didn't restore her normal display with portrait tools off.");

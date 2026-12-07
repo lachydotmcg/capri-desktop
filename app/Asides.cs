@@ -560,7 +560,7 @@ namespace CapriDesktop
 
         // Her reply beside the job: in her bubble over its status, out loud, and in her chat so she can pick it up later. It leaves
         // her ask's turn alone, so the line the job ends with still lands.
-        private void AsideSay(string line, Job running, string asked, int toolReply = -1, string typed = null)
+        private void AsideSay(string line, Job running, string asked, int toolReply = -1, string typed = null, bool chat = true)
         {
             line = CallLine(asking, line);
             RemoteAside(asked, line);
@@ -568,10 +568,11 @@ namespace CapriDesktop
             brain.Remember(asked, line, typed);
             Action<string> test = asideTest;
             if (test != null) { ToolReplied(toolReply, true); test(line); return; }
+            bool points = chat && !string.IsNullOrWhiteSpace(asked) && !Security.FromMod(typed ?? asked) && modSendDepth == 0;
             double now = clock.Elapsed.TotalSeconds;
             if (!MidJob(running) || job != running)
             {
-                AsideAfter(line, 0, toolReply);
+                AsideAfter(line, 0, toolReply, points: points);
                 return;
             }
             ToolReplied(toolReply, true);
@@ -579,12 +580,13 @@ namespace CapriDesktop
             asideUntil = now + BubbleHold(line.Length);
             UpdateTalk(now);
             SayAside(line, running, toolReply);
+            if (points) PointsChat(line);
         }
 
         // The job's own last line goes first, then this one, so neither cuts the other off.
         private int asideWaiting = -1;
 
-        private void AsideAfter(string line, int tries, int toolReply = -1, int ticket = -1)
+        private void AsideAfter(string line, int tries, int toolReply = -1, int ticket = -1, bool points = false)
         {
             if (ticket < 0) ticket = asking;
             if (IsDisposed || ticket != asking) return;
@@ -592,7 +594,7 @@ namespace CapriDesktop
             {
                 asideWaiting = -1;
                 int previous = asking;
-                Remark("", line);
+                Remark("", line, points: points);
                 foreach (ToolEnd end in toolEnds)
                     if (end.Ask == previous && end.Reply == toolReply) { end.Ask = asking; end.Reply = 0; end.Aside = false; end.Replied = true; end.At = clock.Elapsed.TotalSeconds; }
                 return;
@@ -602,7 +604,7 @@ namespace CapriDesktop
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Thread.Sleep(500);
-                Post(delegate { AsideAfter(line, tries + 1, toolReply, ticket); });
+                Post(delegate { AsideAfter(line, tries + 1, toolReply, ticket, points); });
             });
         }
 

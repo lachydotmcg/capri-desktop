@@ -129,13 +129,16 @@ namespace CapriDesktop
         internal double DecodeMs { get { lock (gate) return decodeMs; } }
         internal int Arm { get { return resume; } }
         internal bool Holding { get { return hold >= 0 && !released; } }
+        internal bool ClickReady { get { return Holding && shownAt == hold; } }
         internal bool PreviewReady { get { lock (gate) return keepAll ? ready.Count == count : shown != null || ready.Count > 0; } }
         public double Seconds { get { return count / fps; } }
 
-        internal static Rectangle Fit(Rectangle screen)
+        internal static Rectangle Fit(Rectangle screen) { return Fit(screen, new Size(ArtWide, ArtHigh)); }
+
+        internal static Rectangle Fit(Rectangle screen, Size source)
         {
-            double scale = Math.Min(screen.Width / (double)ArtWide, screen.Height / (double)ArtHigh);
-            int wide = Math.Max(1, (int)Math.Round(ArtWide * scale)), high = Math.Max(1, (int)Math.Round(ArtHigh * scale));
+            double scale = Math.Min(screen.Width / (double)source.Width, screen.Height / (double)source.Height);
+            int wide = Math.Max(1, (int)Math.Round(source.Width * scale)), high = Math.Max(1, (int)Math.Round(source.Height * scale));
             return new Rectangle(screen.X + (screen.Width - wide) / 2, screen.Bottom - high, wide, high);
         }
 
@@ -155,7 +158,7 @@ namespace CapriDesktop
         {
             lock (gate)
             {
-                if (hold < 0 || released) return at;
+                if (!ClickReady) return at;
                 released = true;
                 Request(resume);
             }

@@ -15,8 +15,8 @@ namespace CapriDesktop
 {
     internal sealed class SlowSigns
     {
-        internal string Kind = "none", Name, Processor, Busiest;
-        internal bool Lite, Read, Running, RamOnly, Limited, CardFailed, HdAwake;
+        internal string Kind = "none", Name, Processor, Busiest, CardFailure;
+        internal bool Lite, Read, Running, RamOnly, Limited, CardFailed, CardPinned, HdAwake;
         internal int BrainId, Threads;
         internal long Model = -1, InVram = -1, CardUsed = -1, CardTotal = -1, RamFree = -1, RamTotal = -1;
         internal double Busy = -1, BusiestCpu = -1;
@@ -250,9 +250,13 @@ namespace CapriDesktop
                 signs.Kind = "built-in";
                 signs.Name = pick.Name;
                 signs.Read = true;
-                signs.Running = local.Running;
-                signs.BrainId = local.ServerId;
-                signs.CardFailed = local.CpuOnly;
+                EngineDevice device = local.Device();
+                signs.BrainId = device.Id;
+                signs.Running = device.Id != 0;
+                signs.RamOnly = device.RamOnly;
+                signs.CardFailed = device.Fallback;
+                signs.CardFailure = device.Reason;
+                signs.CardPinned = device.Pinned;
                 signs.Model = pick.Size;
             }
             else if (brain.Model != null) { signs.Kind = "ollama"; signs.Name = brain.Model; }
@@ -330,15 +334,21 @@ namespace CapriDesktop
             {
                 bool spilling = false;
                 if (s.Kind == "built-in" && s.RamOnly) found.Add(new[] { "Brain VRAM is set to RAM only, so my brain runs on your processor.", "Set Brain VRAM to Auto under Mainframe > CAPRI > Resources." });
-                else if (s.Kind == "built-in" && s.CardFailed) found.Add(new[] { "My brain runs on your processor since your graphics card couldn't load it before.", FreeKeyFix + " I'll try the card again after my next update." });
-                else if (s.Kind == "built-in" && s.CardTotal > 0 && s.CardTotal < SmallCard) found.Add(new[] { "Your graphics card has only " + UseView.Bytes(s.CardTotal) + " of its own memory, so my brain runs on your processor.", FreeKeyFix });
+                else if (s.Kind == "built-in" && s.CardFailed)
+                    found.Add(new[] { (s.Running ? "My brain is using your processor because it fell back from graphics acceleration." : "My brain is set to use your processor after a graphics acceleration fallback.") + (s.CardFailure == null ? "" : " " + s.CardFailure),
+                        FreeKeyFix + (s.CardPinned ? " I'll try graphics acceleration again after my next update." : " I'll try graphics acceleration again when you restart Capri.") });
+                else if (s.Kind == "built-in" && s.CardTotal > 0 && s.CardTotal < SmallCard)
+                    found.Add(new[] { "Windows reports only " + UseView.Bytes(s.CardTotal) + " of dedicated graphics memory. My brain may need to use shared memory or your processor.", FreeKeyFix });
+                else if (s.Kind == "built-in" && s.Running && s.InVram <= 0)
+                    found.Add(new[] { "My brain started with graphics acceleration allowed. Windows couldn't verify that it's using dedicated graphics memory.", "Shared graphics memory can leave this reading at zero." });
                 else if (s.Running && s.Model > 0 && s.InVram >= 0 && s.InVram * 100 < s.Model * 85)
                 {
                     spilling = true;
                     int share = (int)Math.Min(84, Math.Round(100.0 * s.InVram / s.Model));
                     found.Add(new[]
                     {
-                        share < 5 ? "Almost none of my brain fits in your graphics card's memory, so it runs slowly on your processor." : "Only about " + share + "% of my brain fits in your graphics card's memory, so the rest runs slowly on your processor.",
+                        s.Kind == "built-in" ? "Windows reports " + UseView.Bytes(s.InVram) + " of dedicated graphics memory in use by my brain. That reading can't tell how much work the graphics card is doing." :
+                            share < 5 ? "Almost none of my brain fits in your graphics card's memory, so it runs slowly on your processor." : "Only about " + share + "% of my brain fits in your graphics card's memory, so the rest runs slowly on your processor.",
                         s.RamOnly ? "Set Brain VRAM to Auto under Mainframe > CAPRI > Resources." : s.Limited ? "Raise Brain VRAM under Mainframe > CAPRI > Resources, or pick a smaller brain." : "Close games or apps using your graphics card, or pick a smaller brain under BRAIN."
                     });
                 }
@@ -366,6 +376,7 @@ namespace CapriDesktop
             if (s.Kind == "cloud") return "Nothing on your PC is slowing me down right now. My brain is in the cloud, so slow replies come from the service being busy. Picking another model under BRAIN can help.";
             if (s.Kind == "server") return "Nothing in Capri is slowing me down right now. Your own server does my thinking, so its speed is up to that server.";
             if (s.Kind == "none") return "Nothing on your PC is slowing me down right now. I don't have a brain yet: press Set up her brain or open Change under Mainframe > BRAIN.";
+            if (s.Kind == "built-in" && s.Running && s.InVram > 0) return "My brain is using " + UseView.Bytes(s.InVram) + " of dedicated graphics memory, according to Windows. I didn't find a slowdown on your PC.";
             return "I checked your PC and nothing is slowing me down right now.";
         }
 

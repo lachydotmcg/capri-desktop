@@ -356,7 +356,7 @@ namespace CapriDesktop
         // whether it's from her brain's look at the pictures; and her brain, asked for a quick line with her rules and the moment.
         internal static Func<bool> On = delegate { return false; };
         internal static Func<int> Clock = delegate { return Environment.TickCount; };
-        internal static Action<string, bool> Show = delegate { };
+        internal static Action<string, bool, string, int?> Show = delegate { };
         internal static Func<string, string, string> Ask;
         internal static Func<string, string, bool> Guard = delegate { return true; };
 
@@ -456,11 +456,11 @@ namespace CapriDesktop
         // A moment's quick line, from her brain: true when it's asked. A small moment (a sound, a flash, a hit, the screen changing
         // or going dark) waits its turn behind the line before; a big one (a kill, a death, a win or a loss) never does. The line
         // goes up only if it lands within 2.5 s and isn't an example or one of her last lines; otherwise nothing does.
-        internal static bool React(string kind, string detail = null)
+        internal static bool React(string kind, string detail = null, string source = null, int? watch = null)
         {
             string key = KindOf(kind);
             Func<string, string, string> ask = Ask;
-            if (key == null || ask == null || !Running) return false;
+            if (key == null || ask == null || !Running || !Current(watch)) return false;
             string game = Commentary.Game();
             if (game == null) return false;
             int now = Clock();
@@ -487,24 +487,24 @@ namespace CapriDesktop
                 recent = said.ToArray();
             }
             Stopwatch took = Stopwatch.StartNew();
-            ThreadPool.QueueUserWorkItem(delegate { Answer(ask, key, game, what, detail, examples, recent, took); });
+            ThreadPool.QueueUserWorkItem(delegate { Answer(ask, key, game, what, detail, examples, recent, took, source, watch); });
             return true;
         }
 
         // Her brain's quick line, off her UI thread and her game watching. It goes up only while her reactions run and the same game
         // is in front.
-        private static void Answer(Func<string, string, string> ask, string key, string game, string what, string detail, string[] examples, string[] recent, Stopwatch took)
+        private static void Answer(Func<string, string, string> ask, string key, string game, string what, string detail, string[] examples, string[] recent, Stopwatch took, string source, int? watch)
         {
             string line = "";
             bool asked = false, broke = false, kept = false;
             long spent = 0;
             try
             {
-                if (!Running || Commentary.Game() != game) return;
+                if (!Running || !Current(watch) || Commentary.Game() != game) return;
                 asked = true;
                 line = Written(ask(Brain.Character + Rules + NightCity.QuickFor(game), Prompt(game, what, detail, examples, Computer.LinesFor(recent, game))), examples, game);
                 spent = took.ElapsedMilliseconds;
-                kept = line.Length > 0 && spent <= BrainLate && Running && Commentary.Game() == game && Post(line, false, true);
+                kept = line.Length > 0 && spent <= BrainLate && Running && Commentary.Game() == game && Post(line, false, source, watch, fresh: true);
             }
             catch (Exception error)
             {
@@ -566,14 +566,11 @@ namespace CapriDesktop
         private static string Words(string line) { return Regex.Replace((line ?? "").ToLowerInvariant(), @"[^\p{L}\p{N}']+", " ").Trim(); }
 
         // A line for the feed, quick or from her brain's look. The same line twice in a row never goes up.
-        internal static bool Post(string line, bool brain) { return Post(line, brain, false); }
-
-        // A quick line also never goes up when it repeats one of her last lines over the game or sounds like one. That's checked as
-        // it goes up, since a few can be on their way at once.
-        private static bool Post(string line, bool brain, bool fresh)
+        // Quick lines also suppress older or similarly worded reactions.
+        internal static bool Post(string line, bool brain, string source = null, int? watch = null, bool fresh = false)
         {
             line = (line ?? "").Trim();
-            if (line.Length == 0) return false;
+            if (line.Length == 0 || !Current(watch)) return false;
             string game = fresh ? Commentary.Game() : null;
             lock (gate)
             {
@@ -585,9 +582,11 @@ namespace CapriDesktop
                 shown = true;
                 shownAt = Clock();
             }
-            Show(line, brain);
+            Show(line, brain, source, watch);
             return true;
         }
+
+        internal static bool Current(int? watch) { return !watch.HasValue || watch.Value == Commentary.WatchRevision(); }
 
         // How long each kind sits out after its own line: big ones just long enough to count one moment once.
         private static int Cooldown(string key)
@@ -811,7 +810,7 @@ namespace CapriDesktop
 
         private sealed class Line
         {
-            internal string Text;
+            internal string Text, Source;
             internal bool Brain, Glitch;
             internal double At, Moved = -1;
             internal float Y, From, To;
@@ -863,6 +862,7 @@ namespace CapriDesktop
 
         // Its lines, oldest first, so the newest is last.
         internal string[] Texts { get { return lines.ConvertAll(line => line.Text).ToArray(); } }
+        internal string[] Sources { get { return lines.ConvertAll(line => line.Source).ToArray(); } }
 
         // Where each line is headed, from the top of the feed, in the same order.
         internal float[] Slots { get { return lines.ConvertAll(line => line.To).ToArray(); } }
@@ -938,8 +938,9 @@ namespace CapriDesktop
         // strokes, and a bar beside the line like her headings' tick. A quick line reads white beside a red bar, and her brain's
         // look at the pictures rose beside a cyan one. Every part of the look is drawn here, so it changes in one place. Latin text is in
         // Bahnschrift like the Mainframe's; anything else keeps her mono font, which wraps and draws every script she speaks.
-        internal static Bitmap Plate(string text, bool brain, float s)
+        internal static Bitmap Plate(string text, bool brain, float s, string source = null)
         {
+            if (!string.IsNullOrEmpty(source)) text = source + " · " + text;
             Color ink = brain ? CityLook.Rose : CityLook.White, bar = brain ? CityLook.Cyan : CityLook.Hot;
             int margin = Rim(s);
             float left = 22 * s, right = 14 * s, padY = 8 * s, big = 9 * s, small = 3 * s, room = Widest(s) - left - right;
@@ -1089,7 +1090,7 @@ namespace CapriDesktop
                 foreach (Line line in lines)
                 {
                     line.Plate.Dispose();
-                    line.Plate = Plate(line.Text, line.Brain, scale);
+                    line.Plate = Plate(line.Text, line.Brain, scale, line.Source);
                 }
                 Restack(false);
             }
@@ -1101,7 +1102,7 @@ namespace CapriDesktop
         }
 
         // A new line at the bottom. A fifth pushes the oldest out, and the rest slide up to make room.
-        internal void Add(string text, bool brain)
+        internal void Add(string text, bool brain, string source = null)
         {
             text = (text ?? "").Trim();
             if (text.Length == 0 || scale <= 0) return;
@@ -1121,8 +1122,8 @@ namespace CapriDesktop
                 Brain.Log("reactions", -1, "A line stayed up " + late.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s past its time. The feed's timer didn't run.");
             }
             while (lines.Count >= Reactions.Most) Drop(0);
-            Line line = new Line { Text = text, Brain = brain, At = Clock(), Glitch = Motion, Seed = random.Next(1, int.MaxValue) };
-            line.Plate = Plate(text, brain, scale);
+            Line line = new Line { Text = text, Source = source, Brain = brain, At = Clock(), Glitch = Motion, Seed = random.Next(1, int.MaxValue) };
+            line.Plate = Plate(text, brain, scale, source);
             line.Y = line.From = line.To = -1;
             lines.Add(line);
             Restack(Motion);
@@ -1350,7 +1351,7 @@ namespace CapriDesktop
         private void WireReactions()
         {
             Reactions.On = ReactionsWatch;
-            Reactions.Show = delegate(string line, bool brain) { Post(delegate { ReactionShow(line, brain); }); };
+            Reactions.Show = delegate(string line, bool brain, string source, int? watch) { Post(delegate { ReactionShow(line, brain, source, watch); }); };
             Reactions.Ask = delegate(string system, string ask) { return AskHead(system, ask, 60); };
             Reactions.Guard = delegate(string line, string game) { return ownSpeech.Take("game reaction", line, game); };
         }
@@ -1365,24 +1366,24 @@ namespace CapriDesktop
         }
 
         // Text always shows, over the game's own screen.
-        private void ReactionShow(string line, bool brain)
+        private void ReactionShow(string line, bool brain, string source, int? watch)
         {
-            if (IsDisposed || quitting || !Reactions.Running) return;
+            if (IsDisposed || quitting || !Reactions.Running || !Reactions.Current(watch)) return;
             Rectangle game = ReactionGame;
             if (game.IsEmpty) return;
             if (feed == null || feed.IsDisposed) feed = new ReactionFeed();
             feed.Motion = preferences.Motion;
             feed.Place(game);
-            feed.Add(line, brain);
+            feed.Add(line, brain, source);
             Action<string, bool> test = reactTest;
             if (test != null) test(line, brain);
-            ReactionVoice(line);
+            ReactionVoice(line, watch);
         }
 
         // Out loud only now and then: at most one every 8 s, never over her own voice or theirs. Her quiet key, a hide,
         // her voice off or ElevenLabs voice chat keep reactions as text, and a voice that comes back late stays unsaid. So does a
         // call, where saying one would close her ears on a line she's hearing (#171).
-        private void ReactionVoice(string line)
+        private void ReactionVoice(string line, int? watch)
         {
             if (!ReactionVoiceFree() || !Reactions.Voice(Reactions.Clock())) return;
             Action<string> test = reactVoiceTest;
@@ -1396,13 +1397,14 @@ namespace CapriDesktop
             int turn = ++reactTurn;
             ThreadPool.QueueUserWorkItem(delegate
             {
+                if (!Reactions.Current(watch)) return;
                 string problem = null;
                 byte[] wav = Voiced(speak, free, words, out problem, false);
                 if (wav == null) { if (problem != null) Brain.Log("reaction voice", -1, problem); return; }
                 Post(delegate
                 {
                     if (turn != reactTurn || took.ElapsedMilliseconds > Reactions.BrainLate || !ReactionVoiceFree()) return;
-                    if (preferences.NoReactions || !Reactions.Running || ReactionGame != game) return;
+                    if (preferences.NoReactions || !Reactions.Running || !Reactions.Current(watch) || ReactionGame != game) return;
                     double now = clock.Elapsed.TotalSeconds;
                     voiceUntil = now + Voice.Seconds(wav) + 0.6;
                     CheckEars(now, true);

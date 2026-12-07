@@ -16,6 +16,7 @@ namespace CapriDesktop
         internal ChessMove LastMove = new ChessMove(-1, -1, 0);
         private readonly List<ChessUndo> played = new List<ChessUndo>();
         private int? expected;
+        private bool pointsEnded;
 
         internal ChessGame(MiniScore score, string level, string side)
         {
@@ -29,6 +30,7 @@ namespace CapriDesktop
             if (!string.IsNullOrEmpty(side)) You = side == "black" ? -1 : 1;
             Board = new ChessPosition(ChessPosition.Start);
             played.Clear();
+            pointsEnded = false;
             Result = 0; expected = null; Moment = "reset";
             LastMove = new ChessMove(-1, -1, 0);
             Last = You == 1 ? "Your move." : "Capri has white.";
@@ -66,6 +68,13 @@ namespace CapriDesktop
             if (result == 1) Score.You++;
             else if (result == 2) Score.Her++;
             else Score.Draws++;
+        }
+
+        internal bool TakePoints()
+        {
+            if (Result == 0 || pointsEnded) return false;
+            pointsEnded = true;
+            return Moment != "resign";
         }
 
         internal void Resign()

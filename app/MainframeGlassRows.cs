@@ -45,6 +45,7 @@ namespace CapriDesktop
     internal sealed partial class Mainframe
     {
         private static readonly string[] GlassSwitchNames = { "Off", "On" };
+        private static readonly string[] GlassMotionNames = { "Auto", "Full", "Light", "Off" };
         private List<GlassSection> glassSections;
         private Control glassPressed;
         private readonly HashSet<Control> glassControls = new HashSet<Control>();
@@ -469,6 +470,12 @@ namespace CapriDesktop
 
             section = GlassGroup("setup", "SET ONCE", "spark", "cy");
             GlassMenu(section, "freevoice", "Free voice", "pick", false, "Which of her free voices she uses.", freeVoices, freeMenu, "Free voice style", "VOICE", true, GlassFreeVoiceOption).Busy = delegate { return capri.SettingUpVoice || capri.GettingTongue != null; };
+            GlassRow hdOptions = new GlassRow { Id = "hd_voice_options", Label = "HD voice / more voices", Kind = "act", Hint = "Pick or replace an HD voice clip, use CPU for HD, or manage local voices." };
+            hdOptions.Button = delegate { return "Voice options"; };
+            hdOptions.Shown = delegate { return GlassShown(freeVoices); };
+            hdOptions.Dimmed = delegate { return !GlassEnabled(freeVoices); };
+            hdOptions.Press = delegate { GlassClick(freeVoices); };
+            section.Rows.Add(hdOptions);
             GlassRow mic = GlassMenu(section, "mic", "Mic", "pickbtn", false, "The mic she listens to. Test it once.", mics, micMenu, "Microphone", "VOICE", true, delegate(ToolStripMenuItem item) { return item.Text != CheckingMics; });
             mic.Button = GlassText(micTest);
             mic.Press = delegate { GlassClick(micTest); };
@@ -507,6 +514,12 @@ namespace CapriDesktop
             }
 
             section = GlassGroup("capri", "CAPRI", "face", "pk");
+            GlassRow companion = new GlassRow { Id = "her_companion", Label = "Her companion", Kind = "act", Hint = "Choose an installed companion or restore original Capri. Keeps your memories, keys and installed packs." };
+            companion.Value = delegate { return CompanionPack.Name; };
+            companion.Button = delegate { return "Change"; };
+            companion.Dimmed = delegate { return !Enabled; };
+            companion.Press = delegate { if (Enabled) GlassChooseCompanion(); };
+            section.Rows.Add(companion);
             GlassSlide(section, "size", "Size", "pick", false, "Her size.", sizeSlider);
             GlassSwitch(section, "checkin", "Check in on me", false, "Nudges for water, stretching, sleep and meals.", checkIns);
             GlassTimer(section, "ci_water", "Water", true, "How often she reminds you to drink water.", CareKind.Water);
@@ -569,6 +582,10 @@ namespace CapriDesktop
 
             section = GlassGroup("sounds", "SOUNDS", "speaker", "cy");
             GlassSlide(section, "sfx", "Sounds", "slide", false, "Sound effects volume.", sounds);
+            GlassRow frameSounds = new GlassRow { Id = "mfsounds", Label = "Mainframe sounds", Kind = "pick", Hint = "Play sounds in the Mainframe." };
+            frameSounds.Dimmed = delegate { return !Enabled; };
+            GlassSwitchLogic(frameSounds, delegate { return capri.MainframeSounds; }, delegate { return Enabled; }, capri.ToggleMainframeSounds);
+            section.Rows.Add(frameSounds);
             GlassSwitch(section, "typing", "Typing sound", false, "A soft typing sound while her text replies type out.", typing);
             GlassSlide(section, "soundset", "Sound set", "pick", false, "Her set of sound effects.", chimeSet);
             GlassSlide(section, "chimevol", "Chime volume", "slide", false, "How loud her chimes are.", chimeVolume);
@@ -579,13 +596,13 @@ namespace CapriDesktop
             section = GlassGroup("watch", "WATCH", "eye", "cy");
             GlassMenu(section, "screens", "Screens", "pick", false, "Which screens she watches.", screens, screenMenu, "Screens to watch").Note = delegate { return ScreenNoteText ?? ""; };
             GlassSwitch(section, "remember", "Remember what she sees", false, "What she saw on your screen stays in her memory for three hours even when she said nothing about it.", caughtUp);
-            GlassSlide(section, "every", "Every", "pick", false, "Watch my screen: time between glances. Off stops her commenting now and then about the desktop.", gap);
+            GlassSlide(section, "every", "Every", "pick", false, "Time between desktop glances. Off also stops background looks at your game.", gap);
             GlassSlide(section, "wam", "Watch-along memory", "pick", true, "Lines of PC dialogue held in memory while watching together.", watchMemory);
 
             section = GlassGroup("games", "GAMES", "games", "gd");
             GlassBand(section, "PLAY...", miniGames, "Mini-games");
             GlassBand(section, "CONTROLS", gameNotes, "Game controls");
-            GlassSlide(section, "comments", "Comments", "pick", false, "Game comments run separately from Watch my screen. Off stops them, in Gaming Mode too.", comments);
+            GlassSlide(section, "comments", "Comments", "pick", false, "Game audio and supported game logs can still trigger reactions with Watch off. Chatty adds occasional screen looks when Watch is on.", comments);
             GlassSwitch(section, "live", "Live reactions", false, "Quick lines on the right of a full-screen game when something happens, while her game comments run.", liveReactions);
             GlassSlide(section, "sens", "Sound sensitivity", "slide", false, "Lower it if your headset is turned down but Windows is at 100% and she reacts to every sound.", gameSoundLevel);
 
@@ -608,6 +625,25 @@ namespace CapriDesktop
             GlassSwitch(section, "chats", "Remember our chats", false, "She keeps daily transcripts and memories.md on this PC, never uploaded.", remembering);
             GlassAction(section, "security", "Security", "wide", false, "Asks before paying or what you didn't say. Opens the Security sheet.", security, tail: true).Note = GlassText(blackwallNote);
             GlassSlide(section, "power", "Power saver", "pick", false, "How lightly she runs in games, or always.", powerSaver);
+            GlassRow motion = new GlassRow { Id = "motion", Label = "Mainframe motion", Kind = "pick", Hint = "Auto follows Windows animation effects. Light keeps fades and drops big moves." };
+            motion.Options = delegate { return GlassMotionNames; };
+            motion.Index = delegate { return capri.MainframeMotion; };
+            motion.Value = delegate { return GlassMotionNames[capri.MainframeMotion]; };
+            motion.OptionEnabled = delegate(int at) { return at >= 0 && at < GlassMotionNames.Length && Enabled; };
+            motion.Pick = delegate(int at) { if (motion.OptionEnabled(at)) capri.SetMainframeMotion(at); };
+            motion.Step = delegate(int by) { if (Enabled) capri.SetMainframeMotion(Math.Max(0, Math.Min(GlassMotionNames.Length - 1, capri.MainframeMotion + by))); };
+            motion.Dimmed = delegate { return !Enabled; };
+            section.Rows.Add(motion);
+            string[] pointsAboveNames = { "On", "Mainframe only", "Off" };
+            GlassRow ptsAbove = new GlassRow { Id = "points_above", Label = "Points above her", Kind = "pick", Hint = "Show the small points chip and coin above her when Mainframe is closed. Held back in calls, streams and jobs." };
+            ptsAbove.Options = delegate { return pointsAboveNames; };
+            ptsAbove.Index = delegate { return capri.PointsAboveMode; };
+            ptsAbove.Value = delegate { return pointsAboveNames[capri.PointsAboveMode]; };
+            ptsAbove.OptionEnabled = delegate(int at) { return at >= 0 && at < pointsAboveNames.Length && Enabled; };
+            ptsAbove.Pick = delegate(int at) { if (ptsAbove.OptionEnabled(at)) capri.SetPointsAboveMode(at); };
+            ptsAbove.Step = delegate(int by) { if (Enabled) capri.SetPointsAboveMode((capri.PointsAboveMode + pointsAboveNames.Length + by) % pointsAboveNames.Length); };
+            ptsAbove.Dimmed = delegate { return !Enabled; };
+            section.Rows.Add(ptsAbove);
             GlassSlide(section, "musicapp", "Music app", "pick", false, "Where she plays music when you don't name an app.", musicApp);
             GlassSwitch(section, "lite", "Lite mode", false, "For weak PCs: her brain on this PC stays off, she draws lighter and uses her free voice.", liteMode);
             GlassAction(section, "whyslow", "Why slow?", "act", false, "She checks what's slowing her down on this PC and tells you what would help.", whySlow);
@@ -627,6 +663,14 @@ namespace CapriDesktop
             GlassBand(section, "Confirm", confirmKeys, "Confirm keys");
             GlassBand(section, "Cancel", cancelKeys, "Cancel keys");
             GlassKeys(section, "k_talk", "Talk", "keys", false, "Her talk key. Click, press new keys, then Confirm.", talkKeys, "Talk key");
+            GlassRow peekRow = new GlassRow
+            {
+                Id = "k_peek", Label = "Peek auto-hide", Kind = "sw",
+                Hint = "When hidden, pressing Talk pops her in with mic live and auto-hides her after she answers.",
+                On = delegate { return capri.PeekAutoHide; },
+                Flip = delegate { capri.SetPeekAutoHide(!capri.PeekAutoHide); }
+            };
+            section.Rows.Add(peekRow);
             GlassKeys(section, "k_mute", "Mute mic", "keys", false, "Her mute key. Click, press new keys, then Confirm.", muteKeys, "Mute mic key");
             GlassKeys(section, "k_type", "Type", "keys", false, "Her typing key. Click, press new keys, then Confirm.", typeKeys, "Type key");
             GlassKeys(section, "k_hide", "Hide/show", "keys", false, "Her hide key. Click, press new keys, then Confirm.", hideKeys, "Hide / Show key");
@@ -670,6 +714,13 @@ namespace CapriDesktop
 
             section = GlassGroup("uninstall", "UNINSTALL", "trash", "rs", hint: "Removes her from this PC. You choose whether her memories, chats and keys go too.");
             GlassAction(section, "unin", "Uninstall Capri", "danger", false, "Remove her from this PC, and choose whether everything she knows goes too.", uninstallKey);
+
+            section = GlassGroup("help", "HELP", "help", "cy", hint: "Status lights, what to try and a scrubbed summary for Discord helpers.");
+            GlassRow helpRow = new GlassRow { Id = "help_open", Label = "Help and status", Kind = "act", Hint = "Open the Help page with status lights and Copy for Discord helpers." };
+            helpRow.Value = delegate { return "Open"; };
+            helpRow.Button = helpRow.Value;
+            helpRow.Press = delegate { capri.OpenHelp(); };
+            section.Rows.Add(helpRow);
 
             List<Mic> devices = capri.HearingMics;
             MicChoices(devices);
@@ -718,7 +769,7 @@ namespace CapriDesktop
         internal void SmokeGlassRows(List<string> checks)
         {
             List<GlassSection> sections = GlassSections();
-            if (sections != GlassSections() || sections.Count != 18) throw new Exception("Glass Settings lost its section list.");
+            if (sections != GlassSections() || sections.Count != 19) throw new Exception("Glass Settings lost its section list.");
             HashSet<string> ids = new HashSet<string>();
             int rows = 0;
             foreach (GlassSection section in sections)

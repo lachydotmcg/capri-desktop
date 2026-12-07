@@ -18,7 +18,7 @@ process.on('exit', () => rmSync(room, { recursive: true, force: true }));
 class Database {
   sqlite = new DatabaseSync(':memory:');
   constructor() {
-    for (const file of ['0007_codes.sql', '0012_code_kinds.sql', '0016_shared_code.sql']) this.sqlite.exec(readFileSync(join(here, 'migrations', file), 'utf8'));
+    for (const file of ['0007_codes.sql', '0012_code_kinds.sql', '0015_max_passes.sql', '0016_points_ledger.sql', '0016_shared_code.sql']) this.sqlite.exec(readFileSync(join(here, 'migrations', file), 'utf8'));
   }
   row(id) { return { ...this.sqlite.prepare('SELECT * FROM codes WHERE id = ?').get(id) }; }
   people(id) { return this.sqlite.prepare('SELECT * FROM code_people WHERE code = ? ORDER BY day, who').all(id).map(row => ({ ...row })); }

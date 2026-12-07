@@ -3,6 +3,7 @@ set -euo pipefail
 tag=${1:?usage: release-sums.sh <tag> [--dry-run]}
 dry=${2:-}
 repo=${GITHUB_REPOSITORY:-lachydotmcg/capri-desktop}
+ci=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/assets" "$work/sums"
@@ -24,24 +25,50 @@ if [ -z "$release" ]; then
 fi
 gh api "repos/$repo/releases/$release/assets?per_page=100" --paginate --jq '.[] | "\(.id) \(.name)"' > "$work/listing"
 cut -d' ' -f2- "$work/listing" > "$work/names"
-grep -vx 'SHA256SUMS.txt' "$work/names" | LC_ALL=C sort > "$work/files" || true
+grep -Fvx 'SHA256SUMS.txt' "$work/names" | LC_ALL=C sort > "$work/files" || true
 if [ ! -s "$work/files" ]; then
     echo "::error::$tag has no assets to check."
     exit 1
 fi
-for want in Capri-Setup.exe Capri-mac-apple-silicon.zip Capri-mac-intel.zip Capri-linux-x64.AppImage Capri-linux-x64.tar.gz; do
-    grep -qx "$want" "$work/files" || echo "::warning::$tag has no $want."
+windows=(Capri-Setup.exe Capri.exe CapriCore.dll)
+split=false
+version=
+if [[ "$tag" =~ ^[vV]?([0-9]+\.[0-9]+(\.[0-9]+){0,2})(-[A-Za-z0-9._-]+)?$ ]]; then
+    version=${BASH_REMATCH[1]}
+fi
+if [[ "$version" =~ ^0*[1-9][0-9]*\. ]] || grep -Fixq CapriCore.dll "$work/files"; then
+    split=true
+    for name in "${windows[@]}"; do
+        if ! grep -Fxq "$name" "$work/files" || [ "$(grep -Fixc "$name" "$work/files")" -ne 1 ]; then
+            echo "::error::$tag must have exactly one $name for Windows setup and updates."
+            exit 1
+        fi
+    done
+elif ! grep -Fxq Capri-Setup.exe "$work/files"; then
+    echo "::warning::$tag has no Capri-Setup.exe."
+fi
+for want in Capri-mac-apple-silicon.zip Capri-mac-intel.zip Capri-linux-x64.AppImage Capri-linux-x64.tar.gz; do
+    grep -Fxq "$want" "$work/files" || echo "::warning::$tag has no $want."
 done
 
 while IFS= read -r name; do
     fetch "$name" "$work/assets/$name"
 done < "$work/files"
+if "$split"; then
+    for name in Capri-Setup.exe Capri.exe; do
+        if ! cmp -s "$ci/../assets/starter/$name" "$work/assets/$name"; then
+            echo "::error::$tag's $name differs from the file in assets/starter."
+            exit 1
+        fi
+    done
+    pwsh -NoProfile -NonInteractive -File "$ci/check-windows-core.ps1" "$work/assets/CapriCore.dll" "$version"
+fi
 while IFS= read -r name; do
     hash=$(sha256sum -- "$work/assets/$name" | cut -c1-64)
     echo "$hash $name"
 done < "$work/files" > "$work/made"
 
-if grep -qx 'SHA256SUMS.txt' "$work/names"; then
+if grep -Fxq 'SHA256SUMS.txt' "$work/names"; then
     fetch SHA256SUMS.txt "$work/sums/SHA256SUMS.txt"
     sed -E 's/\r$//; s/^([0-9a-fA-F]{64})[ \t]+\*?/\1 /' "$work/sums/SHA256SUMS.txt" | grep -E '^[0-9a-fA-F]{64} ' | awk '{ print tolower($1) " " substr($0, 66) }' | LC_ALL=C sort -k2 > "$work/have"
     LC_ALL=C sort -k2 "$work/made" > "$work/want"
