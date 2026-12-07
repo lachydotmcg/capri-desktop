@@ -1062,7 +1062,7 @@ namespace CapriDesktop
 
         private static Func<IGlassScene> Find(string name)
         {
-            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot, GlassCasino.Shot, Mainframe.FirstRunView.Shot };
+            Func<string, IGlassScene>[] pages = { MainframeGlass.Shot, GlassHome.Shot, GlassCalls.Shot, GlassMods.Shot, GlassSettings.Shot, GlassSheet.Shot, GlassQuick.Shot, GlassCasino.Shot, GlassPad.Shot, Mainframe.FirstRunView.Shot };
             foreach (Func<string, IGlassScene> page in pages)
             {
                 IGlassScene scene = page(name);
@@ -1098,7 +1098,7 @@ namespace CapriDesktop
 
         internal static string[] TextScenes()
         {
-            List<string> names = new List<string> { "frame", "home", "home-sort", "points-max", "points-daily", "points-onetime", "points-rewards",
+            List<string> names = new List<string> { "frame", "home", "home-sort", "points-max", "points-treats", "points-daily", "points-onetime", "points-rewards", "pad",
                 "calls", "calls-live", "mods", "settings", "settings-adv", "settings-setup", "settings-help" };
             foreach (string id in GlassSettings.Samples) names.Add("settings-" + id);
             foreach (string sheet in new[] { "resources", "spend", "remote", "security", "discord", "layers", "helpers" }) names.Add("sheet-" + sheet);

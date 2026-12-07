@@ -2832,7 +2832,7 @@ namespace CapriDesktop
             // message. Her system prompt then stays the same from one message to the next, so a brain on their PC reuses it instead of
             // reading it all again (Mirit0, #226).
             string heard = string.IsNullOrEmpty(callLines) ? "" : "\n" + callLines;
-            string turn = ForYou(Now() + Seen() + Gap() + heard + NightCity.Turn());
+            string turn = ForYou(Now() + Seen() + Gap() + heard + NightCity.Turn() + CapriCare.BrainTurn());
             // A brain on their PC chats without her tools, so it's told it can write her heart into a reply (Lachy, 12 Nov).
             string heartNote = act != null && !fileChat && OnThisPc ? Hands.LocalHeart : "";
             string poseNote = pose == null ? "" : pose.Note;

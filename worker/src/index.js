@@ -43,6 +43,10 @@ const pointsLimits = [8, 6, 3, 5, 5, 4];
 const pointsFollowPay = [75, 25, 25, 25, 25, 25, 25];
 const pointsMilePay = [50, 70, 30, 20];
 const pointsItemPrices = [150, 300, 500, 900, 1200, 0, 300, 600, 900, 0, 300, 500];
+// Inspired by YunoTheAlien's Tamagotchi & Neoni companion concepts.
+// Foods (0..5), Gifts (6..10), Pad Upgrades (11..14, one-time unlock count <= 1).
+const pointsTreatPrices = [8, 10, 15, 18, 22, 28, 25, 50, 75, 100, 120, 90, 110, 160, 220];
+const pointsUpgradeFirst = 11;
 const pointsDailyFlips = 10;
 const maxClosed = 'Max is off for now.';
 
@@ -182,9 +186,19 @@ const ensurePoints = async (env, device, day, now) => {
   ]);
 };
 
+const pointsTreatsFormat = rows => {
+  const map = {};
+  if (rows && rows.results) {
+    for (const r of rows.results) {
+      if (r.count > 0) map[r.treat] = r.count;
+    }
+  }
+  return map;
+};
+
 const pointsRoute = async (request, env, path) => {
   const reply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-  if (request.method !== 'POST' || !['/points/state', '/points/earn', '/points/buy', '/points/flip'].includes(path)) return reply({ error: 'Not found' }, 404);
+  if (request.method !== 'POST' || !['/points/state', '/points/earn', '/points/buy', '/points/treat', '/points/flip'].includes(path)) return reply({ error: 'Not found' }, 404);
   if (request.headers.has('Origin') || request.headers.get('capri-max') !== '1' ||
       request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return reply({ error: 'Use the Capri app.' }, 403);
   let sent;
@@ -201,6 +215,9 @@ const pointsRoute = async (request, env, path) => {
   } else if (path === '/points/buy') {
     if (!Number.isSafeInteger(sent.item) || sent.item < 0 || sent.item >= pointsItemPrices.length) return reply({ error: 'Bad request' }, 400);
     purpose = `buy\n${sent.item}`;
+  } else if (path === '/points/treat') {
+    if (!Number.isSafeInteger(sent.treat) || sent.treat < 0 || sent.treat >= pointsTreatPrices.length) return reply({ error: 'Bad request' }, 400);
+    purpose = `treat\n${sent.treat}`;
   } else if (path === '/points/flip') {
     if (env.POINTS_FLIP_ENABLED !== '1')
       return reply({ ok: false, error: 'flip_disabled', message: 'Triple Coin Flip is closed right now.' }, 403);
@@ -215,8 +232,12 @@ const pointsRoute = async (request, env, path) => {
   await ensurePoints(env, device, day, now);
 
   if (path === '/points/state') {
-    const row = await env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device).first();
-    return reply({ ok: true, ...pointsFormat(row) });
+    const res = await env.DB.batch([
+      env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device),
+      env.DB.prepare('SELECT treat, count FROM device_treats WHERE device = ? AND count > 0').bind(device)
+    ]);
+    const row = res[0].results[0];
+    return reply({ ok: true, ...pointsFormat(row), treats: pointsTreatsFormat(res[1]) });
   }
 
   if (path === '/points/earn') {
@@ -282,6 +303,38 @@ const pointsRoute = async (request, env, path) => {
       return reply({ ok: false, error: already ? 'already_owned' : 'insufficient_points', message: already ? 'Already owned.' : 'Not enough points on your account.', ...pointsFormat(row) }, already ? 200 : 400);
     }
     return reply({ ok: true, ...pointsFormat(row) });
+  }
+
+  if (path === '/points/treat') {
+    const treat = sent.treat, cost = pointsTreatPrices[treat], isUpgrade = treat >= pointsUpgradeFirst;
+    let changed = 0, row, treats;
+    if (isUpgrade) {
+      const res = await env.DB.batch([
+        env.DB.prepare('INSERT INTO device_treats (device, treat, count, last_at) SELECT ?, ?, 0, ? WHERE EXISTS (SELECT 1 FROM device_points WHERE device = ? AND balance >= ?) AND NOT EXISTS (SELECT 1 FROM device_treats WHERE device = ? AND treat = ? AND count > 0)').bind(device, treat, now, device, cost, device, treat),
+        env.DB.prepare('UPDATE device_points SET balance = balance - ?, updated = ? WHERE device = ? AND balance >= ? AND EXISTS (SELECT 1 FROM device_treats WHERE device = ? AND treat = ? AND count = 0)').bind(cost, now, device, cost, device, treat),
+        env.DB.prepare('UPDATE device_treats SET count = 1, last_at = ? WHERE device = ? AND treat = ? AND count = 0').bind(now, device, treat),
+        env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device),
+        env.DB.prepare('SELECT treat, count FROM device_treats WHERE device = ? AND count > 0').bind(device)
+      ]);
+      changed = res[1].meta.changes;
+      row = res[3].results[0];
+      treats = pointsTreatsFormat(res[4]);
+    } else {
+      const res = await env.DB.batch([
+        env.DB.prepare('INSERT INTO device_treats (device, treat, count, last_at) SELECT ?, ?, 1, ? WHERE EXISTS (SELECT 1 FROM device_points WHERE device = ? AND balance >= ?) ON CONFLICT (device, treat) DO UPDATE SET count = count + 1, last_at = excluded.last_at').bind(device, treat, now, device, cost),
+        env.DB.prepare('UPDATE device_points SET balance = balance - ?, updated = ? WHERE device = ? AND balance >= ?').bind(cost, now, device, cost),
+        env.DB.prepare('SELECT * FROM device_points WHERE device = ?').bind(device),
+        env.DB.prepare('SELECT treat, count FROM device_treats WHERE device = ? AND count > 0').bind(device)
+      ]);
+      changed = res[1].meta.changes;
+      row = res[2].results[0];
+      treats = pointsTreatsFormat(res[3]);
+    }
+    if (changed === 0) {
+      const already = isUpgrade && (treats[treat] || 0) > 0;
+      return reply({ ok: false, error: already ? 'already_owned' : 'insufficient_points', message: already ? 'Already unlocked in your Neoni Pad.' : 'Not enough points on your account.', ...pointsFormat(row), treats }, 400);
+    }
+    return reply({ ok: true, treat, count: treats[treat] || 1, ...pointsFormat(row), treats });
   }
 
   // POST /points/flip — server-side cryptographic RNG for 1-3 coin slot flip!

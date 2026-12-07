@@ -714,6 +714,11 @@ namespace CapriDesktop
                 short[] synth = SlotSfx.Make(cue);
                 if (synth != null && synth.Length > 0) return synth;
             }
+            if (cue != null && (cue.StartsWith("treat-", StringComparison.Ordinal) || cue == "pad-upgrade"))
+            {
+                short[] synth = TreatSfx.Make(cue);
+                if (synth != null && synth.Length > 0) return synth;
+            }
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Resource(cue)))
             {
                 if (stream == null) return null;

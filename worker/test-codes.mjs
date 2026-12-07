@@ -909,11 +909,22 @@ try {
     assert.equal(denied.status, 400);
     assert.equal((await denied.json()).error, 'insufficient_points');
 
-    // /points/state starts at 0
+    // /points/state starts at 0 with empty treats
     const stReq = { device: bId, proof: await sign(bWho, 'POST', '/points/state', 'state') };
     const stRes = await call('/points/state', 'POST', stReq, maxHeaders, maxEnv);
     assert.equal(stRes.status, 200);
-    assert.equal((await stRes.json()).balance, 0);
+    const stBody = await stRes.json();
+    assert.equal(stBody.balance, 0);
+    assert.deepEqual(stBody.treats, {});
+
+    // /points/treat invalid treat id -> 400; insufficient balance -> 400
+    for (const badTreat of [-1, 15, '0', null]) {
+      const badRes = await call('/points/treat', 'POST', { device: bId, treat: badTreat, proof: await sign(bWho, 'POST', '/points/treat', 'treat\n' + badTreat) }, maxHeaders, maxEnv);
+      assert.equal(badRes.status, 400);
+    }
+    const treatPoor = await call('/points/treat', 'POST', { device: bId, treat: 0, proof: await sign(bWho, 'POST', '/points/treat', 'treat\n0') }, maxHeaders, maxEnv);
+    assert.equal(treatPoor.status, 400);
+    assert.equal((await treatPoor.json()).error, 'insufficient_points');
 
     // /points/earn follow 0 (+75 PTS) + mission 0 (+5 PTS) = 80 PTS; duplicate follow rejected
     const fReq = { device: bId, kind: 'follow', id: 0, double_flip: false, proof: await sign(bWho, 'POST', '/points/earn', 'earn\nfollow\n0\n0') };
@@ -948,7 +959,50 @@ try {
     assert.equal(flipOk.heads.length, 1);
     assert.equal(flipOk.balance, flipOk.heads[0] ? 90 : 70);
 
+    // /points/treat valid food debit + count increment + one-time upgrade guard + /points/state sync
+    db.sqlite.prepare('UPDATE device_points SET balance = 200 WHERE device = ?').run(bId);
+    const tFood1 = await call('/points/treat', 'POST', { device: bId, treat: 0, proof: await sign(bWho, 'POST', '/points/treat', 'treat\n0') }, maxHeaders, maxEnv);
+    assert.equal(tFood1.status, 200);
+    const tFood1Body = await tFood1.json();
+    assert.equal(tFood1Body.ok, true);
+    assert.equal(tFood1Body.treat, 0);
+    assert.equal(tFood1Body.count, 1);
+    assert.equal(tFood1Body.balance, 192);
+    assert.deepEqual(tFood1Body.treats, { 0: 1 });
+
+    const tFood2 = await call('/points/treat', 'POST', { device: bId, treat: 0, proof: await sign(bWho, 'POST', '/points/treat', 'treat\n0') }, maxHeaders, maxEnv);
+    assert.equal(tFood2.status, 200);
+    const tFood2Body = await tFood2.json();
+    assert.equal(tFood2Body.ok, true);
+    assert.equal(tFood2Body.count, 2);
+    assert.equal(tFood2Body.balance, 184);
+    assert.deepEqual(tFood2Body.treats, { 0: 2 });
+
+    // Upgrade 11 (Mini Fridge, 90 PTS): succeeds once, then rejected with 400 already_owned
+    const tUpg1 = await call('/points/treat', 'POST', { device: bId, treat: 11, proof: await sign(bWho, 'POST', '/points/treat', 'treat\n11') }, maxHeaders, maxEnv);
+    assert.equal(tUpg1.status, 200);
+    const tUpg1Body = await tUpg1.json();
+    assert.equal(tUpg1Body.ok, true);
+    assert.equal(tUpg1Body.treat, 11);
+    assert.equal(tUpg1Body.count, 1);
+    assert.equal(tUpg1Body.balance, 94);
+    assert.deepEqual(tUpg1Body.treats, { 0: 2, 11: 1 });
+
+    const tUpgDup = await call('/points/treat', 'POST', { device: bId, treat: 11, proof: await sign(bWho, 'POST', '/points/treat', 'treat\n11') }, maxHeaders, maxEnv);
+    assert.equal(tUpgDup.status, 400);
+    const tUpgDupBody = await tUpgDup.json();
+    assert.equal(tUpgDupBody.ok, false);
+    assert.equal(tUpgDupBody.error, 'already_owned');
+    assert.equal(tUpgDupBody.balance, 94);
+
+    // /points/state returns synced treats map
+    const stAfter = await (await call('/points/state', 'POST', { device: bId, proof: await sign(bWho, 'POST', '/points/state', 'state') }, maxHeaders, maxEnv)).json();
+    assert.equal(stAfter.ok, true);
+    assert.equal(stAfter.balance, 94);
+    assert.deepEqual(stAfter.treats, { 0: 2, 11: 1 });
+
     // Clean up test device so pool numbers below remain untouched
+    db.sqlite.prepare('DELETE FROM device_treats WHERE device = ?').run(bId);
     db.sqlite.prepare('DELETE FROM device_points WHERE device = ?').run(bId);
     db.sqlite.prepare('DELETE FROM max_devices WHERE id = ?').run(bId);
   }

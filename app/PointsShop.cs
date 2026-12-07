@@ -133,6 +133,7 @@ namespace CapriDesktop
 
         internal string SyncDir;
         internal Action<Action> PostUi;
+        internal Action<Dictionary<int, int>> TreatsSynced;
         internal bool HasServer { get { return !string.IsNullOrEmpty(SyncDir); } }
 
         internal void CheckLocalSeal()
@@ -166,6 +167,7 @@ namespace CapriDesktop
                 prefs.PointsEarned = null;
             }
             Write();
+            if (res.Treats != null && TreatsSynced != null) TreatsSynced(res.Treats);
             Changed();
         }
 
@@ -542,6 +544,29 @@ namespace CapriDesktop
             if (res == null || !res.Ok)
                 return (res != null && !string.IsNullOrEmpty(res.Message)) ? res.Message : "Couldn't verify points with the server.";
             return null;
+        }
+
+        internal string BuyTreat(int treatId, bool alreadyOwned, out int count, out Dictionary<int, int> syncedTreats)
+        {
+            count = 0;
+            syncedTreats = null;
+            if (treatId < 0 || treatId >= CapriCare.Catalog.Length) return "Treat not found.";
+            TreatItem item = CapriCare.Catalog[treatId];
+            if (item.Kind == TreatKind.Upgrade && alreadyOwned) return "Already unlocked in your Neoni Pad.";
+            int need = item.Cost - Balance;
+            if (need > 0) return "Need " + need.ToString("N0") + " more points";
+            if (HasServer)
+            {
+                PointsServerResult res = MaxPass.PointsTreat(SyncDir, treatId);
+                string err = FinishBuy(res);
+                if (err != null) return err;
+                count = res.TreatCount;
+                syncedTreats = res.Treats;
+                return null;
+            }
+            Snapshot before = new Snapshot(prefs);
+            prefs.PointsBalance = Balance - item.Cost;
+            return Commit(before) ? null : SaveNote;
         }
 
         internal bool Equip(int id)

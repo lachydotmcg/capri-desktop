@@ -2531,6 +2531,68 @@ namespace CapriDesktop
             }
         }
 
+        private CapriCare careState;
+        private double lastCareTick = -1;
+
+        internal CapriCare CareState
+        {
+            get
+            {
+                if (careState == null)
+                {
+                    string dir = string.IsNullOrEmpty(settingsPath) ? null : Path.GetDirectoryName(settingsPath);
+                    string path = string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, "care.json");
+                    careState = new CapriCare(path);
+                    CapriCare.Active = careState;
+                }
+                return careState;
+            }
+        }
+
+        internal string GiveTreat(int treatId)
+        {
+            CapriCare care = CareState;
+            int serverCount;
+            Dictionary<int, int> synced;
+            string err = Points.BuyTreat(treatId, care.HasUpgrade(treatId), out serverCount, out synced);
+            if (err != null)
+            {
+                GlassSound.Play("denied");
+                return err;
+            }
+            if (synced != null) care.SyncServerTreats(synced);
+            bool wasSulking = Sulking;
+            CareReaction reaction = care.ApplyTreat(treatId, wasSulking, serverCount > 0 ? (int?)serverCount : null);
+            GlassSound.Play(reaction.Sfx);
+            if (wasSulking) Forgive("They bribed Capri with " + CapriCare.Catalog[treatId].Name + " and she decided to forgive them.");
+            ReactToTreat(reaction);
+            MainframeGlass.Poke(mainframe);
+            return null;
+        }
+
+        internal void ReactToTreat(CareReaction reaction)
+        {
+            if (quitting) return;
+            MainframeGlass win = MainframeGlass.VisibleWindow;
+            if (win != null && win.Portrait != null) win.Portrait.Click(GlassClock.Now);
+            if (hidden) return;
+            WakeRest(true);
+            if (!string.IsNullOrEmpty(reaction.Line))
+            {
+                if (!typer.Visible && !InChat) FirstRunSay(reaction.Line);
+                else Say(reaction.Line);
+            }
+            if (!preferences.Hologram)
+            {
+                if (reaction.Emote == "heart" && EmoteName("heart")) PlayEmote("heart");
+                else if (lying) { Play(laydown); blinkWith = Blinks(false); }
+                else if (seat != null) { Play(perch); blinkWith = perchBlink; }
+                else Play(grin);
+                frames.Start();
+                RenderFrame();
+            }
+        }
+
         internal string PointsNote { get { return pointsShop == null ? null : pointsShop.Note; } }
         private bool EarnPoints { get { return !testing && !quitting; } }
 
@@ -3957,6 +4019,11 @@ namespace CapriDesktop
                 CheckHuskFront(signalNow);
                 long signalIdle = Native.IdleMilliseconds(-1);
                 if (EarnPoints) Points.Pulse(clock.ElapsedMilliseconds, signalIdle, !hidden && !Asleep && !napping && !ownNap);
+                if (!testing && careState != null)
+                {
+                    if (lastCareTick >= 0) careState.Tick(signalNow - lastCareTick);
+                    lastCareTick = signalNow;
+                }
                 if (signalIdle < 0) signalIdle = 0;
                 liteIdle = preferences.Lite && (FakedIdle == null ? signalIdle : FakedIdle()) >= LiteIdleMs;
                 if (!testing) CheckForeground(signalNow);
@@ -4036,8 +4103,10 @@ namespace CapriDesktop
                 string maxDir = Path.GetDirectoryName(settingsPath);
                 Points.SyncDir = maxDir;
                 Points.PostUi = Post;
+                Points.TreatsSynced = delegate(Dictionary<int, int> synced) { CareState.SyncServerTreats(synced); };
                 Points.CheckLocalSeal();
                 Points.SyncFromServer();
+                CapriCare.Active = CareState;
             }
         }
 
@@ -49970,6 +50039,8 @@ namespace CapriDesktop
             Section(checks, "SmokeGlassSheets", delegate { GlassSheet.Smoke(checks); });
             Section(checks, "SmokeGlassQuick", delegate { GlassQuick.Smoke(checks); });
             Section(checks, "SmokeGlassCasino", delegate { GlassCasino.Smoke(checks); });
+            Section(checks, "SmokeTreats", delegate { CapriCare.Smoke(checks, Path.Combine(output, "treats")); });
+            Section(checks, "SmokePad", delegate { GlassPad.Smoke(checks); });
             Section(checks, "SmokeGlassIcons", delegate { GlassIcons.Smoke(checks); });
             Section(checks, "SmokeGlassMotion", delegate { GlassMotion.Smoke(checks); });
             Section(checks, "SmokeGlassSound", delegate { SmokeGlassSound(checks); });
@@ -55539,7 +55610,7 @@ namespace CapriDesktop
 
         private static void SmokePointsShots(List<string> checks)
         {
-            foreach (string name in new[] { "home", "points-max", "points-daily", "points-onetime", "points-rewards", "points-toss" })
+            foreach (string name in new[] { "home", "points-max", "points-treats", "points-daily", "points-onetime", "points-rewards", "points-toss" })
             {
                 IGlassScene scene = GlassHome.Shot(name);
                 if (scene == null) throw new Exception("The Glass shot " + name + " is missing.");
@@ -55550,7 +55621,7 @@ namespace CapriDesktop
                     if (canvas.Texts < 15 || canvas.Fills < 20) throw new Exception("The Glass shot " + name + " did not draw.");
                 }
             }
-            checks.Add("PASS Points shots draw Home, all four tabs and a toss frame");
+            checks.Add("PASS Points shots draw Home, all five tabs and a toss frame");
         }
 
         private void SmokePoints(List<string> checks, string output)

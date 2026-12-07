@@ -368,6 +368,7 @@ namespace CapriDesktop
             {
                 case "main": Go(Home); return;
                 case "points": ShowPoints(); return;
+                case "pad": OpenPad(); return;
                 case "calls": Go(Calls); return;
                 case "help": Section("help"); return;
                 case "mods":
@@ -532,6 +533,42 @@ namespace CapriDesktop
                 GlassHome home = Tabs[Home] as GlassHome;
                 return home == null || home.Host == null ? null : home.Host.Points;
             }
+        }
+
+        private CapriCare sampleCare;
+
+        internal CapriCare LiveCare
+        {
+            get
+            {
+                if (Capri != null) return Capri.CareState;
+                if (sampleCare == null) sampleCare = CapriCare.Sample();
+                return sampleCare;
+            }
+        }
+
+        internal void OpenPad()
+        {
+            PointsShop shop = LivePoints;
+            CapriCare care = LiveCare;
+            if (shop != null) shop.SyncFromServer();
+            GlassPad.Open(this, shop, care, GiveTreat, Changed);
+        }
+
+        internal string GiveTreat(int treatId)
+        {
+            if (Capri != null) return Capri.GiveTreat(treatId);
+            PointsShop shop = LivePoints;
+            CapriCare care = LiveCare;
+            if (shop == null || care == null) return "Points shop not ready.";
+            int count;
+            Dictionary<int, int> synced;
+            string err = shop.BuyTreat(treatId, care.HasUpgrade(treatId), out count, out synced);
+            if (err != null) return err;
+            if (synced != null) care.SyncServerTreats(synced);
+            care.ApplyTreat(treatId, false, count > 0 ? (int?)count : null);
+            Changed();
+            return null;
         }
 
         internal void ShowPoints()

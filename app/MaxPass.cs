@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 #if CROSS
 using DeviceKey = System.Security.Cryptography.ECDsa;
 #else
@@ -26,9 +28,10 @@ namespace CapriDesktop
     {
         internal bool Ok;
         internal bool HasState;
-        internal int Balance, Lifetime, Owned, Follows, Milestones, Flips, Amount, Flip, Payout;
+        internal int Balance, Lifetime, Owned, Follows, Milestones, Flips, Amount, Flip, Payout, TreatId, TreatCount;
         internal int[] Today;
         internal bool[] Heads;
+        internal Dictionary<int, int> Treats;
         internal string Error, Message;
     }
 
@@ -74,8 +77,28 @@ namespace CapriDesktop
             [DataMember(Name = "flip")] public int Flip;
             [DataMember(Name = "heads")] public bool[] Heads;
             [DataMember(Name = "payout")] public int Payout;
+            [DataMember(Name = "treat")] public int Treat;
+            [DataMember(Name = "count")] public int Count;
             [DataMember(Name = "message")] public string Message;
             [DataMember(Name = "error")] public string Error;
+        }
+
+        private static readonly Regex TreatsBlock = new Regex("\"treats\"\\s*:\\s*\\{([^}]*)\\}", RegexOptions.Compiled);
+        private static readonly Regex TreatEntry = new Regex("\"(\\d+)\"\\s*:\\s*(\\d+)", RegexOptions.Compiled);
+
+        private static Dictionary<int, int> ParseTreats(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return null;
+            Match block = TreatsBlock.Match(raw);
+            if (!block.Success) return null;
+            Dictionary<int, int> map = new Dictionary<int, int>();
+            foreach (Match m in TreatEntry.Matches(block.Groups[1].Value))
+            {
+                int id, count;
+                if (int.TryParse(m.Groups[1].Value, out id) && int.TryParse(m.Groups[2].Value, out count))
+                    map[id] = count;
+            }
+            return map;
         }
 
         private static readonly byte[] SealEntropy = Encoding.UTF8.GetBytes("capri-pts-seal-v1");
@@ -339,6 +362,9 @@ namespace CapriDesktop
                     Flip = reply.Flip,
                     Heads = reply.Heads,
                     Payout = reply.Payout,
+                    TreatId = reply.Treat,
+                    TreatCount = reply.Count,
+                    Treats = ParseTreats(raw),
                     Error = reply.Error,
                     Message = reply.Message
                 };
@@ -364,6 +390,11 @@ namespace CapriDesktop
         internal static PointsServerResult PointsBuy(string dataDir, int item)
         {
             return PostPoints(dataDir, "/points/buy", "buy\n" + item, "\"item\":" + item);
+        }
+
+        internal static PointsServerResult PointsTreat(string dataDir, int treatId)
+        {
+            return PostPoints(dataDir, "/points/treat", "treat\n" + treatId, "\"treat\":" + treatId);
         }
 
         internal static PointsServerResult PointsFlip(string dataDir, int stake, int coins)

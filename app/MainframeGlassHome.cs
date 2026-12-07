@@ -172,7 +172,7 @@ namespace CapriDesktop
         {
             "computer", "scanner", "weather", "doomscroll", "games", "music", "clips", "workspace", "editor", "maker", "memories", "gifs",
             "room", "folder", "rules", "commands", "resources", "spend", "remote", "callmode", "security", "discord", "layers", "mixer", "extras",
-            "move", "size", "report", "errors", "privacy", "join", "modrules",
+            "move", "size", "report", "errors", "privacy", "join", "modrules", "pad",
             "setup", "motion", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
         };
 
@@ -283,6 +283,7 @@ namespace CapriDesktop
                 case "privacy": capri.GlassHomePage("privacy"); break;
                 case "join": capri.GlassHomePage("discord"); break;
                 case "modrules": capri.GlassHomePage("modrules"); break;
+                case "pad": window.OpenPad(); break;
                 case "hide": capri.ToggleHidden(); break;
                 case "bring": capri.BringHere(); break;
                 case "ride": if (!capri.HologramOn) capri.TogglePerch(); break;
@@ -365,7 +366,8 @@ namespace CapriDesktop
             new GlassTool("layers", "VOICE LAYERS", 3, "wave", "Robot, glitch and other effects on her voice."),
             new GlassTool("mixer", "VOICE MIXER", 3, "speaker", "Her voice in your mic, for calls."),
             new GlassTool("size", "SIZE", 3, "skin", "How big she is on your screen."),
-            new GlassTool("join", "JOIN DISCORD", 3, "call", "Talk with other people who use Capri.")
+            new GlassTool("join", "JOIN DISCORD", 3, "call", "Talk with other people who use Capri."),
+            new GlassTool("pad", "NEONI PAD", 3, "room", "Her cozy cyber-pad. Move her rooms, care for her, and unlock upgrades.")
         };
 
         internal static Action<MainframeGlass, string> SettingsAt;
@@ -1053,6 +1055,7 @@ namespace CapriDesktop
             if (name == "home") return new GlassPointsScene(-1);
             if (name == "home-sort") return new GlassPointsScene(-1, menu: true);
             if (name == "points" || name == "points-max") return new GlassPointsScene(GlassPoints.Max);
+            if (name == "points-treats") return new GlassPointsScene(GlassPoints.Treats);
             if (name == "points-daily") return new GlassPointsScene(GlassPoints.Daily);
             if (name == "points-onetime") return new GlassPointsScene(GlassPoints.OneTime);
             if (name == "points-rewards") return new GlassPointsScene(GlassPoints.Rewards);
@@ -1590,11 +1593,11 @@ namespace CapriDesktop
 
     internal sealed class GlassPoints : GlassPage
     {
-        internal const int Max = 0, Daily = 1, OneTime = 2, Rewards = 3;
+        internal const int Max = 0, Treats = 1, Daily = 2, OneTime = 3, Rewards = 4;
         internal const string BackKey = "points.back", TitleKey = "frame.points", DoubleKey = "points.double";
         internal static readonly RectangleF BackBox = new RectangleF(0, 3, 66, 24), TitleBox = new RectangleF(284, 21, 100, 24);
-        internal static readonly string[] Tabs = { "MAX", "DAILY", "ONE-TIME", "REWARDS" };
-        internal static readonly string[] TabKeys = { "points.max", "points.daily", "points.onetime", "points.rewards" };
+        internal static readonly string[] Tabs = { "MAX", "TREATS", "DAILY", "ONE-TIME", "REWARDS" };
+        internal static readonly string[] TabKeys = { "points.max", "points.treats", "points.daily", "points.onetime", "points.rewards" };
         private const string In = "points.in", Change = "points.change", Counting = "points.count";
         private static readonly RectangleF View = new RectangleF(0, 114, 438, 534);
         private static readonly GlassFont heading = new GlassFont(GlassFace.Title, 700, 20, .05f, 25, true);
@@ -1605,7 +1608,10 @@ namespace CapriDesktop
         private static readonly GlassFont wrapNote = new GlassFont(GlassFace.Mono, 400, 11.5f, 0, 16.1f, false);
         private static readonly GlassFont compactCount = Rj(18, .01f, 22);
         private static readonly GlassFont pillNum = Rj(13, .06f), homeNum = Rj(16, .06f), homeUnit = Rj(10, .16f), plusFont = Rj(14, .04f);
-        private static readonly GlassFont noteFont = Rj(10.5f, .16f), tabFont = Rj(12.5f, .14f), bandFont = Rj(16, .1f), statFont = Rj(12, .18f);
+        private static readonly GlassFont noteFont = Rj(10.5f, .16f), tabFont = Rj(11.5f, .10f), bandFont = Rj(16, .1f), statFont = Rj(12, .18f);
+        private static readonly GlassFont mono10 = new GlassFont(GlassFace.Mono, 400, 10f, 0, 12, false);
+        private static readonly GlassFont treatTitle = Rj(13f, .06f);
+        private static readonly GlassFont treatSub = Rj(10.5f, .12f);
         private static readonly GlassFont durFont = Rj(18, .08f), heroFont = Rj(20, .06f), factFont = Rj(12.5f, .1f), whenFont = Rj(10, .16f);
         private static readonly GlassFont missionFont = Rj(14, .08f), payFont = Rj(12, .14f), stateFont = Rj(10.5f, .16f), followFont = Rj(13.5f, .08f);
         private static readonly GlassFont plusPay = Rj(12, .12f), titleFont = Rj(15, .08f), kindFont = Rj(10.5f, .16f), tileFont = Rj(11, .14f);
@@ -1899,10 +1905,11 @@ namespace CapriDesktop
             ui.ChipRing("points.tabs", TabBox(Tab));
             ui.EndRise();
 
-            float height = Tab == Max ? 368 : Tab == Daily ? 530 : Tab == OneTime ? 647 : 550;
+            float height = Tab == Max ? 368 : Tab == Treats ? 666 : Tab == Daily ? 530 : Tab == OneTime ? 647 : 550;
             edge = height > View.Height ? 430 : 438;
             ui.BeginScroll(Scroll, View, height);
             if (Tab == Max) DrawMax(ui);
+            else if (Tab == Treats) DrawTreats(ui);
             else if (Tab == Daily) DrawDaily(ui);
             else if (Tab == OneTime) DrawOneTime(ui);
             else DrawRewards(ui);
@@ -1913,7 +1920,7 @@ namespace CapriDesktop
             Put(g, "Points stay on this PC. Max passes come from a shared daily pool.", mono115, dim, 0, 691, 438);
         }
 
-        internal static RectangleF TabBox(int id) { return new RectangleF(id * 111, 68, 105, 34); }
+        internal static RectangleF TabBox(int id) { return new RectangleF(id * 88.5f, 68, 84f, 34); }
 
         private void Pick(GlassUi ui, int next)
         {
@@ -2089,6 +2096,104 @@ namespace CapriDesktop
                 Pick(ui, Daily);
             }
             ui.EndRise();
+        }
+
+        // Inspired by YunoTheAlien's Tamagotchi & Neoni companion concepts.
+        private void DrawTreats(GlassUi ui)
+        {
+            GlassCanvas g = ui.G;
+            CapriCare care = Window != null ? Window.LiveCare : CapriCare.Sample();
+            ui.BeginRise(Change, 0, dir, GlassMoves.RiseX);
+            RectangleF hero = new RectangleF(0, 0, edge, 78);
+            Mini(g, hero, Color.FromArgb(150, cyan));
+            Put(g, "CAPRI CARE", treatTitle, red, 12, 15, 110);
+            string roomChip = "IN " + CapriCare.RoomInfo(care.CurrentRoom).Name;
+            Put(g, roomChip, treatSub, cyan, 126, 15, 174, GlassAlign.Left, true);
+
+            // 3 slim care meters with clean 12px breathing gutters
+            DrawCareMeter(g, 12, 28, 86, "FULL", care.Fullness, gold);
+            DrawCareMeter(g, 110, 28, 86, "MOOD", care.Mood, red);
+            DrawCareMeter(g, 208, 28, 86, "ENER", care.Energy, cyan);
+
+            string fav = care.FavouriteGiftName != null
+                ? "FAV GIFT: " + care.FavouriteGiftName.ToUpperInvariant() + " \u00d7" + care.FavouriteGiftCount
+                : "FAV GIFT: NONE YET";
+            Put(g, fav, mono10, gold, 12, 64, 290, GlassAlign.Left, true);
+
+            RectangleF padBtn = new RectangleF(edge - 114, 24, 104, 30);
+            if (ui.KTone("points.treats.pad", padBtn, "OPEN PAD \u203a", 1) && Window != null) Window.OpenPad();
+            ui.EndRise();
+
+            ui.BeginRise(Change, 1, dir, GlassMoves.RiseX);
+            float y = Band(ui, 88, "FOODS", "6 snacks & meals");
+            ui.EndRise();
+
+            float colW = (edge - 10) / 2f;
+            for (int i = 0; i < CapriCare.FoodCount; i++)
+            {
+                int row = i / 2, col = i % 2;
+                RectangleF card = new RectangleF(col * (colW + 10), y + row * 82, colW, 74);
+                DrawTreatCard(ui, care, CapriCare.Catalog[i], card, "FEED");
+            }
+
+            float giftsTop = y + 3 * 82 + 6;
+            ui.BeginRise(Change, 2, dir, GlassMoves.RiseX);
+            float gy = Band(ui, giftsTop, "GIFTS", "5 keepsakes");
+            ui.EndRise();
+
+            for (int k = 0; k < CapriCare.GiftCount; k++)
+            {
+                int id = CapriCare.GiftFirst + k;
+                int row = k / 2, col = k % 2;
+                RectangleF card = new RectangleF(col * (colW + 10), gy + row * 82, colW, 74);
+                DrawTreatCard(ui, care, CapriCare.Catalog[id], card, "GIFT");
+            }
+
+            // Balanced 6th slot: Neoni Pad upgrades shortcut card
+            RectangleF promo = new RectangleF(colW + 10, gy + 2 * 82, colW, 74);
+            g.Fill(GlassPath.CutBottomRight(promo, 9), Color.FromArgb(165, 10, 32, 38));
+            g.Fill(GlassPath.RimBottomRight(promo, 9, 1), Color.FromArgb(145, cyan));
+            Put(g, "PAD UPGRADES", treatTitle, cyan, promo.X + 10, promo.Y + 17, promo.Width - 20);
+            Put(g, "Fridge, Lamp, Garden & Coop", mono10, dim, promo.X + 10, promo.Y + 35, promo.Width - 20, GlassAlign.Left, true);
+            if (ui.KTone("points.treats.pad2", new RectangleF(promo.Right - 106, promo.Y + 46, 96, 22), "OPEN PAD \u203a", 1) && Window != null)
+                Window.OpenPad();
+        }
+
+        private static void DrawCareMeter(GlassCanvas g, float x, float y, float width, string label, float value, Color colour)
+        {
+            Put(g, label, subLabel, dim, x, y + 6, 44);
+            Put(g, ((int)Math.Round(value)) + "%", mono10, colour, x + 46, y + 6, width - 46, GlassAlign.Right);
+            g.Fill(new RectangleF(x, y + 16, width, 4), track);
+            float fillW = width * Math.Max(0f, Math.Min(1f, value / 100f));
+            if (fillW > 0) g.Fill(new RectangleF(x, y + 16, fillW, 4), colour);
+        }
+
+        private void DrawTreatCard(GlassUi ui, CapriCare care, TreatItem item, RectangleF card, string cta)
+        {
+            GlassCanvas g = ui.G;
+            bool canBuy = shop.Balance >= item.Cost;
+            int given = care.CountOf(item.Id);
+            Color rim = canBuy ? Color.FromArgb(128, red) : Color.FromArgb(62, red);
+            g.Fill(GlassPath.CutBottomRight(card, 9), Color.FromArgb(168, 28, 10, 16));
+            g.Fill(GlassPath.RimBottomRight(card, 9, 1), rim);
+
+            float countW = given > 0 ? 34 : 0;
+            Put(g, item.Name.ToUpperInvariant(), treatTitle, ink, card.X + 10, card.Y + 16, card.Width - 20 - countW, GlassAlign.Left, true);
+            if (given > 0)
+                Put(g, "\u00d7" + given, mono10, cyan, card.Right - 42, card.Y + 16, 32, GlassAlign.Right);
+
+            Put(g, item.EffectTag, mono10, dim, card.X + 10, card.Y + 34, card.Width - 20, GlassAlign.Left, true);
+            Put(g, item.Cost + " PTS", payFont, canBuy ? cyan : dim, card.X + 10, card.Y + 57, 94);
+
+            RectangleF btn = new RectangleF(card.Right - 82, card.Y + 46, 72, 22);
+            if (!canBuy) g.PushOpacity(.4f);
+            bool click = ui.Button("points.treat." + item.Id, btn, cta, canBuy ? GlassButton.KSmall : GlassButton.KSmall);
+            if (!canBuy) g.Pop();
+            if (click)
+            {
+                if (!canBuy) ui.Cue("denied");
+                else if (Window != null) Window.GiveTreat(item.Id);
+            }
         }
 
         private void DrawDaily(GlassUi ui)
@@ -2414,7 +2519,7 @@ namespace CapriDesktop
         {
             this.toss = toss;
             this.menu = menu;
-            host.Shop = PointsShop.Sample(tab == GlassPoints.Rewards);
+            host.Shop = PointsShop.Sample(tab == GlassPoints.Rewards || tab == GlassPoints.Treats);
             host.Canned = new UseView { Cpu = 22, RamUsed = 8L << 30, RamTotal = 16L << 30, Gpu = 9 };
             host.Canned.CapriTotal.Cpu = 1.6;
             host.Canned.CapriTotal.Ram = 500L << 20;
