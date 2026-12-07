@@ -5,6 +5,11 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Text;
+#if CROSS
+using DeviceKey = System.Security.Cryptography.ECDsa;
+#else
+using DeviceKey = System.Security.Cryptography.CngKey;
+#endif
 
 namespace CapriDesktop
 {
@@ -27,7 +32,8 @@ namespace CapriDesktop
         internal string Error, Message;
     }
 
-    // Registers this PC with a DPAPI-sealed P-256 device key and redeems Max passes from the shared daily pool
+    // Registers this computer with a P-256 device key (DPAPI-sealed on Windows, a file only they can read on Mac and Linux)
+    // and redeems Max passes from the shared daily pool
     // on the Capri Worker (/max/device and /max/redeem).
     internal static class MaxPass
     {
@@ -76,6 +82,9 @@ namespace CapriDesktop
 
         internal static string SealLocal(int balance, int lifetime, int owned, int follows, int milestones)
         {
+#if CROSS
+            return null;
+#else
             try
             {
                 string raw = balance + "|" + lifetime + "|" + owned + "|" + follows + "|" + milestones;
@@ -83,11 +92,15 @@ namespace CapriDesktop
                 return Convert.ToBase64String(sealedBytes);
             }
             catch (Exception) { return null; }
+#endif
         }
 
         internal static bool VerifyLocal(string seal, int balance, int lifetime, int owned, int follows, int milestones)
         {
             if (string.IsNullOrEmpty(seal)) return false;
+#if CROSS
+            return true;
+#else
             try
             {
                 byte[] plain = ProtectedData.Unprotect(Convert.FromBase64String(seal), SealEntropy, DataProtectionScope.CurrentUser);
@@ -95,6 +108,7 @@ namespace CapriDesktop
                 return string.Equals(Encoding.UTF8.GetString(plain), expected, StringComparison.Ordinal);
             }
             catch (Exception) { return false; }
+#endif
         }
 
         private static string Base64Url(byte[] bytes)
@@ -102,7 +116,39 @@ namespace CapriDesktop
             return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         }
 
-        private static CngKey LoadOrCreateKey(string dataDir, out string publicKeyB64)
+#if CROSS
+        private static DeviceKey LoadOrCreateKey(string dataDir, out string publicKeyB64)
+        {
+            string keyPath = Path.Combine(dataDir, "max-device.key");
+            ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            string saved = SecretFile.Read(keyPath);
+            bool loaded = false;
+            if (saved != null)
+            {
+                try
+                {
+                    int read;
+                    key.ImportPkcs8PrivateKey(Convert.FromBase64String(saved), out read);
+                    loaded = key.KeySize == 256;
+                }
+                catch (Exception) { }
+            }
+            if (!loaded)
+            {
+                key.Dispose();
+                key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                SecretFile.Write(keyPath, Convert.ToBase64String(key.ExportPkcs8PrivateKey()), "Max pass key");
+            }
+            ECParameters point = key.ExportParameters(false);
+            byte[] pub = new byte[65];
+            pub[0] = 4;
+            Buffer.BlockCopy(point.Q.X, 0, pub, 1, 32);
+            Buffer.BlockCopy(point.Q.Y, 0, pub, 33, 32);
+            publicKeyB64 = Base64Url(pub);
+            return key;
+        }
+#else
+        private static DeviceKey LoadOrCreateKey(string dataDir, out string publicKeyB64)
         {
             string keyPath = Path.Combine(dataDir, "max-device.key");
             byte[] blob = null;
@@ -141,6 +187,7 @@ namespace CapriDesktop
             publicKeyB64 = Base64Url(pub);
             return key;
         }
+#endif
 
         private static string PostJson(string path, string body, out int status)
         {
@@ -197,7 +244,7 @@ namespace CapriDesktop
             {
                 string idPath = Path.Combine(dataDir, "max-device.id");
                 string pub;
-                using (CngKey key = LoadOrCreateKey(dataDir, out pub))
+                using (DeviceKey key = LoadOrCreateKey(dataDir, out pub))
                 {
                     if (File.Exists(idPath))
                     {
@@ -248,6 +295,10 @@ namespace CapriDesktop
             lock (Gate)
             {
                 string pub;
+#if CROSS
+                using (ECDsa dsa = LoadOrCreateKey(dataDir, out pub))
+                    sig = Base64Url(dsa.SignData(Encoding.UTF8.GetBytes(payload), HashAlgorithmName.SHA256));
+#else
                 using (CngKey key = LoadOrCreateKey(dataDir, out pub))
                 using (ECDsaCng dsa = new ECDsaCng(key))
                 {
@@ -255,6 +306,7 @@ namespace CapriDesktop
                     byte[] rawSig = dsa.SignData(Encoding.UTF8.GetBytes(payload));
                     sig = Base64Url(rawSig);
                 }
+#endif
             }
             return "{\"timestamp\":" + ts + ",\"nonce\":\"" + nonce + "\",\"signature\":\"" + sig + "\"}";
         }

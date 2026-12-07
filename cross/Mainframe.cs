@@ -44,6 +44,7 @@ namespace CapriDesktop
             internal double Left, Middle;
         }
         internal double Zoom { get; private set; } = 1;
+        internal bool GoldFrame { get { return plate.Gold; } set { if (plate.Gold == value) return; plate.Gold = value; rim.InvalidateVisual(); } }
         internal double PageHeight { get { return Page.Height; } }
         internal bool Gliding { get { return glide.IsEnabled; } }
 
@@ -389,7 +390,7 @@ namespace CapriDesktop
         private readonly DispatcherTimer heartbeat = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         private readonly Stopwatch beatClock = Stopwatch.StartNew();
         private readonly NeonButton support, remoteKey;
-        private readonly NeonCaption brainKind, brainName, brainNote, voiceNote, updateNote, nameListeningNote, spendLine, resourcesLine;
+        private readonly NeonCaption brainKind, brainName, brainNote, voiceNote, updateNote, nameListeningNote, spendLine, resourcesLine, pointsLine;
         private readonly NeonCaption hearingNote;
         private readonly NeonButton[] hearingFixes = new NeonButton[2];
         private readonly NeonSwitch nameToggle;
@@ -544,6 +545,11 @@ namespace CapriDesktop
             AutomationProperties.SetName(spendKey, "Spend: what her brain cost on your API keys today and this month, model by model");
             spendLine = Caption("", 148, 704, 208, 18, MainframeTheme.Faint, 34.0 / 3); spendLine.Align = TextAlignment.Right; spendLine.Ellipsis = true;
             readers.Add(() => spendLine.Text = Spend.Line());
+            var pointsKey = Key("Points", 28, 734, 112, 20, () => OpenPoints()); pointsKey.Chevron = true;
+            AutomationProperties.SetName(pointsKey, "Points: earn them with her, then spend them on Max passes and looks");
+            pointsLine = Caption("", 148, 734, 208, 18, MainframeTheme.Faint, 34.0 / 3); pointsLine.Align = TextAlignment.Right; pointsLine.Ellipsis = true;
+            AutomationProperties.SetName(pointsLine, "Points balance");
+            readers.Add(() => { pointsLine.Text = pet.PointsLine; GoldFrame = pet.Points.GoldFrame; });
             building = 1;
             advanced = Key("Advanced Settings", 238, 20, 136, 22, () => { pet.SetAdvancedSettings(!pet.Saved.AdvancedSettings); ShowSettings(true); }); advanced.Accent = MainframeTheme.Cyan; advanced.Loud = true;
             BuildSearch();
@@ -914,6 +920,7 @@ namespace CapriDesktop
             if (name == "mods" || name == "plugins") { ShowMods(true); return; }
             if (name == "remote") { OpenRemote(); return; }
             modded = false;
+            if (name == "points") { ShowSettings(false); OpenPoints(); return; }
             ShowSettings(!string.IsNullOrEmpty(name) && name != "main" && name != "brain" && name != "voice");
             if (paged && name != "settings" && !pet.Saved.AdvancedSettings) { pet.SetAdvancedSettings(true); ShowSettings(true); }
             if (name == "layers") { OpenLayers(); return; }

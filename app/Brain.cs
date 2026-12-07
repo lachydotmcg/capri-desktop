@@ -17,6 +17,7 @@ namespace CapriDesktop
 #if CROSS
         internal const string Version = "1.0.1.1";
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
+            + "Points: earn them from daily missions, follows and milestones, opt in to Double or Nothing, and spend them on Max passes, Mainframe titles and a gold frame. Open them from Mainframe > Points.\n"
             + "Lite mode: she rests her local brain and pauses Watch my screen. The Resources panel has a Why slow? check that explains what she can measure.\n"
             + "Custom endpoints: connect an OpenAI-compatible server from the brain picker, with a URL, optional key and a model.\n"
             + "Spend: see tracked token use and estimated API costs by model in Mainframe.\n"

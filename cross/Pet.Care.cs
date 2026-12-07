@@ -123,6 +123,7 @@ namespace CapriDesktop
                         CheckCare(Now, CareQuiet(quiet, gone));
                         CheckNews(CareQuiet(quiet, gone));
                     }
+                    PointsPulse(IdleKnown(quiet) ? (long)((quiet + Now - until) * 1000) : CareQuiet(quiet, gone));
                     CheckFollowUp(Now);
                 });
             });

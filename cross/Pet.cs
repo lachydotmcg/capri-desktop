@@ -1054,6 +1054,7 @@ namespace CapriDesktop
             ComputerJobs.Stepped += RemoteJobStep;
             ComputerJobs.Stepped += TimelineStep;
             ComputerJobs.Changed += TimelineJob;
+            ComputerJobs.Changed += PointsJob;
             Security.HeldChanged = RemoteJobSecurity;
             Hands.NativeWork = Limbs.RemoteWork(Hands.NativeWork);
             Hands.Work = Limbs.RemoteWork(Hands.Work);
@@ -1186,6 +1187,7 @@ namespace CapriDesktop
                 else
                 {
                     StartNews(!fresh);
+                    StartPoints();
                     if (Saved.HuskMode != 0) SetHusk(Saved.HuskMode, true);
                     int ticket = asking;
                     DispatcherTimer.RunOnce(() => Greet(ticket, DateTime.Now.Hour), TimeSpan.FromMilliseconds(1800));
@@ -1380,6 +1382,7 @@ namespace CapriDesktop
         private void SetAway(bool on)
         {
             away = on;
+            PointsAway();
             ForgetNudges();
             if (AwayChanged != null) AwayChanged();
         }
@@ -2425,6 +2428,7 @@ namespace CapriDesktop
         private void Petted()
         {
             if (PatSulking(Now)) return;
+            PointsPat();
             EndWalk();
             if (seat != null) { Play(perch); blinkWith = perchBlink; }
             else Play(grin);
@@ -6895,6 +6899,7 @@ namespace CapriDesktop
                 lastReply = said;
                 ModsReplied(said, source);
                 if (!RemoteReply(ticket, heard, said, following, phone)) return;
+                if (phone == null && source == "reply") PointsChat(said);
                 if (phone != null && phone.Shown != null) heard = phone.Shown;
                 string spoken = Speaks ? Brain.Masked(ModsSpeaking(Speakers.Words(Saved.VoiceProvider, said, Brain.Cued(said)))) : said;
                 if (Speaks && Speakers.FishCues(Saved.VoiceProvider)) spoken = Voice.Spoken(spoken, true);

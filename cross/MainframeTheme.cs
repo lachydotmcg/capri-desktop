@@ -237,7 +237,7 @@ namespace CapriDesktop
     internal sealed class NeonPlate : Decorator
     {
         internal double Zoom = 1;
-        internal bool Menu;
+        internal bool Menu, Gold;
         internal double Scroll, View, Page;
         public override void Render(DrawingContext context)
         {
@@ -261,7 +261,7 @@ namespace CapriDesktop
             var box = new Rect(0.5 * s, 0.5 * s, Math.Max(0, w - s - 1), Math.Max(0, h - s - 1));
             double big = (Menu ? 10 : 16) * s, small = (Menu ? 4 : 6) * s, along = (Menu ? 30 : 64) * s, down = (Menu ? 18 : 34) * s;
             context.DrawGeometry(null, new Pen(MainframeTheme.Brim, Math.Max(1, 1.2 * s)), MainframeTheme.Cut(box, big, small, big, small));
-            var red = new Pen(MainframeTheme.Hot, 2 * s);
+            var red = new Pen(Gold ? MainframeTheme.Brush("#F4D646") : MainframeTheme.Hot, 2 * s);
             double l = box.Left + 0.6 * s, t = box.Top + 0.6 * s, r = box.Right - 0.6 * s, b = box.Bottom - 0.6 * s;
             context.DrawLine(red, new Point(l, t + big + down), new Point(l, t + big));
             context.DrawLine(red, new Point(l, t + big), new Point(l + big, t));
