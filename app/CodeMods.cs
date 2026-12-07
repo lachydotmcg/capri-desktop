@@ -1240,6 +1240,7 @@ namespace CapriDesktop
         // startup still shows all of it. Kept as intro-holocall.png over a desktop-coloured ground.
         private void CheckHolocallStartup(List<string> checks, string output)
         {
+            ArtFrame.SmokeClearBlack(checks);
             int frames = ArtIntro.Frames(Intros.Holocall);
             if (frames < 150) throw new Exception("Her Holocall opening has " + frames + " frames inside her.");
             Size size = new Size(1920, 1080);

@@ -397,6 +397,16 @@ namespace CapriDesktop
         private static readonly GlassGradient stripBed = GlassGradient.Linear(180, new GlassStop(0, Color.FromArgb(140, 44, 10, 16)), new GlassStop(1, Color.FromArgb(184, 14, 5, 8)));
         private static readonly GlassGradient stripHatch = GlassGradient.Stripes(135, Color.FromArgb(26, 255, 95, 88), 1.5f, 5);
         private static readonly GlassPath arrow = GlassPath.Poly(0, 0, 0, 9, 6, 4.5f);
+        private static readonly Color kofiTint = Color.FromArgb(24, 244, 214, 70);
+        private static readonly Color kofiTintHot = Color.FromArgb(38, 244, 214, 70);
+        private static readonly Color kofiRim = Color.FromArgb(196, 244, 214, 70);
+        private static readonly Color kofiGoldHot = Color.FromArgb(255, 230, 112);
+        private static readonly Color kofiSubInk = Color.FromArgb(214, 244, 224, 142);
+        private static readonly Color kofiCtaInk = Color.FromArgb(26, 16, 6);
+        private static readonly GlassFont kofiTitleFont = new GlassFont(GlassFace.Rajdhani, 700, 13, .08f, 14.5f, true);
+        private static readonly GlassFont kofiSubFont = new GlassFont(GlassFace.Mono, 400, 10.5f, 0, 13, false);
+        private static readonly GlassFont kofiCtaFont = new GlassFont(GlassFace.Rajdhani, 700, 13.5f, .14f, 14, true);
+        private static readonly GlassPath kofiHeart = GlassPath.Svg("M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z");
 
         private const string In = "home.in", Deal = "home.deal", Type = "home.type", Pop = "home.pop", Count = "home.count", UseKey = "home.use";
 
@@ -708,6 +718,7 @@ namespace CapriDesktop
             DrawChips(ui, tools, now);
             DrawGrid(ui, g, h, shown, now);
             DrawStrip(ui, g, h, current, now);
+            DrawKofi(ui, g, h, now);
             DrawFooter(ui, g, h, now);
         }
 
@@ -890,14 +901,14 @@ namespace CapriDesktop
         private void DrawGrid(GlassUi ui, GlassCanvas g, GlassHomeHost h, List<GlassTool> shown, double now)
         {
             int rows = (shown.Count + 3) / 4;
-            bool scroll = shown.Count > BoardTools;
+            bool scroll = shown.Count > 8;
             float offset = 0;
             float inset = scroll ? 6 : 0;
             float tileW = scroll ? 99.5f : 102f;
             float tileStep = scroll ? 109.5f : 112f;
             if (scroll)
             {
-                offset = ui.BeginScroll("home.scroll", new RectangleF(-6, 260.4f, 444, 308), rows * 102 - 10 + 12);
+                offset = ui.BeginScroll("home.scroll", new RectangleF(-6, 260.4f, 444, 246f), rows * 102 - 10 + 12);
                 if (wantScroll >= 0) { ui.ScrollTo("home.scroll", wantScroll); wantScroll = -1; }
             }
             float top = scroll ? 6 : 266.4f;
@@ -928,16 +939,16 @@ namespace CapriDesktop
         private void DrawStrip(GlassUi ui, GlassCanvas g, GlassHomeHost h, GlassTool tool, double now)
         {
             ui.BeginRise(In, 4, dir, GlassMoves.RiseX);
-            RectangleF strip = new RectangleF(0, 572.4f, 438, 71.2f);
+            RectangleF strip = new RectangleF(0, 514.4f, 438, 71.2f);
             GlassPath shape = GlassPath.CutTopLeft(strip, 10);
             g.Fill(shape, stripBed, strip);
             g.Fill(GlassPath.RimTopLeft(strip, 10, 1), Color.FromArgb(140, 255, 95, 88));
             Color hue = hueColours[tool.Cat];
-            RectangleF ib = new RectangleF(12, 587, 42, 42);
-            RectangleF glyph = new RectangleF(20, 595, 26, 26);
+            RectangleF ib = new RectangleF(12, 529, 42, 42);
+            RectangleF glyph = new RectangleF(20, 537, 26, 26);
             float pt = Reduced ? Progress(Pop, 0, GlassMoves.ReducedInMs, now) : Full ? Progress(Pop, 0, GlassMoves.PopMs, now) : 1;
             g.Save();
-            if (pt < 1 && Full) g.ScaleAt(GlassMoves.Pop(pt), GlassMoves.Pop(pt), 33, 608);
+            if (pt < 1 && Full) g.ScaleAt(GlassMoves.Pop(pt), GlassMoves.Pop(pt), 33, 550);
             g.PushOpacity(pt < 1 && Reduced ? GlassMoves.FadeIn(pt) : 1);
             g.Fill(ib, Color.FromArgb(153, 40, 8, 14));
             g.Fill(ib, stripHatch, ib);
@@ -948,23 +959,52 @@ namespace CapriDesktop
             float tt = Reduced ? Progress(Type, 0, GlassMoves.ReducedInMs, now) : Full ? Progress(Type, 0, GlassMoves.TypeMs, now) : 1;
             if (tt < 1)
             {
-                g.PushClip(Full ? new RectangleF(66, 580.4f, 259 * GlassMoves.Type(tt), 55) : new RectangleF(66, 580.4f, 259, 55));
+                g.PushClip(Full ? new RectangleF(66, 522.4f, 259 * GlassMoves.Type(tt), 55) : new RectangleF(66, 522.4f, 259, 55));
                 g.PushOpacity(Full ? GlassMoves.Flick(tt) : GlassMoves.FadeIn(tt));
                 Info(g, tool, hue);
                 g.Pop();
                 g.Pop();
             }
             else Info(g, tool, hue);
-            if (ui.Button("home.open", new RectangleF(337, 591, 91, 34), "OPEN", GlassButton.CtaSmall, "F", true)) Open(tool);
+            if (ui.Button("home.open", new RectangleF(337, 533, 91, 34), "OPEN", GlassButton.CtaSmall, "F", true)) Open(tool);
             ui.EndRise();
         }
 
         private void Info(GlassCanvas g, GlassTool tool, Color hue)
         {
             float nw = g.Measure(tool.Name, nameFont, 400, 1).Width;
-            g.Text(tool.Name, nameFont, red, new RectangleF(66, 580.4f, nw + 6, 21), GlassAlign.Left, 1, false);
-            g.Text("TOOL · " + Cats[tool.Cat], typeFont, hue, new RectangleF(66 + nw + 8, 587.4f, 120, 11), GlassAlign.Left, 1, false);
-            g.Text(tool.Caption, capFont, ink, new RectangleF(66, 604.4f, 259, 31.2f), GlassAlign.Left, 2, true);
+            g.Text(tool.Name, nameFont, red, new RectangleF(66, 522.4f, nw + 6, 21), GlassAlign.Left, 1, false);
+            g.Text("TOOL · " + Cats[tool.Cat], typeFont, hue, new RectangleF(66 + nw + 8, 529.4f, 120, 11), GlassAlign.Left, 1, false);
+            g.Text(tool.Caption, capFont, ink, new RectangleF(66, 546.4f, 259, 31.2f), GlassAlign.Left, 2, true);
+        }
+
+        private void DrawKofi(GlassUi ui, GlassCanvas g, GlassHomeHost h, double now)
+        {
+            ui.BeginRise(In, 5, dir, GlassMoves.RiseX);
+            RectangleF box = new RectangleF(0, 592.6f, 438, 44f);
+            bool click = ui.Hit("home.kofi", box);
+            bool hot = ui.IsHot("home.kofi");
+            Color fill = ui.Anim.Value("home.kofi.f", hot ? kofiTintHot : kofiTint, GlassMoves.LightMs, GlassEase.Out, GlassKind.Look, now);
+            Color rim = ui.Anim.Value("home.kofi.r", hot ? GlassUi.Gold : kofiRim, GlassMoves.LightMs, GlassEase.Out, GlassKind.Look, now);
+            g.Fill(GlassPath.CutBottomRight(box, 10), fill);
+            g.Fill(GlassPath.RimBottomRight(box, 10, 1), rim);
+            RectangleF badge = new RectangleF(10, box.Y + 9, 26, 26);
+            g.Fill(badge, Color.FromArgb(40, 244, 214, 70));
+            g.Inset(badge, Color.FromArgb(140, 244, 214, 70), 1);
+            GlassPath heart = kofiHeart.Placed(15f / 24f, badge.X + 5.5f, badge.Y + 5.5f);
+            g.Blur(heart, Color.FromArgb(95, 244, 214, 70), 2.5f);
+            g.Fill(heart, GlassUi.Gold);
+            g.Text("KEEP CAPRI & FREE MAX ONLINE", kofiTitleFont, GlassUi.Gold, new RectangleF(46, box.Y + 7.5f, 283, 14.5f), GlassAlign.Left, 1, false);
+            g.Text("ko-fi.com/lachysdev \u00b7 optional support", kofiSubFont, kofiSubInk, new RectangleF(46, box.Y + 23.5f, 283, 13f), GlassAlign.Left, 1, true);
+            RectangleF cta = new RectangleF(337, box.Y + 7, 91, 30);
+            Color ctaFill = ui.Anim.Value("home.kofi.c", hot ? kofiGoldHot : GlassUi.Gold, GlassMoves.LightMs, GlassEase.Out, GlassKind.Look, now);
+            ui.PressBegin("home.kofi", cta, GlassMoves.WidePunch);
+            g.Fill(GlassPath.CutBottomRight(cta, 8), ctaFill);
+            g.Text("KO-FI \u203a", kofiCtaFont, kofiCtaInk, new RectangleF(cta.X, cta.Y + (cta.Height - kofiCtaFont.Line) / 2, cta.Width - 2, kofiCtaFont.Line), GlassAlign.Center, 1, false);
+            ui.PressEnd();
+            ui.FocusRing("home.kofi", box);
+            ui.EndRise();
+            if (click) h.Act("support");
         }
 
         private static void Lit(GlassCanvas g, RectangleF box)
@@ -975,7 +1015,7 @@ namespace CapriDesktop
 
         private void DrawFooter(GlassUi ui, GlassCanvas g, GlassHomeHost h, double now)
         {
-            ui.BeginRise(In, 5, dir, GlassMoves.RiseX);
+            ui.BeginRise(In, 6, dir, GlassMoves.RiseX);
             g.Fill(new RectangleF(0, 644.6f, 438, 1), Color.FromArgb(178, 232, 66, 70));
             g.Text("CAPRI", secFont, lblRed, new RectangleF(0, 662.1f, 50, 11), GlassAlign.Left, 1, false);
             string hide = h.Hidden ? "SHOW" : "HIDE";
@@ -1053,6 +1093,16 @@ namespace CapriDesktop
             fake.Log.Clear();
             foreach (string verb in new[] { "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit" }) page.Footer(verb);
             if (string.Join(",", fake.Log.ToArray()) != "hide,bring,ride,holo,support,update,help,legacy,quit") throw new Exception("HOME's footer buttons reached " + string.Join(",", fake.Log.ToArray()));
+            fake.Log.Clear();
+            GlassUi kofiUi = new GlassUi();
+            GlassBlankCanvas kofiCanvas = new GlassBlankCanvas();
+            kofiUi.Mouse = new PointF(382, 614);
+            kofiUi.Begin(kofiCanvas, bound, 5000); page.Draw(kofiUi, 5000); kofiUi.End();
+            kofiUi.Down = kofiUi.Pressed = true;
+            kofiUi.Begin(kofiCanvas, bound, 5016); page.Draw(kofiUi, 5016); kofiUi.End();
+            kofiUi.Down = false; kofiUi.Released = true;
+            kofiUi.Begin(kofiCanvas, bound, 5032); page.Draw(kofiUi, 5032); kofiUi.End();
+            if (fake.Log.Count != 1 || fake.Log[0] != "support") throw new Exception("HOME's Ko-fi banner reached " + string.Join(",", fake.Log.ToArray()));
             UseView view = new UseView { Cpu = 22, RamUsed = 8L << 30, RamTotal = 16L << 30, Gpu = 9 };
             view.CapriTotal.Cpu = 1.6;
             view.CapriTotal.Ram = 500L << 20;

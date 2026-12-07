@@ -525,6 +525,7 @@ namespace CapriDesktop
                     throw new Exception("Capri Camera's Holocall frames aren't 1280x720 pictures.");
             }
             checks.Add("PASS Holocall's portrait and opening, truthful idle and mic status, five compact icon hit areas (including top-right close X), and Capri Camera's 1280x720 frames");
+            ArtFrame.SmokeClearBlack(checks);
 
             bool shownBefore = Visible;
             try

@@ -484,25 +484,191 @@ namespace CapriDesktop
         internal const int BlackFloor = 10, BlackKnee = 48;
 
         // Her call opening is drawn on solid black (its frames are JPEGs), which is right inside her Holocall window but
-        // would put a black sheet over the desktop at startup. Black becomes see-through: anything at or under BlackFloor is
-        // gone, colour from BlackKnee up is solid, and the dark edges in between fade so her outlines don't keep a black rim.
+        // would put a black sheet over the desktop at startup. Flood-fill from all four outer edges through dark pixels
+        // (<= BlackKnee) so only the exterior background goes see-through, with a 1-2 px soft alpha ramp along the flood
+        // boundary to avoid halos while keeping every interior black pixel inside her silhouette opaque.
         internal static unsafe void ClearBlack(byte* rows, int wide, int high, int stride)
         {
+            if (wide <= 0 || high <= 0) return;
+            int total = wide * high;
+            byte[] state = new byte[total];
+            int cap = Math.Max(64, Math.Min(total, (wide + high) * 8));
+            int[] queue = new int[cap];
+            int head = 0, count = 0;
+
+            for (int x = 0; x < wide; x++)
+            {
+                byte* top = rows + x * 4;
+                if (Math.Max(top[0], Math.Max(top[1], top[2])) <= BlackKnee && state[x] == 0)
+                {
+                    state[x] = 1;
+                    PushRing(ref queue, ref head, ref count, ref cap, total, x);
+                }
+                int bidx = (high - 1) * wide + x;
+                byte* bot = rows + (long)(high - 1) * stride + x * 4;
+                if (Math.Max(bot[0], Math.Max(bot[1], bot[2])) <= BlackKnee && state[bidx] == 0)
+                {
+                    state[bidx] = 1;
+                    PushRing(ref queue, ref head, ref count, ref cap, total, bidx);
+                }
+            }
+            for (int y = 1; y < high - 1; y++)
+            {
+                int lidx = y * wide;
+                byte* left = rows + (long)y * stride;
+                if (Math.Max(left[0], Math.Max(left[1], left[2])) <= BlackKnee && state[lidx] == 0)
+                {
+                    state[lidx] = 1;
+                    PushRing(ref queue, ref head, ref count, ref cap, total, lidx);
+                }
+                int ridx = lidx + wide - 1;
+                byte* right = left + (wide - 1) * 4;
+                if (Math.Max(right[0], Math.Max(right[1], right[2])) <= BlackKnee && state[ridx] == 0)
+                {
+                    state[ridx] = 1;
+                    PushRing(ref queue, ref head, ref count, ref cap, total, ridx);
+                }
+            }
+
+            while (count > 0)
+            {
+                int idx = queue[head++];
+                if (head == cap) head = 0;
+                count--;
+                int y = idx / wide, x = idx - y * wide;
+                byte* row = rows + (long)y * stride;
+                if (x > 0 && state[idx - 1] == 0)
+                {
+                    byte* p = row + (x - 1) * 4;
+                    if (Math.Max(p[0], Math.Max(p[1], p[2])) <= BlackKnee)
+                    {
+                        state[idx - 1] = 1;
+                        PushRing(ref queue, ref head, ref count, ref cap, total, idx - 1);
+                    }
+                }
+                if (x + 1 < wide && state[idx + 1] == 0)
+                {
+                    byte* p = row + (x + 1) * 4;
+                    if (Math.Max(p[0], Math.Max(p[1], p[2])) <= BlackKnee)
+                    {
+                        state[idx + 1] = 1;
+                        PushRing(ref queue, ref head, ref count, ref cap, total, idx + 1);
+                    }
+                }
+                if (y > 0 && state[idx - wide] == 0)
+                {
+                    byte* p = row - stride + x * 4;
+                    if (Math.Max(p[0], Math.Max(p[1], p[2])) <= BlackKnee)
+                    {
+                        state[idx - wide] = 1;
+                        PushRing(ref queue, ref head, ref count, ref cap, total, idx - wide);
+                    }
+                }
+                if (y + 1 < high && state[idx + wide] == 0)
+                {
+                    byte* p = row + stride + x * 4;
+                    if (Math.Max(p[0], Math.Max(p[1], p[2])) <= BlackKnee)
+                    {
+                        state[idx + wide] = 1;
+                        PushRing(ref queue, ref head, ref count, ref cap, total, idx + wide);
+                    }
+                }
+            }
+
+            // 1 px (state 2) and 2 px (state 3) exterior flood boundary rings for a soft alpha ramp.
+            for (int y = 0; y < high; y++)
+            {
+                int baseIdx = y * wide;
+                for (int x = 0; x < wide; x++)
+                {
+                    int idx = baseIdx + x;
+                    if (state[idx] != 1) continue;
+                    if ((x > 0 && state[idx - 1] == 0) || (x + 1 < wide && state[idx + 1] == 0)
+                        || (y > 0 && state[idx - wide] == 0) || (y + 1 < high && state[idx + wide] == 0))
+                        state[idx] = 2;
+                }
+            }
+            for (int y = 0; y < high; y++)
+            {
+                int baseIdx = y * wide;
+                for (int x = 0; x < wide; x++)
+                {
+                    int idx = baseIdx + x;
+                    if (state[idx] != 1) continue;
+                    if ((x > 0 && state[idx - 1] == 2) || (x + 1 < wide && state[idx + 1] == 2)
+                        || (y > 0 && state[idx - wide] == 2) || (y + 1 < high && state[idx + wide] == 2))
+                        state[idx] = 3;
+                }
+            }
+
             for (int y = 0; y < high; y++)
             {
                 byte* pixel = rows + (long)y * stride;
+                int baseIdx = y * wide;
                 for (int x = 0; x < wide; x++, pixel += 4)
                 {
+                    byte s = state[baseIdx + x];
+                    if (s == 0) { pixel[3] = 255; continue; }
+                    if (s == 1) { pixel[0] = 0; pixel[1] = 0; pixel[2] = 0; pixel[3] = 0; continue; }
                     int most = Math.Max(pixel[0], Math.Max(pixel[1], pixel[2]));
-                    if (most >= BlackKnee) { pixel[3] = 255; continue; }
-                    int alpha = most <= BlackFloor ? 0 : (most - BlackFloor) * 255 / (BlackKnee - BlackFloor);
+                    if (most <= BlackFloor) { pixel[0] = 0; pixel[1] = 0; pixel[2] = 0; pixel[3] = 0; continue; }
+                    int maxAlpha = s == 2 ? 255 : 128;
+                    int alpha = (most - BlackFloor) * maxAlpha / (BlackKnee - BlackFloor);
                     // The colour kept is the pixel's own hue at full strength, scaled back down by its new alpha.
-                    pixel[0] = (byte)(most == 0 ? 0 : pixel[0] * alpha / most);
-                    pixel[1] = (byte)(most == 0 ? 0 : pixel[1] * alpha / most);
-                    pixel[2] = (byte)(most == 0 ? 0 : pixel[2] * alpha / most);
+                    pixel[0] = (byte)(pixel[0] * alpha / most);
+                    pixel[1] = (byte)(pixel[1] * alpha / most);
+                    pixel[2] = (byte)(pixel[2] * alpha / most);
                     pixel[3] = (byte)alpha;
                 }
             }
+        }
+
+        private static void PushRing(ref int[] queue, ref int head, ref int count, ref int cap, int total, int value)
+        {
+            if (count == cap)
+            {
+                int nextCap = Math.Min(total, cap * 2);
+                int[] grown = new int[nextCap];
+                int first = cap - head;
+                Array.Copy(queue, head, grown, 0, first);
+                if (head > 0) Array.Copy(queue, 0, grown, first, head);
+                queue = grown;
+                head = 0;
+                cap = nextCap;
+            }
+            int tail = head + count;
+            if (tail >= cap) tail -= cap;
+            queue[tail] = value;
+            count++;
+        }
+
+        internal static unsafe void SmokeClearBlack(List<string> checks)
+        {
+            const int w = 24, h = 24, stride = w * 4;
+            byte[] buf = new byte[h * stride];
+            for (int i = 3; i < buf.Length; i += 4) buf[i] = 255;
+            for (int y = 6; y <= 17; y++)
+                for (int x = 6; x <= 17; x++)
+                    if (x < 8 || x > 15 || y < 8 || y > 15)
+                    {
+                        int p = y * stride + x * 4;
+                        buf[p] = 120; buf[p + 1] = 60; buf[p + 2] = 255; buf[p + 3] = 255;
+                    }
+            int fringe = 12 * stride + 5 * 4;
+            buf[fringe] = 14; buf[fringe + 1] = 8; buf[fringe + 2] = 30; buf[fringe + 3] = 255;
+            fixed (byte* ptr = buf) ClearBlack(ptr, w, h, stride);
+            byte borderA = buf[3], outerA = buf[12 * stride + 2 * 4 + 3];
+            byte outlineA = buf[12 * stride + 6 * 4 + 3], interiorA = buf[12 * stride + 12 * 4 + 3];
+            byte fringeA = buf[fringe + 3];
+            if (borderA != 0 || outerA != 0)
+                throw new Exception("ClearBlack left exterior black border opaque: " + borderA + ", " + outerA + ".");
+            if (outlineA != 255)
+                throw new Exception("ClearBlack made the colored outline see-through: " + outlineA + ".");
+            if (interiorA != 255)
+                throw new Exception("ClearBlack turned an interior black pixel transparent: alpha " + interiorA + ".");
+            if (fringeA == 0 || fringeA == 255)
+                throw new Exception("ClearBlack did not apply a soft alpha ramp to the flood boundary pixel: alpha " + fringeA + ".");
+            checks.Add("PASS Holocall ClearBlack flood-fill keys out exterior black with soft boundary ramp while keeping interior black opaque");
         }
 
         public void Dispose()
