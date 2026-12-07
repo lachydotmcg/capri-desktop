@@ -3949,6 +3949,8 @@ namespace CapriDesktop
 
         internal void TypeProvider(string address, string key) { brainSheet.Type(address, key); }
 
+        internal void FillCustomProvider(string name, string address, string key) { if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.FillCustom(name, address, key); }
+
         internal void ConnectProvider() { brainSheet.Connect(); }
 
         internal string ProviderNote { get { return brainSheet == null || brainSheet.IsDisposed ? "" : brainSheet.Status; } }
@@ -6509,7 +6511,7 @@ namespace CapriDesktop
                 customAddressLabel = Caption("Address", 566, 138, 190, 18, Mainframe.Type(9f), Rose);
                 customAddressBox = Input(566, 158, 190, "http://localhost:1234/v1", "Provider base URL");
                 customKeyLabel = Caption("Key", 372, 192, 384, 18, Mainframe.Type(9f), Rose);
-                customKeyBox = Input(372, 212, 384, "Optional. Blank keeps or clears saved.", "Provider API key, optional");
+                customKeyBox = Input(372, 212, 384, "Optional. Blank keeps saved.", "Provider API key, optional");
                 customKeyBox.Box.UseSystemPasswordChar = true;
                 customAddressBox.Box.TextChanged += delegate { if (!syncingSheet) { customKeyBox.Box.Clear(); UpdateSavedEnabled(); } };
                 customKeyBox.Box.TextChanged += delegate { if (!syncingSheet) UpdateSavedEnabled(); };
@@ -6540,6 +6542,14 @@ namespace CapriDesktop
             internal void SelectProvider(string id)
             {
                 if (string.IsNullOrEmpty(id)) return;
+                if (id == "new-custom" && selectedId != "new-custom")
+                {
+                    syncingSheet = true;
+                    customNameBox.Box.Text = "";
+                    customAddressBox.Box.Text = "";
+                    customKeyBox.Box.Text = "";
+                    syncingSheet = false;
+                }
                 selectedId = id;
                 pendingCloudKind = null;
                 lastCloudProblem = null;
@@ -6548,7 +6558,7 @@ namespace CapriDesktop
 
             internal void Fill()
             {
-                selectedId = BrainProviders.ResolveSheetSelection(selectedId, owner.capri.BrainProviderId(), pendingCloudKind, selectedId == "new-custom", null);
+                selectedId = BrainProviders.ResolveSheetSelection(selectedId, owner.capri.BrainProviderId(), pendingCloudKind, selectedId == "new-custom", owner.capri.CustomEndpoints);
                 Sync();
             }
 
@@ -6570,14 +6580,20 @@ namespace CapriDesktop
                 cloudKeyBox.Box.Text = secret ?? "";
             }
 
-            internal void Type(string url, string secret)
+            internal void FillCustom(string name, string address, string secret)
             {
-                SelectProvider("new-custom");
                 syncingSheet = true;
-                customAddressBox.Box.Text = url ?? "";
+                customNameBox.Box.Text = name ?? "";
+                customAddressBox.Box.Text = address ?? "";
                 customKeyBox.Box.Text = secret ?? "";
                 syncingSheet = false;
                 UpdateSavedEnabled();
+            }
+
+            internal void Type(string url, string secret)
+            {
+                SelectProvider("new-custom");
+                FillCustom("", url, secret);
             }
 
             internal void Connect()
@@ -6590,17 +6606,26 @@ namespace CapriDesktop
                     string epId = BrainProviders.EndpointIdOf(selectedId);
                     string url = customAddressBox.Box.Text;
                     string secret = customKeyBox.Box.Text;
+                    string label = customNameBox.Box.Text;
                     customKeyBox.Box.Clear();
                     if (epId != null)
                     {
                         string problem;
-                        string savedId = owner.capri.SaveNamedEndpoint(epId, customNameBox.Box.Text, url, secret, out problem);
+                        string savedId = owner.capri.SaveNamedEndpoint(epId, label, url, secret, out problem, false);
                         if (savedId == null) { Say(problem); return; }
+                        owner.capri.UseEndpoint(savedId);
+                        Sync();
+                        return;
                     }
-                    else if (!string.IsNullOrEmpty(customNameBox.Box.Text.Trim()))
+                    if (!string.IsNullOrEmpty(label.Trim()))
                     {
                         string problem;
-                        owner.capri.SaveNamedEndpoint(null, customNameBox.Box.Text, url, secret, out problem);
+                        string savedId = owner.capri.SaveNamedEndpoint(null, label, url, secret, out problem, false);
+                        if (savedId == null) { Say(problem); return; }
+                        selectedId = BrainProviders.EndpointProviderId(savedId);
+                        owner.capri.UseEndpoint(savedId);
+                        Sync();
+                        return;
                     }
                     owner.capri.UseProvider(url, secret);
                 }
@@ -6632,7 +6657,7 @@ namespace CapriDesktop
                 {
                     ProviderEndpointEntry[] endpoints = owner.capri.CustomEndpoints;
                     string active = owner.capri.BrainProviderId();
-                    selectedId = BrainProviders.ResolveSheetSelection(selectedId, active, pendingCloudKind, selectedId == "new-custom", null);
+                    selectedId = BrainProviders.ResolveSheetSelection(selectedId, active, pendingCloudKind, selectedId == "new-custom", endpoints);
                     RebuildRows(endpoints, active);
 
                     bool isCloud = BrainProviders.ValidCloudKind(selectedId);
@@ -6704,13 +6729,16 @@ namespace CapriDesktop
                         }
                         else if (string.IsNullOrEmpty(customAddressBox.Box.Text))
                         {
+                            bool legacyOnly = BrainProviders.EndpointIdOf(active) == null;
+                            string legacyAddress = legacyOnly ? owner.capri.ProviderAddress : "";
+                            bool legacyKeyed = legacyOnly && owner.capri.ProviderKeySaved;
                             customNameBox.Box.Text = "";
-                            customAddressBox.Box.Text = owner.capri.ProviderAddress;
+                            customAddressBox.Box.Text = legacyAddress;
                             customKeyBox.Box.Clear();
-                            string epSaved = owner.capri.ProviderKeySaved ? "Address and key saved. Use saved to reconnect." : "Blank key means no key.";
+                            string epSaved = legacyKeyed ? "Address and key saved. Use saved to reconnect." : "Blank key means no key.";
                             note.Text = string.IsNullOrEmpty(lastCloudProblem) ? epSaved : lastCloudProblem;
                         }
-                        customRemove.Enabled = ep != null || !string.IsNullOrEmpty(owner.capri.ProviderAddress);
+                        customRemove.Enabled = ep != null || (BrainProviders.EndpointIdOf(active) == null && !string.IsNullOrEmpty(owner.capri.ProviderAddress));
                         customChoices = ep != null ? owner.capri.CustomModelChoices(selectedId) : new string[0];
                         PopulateMenu(customModelMenu, customChoices, owner.capri.ActiveBrainModel);
                         customModelPicker.Text = ep != null && owner.capri.BrainProviderId() == selectedId && !string.IsNullOrEmpty(owner.capri.ActiveBrainModel) ? owner.capri.ActiveBrainModel : "Connect to pick a model";
@@ -6903,7 +6931,11 @@ namespace CapriDesktop
                     string epId = BrainProviders.EndpointIdOf(selectedId);
                     if (epId != null)
                     {
-                        if (owner.capri.RemoveNamedEndpoint(epId)) Say("Provider forgotten.");
+                        if (owner.capri.RemoveNamedEndpoint(epId))
+                        {
+                            selectedId = null;
+                            Say("Provider forgotten.");
+                        }
                     }
                     else
                     {

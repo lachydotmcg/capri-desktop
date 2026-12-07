@@ -33,6 +33,8 @@ internal static class WindowsBrainProviderChecks
         TestCapabilityLabels();
         TestRemoteBrainStateAndNoAi();
         TestSheetStateAndCatalogHelpers();
+        TestSaveEndpointPreservesAndDropsKeys();
+        TestCloudAndPlanSlotCompatibility();
         return failures;
     }
 
@@ -344,6 +346,9 @@ internal static class WindowsBrainProviderChecks
             BrainProviders.ResolveSheetSelection("nvidia", "nvidia", "openai", false, customPrefs) == "openai"
             && BrainProviders.ResolveSheetSelection("custom:deleted", "local", null, false, customPrefs) == "local"
             && BrainProviders.ResolveSheetSelection("custom:home-gpu", "nvidia", null, false, customPrefs) == "custom:home-gpu"
+            && BrainProviders.ResolveSheetSelection("custom:home-gpu", "local", null, false, customPrefs.ProviderEndpoints) == "custom:home-gpu"
+            && BrainProviders.ResolveSheetSelection("custom:home-gpu", "openai", null, false, customPrefs.ProviderEndpoints) == "custom:home-gpu"
+            && BrainProviders.ResolveSheetSelection("custom:deleted", "local", null, false, customPrefs.ProviderEndpoints) == "local"
             && BrainProviders.ResolveSheetSelection("local", "nvidia", null, true, customPrefs) == "new-custom",
             "pending=" + BrainProviders.ResolveSheetSelection("nvidia", "nvidia", "openai", false, customPrefs));
 
@@ -418,5 +423,117 @@ internal static class WindowsBrainProviderChecks
         Check("windows ConnectModelFor never reuses non-:free model on OpenRouter Free tier even for same key",
             BrainProviders.ConnectModelFor(routerConnectPrefs, "openrouter", 1, "sk-or-same", routerFound, "z/vision:free", Unseal) == "z/vision:free",
             "router=" + BrainProviders.ConnectModelFor(routerConnectPrefs, "openrouter", 1, "sk-or-same", routerFound, "z/vision:free", Unseal));
+    }
+
+    private static void TestSaveEndpointPreservesAndDropsKeys()
+    {
+        Preferences prefs = new Preferences();
+        string problem;
+        string epId = BrainProviders.SaveEndpoint(prefs, null, "Work GPU", "https://work.example/v1", "sk-work-1", Seal, out problem);
+        string epProvider = BrainProviders.EndpointProviderId(epId);
+        BrainProviders.RememberModel(prefs, epProvider, "vendor/work-1", 0);
+
+        string sameBlank = BrainProviders.SaveEndpoint(prefs, epId, "Work GPU", "https://work.example/v1", "", Seal, out problem);
+        ProviderEndpointEntry afterSameBlank = BrainProviders.EndpointFor(prefs, epId);
+        Check("windows SaveEndpoint preserves DPAPI key when editing same origin with blank key",
+            problem == null && sameBlank == epId && afterSameBlank != null
+            && Unseal(afterSameBlank.Key) == "sk-work-1"
+            && BrainProviders.ModelFor(prefs, epProvider, 0) == "vendor/work-1",
+            "id=" + (sameBlank ?? "null") + " key=" + (afterSameBlank == null ? "null" : (Unseal(afterSameBlank.Key) ?? "null")));
+
+        ProviderEndpointEntry[] beforeRename = prefs.ProviderEndpoints;
+        string sameOriginPath = BrainProviders.SaveEndpoint(prefs, epId, "Lab GPU", "https://work.example/custom/v2", "   ", Seal, out problem);
+        ProviderEndpointEntry afterRename = BrainProviders.EndpointFor(prefs, epId);
+        Check("windows SaveEndpoint preserves key across path change on same origin while clearing remembered models and cloning array",
+            problem == null && sameOriginPath == epId && afterRename != null
+            && afterRename.Name == "Lab GPU"
+            && afterRename.Address == "https://work.example/custom/v2"
+            && Unseal(afterRename.Key) == "sk-work-1"
+            && BrainProviders.ModelFor(prefs, epProvider, 0) == null
+            && !ReferenceEquals(beforeRename, prefs.ProviderEndpoints)
+            && beforeRename[0].Name == "Work GPU",
+            "name=" + (afterRename == null ? "null" : afterRename.Name)
+            + " addr=" + (afterRename == null ? "null" : afterRename.Address)
+            + " key=" + (afterRename == null ? "null" : (Unseal(afterRename.Key) ?? "null")));
+
+        string newKeyId = BrainProviders.SaveEndpoint(prefs, epId, "Lab GPU", "https://work.example/custom", "sk-work-2", Seal, out problem);
+        Check("windows SaveEndpoint seals new key when provided on edit",
+            problem == null && newKeyId == epId && Unseal(BrainProviders.EndpointFor(prefs, epId).Key) == "sk-work-2",
+            "key=" + (Unseal(BrainProviders.EndpointFor(prefs, epId).Key) ?? "null"));
+
+        BrainProviders.RememberModel(prefs, epProvider, "vendor/work-2", 0);
+        string diffHostNull = BrainProviders.SaveEndpoint(prefs, epId, "Other", "https://other.example/v1", null, Seal, out problem);
+        Check("windows SaveEndpoint drops saved key and models when host changes with null key",
+            problem == null && diffHostNull == epId
+            && BrainProviders.EndpointFor(prefs, epId).Key == null
+            && BrainProviders.ModelFor(prefs, epProvider, 0) == null,
+            "key=" + (BrainProviders.EndpointFor(prefs, epId).Key ?? "null"));
+
+        BrainProviders.SaveEndpoint(prefs, epId, "Port GPU", "https://work.example:8443/v1", "sk-port-1", Seal, out problem);
+        string diffPortBlank = BrainProviders.SaveEndpoint(prefs, epId, "Port GPU", "https://work.example:9443/v1", "", Seal, out problem);
+        Check("windows SaveEndpoint drops saved key when port changes with blank key",
+            problem == null && diffPortBlank == epId && BrainProviders.EndpointFor(prefs, epId).Key == null,
+            "key=" + (BrainProviders.EndpointFor(prefs, epId).Key ?? "null"));
+
+        BrainProviders.SaveEndpoint(prefs, epId, "Local", "https://localhost:1234/v1", "sk-scheme-1", Seal, out problem);
+        string diffSchemeBlank = BrainProviders.SaveEndpoint(prefs, epId, "Local", "http://localhost:1234/v1", "", Seal, out problem);
+        Check("windows SaveEndpoint drops saved key when scheme changes with blank key",
+            problem == null && diffSchemeBlank == epId && BrainProviders.EndpointFor(prefs, epId).Key == null,
+            "key=" + (BrainProviders.EndpointFor(prefs, epId).Key ?? "null"));
+
+        string secondId = BrainProviders.SaveEndpoint(prefs, null, "Second", "http://127.0.0.1:1234/v1", "sk-second", Seal, out problem);
+        string missingId = BrainProviders.SaveEndpoint(prefs, "missing-id", "Ghost", "https://ghost.example", "sk-ghost", Seal, out problem);
+        string missingProblem = problem;
+        string dupNew = BrainProviders.SaveEndpoint(prefs, null, "Dup", "http://127.0.0.1:1234/v1", null, Seal, out problem);
+        string dupNewProblem = problem;
+        string dupEdit = BrainProviders.SaveEndpoint(prefs, epId, "Cross Dup", "http://127.0.0.1:1234", null, Seal, out problem);
+        string dupEditProblem = problem;
+        Check("windows SaveEndpoint rejects nonexistent edit id and duplicate normalized address",
+            secondId != null && missingId == null && missingProblem == "Pick a provider first."
+            && dupNew == null && dupNewProblem == "You already have that provider."
+            && dupEdit == null && dupEditProblem == "You already have that provider."
+            && prefs.ProviderEndpoints.Length == 2
+            && BrainProviders.EndpointFor(prefs, epId).Address == "http://localhost:1234",
+            "missing=" + (missingProblem ?? "null") + " dupNew=" + (dupNewProblem ?? "null") + " dupEdit=" + (dupEditProblem ?? "null"));
+    }
+
+    private static void TestCloudAndPlanSlotCompatibility()
+    {
+        Preferences prefs = new Preferences();
+        BrainProviders.SetKey(prefs, "openai", "sk-openai-202", 2, Seal, Unseal);
+        BrainProviders.RememberModel(prefs, "openai", "gpt-5", 2);
+        Cloud openAiRemote = new Cloud("sk-openai-202", "gpt-5");
+
+        BrainProviders.SetKey(prefs, "claude-plan", Plans.ClaudeKey, 2, Seal, Unseal);
+        BrainProviders.RememberModel(prefs, "claude-plan", "sonnet", 2);
+        Cloud claudeRemote = new Cloud(Plans.ClaudeKey, "sonnet");
+
+        bool onClaude = prefs.PlanPicked
+            && Unseal(prefs.PaidKey) == "sk-openai-202"
+            && Unseal(prefs.PaidPlan) == Plans.ClaudeKey
+            && BrainProviders.ActiveProviderId(prefs, claudeRemote, null, Unseal) == "claude-plan"
+            && BrainProviders.CapabilityLabel(prefs, claudeRemote, null) == "Plan"
+            && BrainProviders.ResolveSheetSelection("claude-plan", "claude-plan", null, false, prefs) == "claude-plan";
+
+        BrainProviders.SetKey(prefs, "openai", BrainProviders.KeyFor(prefs, "openai", Unseal), 2, Seal, Unseal);
+        bool backToOpenAi = !prefs.PlanPicked
+            && Unseal(prefs.PaidKey) == "sk-openai-202"
+            && Unseal(prefs.PaidPlan) == Plans.ClaudeKey
+            && BrainProviders.CloudModelFor(prefs, "openai", 2) == "gpt-5"
+            && BrainProviders.CloudModelFor(prefs, "claude-plan", 2) == "sonnet"
+            && BrainProviders.ActiveProviderId(prefs, openAiRemote, null, Unseal) == "openai"
+            && BrainProviders.CapabilityLabel(prefs, openAiRemote, null) == "Paid";
+
+        BrainProviders.SetKey(prefs, "chatgpt-plan", Plans.CodexKey, 2, Seal, Unseal);
+        Cloud codexRemote = new Cloud(Plans.CodexKey, "default");
+        bool onCodex = prefs.PlanPicked
+            && Unseal(prefs.PaidKey) == "sk-openai-202"
+            && Unseal(prefs.PaidPlan) == Plans.CodexKey
+            && BrainProviders.ActiveProviderId(prefs, codexRemote, null, Unseal) == "chatgpt-plan"
+            && BrainProviders.CapabilityLabel(prefs, codexRemote, null) == "Plan";
+
+        Check("windows BrainProviders switches between cloud API key and Claude/ChatGPT plans preserving PaidKey, PaidPlan, models, and sheet badges",
+            onClaude && backToOpenAi && onCodex,
+            "onClaude=" + onClaude + " backToOpenAi=" + backToOpenAi + " onCodex=" + onCodex);
     }
 }
