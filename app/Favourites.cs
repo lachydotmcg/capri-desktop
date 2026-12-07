@@ -92,6 +92,37 @@ namespace CapriDesktop
             lock (gate) { Load(); picks[kind] = Plain(program); Write(); }
         }
 
+        internal static void ClearPick(string kind)
+        {
+            if (string.IsNullOrEmpty(kind)) return;
+            lock (gate) { Load(); if (picks.Remove(kind)) Write(); }
+        }
+
+        internal static string KindForApp(string name, string id)
+        {
+            string plainId = Plain(id);
+            string plainName = (name ?? "").Trim();
+            foreach (KeyValuePair<string, string[]> one in Kinds)
+            {
+                foreach (string token in one.Value)
+                {
+                    string pattern = @"(?:^|[^a-z0-9])" + Regex.Escape(token) + @"(?:[^a-z0-9]|$)";
+                    if ((plainId.Length > 0 && Regex.IsMatch(plainId, pattern, RegexOptions.IgnoreCase))
+                        || (plainName.Length > 0 && Regex.IsMatch(plainName, pattern, RegexOptions.IgnoreCase)))
+                        return one.Key;
+                }
+            }
+            return null;
+        }
+
+        internal static void Remember(string name, string id)
+        {
+            string kind = KindForApp(name, id);
+            if (kind == null) return;
+            string kept = !string.IsNullOrWhiteSpace(name) ? name : id;
+            Pick(kind, kept);
+        }
+
         internal static void NotThat(string kind, string program)
         {
             if (string.IsNullOrEmpty(kind) || string.IsNullOrEmpty(program)) return;

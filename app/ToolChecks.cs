@@ -1657,6 +1657,16 @@ namespace CapriDesktop
                     opened = Hands.OpenBrowserKind(delegate { return true; });
                     if (ran != @"C:\Browsers\Chrome.exe") throw new Exception("\"Open my browser\" with no default lost its fallback: " + opened + " / " + ran);
                     checks.Add("PASS \"open my browser\" with no favourite opens Windows' default browser, like Edge, before any other installed one");
+
+                    Hands.Catalog = delegate { return new List<InstalledApp> { new InstalledApp("Google Chrome", @"C:\Browsers\Chrome.exe"), new InstalledApp("Mozilla Firefox", @"C:\Browsers\Firefox.exe") }; };
+                    Hands.Forget();
+                    Favourites.ClearPick("browser");
+                    string named = Hands.Do("open_app", new ToolArguments { Name = "firefox" });
+                    string remembered = Hands.Do("open_app", new ToolArguments { Name = "my browser" });
+                    if (named != "Opened Mozilla Firefox." || remembered != "Opened Mozilla Firefox." || ran != @"C:\Browsers\Firefox.exe" || Hands.BrowserName(Favourites.Picked("browser")) != "Firefox")
+                        throw new Exception("Naming a browser didn't remember it for \"my browser\": " + named + " / " + remembered + " / " + ran + " / " + Favourites.Picked("browser"));
+                    Favourites.ClearPick("browser");
+                    checks.Add("PASS naming a browser once remembers it for \"my browser\"");
                 }
             }
             finally

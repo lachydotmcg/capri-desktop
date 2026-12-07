@@ -5258,6 +5258,9 @@ namespace CapriDesktop
             try { Run(chosen.Id); }
             catch (InvalidOperationException) { return "Couldn't open " + openedName + ": Windows wouldn't start it. Try opening it from the Start menu."; }
             catch (System.ComponentModel.Win32Exception) { return "Couldn't open " + openedName + ": Windows wouldn't start it. Try opening it from the Start menu."; }
+#if !CROSS
+            if (kind == null) try { Favourites.Remember(chosen.Name, chosen.Id); } catch (Exception) { }
+#endif
             return "Opened " + openedName + (current == null ? Opened(openedName) : "") + ".";
         }
 
