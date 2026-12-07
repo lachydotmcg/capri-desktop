@@ -39,7 +39,8 @@ internal static class ProviderMessageChecks
         Check("brain google daily quota -> DailyGone", Brain.Meaning(429, "GenerateRequestsPerDayPerProjectPerModel-FreeTier", google: true), "Your Gemini key has used up today's requests. They reset tomorrow, or add another key under Mainframe > BRAIN.");
         Check("brain unknown status -> null", Brain.Meaning(418, "teapot"), (string)null);
         // The standing sentences the Mainframe and errors.txt quote.
-        Check("NotAKey names the real services", Brain.NotAKey, "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek or xAI key.");
+        Check("NotAKey names the real services", Brain.NotAKey, "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek, xAI or OpenCode Go key.");
+        Check("OldGoKey points at Provider", Brain.OldGoKey, "A 64-character sk- key isn't guessed. For OpenCode Go, use Provider with https://opencode.ai/inference/go.");
         Check("NoFreeModels points at Refresh or Paid", Brain.NoFreeModels, "OpenRouter has no free chat models on this key. Try Refresh or switch to Paid.");
         Check("Brief NoFreeModels points at Refresh or Paid", Brain.Brief(Brain.NoFreeModels), "No free OpenRouter models. Try Refresh or Paid.");
         Check("SlowLocalHint points to Change -> NVIDIA", Brain.SlowLocalHint, "Slow? Open Change -> NVIDIA for a free key.");
@@ -50,7 +51,7 @@ internal static class ProviderMessageChecks
         {
             string help = File.ReadAllText(helpPath);
             Check("help knowledge doc has no em-dash", help.IndexOf('—') < 0 ? "clean" : "has-em-dash", "clean");
-            string[] expected = { Brain.NotAKey, Brain.Busy, Brain.BusyWatching, Brain.TooBig, Brain.Down, Brain.DailyStart, Brain.NoCredits, Brain.OpenAiNoCredits, Brain.OpenAiCapped, Brain.TooLargeStart, Brain.DailyLimitStart, Brain.LiteLine, Brain.LiteNote };
+            string[] expected = { Brain.NotAKey, Brain.OldGoKey, Brain.NoGoPlan, Brain.MissingSession, Brain.Busy, Brain.BusyWatching, Brain.TooBig, Brain.Down, Brain.DailyStart, Brain.NoCredits, Brain.OpenAiNoCredits, Brain.OpenAiCapped, Brain.TooLargeStart, Brain.DailyLimitStart, Brain.LiteLine, Brain.LiteNote };
             foreach (string line in expected)
             {
                 Check("help knowledge quotes: " + line, help.IndexOf(line, StringComparison.Ordinal) >= 0 ? "present" : "missing", "present");

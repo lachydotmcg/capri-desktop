@@ -1320,7 +1320,7 @@ namespace CapriDesktop
                 if (ui.Button("fr.ollama", R(0, 118, 260, 34), "OPEN OLLAMA, I'LL FIND IT", GlassButton.KSmall) && !Mock) Ollama();
                 ui.EndRise();
                 ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
-                Para(g, "OpenAI, Claude, DeepSeek, Google, NVIDIA or OpenRouter. Paid keys connect on Paid by itself.", 0, 166, 438, 2, GlassSheetKit.Dim);
+                Para(g, "OpenAI, Claude, DeepSeek, OpenCode Go, Google, NVIDIA or OpenRouter. Paid keys connect on Paid by itself.", 0, 166, 438, 2, GlassSheetKit.Dim);
                 KeyRow(ui, 202, false);
                 ui.EndRise();
                 return 370;
@@ -1910,7 +1910,7 @@ namespace CapriDesktop
         internal string FirstRunConnect(string key)
         {
             string kind = Cloud.KindOf(key);
-            if (kind == null) return key.StartsWith("sk-nous-", StringComparison.Ordinal) ? "Nous Portal keys aren't supported yet." : Brain.NotAKey;
+            if (kind == null) return key.StartsWith("sk-nous-", StringComparison.Ordinal) ? "Nous Portal keys aren't supported yet." : BetterModels.OpenCodeLegacyKey(key) ? Brain.Brief(Brain.OldGoKey) : Brain.NotAKey;
             ConnectText(key, Cloud.MediumKind(kind) ? 1 : 2);
             return null;
         }

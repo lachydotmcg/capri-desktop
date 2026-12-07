@@ -451,7 +451,7 @@ namespace CapriDesktop
 
         internal static bool ValidCloudKind(string kind)
         {
-            return kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai";
+            return kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai" || kind == "opencode";
         }
         private string ProviderKeyFile(string kind) { return ValidCloudKind(kind) ? Path.Combine(Program.Smoke ?? folder, "brain-" + kind + "-key") : null; }
         internal string ReadProviderKey(string kind)

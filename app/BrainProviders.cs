@@ -69,7 +69,7 @@ namespace CapriDesktop
 
         internal static bool ValidCloudKind(string kind)
         {
-            return kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai";
+            return kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai" || kind == "opencode";
         }
 
         internal static bool KnownProvider(string provider)
@@ -721,6 +721,7 @@ namespace CapriDesktop
             new BrainProviderSpec("anthropic", "Anthropic", "Paid", "Anthropic Claude API key with paid credits.", false, true, false, null),
             new BrainProviderSpec("deepseek", "DeepSeek", "Paid", "DeepSeek API key with paid credits.", false, true, false, null),
             new BrainProviderSpec("xai", "xAI", "Paid", "xAI Grok API key with paid credits.", false, true, false, null),
+            new BrainProviderSpec("opencode", "OpenCode Go", "Paid", "Experimental: OpenCode Go plan key (oc_sk_...).", false, true, false, null),
             new BrainProviderSpec("claude-plan", "Claude plan", "Plan", "Use your retained Claude plan sign-in.", false, false, true, null),
             new BrainProviderSpec("chatgpt-plan", "ChatGPT plan", "Plan", "Use your retained ChatGPT plan sign-in.", false, false, true, null),
             new BrainProviderSpec("no-ai", "No AI", "No AI", "No brain runs, and nothing is sent anywhere.", false, false, false, null)

@@ -1039,6 +1039,7 @@ namespace CapriDesktop
             ("anthropic", "Anthropic", "Paid", "Anthropic Claude API key with paid credits."),
             ("deepseek", "DeepSeek", "Paid", "DeepSeek API key with paid credits."),
             ("xai", "xAI", "Paid", "xAI Grok API key with paid credits."),
+            ("opencode", "OpenCode Go", "Paid", "Experimental: OpenCode Go plan key (oc_sk_...)."),
             ("chatgpt-plan", "ChatGPT plan", "Plan", "Use your retained ChatGPT plan sign-in.")
         };
 
