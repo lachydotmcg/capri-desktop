@@ -268,21 +268,21 @@ namespace CapriDesktop
         // Blueprint room layout coordinates in GlassPadView space (blueprint box: x=20..560, y=96..348)
         internal static readonly PadRoomInfo[] Rooms =
         {
-            new PadRoomInfo(PadRoom.Kitchen, "KITCHEN", new RectangleF(30, 108, 158, 110), new PointF(109, 174), -1,
+            new PadRoomInfo(PadRoom.Kitchen, "KITCHEN", new RectangleF(52, 125, 151, 111), new PointF(128, 186), -1,
                 new[] { "Making instant noodles", "Brewing iced tea", "Checking the snack cupboard" },
                 new[] { "Raiding the mini fridge", "Grabbing a chilled drink", "Stocking the mini fridge" }),
-            new PadRoomInfo(PadRoom.LivingRoom, "LIVING ROOM", new RectangleF(194, 108, 190, 110), new PointF(289, 174), -1,
+            new PadRoomInfo(PadRoom.LivingRoom, "LIVING ROOM", new RectangleF(52, 237, 151, 117), new PointF(126, 294), -1,
                 new[] { "Vibing on the couch", "Listening to lo-fi synth", "Admiring her trinkets" },
                 new[] { "Lounging under the cozy lamp", "Reading by warm lamp glow", "Chilling in golden light" }),
-            new PadRoomInfo(PadRoom.BedroomDesk, "BEDROOM DESK", new RectangleF(194, 224, 102, 112), new PointF(245, 290), -1,
+            new PadRoomInfo(PadRoom.BedroomDesk, "DESK", new RectangleF(205, 260, 65, 94), new PointF(238, 314), -1,
                 new[] { "Coding at her desk", "Tuning her synth playlists", "Organizing neon folders" }),
-            new PadRoomInfo(PadRoom.Bed, "BED", new RectangleF(302, 224, 82, 112), new PointF(343, 290), -1,
+            new PadRoomInfo(PadRoom.Bed, "BED", new RectangleF(271, 260, 62, 94), new PointF(302, 306), -1,
                 new[] { "Curled up for a power nap", "Recharging her batteries", "Daydreaming in cozy mode" }),
-            new PadRoomInfo(PadRoom.CraftRoom, "CRAFT ROOM", new RectangleF(30, 224, 158, 112), new PointF(109, 290), -1,
+            new PadRoomInfo(PadRoom.CraftRoom, "CRAFT ROOM", new RectangleF(334, 191, 87, 108), new PointF(378, 248), -1,
                 new[] { "Sketching in the craft room", "Soldering a tiny gadget", "Painting pixel stickers" }),
-            new PadRoomInfo(PadRoom.Garden, "GARDEN", new RectangleF(390, 108, 160, 110), new PointF(470, 174), UpgradeGardenPlot,
-                new[] { "Watering neon herbs", "Tending rooftop sprouts", "Catching a fresh breeze" }),
-            new PadRoomInfo(PadRoom.YardCoop, "YARD COOP", new RectangleF(390, 224, 160, 112), new PointF(470, 290), UpgradeBackyardCoop,
+            new PadRoomInfo(PadRoom.Garden, "GARDEN", new RectangleF(466, 121, 77, 72), new PointF(504, 157), UpgradeGardenPlot,
+                new[] { "Watering neon herbs", "Tending garden sprouts", "Catching a fresh breeze" }),
+            new PadRoomInfo(PadRoom.YardCoop, "YARD COOP", new RectangleF(444, 291, 99, 94), new PointF(494, 338), UpgradeBackyardCoop,
                 new[] { "Checking on the hens", "Tossing seeds in the coop", "Chatting with the backyard flock" })
         };
 

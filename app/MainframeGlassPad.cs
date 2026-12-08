@@ -2,13 +2,32 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
+using System.Reflection;
 using System.Windows.Forms;
 
 namespace CapriDesktop
 {
     internal sealed class GlassPadView : IGlassScene
     {
-        internal const float Wide = 580, High = 516;
+        internal const float Wide = 580, High = 568;
+        private static GlassImage padArt;
+        private static bool padArtLoaded;
+
+        private static GlassImage PadArt()
+        {
+            if (padArtLoaded) return padArt;
+            padArtLoaded = true;
+            try
+            {
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Capri.Pad.neoni-pad.jpg"))
+                {
+                    if (s != null) using (Bitmap bmp = new Bitmap(s)) padArt = new GlassImage(new Bitmap(bmp));
+                }
+            }
+            catch { padArt = null; }
+            return padArt;
+        }
 
         private static readonly Color Bg = Color.FromArgb(244, 12, 8, 12);
         private static readonly Color BlueprintBg = Color.FromArgb(236, 8, 6, 14);
@@ -286,14 +305,36 @@ namespace CapriDesktop
 
         private void DrawBlueprint(GlassCanvas g, double now)
         {
-            RectangleF map = new RectangleF(20, 96, 540, 252);
+            RectangleF map = new RectangleF(20, 96, 540, 304);
             GlassPath mapPath = GlassPath.CutBottomRight(map, 14);
             g.Fill(mapPath, BlueprintBg);
-            g.Fill(mapPath, BlueprintGridY, map);
-            g.Fill(mapPath, BlueprintGridX, map);
-            g.Fill(GlassPath.RimBottomRight(map, 14, 1.1f), Color.FromArgb(140, Cyan));
 
-            // Draw each of the 7 rooms
+            GlassImage art = PadArt();
+            if (art != null)
+            {
+                g.PushClip(mapPath);
+                g.Image(art, map, 1f);
+                // Subtle warm lamp boost in Living Room/Bed or cyan mini-fridge shimmer when upgrades are owned
+                if (care.HasUpgrade(CapriCare.UpgradeMiniFridge))
+                {
+                    RectangleF fglow = new RectangleF(158, 118, 48, 48);
+                    g.Fill(GlassPath.Ellipse(fglow), DeskGlow, fglow);
+                }
+                if (care.HasUpgrade(CapriCare.UpgradeCozyLamp))
+                {
+                    RectangleF lglow = new RectangleF(108, 250, 92, 92);
+                    g.Fill(GlassPath.Ellipse(lglow), LampGlow, lglow);
+                }
+                g.Fill(mapPath, Scanlines, map);
+                g.Pop();
+            }
+            else
+            {
+                g.Fill(mapPath, BlueprintGridY, map);
+                g.Fill(mapPath, BlueprintGridX, map);
+            }
+
+            // Interactive room overlays (keep painted floorplan unobstructed: subtle rim + pill on active/hover, frosted lock on locked rooms!)
             for (int i = 0; i < CapriCare.Rooms.Length; i++)
             {
                 PadRoomInfo info = CapriCare.Rooms[i];
@@ -302,51 +343,35 @@ namespace CapriDesktop
                 string id = "room." + i;
                 AddHit(id, info.Bounds);
                 bool hot = hoverId == id;
-
                 Color accent = RoomAccent(info.Room);
-                Color fill = !unlocked
-                    ? Color.FromArgb(120, 10, 8, 16)
-                    : active
-                        ? Color.FromArgb(44, accent)
-                        : hot
-                            ? Color.FromArgb(30, accent)
-                            : Color.FromArgb(18, accent);
-                Color rim = !unlocked
-                    ? Color.FromArgb(65, 255, 95, 88)
-                    : active
-                        ? Cyan
-                        : hot
-                            ? Color.FromArgb(200, accent)
-                            : Color.FromArgb(105, accent);
-
-                g.Fill(info.Bounds, fill);
-                g.Inset(info.Bounds, rim, active ? 1.5f : 1f);
-
-                // Room-specific ambient glows & crisp architectural furniture silhouettes
-                DrawRoomProps(g, info, unlocked);
-
-                // Room title in top-left (well clear of Capri's anchor point below)
-                Color nameColor = !unlocked ? Dim : active ? Cyan : accent;
-                g.Text(info.Name, RoomFont, nameColor, new RectangleF(info.Bounds.X + 7, info.Bounds.Y + 6, info.Bounds.Width - 14, 10.5f), GlassAlign.Left, 1, true);
 
                 if (!unlocked)
                 {
+                    g.Fill(info.Bounds, Color.FromArgb(182, 10, 8, 16));
+                    g.Inset(info.Bounds, hot ? Gold : Color.FromArgb(140, Red), 1.1f);
                     int upg = info.UpgradeId;
                     string cost = upg >= 0 && upg < CapriCare.Catalog.Length ? CapriCare.Catalog[upg].Cost + " PTS" : "LOCKED";
-                    g.Text("LOCKED", LockFont, Dim, new RectangleF(info.Bounds.X + 8, info.Bounds.Y + 46, info.Bounds.Width - 16, 12), GlassAlign.Center, 1, false);
-                    g.Text(cost, LockFont, Gold, new RectangleF(info.Bounds.X + 8, info.Bounds.Y + 62, info.Bounds.Width - 16, 12), GlassAlign.Center, 1, false);
+                    float cy = info.Bounds.Y + info.Bounds.Height * 0.5f;
+                    g.Text(info.Name, RoomFont, Ink, new RectangleF(info.Bounds.X + 4, cy - 20, info.Bounds.Width - 8, 11), GlassAlign.Center, 1, true);
+                    g.Text("LOCKED", LockFont, Dim, new RectangleF(info.Bounds.X + 4, cy - 6, info.Bounds.Width - 8, 12), GlassAlign.Center, 1, false);
+                    g.Text(cost, LockFont, Gold, new RectangleF(info.Bounds.X + 4, cy + 8, info.Bounds.Width - 8, 12), GlassAlign.Center, 1, false);
+                }
+                else if (active || hot)
+                {
+                    g.Fill(info.Bounds, Color.FromArgb(active ? 22 : 16, active ? Cyan : accent));
+                    g.Inset(info.Bounds, active ? Color.FromArgb(220, Cyan) : Color.FromArgb(185, accent), active ? 1.6f : 1.1f);
+                    // Sleek compact dark pill tag in top-left corner of highlighted room
+                    float tw = Math.Min(info.Bounds.Width - 8, g.Measure(info.Name, RoomFont, 200, 1).Width + 12);
+                    RectangleF pill = new RectangleF(info.Bounds.X + 4, info.Bounds.Y + 4, tw, 15);
+                    g.Fill(pill, Color.FromArgb(215, 10, 8, 14));
+                    g.Inset(pill, active ? Cyan : accent, 0.9f);
+                    g.Text(info.Name, RoomFont, active ? Cyan : accent, new RectangleF(pill.X + 4, pill.Y + 2.5f, pill.Width - 8, 10.5f), GlassAlign.Center, 1, true);
                 }
             }
 
-            // Architectural doorway gaps connecting rooms
-            DrawDoor(g, 188, 152, 6, 22); // Kitchen <-> Living Room
-            DrawDoor(g, 384, 152, 6, 22); // Living Room <-> Garden
-            DrawDoor(g, 98, 218, 22, 6);  // Kitchen <-> Craft Room
-            DrawDoor(g, 236, 218, 22, 6); // Living Room <-> Bedroom Desk
-            DrawDoor(g, 296, 268, 6, 20); // Bedroom Desk <-> Bed
-            DrawDoor(g, 458, 218, 22, 6); // Garden <-> Yard Coop
+            g.Fill(GlassPath.RimBottomRight(map, 14, 1.2f), Color.FromArgb(165, Cyan));
 
-            // Animated glowing Capri token
+            // Animated glowing Capri beacon gliding across the painted floorplan
             DrawCapriToken(g, care.X, care.Y, now);
         }
 
@@ -475,12 +500,12 @@ namespace CapriDesktop
 
         private void DrawQuickCare(GlassCanvas g)
         {
-            g.Text("QUICK CARE", LabelFont, Red, new RectangleF(20, 371, 88, 11), GlassAlign.Left, 1, false);
+            g.Text("QUICK CARE", LabelFont, Red, new RectangleF(20, 423, 88, 11), GlassAlign.Left, 1, false);
             int bal = shop != null ? shop.Balance : 0;
-            DrawQuickBtn(g, "quick.snack", new RectangleF(114, 362, 132, 30), "FEED SNACK \u00b7 8", bal >= 8, Gold);
-            DrawQuickBtn(g, "quick.rock", new RectangleF(254, 362, 130, 30), "GIFT ROCK \u00b7 25", bal >= 25, Pink);
-            DrawQuickBtn(g, "quick.nap", new RectangleF(392, 362, 76, 30), "NAP", true, Lavender);
-            DrawQuickBtn(g, "quick.wash", new RectangleF(476, 362, 84, 30), "WASH", true, Cyan);
+            DrawQuickBtn(g, "quick.snack", new RectangleF(114, 414, 132, 30), "FEED SNACK \u00b7 8", bal >= 8, Gold);
+            DrawQuickBtn(g, "quick.rock", new RectangleF(254, 414, 130, 30), "GIFT ROCK \u00b7 25", bal >= 25, Pink);
+            DrawQuickBtn(g, "quick.nap", new RectangleF(392, 414, 76, 30), "NAP", true, Lavender);
+            DrawQuickBtn(g, "quick.wash", new RectangleF(476, 414, 84, 30), "WASH", true, Cyan);
         }
 
         private void DrawQuickBtn(GlassCanvas g, string id, RectangleF box, string label, bool enabled, Color accent)
@@ -497,9 +522,9 @@ namespace CapriDesktop
 
         private void DrawUpgrades(GlassCanvas g)
         {
-            g.Text("PAD UPGRADES", LabelFont, Red, new RectangleF(20, 406, 120, 11), GlassAlign.Left, 1, false);
+            g.Text("PAD UPGRADES", LabelFont, Red, new RectangleF(20, 458, 120, 11), GlassAlign.Left, 1, false);
             string note = !string.IsNullOrEmpty(statusHint) ? statusHint : "One-time unlocks with Points";
-            g.Text(note, SubFont, !string.IsNullOrEmpty(statusHint) ? Cyan : Dim, new RectangleF(150, 405, 410, 13), GlassAlign.Right, 1, true);
+            g.Text(note, SubFont, !string.IsNullOrEmpty(statusHint) ? Cyan : Dim, new RectangleF(150, 457, 410, 13), GlassAlign.Right, 1, true);
 
             int bal = shop != null ? shop.Balance : 0;
             for (int k = 0; k < CapriCare.UpgradeCount; k++)
@@ -508,7 +533,7 @@ namespace CapriDesktop
                 TreatItem item = CapriCare.Catalog[id];
                 bool owned = care.HasUpgrade(id);
                 bool canBuy = !owned && bal >= item.Cost;
-                RectangleF card = new RectangleF(20 + k * 137, 424, 129, 62);
+                RectangleF card = new RectangleF(20 + k * 137, 476, 129, 62);
                 string hitId = "upg." + id;
                 AddHit(hitId, card);
                 bool hot = hoverId == hitId;
@@ -532,8 +557,8 @@ namespace CapriDesktop
 
         private static void DrawFooter(GlassCanvas g)
         {
-            g.Fill(new RectangleF(20, 494, 540, 1), Color.FromArgb(110, Crimson));
-            g.Text("NEONI PAD \u00b7 TIME PAUSES WHEN CLOSED \u00b7 CLICK ROOMS TO MOVE CAPRI", FootFont, Dim, new RectangleF(20, 499, 540, 11), GlassAlign.Center, 1, true);
+            g.Fill(new RectangleF(20, 546, 540, 1), Color.FromArgb(110, Crimson));
+            g.Text("NEONI PAD \u00b7 TIME PAUSES WHEN CLOSED \u00b7 CLICK ROOMS TO MOVE CAPRI", FootFont, Dim, new RectangleF(20, 551, 540, 11), GlassAlign.Center, 1, true);
         }
     }
 
@@ -655,8 +680,8 @@ namespace CapriDesktop
 
             GlassBlankCanvas canvas = new GlassBlankCanvas();
             view.Draw(canvas, 0);
-            if (canvas.Texts < 20 || canvas.Fills < 25)
-                throw new Exception("GlassPadView did not draw expected blueprint elements.");
+            if (canvas.Texts < 16 || canvas.Fills < 18)
+                throw new Exception("GlassPadView did not draw expected pad elements.");
 
             // Click Craft Room (unlocked) -> Capri walks there
             view.Trigger("room." + (int)PadRoom.CraftRoom);
