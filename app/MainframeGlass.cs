@@ -13,6 +13,7 @@ namespace CapriDesktop
         public void Draw(GlassCanvas g, double now) { if (Target != null) Target.Draw(g, now); }
         public bool Moving(double now) { return Target != null && Target.Moving(now); }
         public int Pace(double now) { IGlassPaced p = Target as IGlassPaced; return p == null ? 0 : p.Pace(now); }
+        public double WakeAt(double now) { IGlassPaced p = Target as IGlassPaced; return p == null ? double.PositiveInfinity : p.WakeAt(now); }
     }
 
     internal class GlassBlankCanvas : GlassCanvas
@@ -134,6 +135,7 @@ namespace CapriDesktop
         private int pendingBoot;
         private float[] lengths;
         private float perimeter;
+        private readonly Timer gazeWatch = new Timer();
 
         internal MainframeGlass(Companion capri, Mainframe old, string version) : this(capri, old, version, new GlassSceneProxy()) { }
 
@@ -160,6 +162,24 @@ namespace CapriDesktop
             Tabs[Settings] = Page("SETTINGS", (object)new GlassSettings() as GlassPage);
             for (int i = 0; i < Tabs.Length; i++) Tabs[i].Window = this;
             Shape(headPath(), spineShape(), panelShape(), gripPath);
+            gazeWatch.Interval = 100;
+            gazeWatch.Tick += delegate { WatchGaze(); };
+        }
+
+        private void WatchGaze()
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized || closing || Hidden()) return;
+            GlassPage page = Current;
+            GlassCalls calls = page as GlassCalls;
+            if (calls != null && calls.TalkChanged()) Redraw();
+            else if ((page == Tabs[Home] || calls != null) && Portrait.GazeWants(GlassCapri.Pointer()))
+                RedrawSoon(HoloArt.Fps);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) gazeWatch.Dispose();
+            base.Dispose(disposing);
         }
 
         private static GlassPage Page(string name, GlassPage page)
@@ -358,6 +378,13 @@ namespace CapriDesktop
             Ui.Forget();
             docked = true;
             WindowState = FormWindowState.Minimized;
+            LetGo();
+        }
+
+        private void LetGo()
+        {
+            Portrait.Release();
+            GlassGpu.DropGlows();
         }
 
         private void Route(string page)
@@ -732,7 +759,7 @@ namespace CapriDesktop
         internal void Dismiss()
         {
             if (!Visible || closing) return;
-            if (WindowState == FormWindowState.Minimized) { Stow(); return; }
+            if (WindowState == FormWindowState.Minimized || Hidden()) { Stow(); return; }
             if (!GlassUi.Full && GlassMotion.Effective == GlassMotionMode.Off) { Stow(); return; }
             closing = true;
             closeDone = false;
@@ -750,6 +777,7 @@ namespace CapriDesktop
                 ClearBackdrop();
                 Ui.Forget();
                 Hide();
+                LetGo();
             }
         }
 
@@ -774,12 +802,19 @@ namespace CapriDesktop
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
+            WatchGazeWhileOpen();
             Announce();
+        }
+
+        private void WatchGazeWhileOpen()
+        {
+            gazeWatch.Enabled = Visible && WindowState != FormWindowState.Minimized;
         }
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            WatchGazeWhileOpen();
             if (docked && Visible && WindowState == FormWindowState.Normal)
             {
                 docked = false;
@@ -828,7 +863,8 @@ namespace CapriDesktop
             bool hot = InGrip(at);
             if (hot != gripHot) { gripHot = hot; Cursor = hot ? Cursors.SizeNWSE : Ui.WantCursor ?? Cursors.Default; }
             Ui.Mouse = hot ? new PointF(-10000, -10000) : at;
-            Redraw();
+            if (Ui.Down) Redraw();
+            else RedrawSoon(HoloArt.Fps);
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -964,20 +1000,24 @@ namespace CapriDesktop
 
         public int Pace(double now)
         {
-            if (Anim.Moving(now) || boot || closing || Ui.NeedsFrame || Ui.MenuOpen) return 0;
+            if (Anim.Moving(now) || boot || closing || Ui.Dirty) return 0;
             if (Current.Moving(now) || PointsMoving(now)) return 0;
             float fps = Current.AmbientFps(now);
             if (maxActive) fps = Math.Max(fps, 1);
-            if (Ui.EditingText) fps = Math.Max(fps, 4);
             if (showFps) fps = Math.Max(fps, 2);
             return (int)Math.Round(fps);
+        }
+
+        public double WakeAt(double now)
+        {
+            return Math.Min(Ui.CaretWake(now), Current.WakeAt(now));
         }
 
         bool IGlassScene.Moving(double now)
         {
             if (!bootStarted && !shotRest) return true;
             if (pendingDir != 0 || pendingBoot != 0) return true;
-            if (Anim.Moving(now) || Ui.NeedsFrame || Ui.MenuOpen) return true;
+            if (Anim.Moving(now) || Ui.Dirty) return true;
             if (closing && !closeDone) return true;
             GlassPage page = Current;
             if (page.Moving(now) || PointsMoving(now)) return true;
@@ -1812,6 +1852,212 @@ namespace CapriDesktop
             new GlassWidgetSheet().Draw(sheetCanvas, 0);
             Need(sheetCanvas.Texts > 40, "the widget sheet drew too little");
             checks.Add("PASS the widget sheet draws every widget in every state");
+        }
+    }
+
+    internal sealed partial class MainframeGlass
+    {
+        internal static void SmokeIdle(List<string> checks, Mainframe old)
+        {
+            bool force = ForceOff, legacy = Legacy, coverWas = CoverInSmoke, oldShown = old.Visible;
+            FormWindowState oldState = old.WindowState;
+            Func<MainframeGlass, GlassPage> first = FirstRun;
+            GlassMotionMode motion = GlassMotion.Setting;
+            Func<Point> pointer = GlassCapri.Pointer;
+            bool parked = instance != null && !instance.IsDisposed && instance.Visible && instance.WindowState == FormWindowState.Minimized;
+            Form cover = null;
+            ForceOff = false;
+            Legacy = false;
+            FirstRun = null;
+            try
+            {
+                if (!On)
+                {
+                    checks.Add("PASS mainframe idle: skipped, the new Mainframe can't start here (" + (GlassGpu.Problem ?? "no reason given") + ")");
+                    return;
+                }
+                if (!Dock(old)) throw new Exception("The new Mainframe did not take its taskbar spot.");
+                GlassMotion.Setting = GlassMotionMode.Full;
+                old.Restore();
+                SmokePump(1500);
+                MainframeGlass w = instance;
+                if (w == null || !w.Visible || w.WindowState != FormWindowState.Normal) throw new Exception("The new Mainframe did not open.");
+                Point away = new Point(w.Left - 400, w.Top + 300);
+                GlassCapri.Pointer = delegate { return away; };
+                w.Go(Home);
+                w.Portrait.HoldBlinks(GlassClock.Now + 60000);
+                long idle = QuietFrames(w, 3000);
+                if (idle > 10) throw new Exception("Idle Home in Full motion drew " + idle + " frames in 3 s.");
+                checks.Add("PASS idle Home in Full motion drew " + idle + " frames in 3 s");
+
+                long before = w.Clock.Frames;
+                double blinkDue = GlassClock.Now + 300;
+                w.Portrait.HoldBlinks(blinkDue);
+                w.Redraw();
+                SmokePump(1200);
+                long blink = w.Clock.Frames - before;
+                bool blinked = w.Portrait.BlinkedAt >= blinkDue;
+                w.Portrait.HoldBlinks(GlassClock.Now + 60000);
+                if (!blinked || blink < 4 || blink > 20) throw new Exception("One blink drew " + blink + " frames" + (blinked ? "." : " and never started."));
+                checks.Add("PASS one blink on idle Home drew " + blink + " frames, then she rested");
+
+                before = w.Clock.Frames;
+                long glows = GlassD2D.GlowsBuilt;
+                for (int i = 0; i < 20; i++) { w.Redraw(); SmokePump(50); }
+                long drawn = w.Clock.Frames - before;
+                glows = GlassD2D.GlowsBuilt - glows;
+                if (drawn < 5 || glows != 0) throw new Exception("Redrawing settled Home " + drawn + " times built " + glows + " glows.");
+                checks.Add("PASS redrawing settled Home " + drawn + " times built no glows");
+
+                CoverInSmoke = true;
+                bool topMost = w.TopMost;
+                w.TopMost = true;
+                SmokePump(300);
+                try
+                {
+                    System.Diagnostics.Stopwatch clear = System.Diagnostics.Stopwatch.StartNew();
+                    while (w.Hidden() && clear.ElapsedMilliseconds < 1000) SmokePump(50);
+                    if (w.Hidden()) throw new Exception("The open Mainframe counted as covered with nothing over it.");
+                    cover = Cover(w.Bounds);
+                    SmokePump(500);
+                    before = w.Clock.Frames;
+                    for (int i = 0; i < 30; i++) { w.Redraw(); SmokePump(50); }
+                    long covered = w.Clock.Frames - before;
+                    if (covered != 0) throw new Exception("The covered Mainframe drew " + covered + " frames.");
+                    cover.Close();
+                    cover.Dispose();
+                    cover = null;
+                    before = w.Clock.Frames;
+                    SmokePump(800);
+                    if (w.Clock.Frames == before || w.Hidden()) throw new Exception("Uncovering the Mainframe did not draw it again.");
+                }
+                finally { w.TopMost = topMost; }
+                CoverInSmoke = coverWas;
+                checks.Add("PASS the covered Mainframe drew no frames and drew again once uncovered");
+
+                w.Go(Settings);
+                w.FocusSearch();
+                w.Redraw();
+                SmokePump(2000);
+                before = w.Clock.Frames;
+                SmokePump(3000);
+                long caret = w.Clock.Frames - before;
+                if (!w.Ui.EditingText || caret < 3 || caret > 18) throw new Exception("The focused search box drew " + caret + " frames in 3 s.");
+                w.Ui.Escape();
+                checks.Add("PASS the focused search box drew " + caret + " frames in 3 s, about its caret blink");
+
+                w.Go(Home);
+                w.Portrait.HoldArt();
+                SmokePump(1500);
+                long open = PrivateMegabytes();
+                w.Dismiss();
+                SmokePump(2000);
+                if (w.WindowState != FormWindowState.Minimized) throw new Exception("The red X did not put the new Mainframe away.");
+                if (w.Portrait.HoldsArt) throw new Exception("The red X kept her full-size art.");
+                long gone = PrivateMegabytes();
+                if (open - gone < 12) throw new Exception("The red X freed " + (open - gone) + " MB: " + open + " MB open, " + gone + " MB after.");
+                before = w.Clock.Frames;
+                System.Diagnostics.Stopwatch reopen = System.Diagnostics.Stopwatch.StartNew();
+                old.Restore();
+                long firstFrame = -1, longestStall = 0;
+                while (reopen.ElapsedMilliseconds < 1500)
+                {
+                    long pumpStart = reopen.ElapsedMilliseconds;
+                    SmokePump(5);
+                    longestStall = Math.Max(longestStall, reopen.ElapsedMilliseconds - pumpStart);
+                    if (firstFrame < 0 && w.Clock.Frames != before) firstFrame = reopen.ElapsedMilliseconds;
+                }
+                if (firstFrame < 0) throw new Exception("The new Mainframe drew nothing after it was opened again.");
+                if (firstFrame > 300 || longestStall > 150) throw new Exception("Reopening after the red X drew first in " + firstFrame + " ms and stalled for " + longestStall + " ms.");
+                if (!w.PortraitReady) throw new Exception("Her portrait failed to come back after the red X.");
+                w.Go(Settings);
+                long switchStall = LongestPump(800);
+                w.Go(Home);
+                switchStall = Math.Max(switchStall, LongestPump(800));
+                if (switchStall > 150) throw new Exception("Switching pages after the red X stalled for " + switchStall + " ms.");
+                checks.Add("PASS the red X freed " + (open - gone) + " MB (" + open + " to " + gone + "), reopening drew in " + firstFrame + " ms and never stalled over " + Math.Max(longestStall, switchStall) + " ms");
+
+                CoverInSmoke = true;
+                w.TopMost = true;
+                cover = Cover(w.Bounds);
+                SmokePump(500);
+                w.Dismiss();
+                SmokePump(500);
+                bool putAway = w.WindowState == FormWindowState.Minimized;
+                cover.Close();
+                cover.Dispose();
+                cover = null;
+                w.TopMost = topMost;
+                CoverInSmoke = coverWas;
+                if (!putAway) throw new Exception("Closing the covered Mainframe did not put it away.");
+                checks.Add("PASS closing the covered Mainframe put it away at once");
+            }
+            finally
+            {
+                if (cover != null) { cover.Close(); cover.Dispose(); }
+                GlassCapri.Pointer = pointer;
+                GlassMotion.Setting = motion;
+                CoverInSmoke = coverWas;
+                if (Legacy != legacy) SetLegacy(old.GlassCompanion, old, legacy);
+                ForceOff = force;
+                Legacy = legacy;
+                FirstRun = first;
+                if (instance != null && !instance.IsDisposed) instance.HideNow();
+                if (parked) Dock(old);
+                if (!oldShown) { if (old.Visible) old.Hide(); }
+                else
+                {
+                    if (!old.Visible) old.Show();
+                    if (old.WindowState != oldState) old.WindowState = oldState;
+                }
+            }
+        }
+
+        private static long QuietFrames(MainframeGlass w, int ms)
+        {
+            long last = w.Clock.Frames;
+            System.Diagnostics.Stopwatch settle = System.Diagnostics.Stopwatch.StartNew(), quiet = System.Diagnostics.Stopwatch.StartNew();
+            while (quiet.ElapsedMilliseconds < 1500 && settle.ElapsedMilliseconds < 12000)
+            {
+                SmokePump(20);
+                if (w.Clock.Frames != last) { last = w.Clock.Frames; quiet.Restart(); }
+            }
+            SmokePump(ms);
+            return w.Clock.Frames - last;
+        }
+
+        private static Form Cover(Rectangle bounds)
+        {
+            Form cover = new Form();
+            cover.FormBorderStyle = FormBorderStyle.None;
+            cover.ShowInTaskbar = false;
+            cover.TopMost = true;
+            cover.BackColor = Color.Black;
+            cover.StartPosition = FormStartPosition.Manual;
+            cover.Bounds = bounds;
+            cover.Show();
+            return cover;
+        }
+
+        private static long LongestPump(int ms)
+        {
+            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            long longest = 0;
+            while (clock.ElapsedMilliseconds < ms)
+            {
+                long start = clock.ElapsedMilliseconds;
+                SmokePump(5);
+                longest = Math.Max(longest, clock.ElapsedMilliseconds - start);
+            }
+            return longest;
+        }
+
+        private static long PrivateMegabytes()
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            using (System.Diagnostics.Process self = System.Diagnostics.Process.GetCurrentProcess()) return self.PrivateMemorySize64 >> 20;
         }
     }
 }

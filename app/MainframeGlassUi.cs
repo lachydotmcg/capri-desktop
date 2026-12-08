@@ -20,6 +20,7 @@ namespace CapriDesktop
         public virtual bool Main() { return false; }
         public virtual bool Moving(double now) { return false; }
         public virtual float AmbientFps(double now) { return 0; }
+        public virtual double WakeAt(double now) { return double.PositiveInfinity; }
         public virtual void Smoke(List<string> checks) { }
     }
 
@@ -185,6 +186,15 @@ namespace CapriDesktop
         internal bool EditingText { get { return Focus != null && kinds.ContainsKey(Focus) && kinds[Focus] == KindField; } }
         internal bool MenuOpen { get { return openMenu != null; } }
         internal bool NeedsFrame { get { return dirty || EditingText; } }
+        internal bool Dirty { get { return dirty; } }
+        internal const double CaretBlinkMs = 530;
+
+        internal double CaretWake(double now)
+        {
+            GlassFieldState field;
+            if (!EditingText || !fieldStates.TryGetValue(Focus, out field)) return double.PositiveInfinity;
+            return field.Blink + CaretBlinkMs * (Math.Floor((now - field.Blink) / CaretBlinkMs) + 1);
+        }
         internal string Modal { get { return openMenu; } }
 
         private const int KindButton = 0, KindField = 1, KindArrows = 2, KindStep = 3, KindMenu = 4;
@@ -1480,7 +1490,7 @@ namespace CapriDesktop
             }
             if (s.Text.Length == 0 && !focused) G.Text(placeholder ?? "", font, Soft, new RectangleF(inner.X, inner.Y + (inner.Height - font.Line) / 2, inner.Width, font.Line), GlassAlign.Left, 1, true);
             else G.Text(shown, font, focused || s.Text.Length > 0 ? Salmon : Soft, new RectangleF(inner.X - s.Scroll, inner.Y + (inner.Height - font.Line) / 2, 100000, font.Line), GlassAlign.Left, 1, false);
-            if (focused && s.Anchor == s.Caret && ((long)((Now - s.Blink) / 530) % 2 == 0))
+            if (focused && s.Anchor == s.Caret && ((long)((Now - s.Blink) / CaretBlinkMs) % 2 == 0))
                 G.Fill(new RectangleF(inner.X + caretX - s.Scroll, inner.Y + (inner.Height - font.Line - 2) / 2, 1, font.Line + 2), Cyan);
             G.Pop();
             if (keys)
