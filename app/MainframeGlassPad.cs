@@ -415,7 +415,8 @@ namespace CapriDesktop
 
         private void DrawHeader(GlassCanvas g)
         {
-            g.Text("NEONI PAD", TitleFont, Red, new RectangleF(20, 13, 190, 20), GlassAlign.Left, 1, false);
+            g.Text("NEONI PAD", TitleFont, Red, new RectangleF(20, 13, 140, 20), GlassAlign.Left, 1, false);
+            g.Text("INSPIRED BY YUNOTHEALIEN", FootFont, Dim, new RectangleF(162, 18.5f, 162, 11), GlassAlign.Left, 1, true);
             string roomName = CapriCare.RoomInfo(care.CurrentRoom).Name;
             string status = "IN " + roomName + " \u00b7 " + care.ActivityText;
             g.Text(status, SubFont, Cyan, new RectangleF(20, 36, 304, 14), GlassAlign.Left, 1, true);
@@ -929,7 +930,7 @@ namespace CapriDesktop
         private static void DrawFooter(GlassCanvas g)
         {
             g.Fill(new RectangleF(20, 546, 540, 1), Color.FromArgb(110, Crimson));
-            g.Text("CLICK ROOMS, CAPRI, OR PETS \u00b7 ASK CAPRI TO NAME HER CAT & HENS", FootFont, Dim, new RectangleF(20, 551, 540, 11), GlassAlign.Center, 1, true);
+            g.Text("CLICK ROOMS, CAPRI, OR PETS \u00b7 INSPIRED BY YUNOTHEALIEN", FootFont, Dim, new RectangleF(20, 551, 540, 11), GlassAlign.Center, 1, true);
         }
     }
 
