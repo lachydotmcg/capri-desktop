@@ -684,7 +684,11 @@ const codeBrain = async (request, env, ctx, path) => {
     if (!await maxProof(env, request, path, row.device, code.plain + '\n' + await sha256(raw), proof)) return fail(401, 'authentication_error', 'That device proof was refused.');
   }
   if (models) return Response.json({ data: [{ type: 'model', id: codeModel, display_name: ember ? 'Meta Muse Ember 1.1 (Promo)' : 'Claude Haiku 5.5' }], has_more: false, first_id: codeModel, last_id: codeModel }, { headers });
-  const keys = ember ? [['ember', env.EMBER_API_KEY]] : kinds.map(kind => [kind, codeKey(env, kind)]);
+  const emberKey = (env.EMBER_API_KEY || '').trim();
+  const emberIsOpenRouter = emberKey.startsWith('sk-or-');
+  const emberTargetUrl = env.EMBER_URL || (emberIsOpenRouter ? 'https://openrouter.ai/api/v1/messages' : 'https://api.meta.ai/v1/messages');
+  const emberTargetModel = env.EMBER_MODEL || (emberIsOpenRouter ? 'meta/muse-ember-1.1:free' : 'muse-ember-1.1');
+  const keys = ember ? [['ember', emberKey]] : kinds.map(kind => [kind, codeKey(env, kind)]);
   let sent;
   try { sent = passMode ? JSON.parse(raw) : await request.json(); } catch { }
   if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return fail(400, 'invalid_request_error', 'Bad request');
@@ -698,7 +702,7 @@ const codeBrain = async (request, env, ctx, path) => {
     if ('tool_choice' in sent && !maxToolChoice(sent.tool_choice, sent.tools)) return fail(400, 'invalid_request_error', 'Give a valid tool choice.');
     if (sent.cache_control?.ttl === '1h') return fail(400, 'invalid_request_error', 'Max only accepts five-minute caching.');
   }
-  const body = { model: ember ? (env.EMBER_MODEL || 'meta/muse-ember-1.1:free') : codeModel }, dropped = new Set();
+  const body = { model: ember ? emberTargetModel : codeModel }, dropped = new Set();
   const drop = (name, fallback) => dropped.add(/^[a-z][a-z0-9_.-]{0,79}$/.test(name) && name.trim() === name && !/capri-|sk-ant-/i.test(name) && ![env.CODES_SECRET, env.SALT, env.MAX_SECRET, env.ANTHROPIC_API_KEY, env.CODES_KEY_STAFF, env.CODES_KEY_GIVEAWAY].some(secret => secret && name.toLowerCase().includes(secret.toLowerCase())) ? name : fallback);
   for (const name of Object.keys(sent)) if (!['model', 'max_tokens', 'system', 'messages', 'stop_sequences', 'tool_choice', 'tools', 'thinking', 'output_config'].includes(name)) drop(name, 'body');
   for (const name of ['max_tokens', 'system', 'messages', 'stop_sequences', 'tool_choice']) if (name in sent) body[name] = sent[name];
@@ -738,7 +742,8 @@ const codeBrain = async (request, env, ctx, path) => {
   }
   if (ember) {
     delete body.thinking;
-    delete body.output_config;
+    body.output_config = { effort: 'low' };
+    if (body.max_tokens < 1024) body.max_tokens = 1024;
   }
   const version = request.headers.get('anthropic-version') || '';
   const upstream = new Headers({ 'Content-Type': 'application/json', 'anthropic-version': /^\d{4}-\d{2}-\d{2}$/.test(version) ? version : '2023-06-01' });
@@ -801,15 +806,18 @@ const codeBrain = async (request, env, ctx, path) => {
         const asked = new Headers(upstream);
         if (ember) {
           asked.set('Authorization', 'Bearer ' + key);
-          asked.set('HTTP-Referer', 'https://capriai.app');
-          asked.set('X-Title', 'Capri Desktop');
+          asked.set('x-api-key', key);
+          if (emberIsOpenRouter) {
+            asked.set('HTTP-Referer', 'https://capriai.app');
+            asked.set('X-Title', 'Capri Desktop');
+          }
         } else {
           asked.set('x-api-key', key);
         }
         let response, bytes, reply;
         cost = guess;
         share = name;
-        const targetUrl = ember ? (env.EMBER_URL || 'https://openrouter.ai/api/v1/messages') : 'https://api.anthropic.com/v1/messages';
+        const targetUrl = ember ? emberTargetUrl : 'https://api.anthropic.com/v1/messages';
         try {
           response = await fetch(targetUrl, { method: 'POST', headers: asked, body: wire, redirect: 'manual', signal });
           if (!passMode && [401, 402, 403].includes(response.status)) {
