@@ -367,7 +367,7 @@ namespace CapriDesktop
             new GlassTool("mixer", "VOICE MIXER", 3, "speaker", "Her voice in your mic, for calls."),
             new GlassTool("size", "SIZE", 3, "skin", "How big she is on your screen."),
             new GlassTool("join", "JOIN DISCORD", 3, "call", "Talk with other people who use Capri."),
-            new GlassTool("pad", "NEONI PAD", 3, "room", "Her cozy cyber-pad. Move her rooms, care for her, and unlock upgrades.")
+            new GlassTool("pad", "NEONI PAD", 3, "room", "Her cozy cyber-pad. Watch mini Capri walk around, adopt a cat, name her hens, and feed her!")
         };
 
         internal static Action<MainframeGlass, string> SettingsAt;
@@ -874,6 +874,11 @@ namespace CapriDesktop
                 Unplace(g);
             }
             else g.Text(countText, countFont, cyan, count, GlassAlign.Left, 1, false);
+            if (ui.KTone("home.pad", new RectangleF(118, 174.4f, 108, 26), "NEONI PAD \u203a", 1))
+            {
+                if (Window != null) Window.OpenPad();
+                else h.Act("pad");
+            }
             g.Text("SORTING", sortFont, meterRed, new RectangleF(237.1f, 181.3f, 60, 12.1f), GlassAlign.Left, 1, false);
             int chosen = ui.Dropdown("home.sort", new RectangleF(298, 173.4f, 140, 28), Sorts[sort], Sorts, sort);
             if (chosen >= 0 && chosen != sort && chosen < Sorts.Length)
@@ -2201,7 +2206,7 @@ namespace CapriDesktop
             g.Fill(GlassPath.CutBottomRight(promo, 9), Color.FromArgb(165, 10, 32, 38));
             g.Fill(GlassPath.RimBottomRight(promo, 9, 1), Color.FromArgb(145, cyan));
             Put(g, "PAD UPGRADES", treatTitle, cyan, promo.X + 10, promo.Y + 17, promo.Width - 20);
-            Put(g, "Fridge, Lamp, Garden & Coop", mono10, dim, promo.X + 10, promo.Y + 35, promo.Width - 20, GlassAlign.Left, true);
+            Put(g, "Fridge, Lamp, Cat, Garden & Coop", mono10, dim, promo.X + 10, promo.Y + 35, promo.Width - 20, GlassAlign.Left, true);
             if (ui.KTone("points.treats.pad2", new RectangleF(promo.Right - 106, promo.Y + 46, 96, 22), "OPEN PAD \u203a", 1) && Window != null)
                 Window.OpenPad();
         }

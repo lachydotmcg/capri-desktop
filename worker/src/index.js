@@ -48,8 +48,8 @@ const pointsFollowPay = [75, 25, 25, 25, 25, 25, 25, 50];
 const pointsMilePay = [50, 70, 30, 20];
 const pointsItemPrices = [150, 300, 500, 900, 1200, 0, 300, 600, 900, 0, 300, 500];
 // Inspired by YunoTheAlien's Tamagotchi & Neoni companion concepts.
-// Foods (0..5), Gifts (6..10), Pad Upgrades (11..14, one-time unlock count <= 1).
-const pointsTreatPrices = [8, 10, 15, 18, 22, 28, 25, 50, 75, 100, 120, 90, 110, 160, 220];
+// Foods (0..5), Gifts (6..10), Pad Upgrades (11..15, one-time unlock count <= 1; 15 = Alley Cat).
+const pointsTreatPrices = [8, 10, 15, 18, 22, 28, 25, 50, 75, 100, 120, 90, 110, 160, 220, 140];
 const pointsUpgradeFirst = 11;
 const pointsDailyFlips = 10;
 const maxClosed = 'Max is off for now.';

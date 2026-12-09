@@ -29,7 +29,7 @@ namespace CapriDesktop
 #else
         internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
-            + "Neoni Pad: click NEONI PAD on HOME to visit her painted apartment, click rooms to walk her around, check her Fullness, Mood and Energy, and unlock the Mini Fridge, Cozy Lamp, Garden Plot and Backyard Coop.\n"
+            + "Neoni Pad: click NEONI PAD right at the top of HOME to watch mini Capri walk around her painted apartment, pet her, adopt an Alley Cat to raise together, let Capri name the cat and her Backyard Coop chickens, and unlock the Mini Fridge, Cozy Lamp, Garden Plot and Backyard Coop.\n"
             + "Treats: spend Points in the new TREATS tab on snacks (8 to 28 PTS), gifts (25 to 120 PTS, including the Pet Rock) and Pad upgrades, with crunch and chime sounds and new reactions.\n"
             + "Glass Mainframe: a new translucent Mainframe with HOME, CALLS, MODS and SETTINGS, lower idle CPU use on Windows 10 and multi-GPU setups, and a Ko-fi support banner on HOME.\n"
             + "Points: earn points from daily and one-time missions (including Follow lachysdev on Ko-fi for +50 PTS), opt in to Double or Nothing on mission payouts, and swap points for Claude Max passes, limited-time Meta Ember 1.1 promo passes (15 or 45 PTS until Dec 15), treats, Pad upgrades and cosmetics.\n"

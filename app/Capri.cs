@@ -2567,7 +2567,139 @@ namespace CapriDesktop
             if (wasSulking) Forgive("They bribed Capri with " + CapriCare.Catalog[treatId].Name + " and she decided to forgive them.");
             ReactToTreat(reaction);
             MainframeGlass.Poke(mainframe);
+            GlassPad.Poke();
+            if (!testing && !quitting && !InChat && working == null && brain != null && brain.Model != null)
+            {
+                if (treatId == CapriCare.UpgradeAlleyCat)
+                {
+                    BeginInvoke((Action)delegate
+                    {
+                        if (!quitting && !InChat && working == null)
+                            Hear("I just adopted a stray cat for us in Neoni Pad! Pick a fun name for it with neoni_pad(action=\"name_cat\") and say hi to it!");
+                    });
+                }
+                else if (treatId == CapriCare.UpgradeBackyardCoop)
+                {
+                    BeginInvoke((Action)delegate
+                    {
+                        if (!quitting && !InChat && working == null)
+                            Hear("I just unlocked our Backyard Coop in Neoni Pad! Pick fun names for our three chickens using neoni_pad(action=\"name_chicken\")!");
+                    });
+                }
+            }
             return null;
+        }
+
+        internal void ReactToPad(string line, string emote)
+        {
+            if (quitting || string.IsNullOrEmpty(line)) return;
+            ReactToTreat(new CareReaction { TreatId = -1, Line = line, Sfx = "treat-sparkle", Emote = emote ?? "grin" });
+        }
+
+        internal void OpenPadChat()
+        {
+            if (quitting) return;
+            if (InvokeRequired) { BeginInvoke((Action)OpenPadChat); return; }
+            WakeRest(true);
+            OpenTyper();
+        }
+
+        private string NeoniPadTool(string action, string name)
+        {
+            if (InvokeRequired) return (string)Invoke(new Func<string>(delegate { return NeoniPadTool(action, name); }));
+            CapriCare care = CareState;
+            string act = (action ?? "").Trim().ToLowerInvariant();
+            if (act == "open")
+            {
+                MainframeGlass win = MainframeGlass.VisibleWindow;
+                if (win != null) win.OpenPad();
+                else GlassPad.Open(null, Points, care, GiveTreat, delegate { MainframeGlass.Poke(mainframe); }, ReactToPad, OpenPadChat);
+                return "Opened Neoni Pad. You're in the " + CapriCare.RoomInfo(care.CurrentRoom).Name.ToLowerInvariant() + ".";
+            }
+            if (act == "move_room")
+            {
+                string r = (name ?? "").Trim().ToLowerInvariant();
+                PadRoom target = PadRoom.LivingRoom;
+                if (r.Contains("kitchen")) target = PadRoom.Kitchen;
+                else if (r.Contains("living") || r.Contains("couch") || r.Contains("lounge")) target = PadRoom.LivingRoom;
+                else if (r.Contains("desk") || r.Contains("pc") || r.Contains("computer")) target = PadRoom.BedroomDesk;
+                else if (r.Contains("bed") || r.Contains("sleep") || r.Contains("nap")) target = PadRoom.Bed;
+                else if (r.Contains("craft") || r.Contains("work")) target = PadRoom.CraftRoom;
+                else if (r.Contains("garden") || r.Contains("herb") || r.Contains("plant")) target = PadRoom.Garden;
+                else if (r.Contains("coop") || r.Contains("yard") || r.Contains("chicken") || r.Contains("hen")) target = PadRoom.YardCoop;
+                if (!care.SendTo(target)) return "That room is still locked in Neoni Pad (" + CapriCare.RoomInfo(target).Name + ").";
+                care.ShowBubble("Heading to the " + CapriCare.RoomInfo(target).Name.ToLowerInvariant() + "!", null, 4.5);
+                GlassPad.Poke();
+                MainframeGlass.Poke(mainframe);
+                return "Moved Capri to the " + CapriCare.RoomInfo(target).Name.ToLowerInvariant() + " in Neoni Pad.";
+            }
+            if (act == "name_cat")
+            {
+                if (!care.HasCat) return "You haven't adopted the Alley Cat in Neoni Pad yet (140 PTS).";
+                string res = care.NameCat(name);
+                if (res == null) return "Need a short name for the cat.";
+                GlassSound.Play("treat-sparkle");
+                GlassPad.Poke();
+                MainframeGlass.Poke(mainframe);
+                return res;
+            }
+            if (act == "name_chicken")
+            {
+                if (!care.RoomUnlocked(PadRoom.YardCoop)) return "Backyard Coop isn't unlocked in Neoni Pad yet (220 PTS).";
+                string raw = (name ?? "").Trim();
+                int idx = -1;
+                string henName = raw;
+                int colon = raw.IndexOf(':');
+                if (colon > 0 && int.TryParse(raw.Substring(0, colon).Trim(), out idx))
+                {
+                    idx = Math.Max(0, Math.Min(2, idx - 1));
+                    henName = raw.Substring(colon + 1).Trim();
+                }
+                else
+                {
+                    // Pick first still-default hen slot if available, else cycle
+                    for (int i = 0; i < care.ChickenNames.Length; i++)
+                    {
+                        if (string.Equals(care.ChickenNames[i], CapriCare.DefaultChickenNames[i], StringComparison.OrdinalIgnoreCase))
+                        {
+                            idx = i;
+                            break;
+                        }
+                    }
+                    if (idx < 0) idx = 0;
+                }
+                string res = care.NameChicken(idx, henName);
+                if (res == null) return "Need a short name for the chicken.";
+                GlassSound.Play("treat-sparkle");
+                GlassPad.Poke();
+                MainframeGlass.Poke(mainframe);
+                return res;
+            }
+            if (act == "pet_cat")
+            {
+                string res = care.PetCat();
+                GlassSound.Play("treat-sparkle");
+                GlassPad.Poke();
+                MainframeGlass.Poke(mainframe);
+                return res;
+            }
+            if (act == "check_coop")
+            {
+                string res = care.CheckCoop();
+                GlassSound.Play("treat-sparkle");
+                GlassPad.Poke();
+                MainframeGlass.Poke(mainframe);
+                return res;
+            }
+            if (act == "water_garden")
+            {
+                string res = care.WaterGarden();
+                GlassSound.Play("treat-sparkle");
+                GlassPad.Poke();
+                MainframeGlass.Poke(mainframe);
+                return res;
+            }
+            return "Unknown Neoni Pad action.";
         }
 
         internal void ReactToTreat(CareReaction reaction)
@@ -3905,6 +4037,7 @@ namespace CapriDesktop
             Hands.Nap = NapTool;
             Hands.MoveSelf = MoveTool;
             Hands.Animate = AnimateTool;
+            Hands.NeoniPad = NeoniPadTool;
             Hands.Clone = CloneTool;
             Hands.Hologram = HologramTool;
             // Her brain reads and flips her own switches, and sees which open windows are games, only when it asks.

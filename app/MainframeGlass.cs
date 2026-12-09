@@ -552,7 +552,9 @@ namespace CapriDesktop
             PointsShop shop = LivePoints;
             CapriCare care = LiveCare;
             if (shop != null) shop.SyncFromServer();
-            GlassPad.Open(this, shop, care, GiveTreat, Changed);
+            Action<string, string> onReact = Capri != null ? (Action<string, string>)Capri.ReactToPad : null;
+            Action onChat = Capri != null ? (Action)Capri.OpenPadChat : null;
+            GlassPad.Open(this, shop, care, GiveTreat, Changed, onReact, onChat);
         }
 
         internal string GiveTreat(int treatId)
@@ -568,6 +570,7 @@ namespace CapriDesktop
             if (synced != null) care.SyncServerTreats(synced);
             care.ApplyTreat(treatId, false, count > 0 ? (int?)count : null);
             Changed();
+            GlassPad.Poke();
             return null;
         }
 

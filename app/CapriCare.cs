@@ -200,13 +200,25 @@ namespace CapriDesktop
         internal const int GiftFirst = 6;
         internal const int GiftCount = 5;
         internal const int UpgradeFirst = 11;
-        internal const int UpgradeCount = 4;
-        internal const int TotalItems = 15;
+        internal const int UpgradeCount = 5;
+        internal const int TotalItems = 16;
 
         internal const int UpgradeMiniFridge = 11;
         internal const int UpgradeCozyLamp = 12;
         internal const int UpgradeGardenPlot = 13;
         internal const int UpgradeBackyardCoop = 14;
+        internal const int UpgradeAlleyCat = 15;
+
+        internal static readonly string[] DefaultCatNames = { "Static", "Pixel", "Mochi", "Byte", "Glitch", "Boba" };
+        internal static readonly string[] DefaultChickenNames = { "Nugget", "Byte", "Ramen" };
+        internal static readonly string[] PetCapriLines =
+        {
+            "Heh, hey! Careful, you'll mess up my hair.",
+            "Okay fine, headpats accepted.",
+            "I'm literally vibing right here, choom.",
+            "Poke me again and I'm stealing your snacks.",
+            "Morale boosted by twelve percent!"
+        };
 
         internal static readonly string[] BribeGeneric =
         {
@@ -262,7 +274,9 @@ namespace CapriDesktop
             new TreatItem(13, "Garden Plot", TreatKind.Upgrade, 160, 8, 28, 10, "UNLOCKS GARDEN", "pad-upgrade", true, PadRoom.Garden,
                 new[] { "Garden Plot unlocked! Time to grow some glowing rooftop herbs.", "I have my own little rooftop garden now! Come check it out in Neoni Pad." }),
             new TreatItem(14, "Backyard Coop", TreatKind.Upgrade, 220, 10, 34, 10, "UNLOCKS YARD COOP", "pad-upgrade", true, PadRoom.YardCoop,
-                new[] { "Backyard Coop unlocked! The little hens are already vibing back there.", "Fresh coop in the yard! Best Neoni Pad on the block." })
+                new[] { "Backyard Coop unlocked! Meet Nugget, Byte, and Ramen — or ask me to rename them!", "Fresh coop in the yard! Three chaotic little hens moved right in." }),
+            new TreatItem(15, "Alley Cat", TreatKind.Upgrade, 140, 0, 36, 10, "ADOPT A CAT", "pad-upgrade", true, PadRoom.LivingRoom,
+                new[] { "Wait, we adopted a stray cat?! Come pet them — or tell me what we should name our little gremlin!", "A neon stray cat moved into the pad! Let's raise them together!" })
         };
 
         // Blueprint room layout coordinates in GlassPadView space (blueprint box: x=20..560, y=96..348)
@@ -298,6 +312,12 @@ namespace CapriDesktop
             [DataMember] public int LastGiftId = -1;
             [DataMember] public long LastGiftAtUtc;
             [DataMember] public int Room = (int)PadRoom.LivingRoom;
+            [DataMember] public string CatName;
+            [DataMember] public float CatMood = 84f;
+            [DataMember] public int CatPets;
+            [DataMember] public string[] ChickenNames;
+            [DataMember] public int EggsCollected;
+            [DataMember] public int HerbsHarvested;
         }
 
         internal static CapriCare Active;
@@ -306,8 +326,12 @@ namespace CapriDesktop
         private readonly Func<DateTimeOffset> clock;
         private readonly Random rng;
         private readonly int[] counts = new int[TotalItems];
+        private readonly string[] chickenNames = { "Nugget", "Byte", "Ramen" };
         private double wanderTimer = 14.0;
+        private double catWanderTimer = 9.0;
         private double saveTimer = 0.0;
+        private double speechLeft = 0.0;
+        private double emoteLeft = 0.0;
         private bool dirty;
 
         internal float Fullness { get; private set; }
@@ -318,9 +342,39 @@ namespace CapriDesktop
         internal float Y { get; private set; }
         internal float TargetX { get; private set; }
         internal float TargetY { get; private set; }
+        internal bool FacingLeft { get; private set; }
         internal bool IsWalking { get { return Math.Abs(TargetX - X) > 0.5f || Math.Abs(TargetY - Y) > 0.5f; } }
         internal string ActivityText { get; private set; }
         internal string LastReaction { get; private set; }
+        internal string LastEventNote { get; private set; }
+        internal string SpeechBubble { get { return speechLeft > 0.05 ? speechLine : null; } }
+        internal float SpeechAlpha { get { return speechLeft <= 0 ? 0f : speechLeft < 0.7 ? (float)(speechLeft / 0.7) : 1f; } }
+        internal string ActiveEmote { get { return emoteLeft > 0.05 ? emoteKind : null; } }
+        internal float EmoteProgress { get { return emoteLeft <= 0 ? 1f : (float)Math.Max(0, Math.Min(1, 1.0 - emoteLeft / 1.4)); } }
+        private string speechLine;
+        private string emoteKind;
+
+        // Shared Alley Cat state (unlocked by UpgradeAlleyCat)
+        internal bool HasCat { get { return HasUpgrade(UpgradeAlleyCat); } }
+        internal string CatName { get; private set; }
+        internal float CatMood { get; private set; }
+        internal int CatPets { get; private set; }
+        internal PadRoom CatRoom { get; private set; }
+        internal float CatX { get; private set; }
+        internal float CatY { get; private set; }
+        internal float CatTargetX { get; private set; }
+        internal float CatTargetY { get; private set; }
+        internal bool CatFacingLeft { get; private set; }
+        internal bool CatWalking { get { return HasCat && (Math.Abs(CatTargetX - CatX) > 0.5f || Math.Abs(CatTargetY - CatY) > 0.5f); } }
+        internal float CatEmoteProgress { get { return catEmoteLeft <= 0 ? 1f : (float)Math.Max(0, Math.Min(1, 1.0 - catEmoteLeft / 1.4)); } }
+        internal bool CatEmoteActive { get { return catEmoteLeft > 0.05; } }
+        private double catEmoteLeft = 0.0;
+
+        // Capri-named Backyard Chickens & Garden harvest counters
+        internal string[] ChickenNames { get { return chickenNames; } }
+        internal int EggsCollected { get; private set; }
+        internal int HerbsHarvested { get; private set; }
+
         internal int LastFedId { get; private set; }
         internal long LastFedAtUtc { get; private set; }
         internal int LastGiftId { get; private set; }
@@ -334,13 +388,19 @@ namespace CapriDesktop
             Fullness = 74f;
             Mood = 80f;
             Energy = 82f;
+            CatName = DefaultCatNames[this.rng.Next(DefaultCatNames.Length)];
+            CatMood = 86f;
             LastFedId = -1;
             LastGiftId = -1;
             CurrentRoom = PadRoom.LivingRoom;
+            CatRoom = PadRoom.LivingRoom;
             Load();
             PadRoomInfo info = RoomInfo(CurrentRoom);
             X = TargetX = info.Anchor.X;
             Y = TargetY = info.Anchor.Y;
+            PadRoomInfo catInfo = RoomInfo(CatRoom);
+            CatX = CatTargetX = catInfo.Anchor.X + 26f;
+            CatY = CatTargetY = catInfo.Anchor.Y + 12f;
             ActivityText = PickActivity(CurrentRoom);
         }
 
@@ -413,6 +473,20 @@ namespace CapriDesktop
             return pool[rng.Next(pool.Length)];
         }
 
+        internal void ShowBubble(string line, string emote = null, double seconds = 5.2)
+        {
+            if (!string.IsNullOrEmpty(line))
+            {
+                speechLine = line;
+                speechLeft = seconds;
+            }
+            if (!string.IsNullOrEmpty(emote))
+            {
+                emoteKind = emote;
+                emoteLeft = 1.4;
+            }
+        }
+
         internal bool SendTo(PadRoom room)
         {
             if (!RoomUnlocked(room)) return false;
@@ -420,11 +494,147 @@ namespace CapriDesktop
             PadRoomInfo info = RoomInfo(room);
             TargetX = info.Anchor.X;
             TargetY = info.Anchor.Y;
+            if (Math.Abs(TargetX - X) > 1f) FacingLeft = TargetX < X;
             ActivityText = PickActivity(room);
             wanderTimer = 26.0 + rng.Next(12);
+            if (HasCat && rng.Next(3) != 0) SendCatNear(room);
             dirty = true;
             Save();
             return true;
+        }
+
+        private void SendCatNear(PadRoom room)
+        {
+            if (!RoomUnlocked(room)) room = PadRoom.LivingRoom;
+            CatRoom = room;
+            PadRoomInfo info = RoomInfo(room);
+            float ox = room == PadRoom.Bed || room == PadRoom.BedroomDesk ? -14f : 24f;
+            float oy = 12f;
+            CatTargetX = Math.Max(info.Bounds.X + 14f, Math.Min(info.Bounds.Right - 14f, info.Anchor.X + ox));
+            CatTargetY = Math.Max(info.Bounds.Y + 16f, Math.Min(info.Bounds.Bottom - 14f, info.Anchor.Y + oy));
+            if (Math.Abs(CatTargetX - CatX) > 1f) CatFacingLeft = CatTargetX < CatX;
+            catWanderTimer = 14.0 + rng.Next(12);
+        }
+
+        internal static string CleanPetName(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            string s = raw.Trim().Trim('"', '\'', '.', '!', '?');
+            if (s.Length > 18) s = s.Substring(0, 18).Trim();
+            return string.IsNullOrWhiteSpace(s) ? null : s;
+        }
+
+        internal string PetCapri()
+        {
+            Mood = ClampNeed(Mood + 3f);
+            string line = PetCapriLines[rng.Next(PetCapriLines.Length)];
+            LastReaction = line;
+            LastEventNote = "User just petted Capri inside Neoni Pad.";
+            ShowBubble(line, "heart", 4.8);
+            dirty = true;
+            Save();
+            return line;
+        }
+
+        internal string PetCat()
+        {
+            if (!HasCat) return "Adopt the Alley Cat below first!";
+            SendTo(CatRoom);
+            CatPets++;
+            CatMood = ClampNeed(CatMood + 12f);
+            Mood = ClampNeed(Mood + 6f);
+            catEmoteLeft = 1.4;
+            string[] lines =
+            {
+                CatName + " is purring like an overclocked GPU!",
+                "Aww, " + CatName + " literally just headbutted your cursor.",
+                CatName + " approves of the chin scratches. Best cat ever.",
+                "Look at " + CatName + " curling up! We're raising a legend."
+            };
+            string line = lines[rng.Next(lines.Length)];
+            ActivityText = "Hanging with " + CatName;
+            LastReaction = line;
+            LastEventNote = "User petted " + CatName + " the cat (total pets: " + CatPets + ").";
+            ShowBubble(line, "heart", 5.2);
+            dirty = true;
+            Save();
+            return line;
+        }
+
+        internal string NameCat(string name)
+        {
+            string clean = CleanPetName(name);
+            if (clean == null) return null;
+            CatName = clean;
+            string line = "Locked in! Our cat is named " + CatName + " now!";
+            ActivityText = "Vibing with " + CatName;
+            LastReaction = line;
+            LastEventNote = "Named the Neoni Pad cat " + CatName + ".";
+            ShowBubble(line, "heart", 5.8);
+            dirty = true;
+            Save();
+            return line;
+        }
+
+        internal string NameChicken(int index, string name)
+        {
+            string clean = CleanPetName(name);
+            if (clean == null) return null;
+            if (index < 0 || index >= chickenNames.Length) index = rng.Next(chickenNames.Length);
+            chickenNames[index] = clean;
+            string line = "Hen #" + (index + 1) + " is now " + clean + "! Best coop on the block.";
+            LastReaction = line;
+            LastEventNote = "Named backyard chicken #" + (index + 1) + " " + clean + ".";
+            ShowBubble(line, "sparkle", 5.8);
+            dirty = true;
+            Save();
+            return line;
+        }
+
+        internal string CheckCoop()
+        {
+            if (!RoomUnlocked(PadRoom.YardCoop)) return "Unlock Backyard Coop below first!";
+            SendTo(PadRoom.YardCoop);
+            EggsCollected++;
+            Mood = ClampNeed(Mood + 6f);
+            string a = chickenNames[0], b = chickenNames[1], c = chickenNames[2];
+            string[] lines =
+            {
+                a + " laid a fresh egg! " + b + " is supervising. (Eggs: " + EggsCollected + ")",
+                "Checked on " + a + ", " + b + ", and " + c + "! Fresh egg secured (#" + EggsCollected + ").",
+                c + " tried to peck my boot while I grabbed egg #" + EggsCollected + "!"
+            };
+            string line = lines[rng.Next(lines.Length)];
+            ActivityText = "With " + a + ", " + b + " & " + c;
+            LastReaction = line;
+            LastEventNote = "Checked backyard chickens (" + a + ", " + b + ", " + c + "); eggs collected: " + EggsCollected + ".";
+            ShowBubble(line, "sparkle", 5.5);
+            dirty = true;
+            Save();
+            return line;
+        }
+
+        internal string WaterGarden()
+        {
+            if (!RoomUnlocked(PadRoom.Garden)) return "Unlock Garden Plot below first!";
+            SendTo(PadRoom.Garden);
+            HerbsHarvested++;
+            Mood = ClampNeed(Mood + 5f);
+            Energy = ClampNeed(Energy + 3f);
+            string[] lines =
+            {
+                "Watered the rooftop neon herbs! Harvest #" + HerbsHarvested + " smells electric.",
+                "Snipped fresh cyber-mint from the garden! (Harvests: " + HerbsHarvested + ")",
+                "The garden sprouts are glowing extra bright tonight!"
+            };
+            string line = lines[rng.Next(lines.Length)];
+            ActivityText = "Tending glowing herbs (#" + HerbsHarvested + ")";
+            LastReaction = line;
+            LastEventNote = "Watered the rooftop garden (harvests: " + HerbsHarvested + ").";
+            ShowBubble(line, "sparkle", 5.2);
+            dirty = true;
+            Save();
+            return line;
         }
 
         internal string QuickNap()
@@ -434,6 +644,8 @@ namespace CapriDesktop
             Mood = ClampNeed(Mood + 4f);
             ActivityText = "Curled up for a cozy nap";
             LastReaction = "Quick recharge in the Neoni Pad. Feeling way fresher!";
+            LastEventNote = "Took a quick nap in Neoni Pad.";
+            ShowBubble(LastReaction, "sparkle", 4.8);
             dirty = true;
             Save();
             return LastReaction;
@@ -446,6 +658,8 @@ namespace CapriDesktop
             Energy = ClampNeed(Energy + 6f);
             ActivityText = "Freshening up & tidying the pad";
             LastReaction = "All fresh, shiny, and zero static!";
+            LastEventNote = "Freshened up in Neoni Pad.";
+            ShowBubble(LastReaction, "sparkle", 4.8);
             dirty = true;
             Save();
             return LastReaction;
@@ -482,12 +696,21 @@ namespace CapriDesktop
                 PadRoomInfo info = RoomInfo(item.TargetRoom);
                 TargetX = info.Anchor.X;
                 TargetY = info.Anchor.Y;
+                if (Math.Abs(TargetX - X) > 1f) FacingLeft = TargetX < X;
                 ActivityText = item.Kind == TreatKind.Food
                     ? "Enjoying " + item.Name.ToLowerInvariant()
                     : item.Kind == TreatKind.Gift
                         ? "Showing off her " + item.Name.ToLowerInvariant()
                         : PickActivity(item.TargetRoom);
                 wanderTimer = 30.0;
+            }
+            if (treatId == UpgradeAlleyCat)
+            {
+                CatMood = 92f;
+                SendCatNear(PadRoom.LivingRoom);
+                CatX = CatTargetX;
+                CatY = CatTargetY;
+                catEmoteLeft = 1.4;
             }
 
             string[] pool = wasSulking && item.BribeLines != null && item.BribeLines.Length > 0
@@ -497,6 +720,10 @@ namespace CapriDesktop
                     : item.Lines;
             string line = pool[rng.Next(pool.Length)];
             LastReaction = line;
+            LastEventNote = item.Kind == TreatKind.Upgrade
+                ? "Unlocked " + item.Name + " in Neoni Pad!"
+                : "Gave Capri " + item.Name + ".";
+            ShowBubble(line, item.HeartEmote ? "heart" : "sparkle", 5.5);
             dirty = true;
             Save();
 
@@ -545,7 +772,8 @@ namespace CapriDesktop
             float dist = (float)Math.Sqrt(dx * dx + dy * dy);
             if (dist > 0.5f)
             {
-                float step = Math.Min(dist, (float)(dtSeconds * 145.0));
+                if (Math.Abs(dx) > 1f) FacingLeft = dx < 0;
+                float step = Math.Min(dist, (float)(dtSeconds * 135.0));
                 X += dx / dist * step;
                 Y += dy / dist * step;
             }
@@ -554,6 +782,36 @@ namespace CapriDesktop
                 X = TargetX;
                 Y = TargetY;
             }
+
+            // Shared Alley Cat gentle glide & autonomous room visits
+            if (HasCat)
+            {
+                CatMood = ClampNeed(CatMood - hours * 0.7f, 40f);
+                float cdx = CatTargetX - CatX, cdy = CatTargetY - CatY;
+                float cdist = (float)Math.Sqrt(cdx * cdx + cdy * cdy);
+                if (cdist > 0.5f)
+                {
+                    if (Math.Abs(cdx) > 1f) CatFacingLeft = cdx < 0;
+                    float cstep = Math.Min(cdist, (float)(dtSeconds * 92.0));
+                    CatX += cdx / cdist * cstep;
+                    CatY += cdy / cdist * cstep;
+                }
+                else
+                {
+                    CatX = CatTargetX;
+                    CatY = CatTargetY;
+                }
+                catWanderTimer -= dtSeconds;
+                if (catWanderTimer <= 0)
+                {
+                    PadRoom[] catRooms = { CurrentRoom, PadRoom.LivingRoom, PadRoom.Bed, PadRoom.Kitchen };
+                    SendCatNear(catRooms[rng.Next(catRooms.Length)]);
+                }
+            }
+
+            if (speechLeft > 0) speechLeft = Math.Max(0, speechLeft - dtSeconds);
+            if (emoteLeft > 0) emoteLeft = Math.Max(0, emoteLeft - dtSeconds);
+            if (catEmoteLeft > 0) catEmoteLeft = Math.Max(0, catEmoteLeft - dtSeconds);
 
             // Autonomous wandering guided by needs & unlocked upgrades
             wanderTimer -= dtSeconds;
@@ -611,9 +869,25 @@ namespace CapriDesktop
             {
                 parts.Add("Favourite gift: " + fav + " (x" + FavouriteGiftCount + ").");
             }
-            if (parts.Count == 0 && !HasUpgrade(UpgradeMiniFridge) && !HasUpgrade(UpgradeCozyLamp) && !HasUpgrade(UpgradeGardenPlot) && !HasUpgrade(UpgradeBackyardCoop))
+            if (HasCat)
+            {
+                parts.Add("Shared cat in Neoni Pad: " + CatName + " (in " + RoomInfo(CatRoom).Name.ToLowerInvariant() + ", mood " + ((int)Math.Round(CatMood)) + "%, petted " + CatPets + "x; you can rename it with neoni_pad action=name_cat).");
+            }
+            if (HasUpgrade(UpgradeBackyardCoop))
+            {
+                parts.Add("Backyard chickens named: " + string.Join(", ", chickenNames) + " (eggs collected: " + EggsCollected + "; you can rename any hen with neoni_pad action=name_chicken).");
+            }
+            if (HasUpgrade(UpgradeGardenPlot) && HerbsHarvested > 0)
+            {
+                parts.Add("Rooftop garden harvests: " + HerbsHarvested + ".");
+            }
+            if (!string.IsNullOrEmpty(LastEventNote))
+            {
+                parts.Add("Latest pad moment: " + LastEventNote);
+            }
+            if (parts.Count == 0 && !HasUpgrade(UpgradeMiniFridge) && !HasUpgrade(UpgradeCozyLamp) && !HasUpgrade(UpgradeGardenPlot) && !HasUpgrade(UpgradeBackyardCoop) && !HasCat)
                 return null;
-            parts.Add("Hanging out in her " + RoomInfo(CurrentRoom).Name.ToLowerInvariant() + " (" + ActivityText.ToLowerInvariant() + ").");
+            parts.Add("Hanging out in her " + RoomInfo(CurrentRoom).Name.ToLowerInvariant() + " (" + ActivityText.ToLowerInvariant() + ", full " + ((int)Math.Round(Fullness)) + "%, mood " + ((int)Math.Round(Mood)) + "%, energy " + ((int)Math.Round(Energy)) + "%).");
             return string.Join(" ", parts.ToArray());
         }
 
@@ -646,6 +920,20 @@ namespace CapriDesktop
                     LastGiftAtUtc = st.LastGiftAtUtc;
                     PadRoom savedRoom = st.Room >= 0 && st.Room < Rooms.Length ? (PadRoom)st.Room : PadRoom.LivingRoom;
                     CurrentRoom = RoomUnlocked(savedRoom) ? savedRoom : PadRoom.LivingRoom;
+                    string savedCat = CleanPetName(st.CatName);
+                    if (savedCat != null) CatName = savedCat;
+                    CatMood = ClampNeed(st.CatMood > 0 ? st.CatMood : 84f, 40f);
+                    CatPets = Math.Max(0, st.CatPets);
+                    if (st.ChickenNames != null)
+                    {
+                        for (int i = 0; i < Math.Min(st.ChickenNames.Length, chickenNames.Length); i++)
+                        {
+                            string cn = CleanPetName(st.ChickenNames[i]);
+                            if (cn != null) chickenNames[i] = cn;
+                        }
+                    }
+                    EggsCollected = Math.Max(0, st.EggsCollected);
+                    HerbsHarvested = Math.Max(0, st.HerbsHarvested);
                 }
             }
             catch (Exception) { }
@@ -669,7 +957,13 @@ namespace CapriDesktop
                     LastFedAtUtc = LastFedAtUtc,
                     LastGiftId = LastGiftId,
                     LastGiftAtUtc = LastGiftAtUtc,
-                    Room = (int)CurrentRoom
+                    Room = (int)CurrentRoom,
+                    CatName = CatName,
+                    CatMood = CatMood,
+                    CatPets = CatPets,
+                    ChickenNames = (string[])chickenNames.Clone(),
+                    EggsCollected = EggsCollected,
+                    HerbsHarvested = HerbsHarvested
                 };
                 using (MemoryStream ms = new MemoryStream())
                 {
@@ -694,6 +988,14 @@ namespace CapriDesktop
             care.counts[9] = 2; // Plushie x2
             care.counts[UpgradeMiniFridge] = 1;
             care.counts[UpgradeCozyLamp] = 1;
+            care.counts[UpgradeAlleyCat] = 1;
+            care.CatName = "Pixel";
+            care.CatMood = 92f;
+            care.CatPets = 4;
+            care.CatRoom = PadRoom.LivingRoom;
+            PadRoomInfo lr = RoomInfo(PadRoom.LivingRoom);
+            care.CatX = care.CatTargetX = lr.Anchor.X + 22f;
+            care.CatY = care.CatTargetY = lr.Anchor.Y + 14f;
             care.LastFedId = 4;
             care.LastFedAtUtc = now.AddMinutes(-15).UtcDateTime.Ticks;
             care.LastGiftId = 9;
@@ -703,6 +1005,7 @@ namespace CapriDesktop
             care.X = care.TargetX = k.Anchor.X;
             care.Y = care.TargetY = k.Anchor.Y;
             care.ActivityText = "Raiding the mini fridge";
+            care.ShowBubble("Pixel is vibing on the couch!", "heart", 9.0);
             return care;
         }
 
@@ -715,9 +1018,9 @@ namespace CapriDesktop
                 if (pcm == null || pcm.Length < 100) throw new Exception("Treat audio cue failed to synthesize: " + cue);
             }
 
-            // Verify catalog matches 15 items (6 foods, 5 gifts, 4 upgrades)
-            if (Catalog.Length != 15) throw new Exception("CapriCare catalog expected 15 items, got " + Catalog.Length);
-            int[] expectedPrices = { 8, 10, 15, 18, 22, 28, 25, 50, 75, 100, 120, 90, 110, 160, 220 };
+            // Verify catalog matches 16 items (6 foods, 5 gifts, 5 upgrades including Alley Cat)
+            if (Catalog.Length != 16) throw new Exception("CapriCare catalog expected 16 items, got " + Catalog.Length);
+            int[] expectedPrices = { 8, 10, 15, 18, 22, 28, 25, 50, 75, 100, 120, 90, 110, 160, 220, 140 };
             for (int i = 0; i < expectedPrices.Length; i++)
                 if (Catalog[i].Cost != expectedPrices[i])
                     throw new Exception("Treat price mismatch at " + i + ": " + Catalog[i].Cost);
@@ -749,17 +1052,35 @@ namespace CapriDesktop
             if (string.IsNullOrEmpty(note) || !note.Contains("Ramen Bowl") || !note.Contains("Plushie (x2)"))
                 throw new Exception("BrainNote missed fed/gift context: " + note);
 
-            // Unlock Garden Plot and move there
+            // Unlock Garden Plot, Alley Cat, Backyard Coop + pet/name/coop/garden interactions
             CareReaction upg = care.ApplyTreat(UpgradeGardenPlot, false);
             if (upg.Sfx != "pad-upgrade" || !care.RoomUnlocked(PadRoom.Garden))
                 throw new Exception("Garden Plot upgrade did not unlock Garden.");
             if (!care.SendTo(PadRoom.Garden)) throw new Exception("SendTo unlocked Garden failed.");
             if (care.SendTo(PadRoom.YardCoop)) throw new Exception("SendTo locked YardCoop should fail.");
+            care.WaterGarden();
+            if (care.HerbsHarvested != 1) throw new Exception("WaterGarden did not increment HerbsHarvested.");
+
+            care.ApplyTreat(UpgradeAlleyCat, false);
+            if (!care.HasCat) throw new Exception("Alley Cat upgrade did not unlock cat.");
+            care.NameCat("Gizmo");
+            care.PetCat();
+            if (care.CatName != "Gizmo" || care.CatPets != 1) throw new Exception("Cat naming/petting failed.");
+
+            care.ApplyTreat(UpgradeBackyardCoop, false);
+            care.NameChicken(0, "Sir Clucks");
+            care.CheckCoop();
+            if (care.ChickenNames[0] != "Sir Clucks" || care.EggsCollected != 1)
+                throw new Exception("Chicken naming/coop check failed.");
+
+            string petNote = care.BrainNote();
+            if (!petNote.Contains("Gizmo") || !petNote.Contains("Sir Clucks"))
+                throw new Exception("BrainNote missed cat/chicken names: " + petNote);
 
             // Verify persistence round-trip
             CapriCare reloaded = new CapriCare(path, delegate { return now; }, new Random(7));
-            if (reloaded.CountOf(4) != 1 || reloaded.CountOf(9) != 2 || !reloaded.HasUpgrade(UpgradeGardenPlot))
-                throw new Exception("care.json persistence round-trip lost treat counts or upgrades.");
+            if (reloaded.CountOf(4) != 1 || reloaded.CountOf(9) != 2 || !reloaded.HasUpgrade(UpgradeGardenPlot) || !reloaded.HasCat || reloaded.CatName != "Gizmo" || reloaded.ChickenNames[0] != "Sir Clucks" || reloaded.EggsCollected != 1)
+                throw new Exception("care.json persistence round-trip lost treat counts, cat, or chicken names.");
 
             // Verify PointsShop.BuyTreat offline debit & upgrade one-time guard
             Preferences prefs = new Preferences { PointsBalance = 200 };
@@ -773,7 +1094,7 @@ namespace CapriDesktop
             if (shop.BuyTreat(UpgradeBackyardCoop, false, out count, out synced) == null || shop.Balance != 192)
                 throw new Exception("BuyTreat allowed unaffordable upgrade.");
 
-            checks.Add("PASS CapriCare: 15 treats/upgrades, bribery & Pet Rock reactions, BrainNote, care.json persistence, and TreatSfx verified");
+            checks.Add("PASS CapriCare: 16 treats/upgrades, Alley Cat, named chickens, bribery & Pet Rock reactions, BrainNote, care.json persistence, and TreatSfx verified");
         }
     }
 }

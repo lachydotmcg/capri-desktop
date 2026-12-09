@@ -918,7 +918,7 @@ try {
     assert.deepEqual(stBody.treats, {});
 
     // /points/treat invalid treat id -> 400; insufficient balance -> 400
-    for (const badTreat of [-1, 15, '0', null]) {
+    for (const badTreat of [-1, 16, '0', null]) {
       const badRes = await call('/points/treat', 'POST', { device: bId, treat: badTreat, proof: await sign(bWho, 'POST', '/points/treat', 'treat\n' + badTreat) }, maxHeaders, maxEnv);
       assert.equal(badRes.status, 400);
     }
