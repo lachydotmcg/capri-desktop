@@ -22,10 +22,11 @@ namespace CapriDesktop
             internal Bitmap Strip, Over;
             internal int Count = 1, Cell, OverCount = 1, OverCell = -1, Ledge = -1;
             internal CompanionDrawing Drawing;
-            internal bool Marking, Boxing;
+            internal bool Marking, Boxing, Footing;
             internal string Empty = "";
             internal Action<RectangleF> Boxed;
             internal Action<PointF> Pointed;
+            internal Action<float> Footed;
             private Point? from;
             private Rectangle dragging;
 
@@ -70,9 +71,16 @@ namespace CapriDesktop
                 using (Pen rim = new Pen(WellEdge)) g.DrawRectangle(rim, 0, 0, Width - 1, Height - 1);
             }
 
+            private RectangleF DrawingArea()
+            {
+                int high = Drawing.Art.Height, room = (int)Math.Ceiling(Footing ? high * (CompanionDrawing.FeetLowest - 1) : Math.Max(0, Drawing.FeetRow - high));
+                RectangleF fit = Fit(Drawing.Art.Width, high + room);
+                return new RectangleF(fit.Left, fit.Top, fit.Width, fit.Height * high / (high + room));
+            }
+
             private void PaintDrawing(Graphics g)
             {
-                RectangleF at = Fit(Drawing.Art.Width, Drawing.Art.Height);
+                RectangleF at = DrawingArea();
                 float scale = at.Width / Drawing.Art.Width;
                 g.DrawImage(Drawing.Art, at);
                 using (Pen mark = new Pen(Cyan, 2))
@@ -88,13 +96,19 @@ namespace CapriDesktop
                     g.DrawEllipse(mark, x - 6, y - 6, 12, 12);
                     g.DrawLine(mark, x - 9, y, x + 9, y);
                 }
+                using (Pen ground = new Pen(Cyan, 2))
+                {
+                    if (!Drawing.Feet.HasValue) ground.DashStyle = DashStyle.Dot;
+                    float feet = at.Top + Drawing.FeetRow * scale;
+                    g.DrawLine(ground, at.Left - 8, feet, at.Right + 8, feet);
+                }
                 if (from.HasValue)
                     using (Pen drag = new Pen(Cyan, 1) { DashStyle = DashStyle.Dash }) g.DrawRectangle(drag, dragging);
             }
 
             private PointF InDrawing(Point at)
             {
-                RectangleF box = Fit(Drawing.Art.Width, Drawing.Art.Height);
+                RectangleF box = DrawingArea();
                 float scale = box.Width / Drawing.Art.Width;
                 return new PointF((at.X - box.Left) / scale, (at.Y - box.Top) / scale);
             }
@@ -103,6 +117,7 @@ namespace CapriDesktop
             {
                 base.OnMouseDown(e);
                 if (!Marking || Drawing == null || e.Button != MouseButtons.Left) return;
+                if (Footing) { if (Footed != null) Footed(InDrawing(e.Location).Y); return; }
                 if (!Boxing) { if (Pointed != null) Pointed(Drawing.Inside(InDrawing(e.Location))); return; }
                 from = e.Location;
                 dragging = new Rectangle(e.Location, Size.Empty);
@@ -157,7 +172,7 @@ namespace CapriDesktop
             private readonly CompanionDraft draft = new CompanionDraft();
             private readonly MakerPreview preview = new MakerPreview();
             private readonly Label pose, template, skipped, status;
-            private readonly Key play, facesLeft, keepBackground, markEyes, markMouth, free, eleven, british, wear, save;
+            private readonly Key play, facesLeft, keepBackground, markEyes, markMouth, markFeet, free, eleven, british, wear, save;
             private readonly Key[] styles;
             private readonly Entry name, nicknames, personality, speaker, speed, voiceId;
             private readonly Entry[] greetings = new Entry[3];
@@ -182,6 +197,7 @@ namespace CapriDesktop
                 preview.Font = Small();
                 preview.Boxed = delegate(RectangleF eyes) { Marked(); draft.MarkEyes(eyes); Remake(); };
                 preview.Pointed = delegate(PointF mouth) { Marked(); draft.MarkMouth(mouth); Remake(); };
+                preview.Footed = delegate(float feet) { Marked(); draft.MarkFeet(feet); Remake(); };
                 Controls.Add(preview);
                 Make("<", 28, 442, 32, 26, delegate { Pose(posed - 1); }).AccessibleName = "Previous pose";
                 pose = Words("", 64, 446, 132, 20, Type(10f * Zoom, true), White);
@@ -191,14 +207,16 @@ namespace CapriDesktop
                 facesLeft = Make("Faces left", 182, 476, 146, 26, delegate { Reread(!draft.FacesLeft, draft.KeepBackground); });
                 facesLeft.StateValue = true;
                 facesLeft.AccessibleName = "The drawing faces left, so turn it round";
-                markEyes = Make("Mark eyes", 28, 508, 146, 26, delegate { Mark(true); });
+                markEyes = Make("Mark eyes", 28, 508, 96, 26, delegate { Mark(true, false); });
                 markEyes.AccessibleName = "Drag a box round their eyes so they blink";
-                markMouth = Make("Mark mouth", 182, 508, 146, 26, delegate { Mark(false); });
+                markMouth = Make("Mark mouth", 130, 508, 96, 26, delegate { Mark(false, false); });
                 markMouth.AccessibleName = "Click their mouth so it moves when they talk";
+                markFeet = Make("Mark feet", 232, 508, 96, 26, delegate { Mark(false, true); });
+                markFeet.AccessibleName = "Click where their feet touch the ground, so they stand on it";
                 keepBackground = Make("Keep background", 28, 540, 146, 26, delegate { Reread(draft.FacesLeft, !draft.KeepBackground); });
                 keepBackground.StateValue = true;
                 keepBackground.AccessibleName = "Keep the drawing's background instead of taking it away";
-                Make("Clear marks", 182, 540, 146, 26, delegate { ClearMarks(); }).AccessibleName = "Take the eye and mouth marks off";
+                Make("Clear marks", 182, 540, 146, 26, delegate { ClearMarks(); }).AccessibleName = "Take the eye, mouth and feet marks off";
                 status = Words("", 28, 574, 300, 66, Small(), Faint);
 
                 Words("NAME", 344, 104, 268, 16, Small(), Rose);
@@ -428,9 +446,10 @@ namespace CapriDesktop
             private void Ready()
             {
                 wear.Enabled = save.Enabled = !busy;
-                markEyes.Enabled = markMouth.Enabled = facesLeft.Enabled = keepBackground.Enabled = draft.Drawing != null && !busy;
+                markEyes.Enabled = markMouth.Enabled = markFeet.Enabled = facesLeft.Enabled = keepBackground.Enabled = draft.Drawing != null && !busy;
                 markEyes.Pick(preview.Marking && preview.Boxing);
-                markMouth.Pick(preview.Marking && !preview.Boxing);
+                markMouth.Pick(preview.Marking && !preview.Boxing && !preview.Footing);
+                markFeet.Pick(preview.Marking && preview.Footing);
             }
 
             internal void LoadSample(string which)
@@ -476,7 +495,7 @@ namespace CapriDesktop
                         sample = null;
                         draft.Picture = file;
                         draft.UseDrawing(read, false);
-                        Say(Path.GetFileName(file) + (read.Keyed ? ", background taken away." : ".") + " Mark the eyes so they blink, and the mouth so they talk.", false);
+                        Say(Path.GetFileName(file) + (read.Keyed ? ", background taken away." : ".") + " Mark the eyes so they blink, and the mouth so they talk. If their feet aren't at the bottom, mark where they stand.", false);
                         Remake();
                     });
                 });
@@ -504,15 +523,16 @@ namespace CapriDesktop
                 Remake();
             }
 
-            private void Mark(bool eyes)
+            private void Mark(bool eyes, bool feet)
             {
                 if (draft.Drawing == null) return;
-                bool same = preview.Marking && preview.Boxing == eyes;
+                bool same = preview.Marking && preview.Boxing == eyes && preview.Footing == feet;
                 preview.Marking = !same;
                 preview.Boxing = eyes;
+                preview.Footing = feet;
                 preview.Drawing = draft.Drawing;
                 preview.Cursor = preview.Marking ? Cursors.Cross : Cursors.Default;
-                Say(same ? "" : eyes ? "Drag a box round both eyes on the drawing." : "Click the middle of their mouth on the drawing.", false);
+                Say(same ? "" : feet ? "Click where their feet touch the ground. Click a little below the drawing to make them float." : eyes ? "Drag a box round both eyes on the drawing." : "Click the middle of their mouth on the drawing.", false);
                 Ready();
                 preview.Invalidate();
             }
@@ -529,6 +549,7 @@ namespace CapriDesktop
                 Marked();
                 draft.MarkEyes(null);
                 draft.MarkMouth(null);
+                draft.MarkFeet(null);
                 Remake();
             }
 

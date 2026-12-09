@@ -286,6 +286,34 @@ namespace CapriDesktop
                     if (!Equal(again["idle.png"], pip["idle.png"]) || !Equal(again["perch_glitch.png"], pip["perch_glitch.png"])) throw new Exception("The same drawing made different strips.");
                     checks.Add("PASS companion maker: the same drawing and marks make the same idle.png and perch_glitch.png bytes");
 
+                    // L: feet marked up the drawing stand on her feet row with the rest below it, feet marked below it float, and feet on
+                    // its bottom row make the same bytes as no mark.
+                    float footHigh = draft.Drawing.Art.Height, footWide = draft.Drawing.Art.Width;
+                    float[] footRows = { footHigh, footHigh * 0.9f, footHigh * 1.1f };
+                    Made[] footStood = new Made[footRows.Length], footLaid = new Made[footRows.Length];
+                    for (int footAt = 0; footAt < footRows.Length; footAt++)
+                        using (CompanionDrawing footing = draft.Drawing.Copy())
+                        {
+                            footing.Feet = footRows[footAt];
+                            Dictionary<string, byte[]> footMade = CompanionBody.Make(footing, footing.Seed, null, new[] { "idle", "laydown" });
+                            if (footAt == 0 && (!Equal(footMade["idle.png"], pip["idle.png"]) || !Equal(footMade["laydown.png"], pip["laydown.png"]))) throw new Exception("Feet marked on the drawing's bottom row changed its idle or laydown strip.");
+                            footStood[footAt] = new Made(footMade["idle.png"], "idle");
+                            footLaid[footAt] = new Made(footMade["laydown.png"], "laydown");
+                        }
+                    int footCount, footStripWide, footStripHigh;
+                    CompanionBody.HerSize("idle", out footCount, out footStripWide, out footStripHigh);
+                    Rectangle footIdle = CompanionBody.HerBox("idle", 0);
+                    for (int footAt = 1; footAt < footRows.Length; footAt++)
+                    {
+                        float footScale = Math.Min(footIdle.Height / footRows[footAt], (footStripWide / footCount - 8) / footWide);
+                        int footTop = (int)Math.Round(footIdle.Bottom - footRows[footAt] * footScale), footBottom = Math.Min(footStood[footAt].High, (int)Math.Round(footIdle.Bottom + (footHigh - footRows[footAt]) * footScale));
+                        Rectangle footBox = footStood[footAt].Box(0), footLay = footLaid[footAt].Box(0);
+                        if (Math.Abs(footBox.Top - footTop) > 2 || Math.Abs(footBox.Bottom - footBottom) > 2 || Math.Abs(footLay.Bottom - lay.Bottom) > 2)
+                            throw new Exception("Feet marked at row " + footRows[footAt] + " of " + footHigh + " put her art at " + footBox + ", not rows " + footTop + " to " + footBottom + " with her feet on row " + footIdle.Bottom + ", or lying at " + footLay + " left the ledge.");
+                    }
+                    if (footStood[1].Box(0).Bottom <= stand.Bottom || footStood[2].Box(0).Bottom >= stand.Bottom) throw new Exception("Marking the feet didn't move the drawing's bottom: " + stand + ", " + footStood[1].Box(0) + ", " + footStood[2].Box(0) + ".");
+                    checks.Add("PASS companion maker: feet marked a tenth up the drawing stand on her feet row with the rest of it drawn below, feet marked a tenth below it float above that row, lying stays on the ledge either way, and feet on the drawing's bottom row make the same idle.png and laydown.png bytes as no mark");
+
                     // I: what a pack can't have is refused before anything is written.
                     Directory.CreateDirectory(mods.Folder);
                     string[] before = Directory.GetFileSystemEntries(mods.Folder);
