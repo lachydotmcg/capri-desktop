@@ -1905,7 +1905,7 @@ namespace CapriDesktop
             ui.ChipRing("points.tabs", TabBox(Tab));
             ui.EndRise();
 
-            float height = Tab == Max ? 368 : Tab == Treats ? 666 : Tab == Daily ? 530 : Tab == OneTime ? 647 : 550;
+            float height = Tab == Max ? (shop.EmberOpen ? 604 : 368) : Tab == Treats ? 666 : Tab == Daily ? 530 : Tab == OneTime ? 694 : 550;
             edge = height > View.Height ? 430 : 438;
             ui.BeginScroll(Scroll, View, height);
             if (Tab == Max) DrawMax(ui);
@@ -2000,9 +2000,10 @@ namespace CapriDesktop
         private static string PassWhy(PointsShop shop, int i)
         {
             if (!PointsShop.FundedMax) return PointsShop.PassLock;
+            if (PointsShop.IsEmberPass(i) && !shop.EmberOpen) return "Limited-time promo ended";
             if (shop.Redeeming) return "Redeeming...";
             if (shop.MaxActive) return "One pass at a time";
-            int need = PointsShop.PassPrices[i] - shop.Balance;
+            int need = PointsShop.PassCost(i) - shop.Balance;
             return need > 0 ? "Need " + need + " more points" : null;
         }
 
@@ -2012,20 +2013,20 @@ namespace CapriDesktop
             DateTimeOffset now = shop.Now;
             bool active = shop.MaxActive;
             ui.BeginRise(Change, 0, dir, GlassMoves.RiseX);
-            RectangleF hero = new RectangleF(0, 0, 438, 91);
+            RectangleF hero = new RectangleF(0, 0, edge, 91);
             Mini(g, hero, active ? (Color?)Color.FromArgb(179, cyan) : null, active ? miniOn : null);
             RectangleF icon = new RectangleF(14, 12, 42, 42);
             g.Fill(icon, Color.FromArgb(153, 40, 8, 14));
             g.Fill(icon, hatch, icon);
             g.Inset(icon, Color.FromArgb(140, cyan), 1);
             GlassIcons.Rich(g, "brain", new RectangleF(22, 20, 26, 26), GlassHue.Cyan, 0);
-            Put(g, "MAX INTELLIGENCE", heroFont, cyan, 68, 25, 346);
-            g.Text("HER CLAUDE BRAIN, NOT HER FREE ONE", subLabel, red, new RectangleF(68, 40, 346, 11.4f), GlassAlign.Left, 1, false);
+            Put(g, "MAX INTELLIGENCE", heroFont, cyan, 68, 25, edge - 84);
+            g.Text("HER CLAUDE BRAIN, NOT HER FREE ONE", subLabel, red, new RectangleF(68, 40, edge - 84, 11.4f), GlassAlign.Left, 1, false);
             if (active)
             {
                 Put(g, "ENDS IN", mono115, dim, 14, 70, 95);
                 TimeSpan left = shop.MaxEnds - shop.Now;
-                Put(g, left.ToString(@"hh\:mm\:ss"), mono12, cyan, 100, 70, 306);
+                Put(g, left.ToString(@"hh\:mm\:ss"), mono12, cyan, 100, 70, edge - 124);
             }
             else
             {
@@ -2047,14 +2048,14 @@ namespace CapriDesktop
                 string why = PassWhy(shop, i);
                 float h = why != null ? 62 : 42;
                 BeginUp(ui, i);
-                RectangleF row = new RectangleF(0, y, 438, h);
+                RectangleF row = new RectangleF(0, y, edge, h);
                 Mini(g, row);
                 Put(g, PointsShop.Passes[i], durFont, red, 12, y + 21, 86);
                 Put(g, "up to " + PointsShop.PassReplies[i] + " replies", mono115, dim, 110, y + 21, 200);
                 string price = PointsShop.PassPrices[i] + " PTS";
                 float w = 12 + 6 + Wide(g, price, kLabel) + 18;
                 string key = "points.pass." + i;
-                if (IconKey(ui, key, new RectangleF(428 - w, y + 9, w, 24), price, why != null))
+                if (IconKey(ui, key, new RectangleF(edge - 10 - w, y + 9, w, 24), price, why != null))
                 {
                     if (why != null) ui.Cue("denied");
                     else if (Window != null) Window.RedeemPointsPass(i);
@@ -2063,13 +2064,13 @@ namespace CapriDesktop
                 {
                     bool soon = !PointsShop.FundedMax;
                     Lock(g, 12, y + 38, 12, soon ? dim : gold);
-                    Put(g, why, mono115, soon ? dim : gold, 30, y + 44, 380);
+                    Put(g, why, mono115, soon ? dim : gold, 30, y + 44, edge - 50);
                 }
                 EndUp(ui);
                 y += h + 10;
             }
             ui.BeginRise(Change, 4, dir, GlassMoves.RiseX);
-            RectangleF pool = new RectangleF(0, y, 438, 32);
+            RectangleF pool = new RectangleF(0, y, edge, 32);
             g.Fill(pool, Color.FromArgb(31, 90, 18, 28));
             g.Inset(pool, Color.FromArgb(61, 255, 95, 88), 1);
             bool openPool = PointsShop.FundedMax;
@@ -2077,20 +2078,66 @@ namespace CapriDesktop
             if (openPool) g.Fill(light, cyan); else g.Stroke(light, dim, 1);
             string poolLabel = !openPool ? "MAX PASSES OPEN SOON" : !string.IsNullOrEmpty(shop.MaxNote) ? shop.MaxNote.ToUpperInvariant() : "MAX PASSES OPEN";
             Color poolInk = !openPool ? dim : !string.IsNullOrEmpty(shop.MaxNote) && !shop.MaxActive && !shop.Redeeming ? gold : cyan;
-            Put(g, poolLabel, statFont, poolInk, 30, y + 16, 260, GlassAlign.Left, true);
+            Put(g, poolLabel, statFont, poolInk, 30, y + 16, edge - 170, GlassAlign.Left, true);
             string sub = openPool ? "shared daily pool" : "points keep counting";
-            Put(g, sub, mono115, dim, 428 - Wide(g, sub, mono115), y + 16, Wide(g, sub, mono115) + 4);
+            Put(g, sub, mono115, dim, edge - 10 - Wide(g, sub, mono115), y + 16, Wide(g, sub, mono115) + 4);
             ui.EndRise();
             y += 42;
-            ui.BeginRise(Change, 5, dir, GlassMoves.RiseX);
-            Mini(g, new RectangleF(0, y, 438, 42));
+
+            if (shop.EmberOpen)
+            {
+                ui.BeginRise(Change, 5, dir, GlassMoves.RiseX);
+                y = Band(ui, y, "META EMBER 1.1", "LIMITED TIME \u00b7 UNTIL DEC 15");
+                ui.EndRise();
+                for (int i = 0; i < PointsShop.EmberPasses.Length; i++)
+                {
+                    int passId = PointsShop.EmberFirst + i;
+                    string why = PassWhy(shop, passId);
+                    float h = why != null ? 62 : 42;
+                    BeginUp(ui, 2 + i);
+                    RectangleF row = new RectangleF(0, y, edge, h);
+                    Mini(g, row, Color.FromArgb(145, gold));
+                    Put(g, PointsShop.EmberPasses[i], durFont, gold, 12, y + 21, 86);
+                    Put(g, "up to " + PointsShop.EmberReplies[i] + " replies", mono115, dim, 110, y + 21, 200);
+                    string price = PointsShop.EmberPrices[i] + " PTS";
+                    float w = 12 + 6 + Wide(g, price, kLabel) + 18;
+                    string key = "points.pass." + passId;
+                    if (IconKey(ui, key, new RectangleF(edge - 10 - w, y + 9, w, 24), price, why != null))
+                    {
+                        if (why != null) ui.Cue("denied");
+                        else if (Window != null) Window.RedeemPointsPass(passId);
+                    }
+                    if (why != null)
+                    {
+                        Lock(g, 12, y + 38, 12, gold);
+                        Put(g, why, mono115, gold, 30, y + 44, edge - 50);
+                    }
+                    EndUp(ui);
+                    y += h + 10;
+                }
+                ui.BeginRise(Change, 6, dir, GlassMoves.RiseX);
+                RectangleF promo = new RectangleF(0, y, edge, 32);
+                g.Fill(promo, Color.FromArgb(30, 244, 198, 72));
+                g.Inset(promo, Color.FromArgb(120, gold), 1);
+                GlassPath star = GlassPath.Poly(16.5f, y + 11.5f, 21.5f, y + 16, 16.5f, y + 20.5f, 11.5f, y + 16);
+                g.Fill(star, gold);
+                Put(g, "LIMITED TIME PROMO", statFont, gold, 30, y + 16, 170, GlassAlign.Left, true);
+                string promoSub = "ends Dec 15 \u00b7 Ko-fi follow +50";
+                float psw = Wide(g, promoSub, mono115);
+                Put(g, promoSub, mono115, dim, edge - 10 - psw, y + 16, psw + 4);
+                ui.EndRise();
+                y += 42;
+            }
+
+            ui.BeginRise(Change, shop.EmberOpen ? 7 : 5, dir, GlassMoves.RiseX);
+            Mini(g, new RectangleF(0, y, edge, 42));
             Put(g, "EARN MORE", subLabel, red, 12, y + 21, 90, GlassAlign.Left);
             string earned = "+" + shop.TodayTotal(now) + " of " + PointsShop.DailyMax + " today";
             float labelRight = 12 + Wide(g, "EARN MORE", subLabel), buttonW = ui.ButtonFit("MISSIONS", GlassButton.KSmall) + 12, noteW = Wide(g, earned, mono115);
-            float barX = labelRight + 10, free = 428 - buttonW - 10 - noteW - 10 - barX - 20, barW = Math.Min(120, Math.Max(40, free / 2));
+            float barX = labelRight + 10, free = edge - 10 - buttonW - 10 - noteW - 10 - barX - 20, barW = Math.Min(120, Math.Max(40, free / 2));
             Bar(g, barX, y + 19.5f, barW, (float)shop.TodayTotal(now) / PointsShop.DailyMax, red);
             Put(g, earned, mono115, dim, barX + barW + 10, y + 21, noteW + 4);
-            if (ui.Button("points.earn", new RectangleF(428 - buttonW, y + 9, buttonW, 24), "MISSIONS >", GlassButton.KSmall))
+            if (ui.Button("points.earn", new RectangleF(edge - 10 - buttonW, y + 9, buttonW, 24), "MISSIONS >", GlassButton.KSmall))
             {
                 ui.TabSound();
                 Pick(ui, Daily);
@@ -2308,8 +2355,9 @@ namespace CapriDesktop
             float y = Band(ui, 0, "FOLLOW", "once each");
             ui.EndRise();
             ui.BeginRise(Change, 1, dir, GlassMoves.RiseX);
-            for (int i = 0; i < PointsShop.Follows.Length; i++, y += 47)
+            for (int slot = 0; slot < PointsShop.FollowOrder.Length; slot++, y += 47)
             {
+                int i = PointsShop.FollowOrder[slot];
                 PointsFollow row = PointsShop.Follows[i];
                 string state = shop.FollowState(i);
                 bool done = state == PointsShop.Done, checking = state == PointsShop.Checking, failed = state != null && !done && !checking;

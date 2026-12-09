@@ -2752,7 +2752,9 @@ namespace CapriDesktop
                         shop.FinishRedeem(id, res.Expires, res.Balance);
                         ConnectText(res.Code, 2);
                         GlassSound.Play("max-ready");
-                        FirstRunSay("Max pass active! My Claude brain is switched on.");
+                        FirstRunSay(PointsShop.IsEmberPass(id)
+                            ? "Ember 1.1 limited-time pass active! Meta's fast brain is switched on."
+                            : "Max pass active! My Claude brain is switched on.");
                     }
                     else
                     {

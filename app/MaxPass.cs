@@ -32,6 +32,7 @@ namespace CapriDesktop
         internal int[] Today;
         internal bool[] Heads;
         internal Dictionary<int, int> Treats;
+        internal bool HasEmber, EmberOpen;
         internal string Error, Message;
     }
 
@@ -79,6 +80,7 @@ namespace CapriDesktop
             [DataMember(Name = "payout")] public int Payout;
             [DataMember(Name = "treat")] public int Treat;
             [DataMember(Name = "count")] public int Count;
+            [DataMember(Name = "ember_open")] public bool? EmberOpen;
             [DataMember(Name = "message")] public string Message;
             [DataMember(Name = "error")] public string Error;
         }
@@ -365,6 +367,8 @@ namespace CapriDesktop
                     TreatId = reply.Treat,
                     TreatCount = reply.Count,
                     Treats = ParseTreats(raw),
+                    HasEmber = reply.EmberOpen.HasValue,
+                    EmberOpen = reply.EmberOpen.HasValue && reply.EmberOpen.Value,
                     Error = reply.Error,
                     Message = reply.Message
                 };
@@ -407,7 +411,7 @@ namespace CapriDesktop
             string regError;
             string device = EnsureDevice(dataDir, out regError);
             if (device == null) return new MaxRedeemResult { Ok = false, Message = regError ?? "Couldn't register this PC." };
-            string pass = passIndex == 1 ? "day" : "hour";
+            string pass = passIndex == 3 ? "ember_day" : passIndex == 2 ? "ember_hour" : passIndex == 1 ? "day" : "hour";
             string redemption = Guid.NewGuid().ToString("D");
             string proof = SignProofJson(dataDir, "/max/redeem", device, pass + "\n" + redemption);
             string json = "{\"device\":\"" + device + "\",\"pass\":\"" + pass + "\",\"redemption\":\"" + redemption + "\",\"proof\":" + proof + "}";
@@ -418,7 +422,7 @@ namespace CapriDesktop
                 RedeemReply reply = Parse<RedeemReply>(raw);
                 if (status == 200 && reply != null && !string.IsNullOrEmpty(reply.Code))
                 {
-                    DateTimeOffset exp = reply.Expires > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(reply.Expires) : DateTimeOffset.UtcNow.AddHours(passIndex == 1 ? 24 : 1);
+                    DateTimeOffset exp = reply.Expires > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(reply.Expires) : DateTimeOffset.UtcNow.AddHours((passIndex == 1 || passIndex == 3) ? 24 : 1);
                     return new MaxRedeemResult { Ok = true, Code = reply.Code, Expires = exp, Balance = reply.Balance };
                 }
                 string msg = (reply != null && !string.IsNullOrEmpty(reply.Message)) ? reply.Message

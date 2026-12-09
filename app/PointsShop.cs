@@ -77,6 +77,15 @@ namespace CapriDesktop
         internal static readonly int[] Prices = { 150, 300, 500, 900, 1200, 0, 300, 600, 900, 0, 300, 500 };
         internal static readonly string[] Passes = { "1 HOUR", "1 DAY" };
         internal static readonly int[] PassPrices = { 80, 290 }, PassReplies = { 150, 600 };
+        internal const int EmberFirst = 2;
+        internal static readonly string[] EmberPasses = { "1 HOUR", "1 DAY" };
+        internal static readonly int[] EmberPrices = { 15, 45 }, EmberReplies = { 150, 500 };
+        internal static bool IsEmberPass(int id) { return id >= EmberFirst && id < EmberFirst + EmberPasses.Length; }
+        internal static int PassCost(int id)
+        {
+            if (IsEmberPass(id)) return EmberPrices[id - EmberFirst];
+            return id >= 0 && id < PassPrices.Length ? PassPrices[id] : 0;
+        }
         internal static readonly PointsFollow[] Follows =
         {
             new PointsFollow("Join the Capri Discord", DiscordPage, "the Capri Discord server (Dopamine Distributors)", "Joined", 75, ServiceLogo.Discord),
@@ -85,8 +94,10 @@ namespace CapriDesktop
             new PointsFollow("Follow Yoplaxs on Roblox", "https://www.roblox.com/users/239340982/profile", "the Roblox profile of Yoplaxs", "Following", 25, ServiceLogo.Roblox),
             new PointsFollow("Follow the animator @_0.qewiw.0_", "https://www.tiktok.com/@_0.qewiw.0_", "the TikTok profile @_0.qewiw.0_", "Following", 25, ServiceLogo.TikTok),
             new PointsFollow("Star Capri on GitHub", "https://github.com/lachydotmcg/capri-desktop", "the GitHub repository lachydotmcg/capri-desktop", "Starred", 25, ServiceLogo.GitHub),
-            new PointsFollow("Follow lachydotmcg on GitHub", "https://github.com/lachydotmcg", "the GitHub profile lachydotmcg", "Following", 25, ServiceLogo.GitHub)
+            new PointsFollow("Follow lachydotmcg on GitHub", "https://github.com/lachydotmcg", "the GitHub profile lachydotmcg", "Following", 25, ServiceLogo.GitHub),
+            new PointsFollow("Follow lachysdev on Ko-fi", "https://ko-fi.com/lachysdev", "the Ko-fi page ko-fi.com/lachysdev", "Following", 50, null)
         };
+        internal static readonly int[] FollowOrder = { 0, 7, 1, 2, 3, 4, 5, 6 };
         internal static readonly string[] Milestones = { "10 board wins", "7 days in a row", "100 head pats", "First Max pass" };
         internal static readonly int[] MileGoals = { 10, 7, 100, 1 }, MilePay = { 50, 70, 30, 20 }, MileOrder = { FirstPass, BoardWins, Streak, HeadPats };
 
@@ -128,8 +139,14 @@ namespace CapriDesktop
         internal bool Redeeming { get; private set; }
         internal string MaxNote { get; private set; }
         internal bool MaxActive { get { return FundedMax && MaxEnds > Now; } }
+        internal bool EmberOpen { get; set; }
         internal bool MaxReady { get { return FundedMax && !MaxActive && !Redeeming && Balance >= PassPrices[0]; } }
-        internal bool CanBuyPass(int id) { return MaxReady && id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id]; }
+        internal bool CanBuyPass(int id)
+        {
+            if (!FundedMax || MaxActive || Redeeming) return false;
+            if (IsEmberPass(id)) return EmberOpen && Balance >= EmberPrices[id - EmberFirst];
+            return id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id];
+        }
 
         internal string SyncDir;
         internal Action<Action> PostUi;
@@ -160,6 +177,7 @@ namespace CapriDesktop
             prefs.PointsFollows = res.Follows;
             prefs.PointsMilestones = res.Milestones;
             prefs.PointsFlips = res.Flips;
+            if (res.HasEmber) EmberOpen = res.EmberOpen;
             if (res.Today != null && res.Today.Length == Missions.Length)
             {
                 prefs.PointsDay = Day(Now);
@@ -206,7 +224,7 @@ namespace CapriDesktop
         {
             if (!CanBuyPass(id)) return false;
             Redeeming = true;
-            MaxNote = "Redeeming Max pass...";
+            MaxNote = IsEmberPass(id) ? "Redeeming Ember 1.1 promo pass..." : "Redeeming Max pass...";
             Changed();
             return true;
         }
@@ -215,11 +233,11 @@ namespace CapriDesktop
         {
             Redeeming = false;
             Snapshot before = new Snapshot(prefs);
-            int price = id >= 0 && id < PassPrices.Length ? PassPrices[id] : 0;
+            int price = PassCost(id);
             if (serverBalance.HasValue) prefs.PointsBalance = Math.Max(0, serverBalance.Value);
             else if (price > 0 && prefs.PointsBalance >= price) prefs.PointsBalance -= price;
             MaxEnds = expires;
-            MaxNote = "Max pass active!";
+            MaxNote = IsEmberPass(id) ? "Ember 1.1 promo pass active!" : "Max pass active!";
             List<PointsPay> pays = new List<PointsPay>();
             bool firstPassMile = false;
             if ((prefs.PointsMilestones & (1 << FirstPass)) == 0)
@@ -505,6 +523,7 @@ namespace CapriDesktop
             prefs.PointsPatUntil = at.UtcDateTime.AddSeconds(21).Ticks;
             shop.idle = 0;
             shop.awake = true;
+            shop.EmberOpen = true;
             return shop;
         }
 

@@ -38,9 +38,13 @@ const maxWait = 300000;
 const maxAtOnce = 2;
 const maxUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const maxTiers = { hour: { life: 3600000, budget: 60000, requests: 150, cost: 80 }, day: { life: maxDay, budget: 240000, requests: 600, cost: 290 } };
+const emberCutoff = Date.UTC(2026, 11, 16, 7, 45, 0); // Dec 15 2026 11:45 PM PT (15m before Meta's free promo closes)
+const emberTiers = { ember_hour: { life: 3600000, budget: 60000, requests: 150, cost: 15 }, ember_day: { life: maxDay, budget: 240000, requests: 500, cost: 45 } };
+const emberClosed = 'The limited-time Meta Ember 1.1 promo has ended.';
+const emberOpen = (env, now = Date.now()) => now < emberCutoff && env.EMBER_OFF !== '1' && Boolean(env.EMBER_API_KEY);
 const pointsPay = [5, 5, 3, 4, 3, 6];
 const pointsLimits = [8, 6, 3, 5, 5, 4];
-const pointsFollowPay = [75, 25, 25, 25, 25, 25, 25];
+const pointsFollowPay = [75, 25, 25, 25, 25, 25, 25, 50];
 const pointsMilePay = [50, 70, 30, 20];
 const pointsItemPrices = [150, 300, 500, 900, 1200, 0, 300, 600, 900, 0, 300, 500];
 // Inspired by YunoTheAlien's Tamagotchi & Neoni companion concepts.
@@ -158,7 +162,7 @@ const maxPrefixes = address => {
 const maxHeld = share => `(SELECT COALESCE(SUM(budget), 0) FROM codes WHERE kind = 'max' AND day = args.day AND share = '${share}')`;
 const maxChoice = `SELECT CASE
   WHEN NOT EXISTS (SELECT 1 FROM max_devices WHERE id = args.device AND created <= args.at - ${maxAge}) THEN 'too_new'
-  WHEN EXISTS (SELECT 1 FROM codes WHERE kind = 'max' AND device = args.device AND off = 0 AND expires > args.at) THEN 'one_active'
+  WHEN EXISTS (SELECT 1 FROM codes WHERE kind IN ('max', 'ember') AND device = args.device AND off = 0 AND expires > args.at) THEN 'one_active'
   WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND device = args.device AND day = args.day) >= 2 THEN 'device_limit'
   WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND address = args.address AND day = args.day) >= 4 THEN 'address_limit'
   WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'max' AND network = args.network AND day = args.day) >= 20 THEN 'network_limit'
@@ -167,6 +171,16 @@ const maxChoice = `SELECT CASE
   WHEN ${maxHeld('staff')} + args.budget <= args.opened THEN 'staff'
   ELSE 'pool_empty' END AS result
   FROM (SELECT ? AS device, ? AS day, ? AS address, ? AS network, ? AS at, ? AS budget, ? AS opened, ? AS cost) args`;
+
+const emberChoice = `SELECT CASE
+  WHEN NOT EXISTS (SELECT 1 FROM max_devices WHERE id = args.device AND created <= args.at - ${maxAge}) THEN 'too_new'
+  WHEN EXISTS (SELECT 1 FROM codes WHERE kind IN ('max', 'ember') AND device = args.device AND off = 0 AND expires > args.at) THEN 'one_active'
+  WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'ember' AND device = args.device AND day = args.day) >= 2 THEN 'device_limit'
+  WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'ember' AND address = args.address AND day = args.day) >= 4 THEN 'address_limit'
+  WHEN (SELECT COUNT(*) FROM codes WHERE kind = 'ember' AND network = args.network AND day = args.day) >= 20 THEN 'network_limit'
+  WHEN NOT EXISTS (SELECT 1 FROM device_points WHERE device = args.device AND balance >= args.cost) THEN 'insufficient_points'
+  ELSE 'ember' END AS result
+  FROM (SELECT ? AS device, ? AS day, ? AS address, ? AS network, ? AS at, ? AS cost) args`;
 
 const pointsFormat = row => ({
   balance: row ? row.balance : 0,
@@ -237,7 +251,7 @@ const pointsRoute = async (request, env, path) => {
       env.DB.prepare('SELECT treat, count FROM device_treats WHERE device = ? AND count > 0').bind(device)
     ]);
     const row = res[0].results[0];
-    return reply({ ok: true, ...pointsFormat(row), treats: pointsTreatsFormat(res[1]) });
+    return reply({ ok: true, ...pointsFormat(row), treats: pointsTreatsFormat(res[1]), ember_open: emberOpen(env, now), ember_ends: emberCutoff });
   }
 
   if (path === '/points/earn') {
@@ -382,27 +396,36 @@ const maxRoute = async (request, env, path) => {
     return reply({ error: 'too_many_devices', message: 'Too many new devices from this connection today.' }, 429);
   }
   const { device, pass, redemption } = sent;
-  if (!['hour', 'day'].includes(pass) || typeof device !== 'string' || !maxUuid.test(device) || device.length !== 36 ||
+  const isEmber = pass === 'ember_hour' || pass === 'ember_day';
+  if ((!['hour', 'day'].includes(pass) && !isEmber) || typeof device !== 'string' || !maxUuid.test(device) || device.length !== 36 ||
       typeof redemption !== 'string' || !maxUuid.test(redemption) || redemption.length !== 36) return reply({ error: 'Bad request' }, 400);
   if (!prefixes) return reply({ error: "Couldn't check your network." }, 403);
   if (!await maxProof(env, request, path, device, pass + '\n' + redemption, sent.proof)) return reply({ error: 'bad_proof', message: 'That device proof was refused.' }, 401);
+  const now = Date.now(), day = maxDayText(now);
+  if (isEmber && !emberOpen(env, now)) return reply({ error: 'ember_ended', message: emberClosed }, 503);
   const key = await crypto.subtle.importKey('raw', maxBytes(env.MAX_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const signed = await crypto.subtle.sign('HMAC', key, maxBytes(redemption));
   const plain = makeCode(new Uint8Array(signed, 0, 10));
   const hash = await sha256(plain + ':' + env.SALT);
-  const now = Date.now(), day = maxDayText(now), tier = maxTiers[pass];
+  const tier = isEmber ? emberTiers[pass] : maxTiers[pass];
+  const expires = isEmber ? Math.min(now + tier.life, emberCutoff) : now + tier.life;
   const address = await sha256('max:' + prefixes.address + ':' + day + ':' + env.SALT);
   const network = await sha256('max:' + prefixes.network + ':' + day + ':' + env.SALT);
-  const check = [device, day, address, network, now, tier.budget, maxOpened(now), tier.cost];
+  const check = isEmber ? [device, day, address, network, now, tier.cost] : [device, day, address, network, now, tier.budget, maxOpened(now), tier.cost];
   const rows = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO codes (hash, name, kind, tag, budget, expires, created, share, device, day, address, network, redemption, request_limit)
-      SELECT ?, 'Max pass', 'max', 'MAX', ?, ?, ?, result, ?, ?, ?, ?, ?, ? FROM (${maxChoice})
-      WHERE result IN ('giveaway', 'staff') AND NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)
-      ON CONFLICT (redemption) DO NOTHING`).bind(hash, tier.budget, now + tier.life, now, device, day, address, network, redemption, tier.requests, ...check, redemption),
+    isEmber
+      ? env.DB.prepare(`INSERT INTO codes (hash, name, kind, tag, budget, expires, created, share, device, day, address, network, redemption, request_limit)
+        SELECT ?, 'Ember 1.1 promo pass', 'ember', 'MAX', ?, ?, ?, 'ember', ?, ?, ?, ?, ?, ? FROM (${emberChoice})
+        WHERE result = 'ember' AND NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)
+        ON CONFLICT (redemption) DO NOTHING`).bind(hash, tier.budget, expires, now, device, day, address, network, redemption, tier.requests, ...check, redemption)
+      : env.DB.prepare(`INSERT INTO codes (hash, name, kind, tag, budget, expires, created, share, device, day, address, network, redemption, request_limit)
+        SELECT ?, 'Max pass', 'max', 'MAX', ?, ?, ?, result, ?, ?, ?, ?, ?, ? FROM (${maxChoice})
+        WHERE result IN ('giveaway', 'staff') AND NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)
+        ON CONFLICT (redemption) DO NOTHING`).bind(hash, tier.budget, expires, now, device, day, address, network, redemption, tier.requests, ...check, redemption),
     env.DB.prepare('UPDATE device_points SET balance = balance - ?, updated = ? WHERE device = ? AND balance >= ? AND EXISTS (SELECT 1 FROM codes WHERE redemption = ? AND device = ?) AND NOT EXISTS (SELECT 1 FROM points_debits WHERE redemption = ?)').bind(tier.cost, now, device, tier.cost, redemption, device, redemption),
     env.DB.prepare('INSERT OR IGNORE INTO points_debits (redemption, device, cost, created) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM codes WHERE redemption = ? AND device = ?)').bind(redemption, device, tier.cost, now, redemption, device),
     env.DB.prepare('SELECT device, request_limit, expires, hash FROM codes WHERE redemption = ?').bind(redemption),
-    env.DB.prepare(`SELECT result FROM (${maxChoice}) WHERE NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)`).bind(...check, redemption),
+    env.DB.prepare(`SELECT result FROM (${isEmber ? emberChoice : maxChoice}) WHERE NOT EXISTS (SELECT 1 FROM codes WHERE redemption = ?)`).bind(...check, redemption),
     env.DB.prepare('SELECT balance FROM device_points WHERE device = ?').bind(device)
   ]);
   const curBalance = rows[5].results[0] ? rows[5].results[0].balance : 0;
@@ -630,7 +653,10 @@ const codeBrain = async (request, env, ctx, path) => {
   const row = await env.DB.prepare('SELECT id, kind, tag, budget, spent, expires, off, share, device, requests, request_limit, created, pool_day, pool_spent FROM codes WHERE hash = ?').bind(hash).first();
   if (!row || (code.tag && code.tag !== row.tag)) return fail(401, 'authentication_error', "That Capri code isn't right.");
   const max = row.kind === 'max';
+  const ember = row.kind === 'ember';
+  const passMode = max || ember;
   if (max && env.MAX_OFF === '1') return fail(503, 'api_error', maxClosed);
+  if (ember && !emberOpen(env, Date.now())) return fail(503, 'api_error', emberClosed);
   const limited = row.kind !== 'staff' || row.budget > 0;
   const shared = row.kind === 'shared';
   const block = shared ? Math.max(0, Math.floor((Date.now() - row.created) / sharedDay)) : 0;
@@ -641,11 +667,11 @@ const codeBrain = async (request, env, ctx, path) => {
   if (unavailable) return fail(403, 'permission_error', unavailable);
   const models = path === '/brain/v1/models' && request.method === 'GET';
   if (!models && (path !== '/brain/v1/messages' || request.method !== 'POST')) return fail(404, 'not_found_error', 'Not found');
-  if (max && !models && row.requests >= row.request_limit) return fail(429, 'rate_limit_error', 'That Max pass has reached its request limit.');
-  const kinds = max ? [row.share] : row.kind === 'staff' ? ['staff', 'giveaway'] : ['giveaway', 'staff'];
-  if (!codeKeysReady(env)) return fail(503, 'api_error', "Capri codes aren't ready.");
+  if (passMode && !models && row.requests >= row.request_limit) return fail(429, 'rate_limit_error', ember ? 'That Ember 1.1 pass has reached its request limit.' : 'That Max pass has reached its request limit.');
+  const kinds = ember ? ['ember'] : max ? [row.share] : row.kind === 'staff' ? ['staff', 'giveaway'] : ['giveaway', 'staff'];
+  if (!ember && !codeKeysReady(env)) return fail(503, 'api_error', "Capri codes aren't ready.");
   let raw;
-  if (max) {
+  if (passMode) {
     if (request.headers.has('Origin')) return fail(403, 'permission_error', 'Use the Capri app.');
     const proof = {
       timestamp: Number(request.headers.get('capri-max-time')),
@@ -657,22 +683,22 @@ const codeBrain = async (request, env, ctx, path) => {
     if (raw === null) return fail(413, 'request_too_large', 'That Max request is too large.');
     if (!await maxProof(env, request, path, row.device, code.plain + '\n' + await sha256(raw), proof)) return fail(401, 'authentication_error', 'That device proof was refused.');
   }
-  if (models) return Response.json({ data: [{ type: 'model', id: codeModel, display_name: 'Claude Haiku 5.5' }], has_more: false, first_id: codeModel, last_id: codeModel }, { headers });
-  const keys = kinds.map(kind => [kind, codeKey(env, kind)]);
+  if (models) return Response.json({ data: [{ type: 'model', id: codeModel, display_name: ember ? 'Meta Muse Ember 1.1 (Promo)' : 'Claude Haiku 5.5' }], has_more: false, first_id: codeModel, last_id: codeModel }, { headers });
+  const keys = ember ? [['ember', env.EMBER_API_KEY]] : kinds.map(kind => [kind, codeKey(env, kind)]);
   let sent;
-  try { sent = max ? JSON.parse(raw) : await request.json(); } catch { }
+  try { sent = passMode ? JSON.parse(raw) : await request.json(); } catch { }
   if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return fail(400, 'invalid_request_error', 'Bad request');
   if (sent.stream === true) return fail(400, 'invalid_request_error', 'Capri codes answer in one piece. Leave stream off.');
-  if (!Number.isSafeInteger(sent.max_tokens) || sent.max_tokens <= 0 || sent.max_tokens > (max ? 16000 : codeMostOut)) return fail(400, 'invalid_request_error', 'Give a valid max_tokens value.');
+  if (!Number.isSafeInteger(sent.max_tokens) || sent.max_tokens <= 0 || sent.max_tokens > (passMode ? 16000 : codeMostOut)) return fail(400, 'invalid_request_error', 'Give a valid max_tokens value.');
   if (!codeContent(sent.system) || !codeContent(sent.messages)) return fail(400, 'invalid_request_error', 'Capri codes accept text and images sent directly.');
-  if (max) {
+  if (passMode) {
     if (sent.model !== codeModel) return fail(400, 'invalid_request_error', 'Max uses Claude Haiku 5.5.');
     if ('thinking' in sent && !['adaptive', 'disabled'].includes(sent.thinking?.type)) return fail(400, 'invalid_request_error', 'Max accepts adaptive or disabled thinking.');
     if ('tools' in sent && (!Array.isArray(sent.tools) || !sent.tools.every(codeTool))) return fail(400, 'invalid_request_error', 'Max accepts local tools and the computer toolset.');
     if ('tool_choice' in sent && !maxToolChoice(sent.tool_choice, sent.tools)) return fail(400, 'invalid_request_error', 'Give a valid tool choice.');
     if (sent.cache_control?.ttl === '1h') return fail(400, 'invalid_request_error', 'Max only accepts five-minute caching.');
   }
-  const body = { model: codeModel }, dropped = new Set();
+  const body = { model: ember ? (env.EMBER_MODEL || 'meta/muse-ember-1.1:free') : codeModel }, dropped = new Set();
   const drop = (name, fallback) => dropped.add(/^[a-z][a-z0-9_.-]{0,79}$/.test(name) && name.trim() === name && !/capri-|sk-ant-/i.test(name) && ![env.CODES_SECRET, env.SALT, env.MAX_SECRET, env.ANTHROPIC_API_KEY, env.CODES_KEY_STAFF, env.CODES_KEY_GIVEAWAY].some(secret => secret && name.toLowerCase().includes(secret.toLowerCase())) ? name : fallback);
   for (const name of Object.keys(sent)) if (!['model', 'max_tokens', 'system', 'messages', 'stop_sequences', 'tool_choice', 'tools', 'thinking', 'output_config'].includes(name)) drop(name, 'body');
   for (const name of ['max_tokens', 'system', 'messages', 'stop_sequences', 'tool_choice']) if (name in sent) body[name] = sent[name];
@@ -703,22 +729,26 @@ const codeBrain = async (request, env, ctx, path) => {
     for (const name of Object.keys(sent.output_config)) if (name !== 'effort') drop('output_config.' + name, 'output_config');
   } else if ('output_config' in sent) dropped.add('output_config');
   let guess = codeGuess(body.max_tokens);
-  if (max) {
+  if (passMode) {
     if (!maxCache(body)) return fail(400, 'invalid_request_error', 'Max only accepts five-minute caching.');
     const input = maxInput(body);
     if (input.count > 12) return fail(400, 'invalid_request_error', 'Max accepts up to 12 images.');
     if (input.tokens >= codeLongPrompt) return fail(413, 'request_too_large', 'That Max prompt is too large.');
     guess = Math.ceil(input.tokens * codeInput * codeWrite5 + body.max_tokens * codeOutput);
   }
+  if (ember) {
+    delete body.thinking;
+    delete body.output_config;
+  }
   const version = request.headers.get('anthropic-version') || '';
   const upstream = new Headers({ 'Content-Type': 'application/json', 'anthropic-version': /^\d{4}-\d{2}-\d{2}$/.test(version) ? version : '2023-06-01' });
   for (const beta of (request.headers.get('anthropic-beta') || '').split(',').map(name => name.trim()).filter(Boolean)) {
-    if (beta === 'thinking-binding-controls-2026-08-01') upstream.set('anthropic-beta', beta);
+    if (!ember && beta === 'thinking-binding-controls-2026-08-01') upstream.set('anthropic-beta', beta);
     else drop(beta, 'anthropic-beta');
   }
   if (dropped.size) console.log([...dropped].join(', '));
-  const atOnce = max ? maxAtOnce : codeAtOnce, wait = max ? maxWait : codeWait;
-  const countLimit = max ? ` AND requests + ${codeCount} < request_limit` : '';
+  const atOnce = passMode ? maxAtOnce : codeAtOnce, wait = passMode ? maxWait : codeWait;
+  const countLimit = passMode ? ` AND requests + ${codeCount} < request_limit` : '';
   const who = shared ? (await sha256('shared:' + sharedWho(request.headers.get('CF-Connecting-IP') || 'local') + ':' + env.SALT)).slice(0, 32) : '';
   const mine = '(SELECT COUNT(*) FROM code_flights f WHERE f.code = codes.id AND f.who = ?)';
   const person = '(COALESCE((SELECT spent FROM code_people p WHERE p.code = codes.id AND p.day = ? AND p.who = ?), 0) + (SELECT COALESCE(SUM(guess), 0) FROM code_flights f WHERE f.code = codes.id AND f.who = ?))';
@@ -753,8 +783,8 @@ const codeBrain = async (request, env, ctx, path) => {
         if (fresh.person + guess > sharedEach) return fail(429, 'rate_limit_error', "You've used your share of this Capri code for today. It refills in about " + hours + (hours === 1 ? ' hour.' : ' hours.'));
         return fail(429, 'rate_limit_error', "This Capri code is used up for today. It refills in about " + hours + (hours === 1 ? ' hour.' : ' hours.'));
       }
-      if (max && fresh.requests >= fresh.request_limit) return fail(429, 'rate_limit_error', 'That Max pass has reached its request limit.');
-      if (fresh.flights >= atOnce || (max && fresh.requests + fresh.flights >= fresh.request_limit)) return fail(429, 'rate_limit_error', 'That Capri code is busy. Try again in a moment.');
+      if (passMode && fresh.requests >= fresh.request_limit) return fail(429, 'rate_limit_error', ember ? 'That Ember 1.1 pass has reached its request limit.' : 'That Max pass has reached its request limit.');
+      if (fresh.flights >= atOnce || (passMode && fresh.requests + fresh.flights >= fresh.request_limit)) return fail(429, 'rate_limit_error', 'That Capri code is busy. Try again in a moment.');
       return fail(403, 'permission_error', 'That Capri code has too little budget left for this request.');
     };
     if (!taken[taken.length - 2].meta.changes) return blocked(current);
@@ -769,29 +799,36 @@ const codeBrain = async (request, env, ctx, path) => {
         }
         if (signal.aborted || Date.now() >= started + wait) return fail(502, 'api_error', "Couldn't reach Claude. Try again.");
         const asked = new Headers(upstream);
-        asked.set('x-api-key', key);
+        if (ember) {
+          asked.set('Authorization', 'Bearer ' + key);
+          asked.set('HTTP-Referer', 'https://capriai.app');
+          asked.set('X-Title', 'Capri Desktop');
+        } else {
+          asked.set('x-api-key', key);
+        }
         let response, bytes, reply;
         cost = guess;
         share = name;
+        const targetUrl = ember ? (env.EMBER_URL || 'https://openrouter.ai/api/v1/messages') : 'https://api.anthropic.com/v1/messages';
         try {
-          response = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: asked, body: wire, redirect: 'manual', signal });
-          if (!max && [401, 402, 403].includes(response.status)) {
+          response = await fetch(targetUrl, { method: 'POST', headers: asked, body: wire, redirect: 'manual', signal });
+          if (!passMode && [401, 402, 403].includes(response.status)) {
             if (response.body) response.body.cancel().catch(() => {});
           } else {
             bytes = await response.arrayBuffer();
             try { reply = JSON.parse(new TextDecoder().decode(bytes)); } catch { }
           }
-        } catch { return fail(502, 'api_error', "Couldn't reach Claude. Try again."); }
+        } catch { return fail(502, 'api_error', ember ? "Couldn't reach Ember 1.1. Try again." : "Couldn't reach Claude. Try again."); }
         const refusal = reply?.type === 'error' ? reply.error : null;
         const usage = reply?.usage;
         const metered = usage && [usage.input_tokens, usage.output_tokens].every(value => Number.isSafeInteger(value) && value >= 0);
-        if (codeRefused(response.status, refusal)) {
+        if (!ember && codeRefused(response.status, refusal)) {
           cost = max && metered ? codeCost(usage) : 0;
           console.log('codes ' + name + ' ' + response.status);
           continue;
         }
         if (metered) cost = codeCost(usage);
-        else if ((max && reply?.type === 'error' && !usage) || (response.status === 429 && refusal?.type === 'rate_limit_error') || response.status === 413) cost = 0;
+        else if ((passMode && reply?.type === 'error' && !usage) || (response.status === 429 && refusal?.type === 'rate_limit_error') || response.status === 413) cost = 0;
         const returned = new Headers();
         for (const name of ['content-type', 'request-id', 'retry-after']) if (response.headers.has(name)) returned.set(name, response.headers.get(name));
         for (const [name, value] of headers) returned.set(name, value);
@@ -809,7 +846,7 @@ const codeBrain = async (request, env, ctx, path) => {
         env.DB.prepare('DELETE FROM code_flights WHERE id = ?').bind(flight)
       ];
       const base = changes.length;
-      if (cost && share) changes.push(env.DB.prepare('INSERT INTO max_spend (month, share, spent, max_spent) VALUES (?, ?, ?, ?) ON CONFLICT (month, share) DO UPDATE SET spent = spent + excluded.spent, max_spent = max_spent + excluded.max_spent').bind(maxDayText(started).slice(0, 7), share, cost, max ? cost : 0));
+      if (cost && share && !ember) changes.push(env.DB.prepare('INSERT INTO max_spend (month, share, spent, max_spent) VALUES (?, ?, ?, ?) ON CONFLICT (month, share) DO UPDATE SET spent = spent + excluded.spent, max_spent = max_spent + excluded.max_spent').bind(maxDayText(started).slice(0, 7), share, cost, max ? cost : 0));
       if (changes.length > base) {
         const limit = maxLimit(env, share);
         if (limit) changes.push(env.DB.prepare('SELECT spent FROM max_spend WHERE month = ? AND share = ?').bind(maxDayText(started).slice(0, 7), share));
