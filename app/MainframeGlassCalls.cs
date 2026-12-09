@@ -38,6 +38,7 @@ namespace CapriDesktop
         private GlassAnim anim;
         private int picked, last = -1;
         private double enterAt = double.NaN, pollUntil = double.NegativeInfinity;
+        private readonly GlassCallsState peek = new GlassCallsState();
         private float enterDir = 1;
 
         public GlassCalls()
@@ -79,6 +80,14 @@ namespace CapriDesktop
         {
             Companion capri = Capri;
             if (capri != null) capri.GlassCallToggle(mode);
+        }
+
+        internal bool TalkChanged()
+        {
+            GlassCapri portrait = Portrait;
+            if (portrait == null) return false;
+            fill(peek);
+            return portrait.WouldTalk(peek.View ?? idle) != portrait.Talks;
         }
 
         private void Changed()
@@ -159,8 +168,13 @@ namespace CapriDesktop
 
         public override bool Moving(double now)
         {
+            return anim != null && anim.Moving(now);
+        }
+
+        public override double WakeAt(double now)
+        {
             GlassCapri portrait = Portrait;
-            return anim != null && anim.Moving(now) || portrait != null && portrait.Moving(now);
+            return portrait == null ? double.PositiveInfinity : portrait.WakeAt(now);
         }
 
         public override float AmbientFps(double now)

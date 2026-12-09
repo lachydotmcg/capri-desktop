@@ -50183,6 +50183,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGlassText", delegate { SmokeGlassText(checks, output); });
             Section(checks, "SmokeGlassRows", delegate { mainframe.SmokeGlassRows(checks); });
             Section(checks, "SmokeGlassLive", delegate { MainframeGlass.SmokeLive(checks, mainframe, Path.Combine(output, "glass-live")); });
+            Section(checks, "SmokeMainframeIdle", delegate { MainframeGlass.SmokeIdle(checks, mainframe); });
             Section(checks, "SmokeCursorScale", delegate { SmokeCursorScale(checks); });
             Section(checks, "SmokeFiles", delegate { SmokeFiles(checks); });
             Section(checks, "SmokeModDrop", delegate { SmokeModDrop(checks, output); });

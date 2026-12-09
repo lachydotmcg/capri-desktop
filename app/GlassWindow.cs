@@ -11,11 +11,12 @@ namespace CapriDesktop
     internal interface IGlassPaced
     {
         int Pace(double now);
+        double WakeAt(double now);
     }
 
     internal sealed class GlassClock : IDisposable
     {
-        private double dueAt;
+        private double dueAt, lastFrame = double.NegativeInfinity;
 
         private static readonly Stopwatch time = Stopwatch.StartNew();
         private readonly object gate = new object();
@@ -41,6 +42,7 @@ namespace CapriDesktop
                 if (disposed) return;
                 stopped = false;
                 ready = wasReady;
+                dueAt = 0;
                 refreshHz = GlassWindowNative.RefreshRate(display);
                 thread = new Thread(delegate() { Run(window, latency, display); });
                 thread.IsBackground = true;
@@ -75,6 +77,7 @@ namespace CapriDesktop
             lock (gate)
             {
                 if (disposed) return;
+                if (value && !enabled) dueAt = 0;
                 enabled = value;
                 Interlocked.Exchange(ref requested, value ? 1 : 0);
                 pulse.Set();
@@ -92,19 +95,33 @@ namespace CapriDesktop
             }
         }
 
+        public void WakeSoon(double gap)
+        {
+            lock (gate)
+            {
+                if (disposed || !enabled) return;
+                double at = lastFrame + gap;
+                if (requested != 0 && dueAt <= at) return;
+                dueAt = at;
+                Interlocked.Exchange(ref requested, 1);
+                pulse.Set();
+            }
+        }
+
         internal bool BeginFrame(int token)
         {
             lock (gate) return !disposed && !stopped && enabled && thread != null && token == binding;
         }
 
-        internal void FinishFrame(int token, bool presented, bool moving, double cpuTime, int pace = 0)
+        internal void FinishFrame(int token, bool presented, bool moving, double cpuTime, int pace = 0, double wakeAt = double.PositiveInfinity)
         {
             lock (gate)
             {
                 if (disposed) return;
                 if (presented)
                 {
-                    RollSecond(Now);
+                    lastFrame = Now;
+                    RollSecond(lastFrame);
                     frames++;
                     frameCount++;
                     cpuTotal += cpuTime;
@@ -112,7 +129,12 @@ namespace CapriDesktop
                 }
                 if (moving && enabled)
                 {
-                    dueAt = pace > 0 ? Now + 1000.0 / pace - 2 : 0;
+                    dueAt = pace > 0 ? Math.Min(Now + 1000.0 / pace - 2, wakeAt) : 0;
+                    Interlocked.Exchange(ref requested, 1);
+                }
+                else if (enabled && wakeAt < double.PositiveInfinity)
+                {
+                    dueAt = requested == 0 ? wakeAt : Math.Min(dueAt, wakeAt);
                     Interlocked.Exchange(ref requested, 1);
                 }
                 Interlocked.Exchange(ref pending, 0);
@@ -153,7 +175,7 @@ namespace CapriDesktop
                         if (stopped) return;
                         pace = enabled && requested != 0 && pending == 0;
                         if (pace && dueAt > Now) wait = dueAt - Now;
-                        if (pace && ready)
+                        if (pace && ready && wait <= 0)
                         {
                             Interlocked.Exchange(ref requested, 0);
                             Interlocked.Exchange(ref pending, 1);
@@ -266,6 +288,11 @@ namespace CapriDesktop
         private GlassPath backdropShape;
         private Color backdropTint;
         private GlassBackdrop backdrop;
+        private static readonly bool smokeWorker = SmokeRun.Worker;
+        internal static bool CoverInSmoke;
+        private System.Windows.Forms.Timer coverWatch;
+        private bool hidden;
+        private double hiddenCheckedAt = double.NegativeInfinity;
 
         public GlassWindow(IGlassScene scene)
         {
@@ -342,13 +369,47 @@ namespace CapriDesktop
             ReleaseTarget();
             clock.ForgetFrame();
             RemoveBackdrop();
+            StopCoverWatch();
             base.OnHandleDestroyed(e);
         }
 
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) clock.Dispose();
+            if (disposing) { StopCoverWatch(); clock.Dispose(); }
+        }
+
+        internal bool Hidden()
+        {
+            if (!IsHandleCreated || closingHandle || (smokeWorker && !CoverInSmoke)) return false;
+            double now = GlassClock.Now;
+            if (now - hiddenCheckedAt < 200) return hidden;
+            hiddenCheckedAt = now;
+            hidden = GlassWindowNative.Cloaked(Handle) || GlassWindowNative.Covered(Handle);
+            if (hidden && coverWatch == null)
+            {
+                coverWatch = new System.Windows.Forms.Timer();
+                coverWatch.Interval = 250;
+                coverWatch.Tick += delegate { WatchCover(); };
+                coverWatch.Start();
+            }
+            return hidden;
+        }
+
+        private void WatchCover()
+        {
+            hiddenCheckedAt = double.NegativeInfinity;
+            if (CanDraw && Hidden()) return;
+            StopCoverWatch();
+            Redraw();
+        }
+
+        private void StopCoverWatch()
+        {
+            hidden = false;
+            if (coverWatch == null) return;
+            coverWatch.Dispose();
+            coverWatch = null;
         }
 
         private bool CanDraw
@@ -513,6 +574,13 @@ namespace CapriDesktop
             else clock.Wake();
         }
 
+        public void RedrawSoon(int fps)
+        {
+            if (!CanDraw) return;
+            if (!layingOut && scene.Size != sceneSize) UpdateLayout(0);
+            else clock.WakeSoon(1000.0 / Math.Max(1, fps) - 2);
+        }
+
         public PointF ToScene(Point client)
         {
             return new PointF(client.X / scale, client.Y / scale);
@@ -527,10 +595,10 @@ namespace CapriDesktop
             bool presented = false;
             bool moving = false;
             int pace = 0;
-            double cpu = 0;
+            double cpu = 0, wakeAt = double.PositiveInfinity;
             try
             {
-                if (!clock.BeginFrame(token) || !CanDraw || swap == null || generation != GlassGpu.Generation) return;
+                if (!clock.BeginFrame(token) || !CanDraw || swap == null || generation != GlassGpu.Generation || Hidden()) return;
                 if (scene.Size != sceneSize)
                 {
                     UpdateLayout(0);
@@ -543,7 +611,11 @@ namespace CapriDesktop
                 recoveredSinceFrame = false;
                 moving = scene.Moving(now);
                 IGlassPaced paced = scene as IGlassPaced;
-                if (moving && paced != null) pace = paced.Pace(now);
+                if (paced != null)
+                {
+                    if (moving) pace = paced.Pace(now);
+                    wakeAt = paced.WakeAt(now);
+                }
             }
             catch (GlassGpuException error)
             {
@@ -551,7 +623,7 @@ namespace CapriDesktop
             }
             finally
             {
-                clock.FinishFrame(token, presented, moving, cpu, pace);
+                clock.FinishFrame(token, presented, moving, cpu, pace, wakeAt);
             }
         }
 
@@ -855,6 +927,84 @@ namespace CapriDesktop
         internal static extern int DwmFlush();
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out GlassRect value, int size);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr window, uint command);
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+        private static extern int GetWindowLong(IntPtr window, int index);
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr window, out GlassRect rect);
+        [DllImport("user32.dll")]
+        private static extern int GetWindowRgnBox(IntPtr window, out GlassRect rect);
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int index);
+        private const int CloakedAttribute = 14, FrameBoundsAttribute = 9, ExtendedStyle = -20, SeeThroughStyles = 0x80000 | 0x20;
+        private const int VirtualLeft = 76, VirtualTop = 77, VirtualWidth = 78, VirtualHeight = 79;
+        private const uint WindowAbove = 3;
+        private const int RegionDifference = 4, NoRegion = 0, EmptyRegion = 1;
+
+        internal static bool Cloaked(IntPtr window)
+        {
+            try
+            {
+                int value;
+                return DwmGetWindowAttribute(window, CloakedAttribute, out value, sizeof(int)) == 0 && value != 0;
+            }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return false; }
+        }
+
+        // Only plain opaque windows count: layered, click-through and shaped windows may show what is under them.
+        internal static bool Covered(IntPtr window)
+        {
+            GlassRect mine;
+            if (!GetWindowRect(window, out mine)) return false;
+            int screenLeft = GetSystemMetrics(VirtualLeft), screenTop = GetSystemMetrics(VirtualTop);
+            int left = Math.Max(mine.Left, screenLeft), top = Math.Max(mine.Top, screenTop);
+            int right = Math.Min(mine.Right, screenLeft + GetSystemMetrics(VirtualWidth)), bottom = Math.Min(mine.Bottom, screenTop + GetSystemMetrics(VirtualHeight));
+            if (right <= left || bottom <= top) return false;
+            IntPtr open = CreateRectRgn(left, top, right, bottom);
+            try
+            {
+                IntPtr above = window;
+                for (int i = 0; i < 4096; i++)
+                {
+                    above = GetWindow(above, WindowAbove);
+                    if (above == IntPtr.Zero) return false;
+                    if (!IsWindowVisible(above) || IsIconic(above) || Cloaked(above)) continue;
+                    if ((GetWindowLong(above, ExtendedStyle) & SeeThroughStyles) != 0) continue;
+                    GlassRect box;
+                    if (GetWindowRgnBox(above, out box) != NoRegion) continue;
+                    if (!FrameBounds(above, out box) || box.Right <= box.Left || box.Bottom <= box.Top) continue;
+                    IntPtr cover = CreateRectRgn(box.Left, box.Top, box.Right, box.Bottom);
+                    int rest;
+                    try { rest = CombineRgn(open, open, cover, RegionDifference); }
+                    finally { DeleteObject(cover); }
+                    if (rest == EmptyRegion) return true;
+                    if (rest == NoRegion) return false;
+                }
+                return false;
+            }
+            finally { DeleteObject(open); }
+        }
+
+        private static bool FrameBounds(IntPtr window, out GlassRect box)
+        {
+            try
+            {
+                if (DwmGetWindowAttribute(window, FrameBoundsAttribute, out box, Marshal.SizeOf(typeof(GlassRect))) == 0) return true;
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+            return GetWindowRect(window, out box);
+        }
 
         internal static void NoRounding(IntPtr window)
         {
