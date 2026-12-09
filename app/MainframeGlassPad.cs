@@ -14,7 +14,8 @@ namespace CapriDesktop
         private static GlassImage padArt;
         private static bool padArtLoaded;
         private static GlassImage walkR, walkL, idleR, idleL;
-        private static int walkCells = 12, idleCells = 29;
+        private static GlassImage catAwakeR, catAwakeL, catSleepR, catSleepL, henR, henL;
+        private static int walkCells = 12, idleCells = 60;
         private static bool spritesLoaded;
 
         private static GlassImage PadArt()
@@ -67,8 +68,31 @@ namespace CapriDesktop
                         }
                     }
                 }
+                LoadPadSpritePair(asm, "Capri.Pad.cat-awake.png", out catAwakeR, out catAwakeL);
+                LoadPadSpritePair(asm, "Capri.Pad.cat-sleep.png", out catSleepR, out catSleepL);
+                LoadPadSpritePair(asm, "Capri.Pad.hen.png", out henR, out henL);
             }
             catch { walkR = walkL = idleR = idleL = null; }
+        }
+
+        private static void LoadPadSpritePair(Assembly asm, string resName, out GlassImage right, out GlassImage left)
+        {
+            right = left = null;
+            try
+            {
+                using (Stream s = asm.GetManifestResourceStream(resName))
+                {
+                    if (s == null) return;
+                    using (Bitmap bmp = new Bitmap(s))
+                    {
+                        right = new GlassImage(new Bitmap(bmp));
+                        Bitmap flip = new Bitmap(bmp);
+                        flip.RotateFlip(RotateFlipType.RotateNoneFlipX);
+                        left = new GlassImage(flip);
+                    }
+                }
+            }
+            catch { right = left = null; }
         }
 
         private static readonly Color Bg = Color.FromArgb(244, 12, 8, 12);
@@ -644,6 +668,7 @@ namespace CapriDesktop
 
         private void DrawCoopHens(GlassCanvas g, double now)
         {
+            EnsureSprites();
             RectangleF r = CapriCare.RoomInfo(PadRoom.YardCoop).Bounds;
             Color[] colors = { Gold, Color.FromArgb(248, 236, 198), Color.FromArgb(255, 178, 92) };
             float[] baseX = { r.X + 24, r.X + 54, r.X + 76 };
@@ -651,16 +676,24 @@ namespace CapriDesktop
             for (int i = 0; i < 3; i++)
             {
                 float walk = GlassUi.Full ? (float)Math.Sin(now / (520.0 + i * 170.0) + i * 2.1) * 7f : 0f;
-                float hop = GlassUi.Full ? Math.Abs((float)Math.Sin(now / (220.0 + i * 60.0) + i)) * 2.2f : 0f;
+                float hop = GlassUi.Full ? Math.Abs((float)Math.Sin(now / (220.0 + i * 60.0) + i)) * 2.4f : 0f;
+                bool left = i == 1 || (GlassUi.Full && Math.Cos(now / (520.0 + i * 170.0) + i * 2.1) < 0);
                 float hx = baseX[i] + walk;
                 float hy = baseY[i] - hop;
-                // Soft shadow
-                g.Fill(GlassPath.Ellipse(new RectangleF(hx - 6, baseY[i] + 3, 12, 4)), Color.FromArgb(115, 0, 0, 0));
-                // Little plump hen body + head + red comb
-                g.Fill(GlassPath.Ellipse(new RectangleF(hx - 6.5f, hy - 4, 13, 9.5f)), colors[i]);
-                g.Fill(GlassPath.Ellipse(new RectangleF(hx + 3f, hy - 7.5f, 6.5f, 6.5f)), colors[i]);
-                g.Fill(new RectangleF(hx + 5f, hy - 9.5f, 3.2f, 2.5f), Red);
-                g.Fill(new RectangleF(hx + 9f, hy - 4.8f, 2.5f, 1.8f), Color.FromArgb(255, 136, 40));
+                g.Fill(GlassPath.Ellipse(new RectangleF(hx - 9, baseY[i] + 5, 18, 5)), Color.FromArgb(120, 0, 0, 0));
+                GlassImage img = left ? henL : henR;
+                if (img != null)
+                {
+                    float h = 21f + (i == 1 ? 2f : 0f);
+                    float w = h * ((float)img.Width / Math.Max(1, img.Height));
+                    g.Image(img, new RectangleF(hx - w * 0.5f, hy - h * 0.65f, w, h), 1f);
+                }
+                else
+                {
+                    g.Fill(GlassPath.Ellipse(new RectangleF(hx - 6.5f, hy - 4, 13, 9.5f)), colors[i]);
+                    g.Fill(GlassPath.Ellipse(new RectangleF(hx + 3f, hy - 7.5f, 6.5f, 6.5f)), colors[i]);
+                    g.Fill(new RectangleF(hx + 5f, hy - 9.5f, 3.2f, 2.5f), Red);
+                }
             }
             // Show Capri's named chickens banner when hovering or active in Yard Coop
             if (care.CurrentRoom == PadRoom.YardCoop || hoverId == "room." + (int)PadRoom.YardCoop)
@@ -675,110 +708,67 @@ namespace CapriDesktop
 
         private void DrawAlleyCat(GlassCanvas g, double now)
         {
+            EnsureSprites();
             float cx = care.CatX, cy = care.CatY;
             bool sleeping = !care.CatWalking && !care.CatEmoteActive && (care.CatRoom == PadRoom.Bed || care.CatRoom == PadRoom.LivingRoom);
-            float dir = care.CatFacingLeft ? -1f : 1f;
 
-            RectangleF catHit = new RectangleF(cx - 17, cy - 18, 34, 34);
+            RectangleF catHit = new RectangleF(cx - 20, cy - 22, 40, 40);
             AddHit("pet.cat", catHit);
             bool hot = hoverId == "pet.cat";
 
             // Shadow + subtle hover highlight halo
-            g.Fill(GlassPath.Ellipse(new RectangleF(cx - 12, cy + 4.5f, 24, 7.5f)), Color.FromArgb(140, 0, 0, 0));
+            g.Fill(GlassPath.Ellipse(new RectangleF(cx - 14, cy + 5.5f, 28, 8.5f)), Color.FromArgb(145, 0, 0, 0));
             if (hot)
-                g.Stroke(GlassPath.Ellipse(new RectangleF(cx - 15, cy + 1.5f, 30, 12.5f)), Pink, 1.3f);
+                g.Stroke(GlassPath.Ellipse(new RectangleF(cx - 17, cy + 2.5f, 34, 13.5f)), Pink, 1.3f);
 
-            Color coat = Color.FromArgb(245, 24, 22, 36);
-            Color rim = hot ? Bright : Pink;
+            GlassImage sprite = sleeping
+                ? (care.CatFacingLeft ? catSleepL : catSleepR)
+                : (care.CatFacingLeft ? catAwakeL : catAwakeR);
 
-            if (sleeping)
+            if (sprite != null && sprite.Width > 0 && sprite.Height > 0)
             {
-                // Cozy curled-up snug cat-bowl / croissant loaf with gentle breathing & floating z!
-                float breath = GlassUi.Full ? (float)Math.Sin(now / 650.0) * 0.9f : 0f;
-                float y = cy - breath * 0.5f;
-                // Round curled body loaf
-                GlassPath bowl = GlassPath.Ellipse(new RectangleF(cx - 11.5f, y - 5.5f - breath * 0.5f, 23, 13.5f + breath));
-                g.Fill(bowl, coat);
-                g.Stroke(bowl, Color.FromArgb(185, rim), 1.05f);
-                // Tucked head resting inside the curl
-                float hx = cx + dir * 4.5f, hy = y - 2.5f;
-                g.Fill(GlassPath.Poly(hx - 4.8f, hy - 1.5f, hx - 3.6f, hy - 6.8f, hx - 0.6f, hy - 2.2f), coat);
-                g.Fill(GlassPath.Poly(hx + 4.8f, hy - 1.5f, hx + 3.6f, hy - 6.8f, hx + 0.6f, hy - 2.2f), coat);
-                g.Fill(GlassPath.Poly(hx - 3.9f, hy - 2.0f, hx - 3.2f, hy - 5.2f, hx - 1.4f, hy - 2.2f), Pink);
-                g.Fill(GlassPath.Poly(hx + 3.9f, hy - 2.0f, hx + 3.2f, hy - 5.2f, hx + 1.4f, hy - 2.2f), Pink);
-                GlassPath head = GlassPath.Ellipse(new RectangleF(hx - 5.5f, hy - 3.2f, 11, 8.8f));
-                g.Fill(head, coat);
-                g.Stroke(head, Color.FromArgb(170, rim), 0.9f);
-                // Peaceful closed sleeping eyes
-                g.Line(hx - 3.2f, hy + 1.2f, hx - 1.0f, hy + 1.2f, Cyan, 1.0f);
-                g.Line(hx + 1.0f, hy + 1.2f, hx + 3.2f, hy + 1.2f, Cyan, 1.0f);
-                // Snug neon-tipped tail curled neatly around front of the loaf
-                g.Line(cx - dir * 8.5f, y + 3.5f, cx + dir * 1.5f, y + 5.8f, Color.FromArgb(225, 36, 30, 52), 2.5f);
-                g.Fill(GlassPath.Ellipse(new RectangleF(cx + dir * 1.5f - 1.6f, y + 4.2f, 3.4f, 3.4f)), Cyan);
-                // Gentle floating cyan 'z'
-                if (GlassUi.Full)
+                if (sleeping)
                 {
-                    float zp = (float)((now % 2200) / 2200.0);
-                    int za = (int)(Math.Sin(zp * Math.PI) * 210);
-                    if (za > 8) g.Text("z", PetTagFont, Color.FromArgb(za, Cyan), new RectangleF(hx + 3 + zp * 5, hy - 14 - zp * 10, 12, 10), GlassAlign.Center, 1, false);
+                    float breath = GlassUi.Full ? (float)Math.Sin(now / 650.0) * 1.1f : 0f;
+                    float drawW = 36f + breath * 0.6f;
+                    float drawH = drawW * ((float)sprite.Height / sprite.Width) - breath * 0.5f;
+                    g.Image(sprite, new RectangleF(cx - drawW * 0.5f, cy - drawH * 0.66f + 2f, drawW, drawH), 1f);
+                    if (GlassUi.Full)
+                    {
+                        float zp = (float)((now % 2200) / 2200.0);
+                        int za = (int)(Math.Sin(zp * Math.PI) * 215);
+                        if (za > 8) g.Text("z", PetTagFont, Color.FromArgb(za, Cyan), new RectangleF(cx + 8 + zp * 6, cy - 18 - zp * 11, 12, 10), GlassAlign.Center, 1, false);
+                    }
+                }
+                else
+                {
+                    float bob = care.CatWalking && GlassUi.Full
+                        ? Math.Abs((float)Math.Sin(now / 95.0)) * 3.8f
+                        : care.CatEmoteActive && GlassUi.Full
+                            ? Math.Abs((float)Math.Sin(now / 80.0)) * 4.5f
+                            : (GlassUi.Full ? (float)Math.Sin(now / 520.0) * 0.8f : 0f);
+                    float drawH = 34f;
+                    float drawW = drawH * ((float)sprite.Width / sprite.Height);
+                    g.Image(sprite, new RectangleF(cx - drawW * 0.5f, cy - drawH + 11f - bob, drawW, drawH), 1f);
                 }
             }
             else
             {
-                float bob = care.CatWalking && GlassUi.Full ? Math.Abs((float)Math.Sin(now / 95.0)) * 3.2f : (GlassUi.Full ? (float)Math.Sin(now / 540.0) * 0.8f : 0f);
-                float tailWag = GlassUi.Full ? (float)Math.Sin(now / 260.0) * 3.5f : 0f;
-                bool blink = GlassUi.Full && ((int)(now / 140) % 28 == 0);
-                float y = cy - bob;
-                // Swishing neon-tipped tail
-                g.Line(cx - dir * 8, y + 1, cx - dir * 13, y - 5 + tailWag, Color.FromArgb(230, 30, 26, 42), 2.4f);
-                g.Fill(GlassPath.Ellipse(new RectangleF(cx - dir * 14.5f, y - 6.5f + tailWag, 3.2f, 3.2f)), Cyan);
-
-                GlassPath body = GlassPath.Ellipse(new RectangleF(cx - 8.5f, y - 4, 17, 11));
-                g.Fill(body, coat);
-                g.Stroke(body, Color.FromArgb(175, rim), 1.0f);
-
-                float headX = cx + dir * 5.5f;
-                float headY = y - 8.5f;
-                // Pointed ears + neon pink inner ears
-                g.Fill(GlassPath.Poly(headX - 5.5f, headY + 1, headX - 4.2f, headY - 6.5f, headX - 0.5f, headY - 1), coat);
-                g.Fill(GlassPath.Poly(headX + 5.5f, headY + 1, headX + 4.2f, headY - 6.5f, headX + 0.5f, headY - 1), coat);
-                g.Fill(GlassPath.Poly(headX - 4.4f, headY, headX - 3.8f, headY - 4.5f, headX - 1.5f, headY - 1), Pink);
-                g.Fill(GlassPath.Poly(headX + 4.4f, headY, headX + 3.8f, headY - 4.5f, headX + 1.5f, headY - 1), Pink);
-
-                GlassPath head = GlassPath.Ellipse(new RectangleF(headX - 6.5f, headY - 3, 13, 10.5f));
-                g.Fill(head, coat);
-                g.Stroke(head, Color.FromArgb(190, rim), 1.0f);
-
-                // Glowing cyan eyes (happy curved eyes when just petted!)
-                if (care.CatEmoteActive)
-                {
-                    g.Line(headX - 3.6f, headY + 2.2f, headX - 2.3f, headY + 0.6f, Cyan, 1.1f);
-                    g.Line(headX - 2.3f, headY + 0.6f, headX - 1.0f, headY + 2.2f, Cyan, 1.1f);
-                    g.Line(headX + 1.0f, headY + 2.2f, headX + 2.3f, headY + 0.6f, Cyan, 1.1f);
-                    g.Line(headX + 2.3f, headY + 0.6f, headX + 3.6f, headY + 2.2f, Cyan, 1.1f);
-                }
-                else if (!blink)
-                {
-                    g.Fill(new RectangleF(headX - 3.4f, headY + 1.0f, 2.2f, 2.2f), Cyan);
-                    g.Fill(new RectangleF(headX + 1.3f, headY + 1.0f, 2.2f, 2.2f), Cyan);
-                }
-                else
-                {
-                    g.Line(headX - 3.5f, headY + 2.1f, headX - 1.2f, headY + 2.1f, Cyan, 1.0f);
-                    g.Line(headX + 1.2f, headY + 2.1f, headX + 3.5f, headY + 2.1f, Cyan, 1.0f);
-                }
+                // Headless fallback if pad cat PNG isn't present
+                g.Fill(GlassPath.Ellipse(new RectangleF(cx - 10, cy - 6, 20, 12)), Color.FromArgb(240, 24, 22, 36));
+                g.Stroke(GlassPath.Ellipse(new RectangleF(cx - 10, cy - 6, 20, 12)), Pink, 1.1f);
             }
 
             // Crisp cat name tag right under paws
             string name = (care.CatName ?? "CAT").ToUpperInvariant();
             float tw = Math.Max(34, Math.Min(78, g.Measure(name, PetTagFont, 90, 1).Width + 10));
-            RectangleF pill = new RectangleF(cx - tw * 0.5f, cy + 12, tw, 12.5f);
+            RectangleF pill = new RectangleF(cx - tw * 0.5f, cy + 13, tw, 12.5f);
             g.Fill(pill, Color.FromArgb(205, 10, 8, 16));
             g.Inset(pill, hot ? Bright : Color.FromArgb(170, Pink), 0.8f);
             g.Text(name, PetTagFont, hot ? Bright : Pink, new RectangleF(pill.X + 2, pill.Y + 1.5f, pill.Width - 4, 9.5f), GlassAlign.Center, 1, true);
 
             // Floating heart above cat when petted
-            if (care.CatEmoteActive) DrawFloatingEmote(g, cx, cy - 22, "heart", care.CatEmoteProgress);
+            if (care.CatEmoteActive) DrawFloatingEmote(g, cx, cy - 26, "heart", care.CatEmoteProgress);
         }
 
         private void DrawMiniCapri(GlassCanvas g, float cx, float cy, double now)
