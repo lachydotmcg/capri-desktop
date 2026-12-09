@@ -626,6 +626,12 @@ namespace CapriDesktop
             SyncBackdrop(true);
         }
 
+        public void Retint(Color tint)
+        {
+            if (backdropShape == null || tint.ToArgb() == backdropTint.ToArgb()) return;
+            Backdrop(backdropShape, tint);
+        }
+
         private void SyncBackdrop(bool reshape)
         {
             if (!IsHandleCreated || closingHandle || backdropShape == null) return;

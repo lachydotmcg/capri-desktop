@@ -40,6 +40,7 @@ namespace CapriDesktop
         internal static ID2D1DeviceContext Context;
         internal static GlassType Type;
         private static GlassD2D canvas;
+        private static IntPtr keptDevice;
         private static int thread;
         private static bool started;
 
@@ -107,6 +108,9 @@ namespace CapriDesktop
                     hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 5, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
                 }
                 Check(hr, "Start Direct3D");
+                // Windows.Data.Pdf touches Direct3D as the process ends. If every device she made is gone by then,
+                // DXGI throws and she crashes on close after reading a PDF, so her first device is never released, on purpose.
+                if (keptDevice == IntPtr.Zero) { Marshal.AddRef(native); keptDevice = native; }
                 Guid iid = typeof(IDXGIDevice).GUID;
                 Check(Marshal.QueryInterface(native, ref iid, out dxgi), "Get the DXGI device");
                 Dxgi = (IDXGIDevice)Marshal.GetObjectForIUnknown(dxgi);
@@ -410,12 +414,16 @@ namespace CapriDesktop
         internal GlassPaint(ID2D1Brush brush, GlassGradient g) : base(brush)
         {
             Colors = (GlassStop[])g.Stops.Clone();
+            Look = GlassLook.Shade;
             double angle = g.Angle * Math.PI / 180;
             Direction = new GlassPoint((float)Math.Sin(angle), -(float)Math.Cos(angle));
         }
 
+        internal readonly int Look;
+
         internal bool Matches(GlassGradient g)
         {
+            if (Look != GlassLook.Shade) return false;
             for (int i = 0; i < Colors.Length; i++)
                 if (Colors[i].At != g.Stops[i].At || Colors[i].Color != g.Stops[i].Color) return false;
             return true;
@@ -449,7 +457,7 @@ namespace CapriDesktop
         private ID2D1StrokeStyle stroke;
         private ID2D1RectangleGeometry unitClip;
         private ID2D1Bitmap1 bound;
-        private int solidColor;
+        private int solidColor, solidLook;
         private bool colored;
         private GlassMatrix transform;
         private SizeF size;
@@ -558,17 +566,18 @@ namespace CapriDesktop
 
         private static GlassRect Rect(RectangleF r) { return new GlassRect(r.Left, r.Top, r.Right, r.Bottom); }
 
-        private static GlassColor Rgba(Color c) { return new GlassColor(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f); }
+        private static GlassColor Rgba(Color c) { c = GlassLook.Map(c); return new GlassColor(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f); }
 
         private ID2D1Brush Ink(Color color)
         {
             int argb = color.ToArgb();
-            if (!colored || argb != solidColor)
+            if (!colored || argb != solidColor || solidLook != GlassLook.Shade)
             {
                 GlassColor c = Rgba(color);
                 solid.SetColor(ref c);
                 colored = true;
                 solidColor = argb;
+                solidLook = GlassLook.Shade;
             }
             return solid;
         }
@@ -862,7 +871,7 @@ namespace CapriDesktop
         private sealed class GlassGlow
         {
             internal GlassPath Shape;
-            internal int Ops, Color;
+            internal int Ops, Color, Look;
             internal bool EvenOdd;
             internal float Sigma, Scale;
             internal ID2D1Bitmap1 Bitmap;
@@ -880,7 +889,7 @@ namespace CapriDesktop
             {
                 GlassGlow item = n.Value;
                 if (item.Shape != shape || item.Ops != shape.Ops.Count || item.EvenOdd != shape.EvenOdd ||
-                    item.Color != color || item.Scale != scale || item.Sigma != sigma) continue;
+                    item.Color != color || item.Look != GlassLook.Shade || item.Scale != scale || item.Sigma != sigma) continue;
                 glow = item;
                 glows.Remove(n);
                 glows.AddFirst(n);
@@ -894,6 +903,7 @@ namespace CapriDesktop
                 glow.Ops = shape.Ops.Count;
                 glow.EvenOdd = shape.EvenOdd;
                 glow.Color = color;
+                glow.Look = GlassLook.Shade;
                 glow.Scale = scale;
                 glow.Sigma = sigma;
                 glows.AddFirst(glow);

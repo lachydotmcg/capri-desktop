@@ -252,6 +252,19 @@ namespace CapriDesktop
             }
         }
 
+        internal static void Recolour()
+        {
+            List<GlassWindow> glass = new List<GlassWindow>();
+            foreach (Form open in Application.OpenForms)
+                if (open is GlassWindow && !open.IsDisposed && open.IsHandleCreated) glass.Add((GlassWindow)open);
+            foreach (GlassWindow window in glass)
+            {
+                if (window is MainframeGlass) window.Retint(GlassLook.Map(GlassLook.Frost));
+                else if (window is GlassSheet) window.Retint(GlassLook.Map(GlassSheet.Frost));
+                window.Redraw();
+            }
+        }
+
         internal static void Poke(Mainframe old)
         {
             MainframeGlass window = VisibleWindow;
@@ -1036,13 +1049,13 @@ namespace CapriDesktop
             else if (boot && !backdropAsked && Anim.Run("boot", 0, 700, now) >= 1 && IsHandleCreated && !offscreen)
             {
                 backdropAsked = true;
-                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), Color.FromArgb(40, 52, 30, 36)); })); }
+                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), GlassLook.Map(GlassLook.Frost)); })); }
                 catch (InvalidOperationException) { }
             }
             else if (!boot && !backdropAsked && IsHandleCreated && !offscreen && Anim.Run("boot", 0, 700, now) >= 1)
             {
                 backdropAsked = true;
-                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), Color.FromArgb(40, 52, 30, 36)); })); }
+                try { BeginInvoke(new Action(delegate { if (!closing && Visible) Backdrop(frostShape(), GlassLook.Map(GlassLook.Frost)); })); }
                 catch (InvalidOperationException) { }
             }
         }
@@ -1388,6 +1401,41 @@ namespace CapriDesktop
         internal static void Smoke(List<string> checks)
         {
             GlassFrameSmoke.Run(checks);
+        }
+
+        // Her glass Mainframe drawn in the look Neon has now, saved to png: Night City's panel stays wine, Black's goes near
+        // black, White's near white and Grey's mid grey, and those three keep no colour anywhere.
+        internal static void CheckColours(int look, string png)
+        {
+            IGlassScene scene = Shot("frame");
+            try { GlassGpu.Shot(scene, 5000, 1, png); }
+            finally { ((IDisposable)scene).Dispose(); }
+            string name = Neon.LookNames[look];
+            using (Bitmap picture = new Bitmap(png))
+            {
+                List<Color> patch = new List<Color>();
+                for (int y = 690; y < 710; y++)
+                    for (int x = 290; x < 310; x++) patch.Add(picture.GetPixel(x, y));
+                patch.Sort(delegate(Color a, Color b) { return (a.R + a.G + a.B).CompareTo(b.R + b.G + b.B); });
+                Color panel = patch[patch.Count / 2];
+                int low = Math.Min(panel.R, Math.Min(panel.G, panel.B)), high = Math.Max(panel.R, Math.Max(panel.G, panel.B));
+                bool right = look == 0 ? Near(panel, Color.FromArgb(248, 40, 21, 27)) : look == 1 ? high <= 40 : look == 2 ? low >= 215 : low >= 50 && high <= 110;
+                if (!right) throw new Exception(name + "'s glass Mainframe panel came out " + panel + ".");
+                if (look == 0) return;
+                for (int y = 0; y < picture.Height; y += 2)
+                    for (int x = 0; x < picture.Width; x += 2)
+                    {
+                        Color pixel = picture.GetPixel(x, y);
+                        if (pixel.A < 128) continue;
+                        int spread = Math.Max(pixel.R, Math.Max(pixel.G, pixel.B)) - Math.Min(pixel.R, Math.Min(pixel.G, pixel.B));
+                        if (spread > 10) throw new Exception(name + "'s glass Mainframe kept a colour at " + x + "," + y + ": " + pixel + ".");
+                    }
+            }
+        }
+
+        private static bool Near(Color a, Color b)
+        {
+            return Math.Abs(a.A - b.A) <= 3 && Math.Abs(a.R - b.R) <= 3 && Math.Abs(a.G - b.G) <= 3 && Math.Abs(a.B - b.B) <= 3;
         }
 
         internal static IGlassScene Shot(string name)

@@ -25,8 +25,10 @@ namespace CapriDesktop
         private const float Tip = 10, Lean = 5, Lens = 430, Yaw = 17, Inset = 24, Gap = 8, Reach = 100;
         internal const float TailWide = 38;
         internal static readonly GlassRing Stack = new GlassRing(4, 20, 86, 26, 158), Modes = new GlassRing(5, 19.5f, 88, 26, 178);
-        internal static readonly Color Wine = Color.FromArgb(34, 14, 20), Rose = Color.FromArgb(240, 96, 90), Ink = Color.FromArgb(245, 128, 120);
-        internal static readonly Color Bright = Color.FromArgb(255, 236, 232);
+        internal static Color Wine { get { return GlassLook.Map(Color.FromArgb(34, 14, 20)); } }
+        internal static Color Rose { get { return GlassLook.Map(Color.FromArgb(240, 96, 90)); } }
+        internal static Color Ink { get { return GlassLook.Map(Color.FromArgb(245, 128, 120)); } }
+        internal static Color Bright { get { return GlassLook.Map(Color.FromArgb(255, 236, 232)); } }
         internal static Color Cyan { get { return BubbleLook.Cyan; } }
         internal static Color Red { get { return BubbleLook.Red; } }
 
@@ -229,12 +231,13 @@ namespace CapriDesktop
             using (GraphicsPath path = new GraphicsPath())
             {
                 path.AddPolygon(scaled);
-                Color rimA = Color.FromArgb(232, 66, 70), rimB = live ? BubbleLook.Cyan : Color.FromArgb(255, 95, 88);
+                Color rimA = GlassLook.Map(Color.FromArgb(232, 66, 70)), rimB = live ? BubbleLook.Cyan : GlassLook.Map(Color.FromArgb(255, 95, 88));
                 using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb((int)Math.Round(34 * opacity), rimA), Color.FromArgb((int)Math.Round(34 * opacity), rimB)))
                 using (Pen outer = new Pen(haze, glow * 2) { LineJoin = LineJoin.Round }) g.DrawPath(outer, path);
                 using (LinearGradientBrush haze = new LinearGradientBrush(from, to, Color.FromArgb((int)Math.Round(70 * opacity), rimA), Color.FromArgb((int)Math.Round(70 * opacity), rimB)))
                 using (Pen near = new Pen(haze, glow) { LineJoin = LineJoin.Round }) g.DrawPath(near, path);
-                using (Brush fill = new SolidBrush(Color.FromArgb((int)Math.Round(246 * opacity), 22, 9, 13))) g.FillPath(fill, path);
+                Color plate = GlassLook.Map(Color.FromArgb(246, 22, 9, 13));
+                using (Brush fill = new SolidBrush(Color.FromArgb((int)Math.Round(plate.A * opacity), plate))) g.FillPath(fill, path);
                 GraphicsState clip = g.Save();
                 g.SetClip(path, CombineMode.Intersect);
                 using (Pen lines = new Pen(Color.FromArgb((int)Math.Round(9 * opacity), 255, 255, 255), step))
@@ -249,7 +252,7 @@ namespace CapriDesktop
                 using (Pen edge = new Pen(ink, Math.Max(1, (int)Math.Round(1.5f * k))) { LineJoin = LineJoin.Miter })
                     g.DrawPath(edge, path);
             }
-            using (Brush sliver = new SolidBrush(Color.FromArgb((int)Math.Round(220 * opacity), live ? BubbleLook.Cyan : Color.FromArgb(255, 95, 88))))
+            using (Brush sliver = new SolidBrush(Color.FromArgb((int)Math.Round(220 * opacity), live ? BubbleLook.Cyan : GlassLook.Map(Color.FromArgb(255, 95, 88)))))
                 g.FillRectangle(sliver, scaled[2].X - 17 * k - 15 * k, top - 2 * k, 15 * k, step);
             using (Brush sliver = new SolidBrush(Color.FromArgb((int)Math.Round(220 * opacity), BubbleLook.Pink)))
                 g.FillRectangle(sliver, scaled[4].X + 12 * k, bottom + 2 * k - step, 11 * k, step);
@@ -287,7 +290,7 @@ namespace CapriDesktop
                     if (hasTail)
                     {
                         float start = wide - TailWide;
-                        Color hot = tail != null ? Color.FromArgb(255, 84, 104) : BubbleLook.Cyan, wash = tail != null ? BubbleLook.Red : BubbleLook.Cyan;
+                        Color hot = tail != null ? GlassLook.Map(Color.FromArgb(255, 84, 104)) : BubbleLook.Cyan, wash = tail != null ? BubbleLook.Red : BubbleLook.Cyan;
                         Color back = Color.FromArgb((int)Math.Round(255 * opacity), Mix(tailTone, hot, tailLight));
                         if (tailLight > 0)
                             using (Brush glaze = new SolidBrush(Color.FromArgb((int)Math.Round((tail != null ? 51 : 40) * tailLight * opacity), wash)))

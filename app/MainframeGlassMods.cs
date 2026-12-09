@@ -445,7 +445,7 @@ namespace CapriDesktop
                 Color swatch = ColorTranslator.FromHtml(shown);
                 g.Fill(box, Color.FromArgb(140, 30, 6, 10));
                 g.Inset(box, Color.FromArgb((int)(77 + 100 * hover), red), 1);
-                g.Fill(new RectangleF(box.X + 1, box.Bottom - 5, box.Width - 2, 4), swatch);
+                using (GlassLook.Exact()) g.Fill(new RectangleF(box.X + 1, box.Bottom - 5, box.Width - 2, 4), swatch);
                 g.Text(colourNames[i], tile, ink, new RectangleF(box.X, box.Y + 5, box.Width, 10), GlassAlign.Center, 1, true);
                 if (hit) { Host.Colour(i); Done(now); }
             }
