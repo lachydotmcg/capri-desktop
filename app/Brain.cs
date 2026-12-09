@@ -15,7 +15,7 @@ namespace CapriDesktop
     internal static class News
     {
 #if CROSS
-        internal const string Version = "1.0.1.1";
+        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
             + "Points: earn them from daily missions, follows and milestones, opt in to Double or Nothing, and spend them on Max passes, Mainframe titles and a gold frame. Open them from Mainframe > Points.\n"
             + "Lite mode: she rests her local brain and pauses Watch my screen. The Resources panel has a Why slow? check that explains what she can measure.\n"
@@ -27,17 +27,18 @@ namespace CapriDesktop
             + (OperatingSystem.IsLinux() ? "\nPlasma: fixed the handoff to computer controls on Wayland when uinput is available." : "");
         internal static readonly string Line = "I just updated to " + Version + ": I have Lite mode, a Spend panel and support for your own chat server. Ask me what's new.";
 #else
-        internal const string Version = "1.0.1.1";
+        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
-            + "Glass Mainframe: a new translucent Mainframe with HOME, CALLS, MODS and SETTINGS, motion settings (Auto, Full, Light, Off) and optional UI sounds.\n"
-            + "Points: earn points from daily and one-time missions, opt in to Double or Nothing on mission payouts, and unlock ID card titles, a gold frame and coin looks.\n"
+            + "Neoni Pad: click NEONI PAD on HOME to visit her painted apartment, click rooms to walk her around, check her Fullness, Mood and Energy, and unlock the Mini Fridge, Cozy Lamp, Garden Plot and Backyard Coop.\n"
+            + "Treats: spend Points in the new TREATS tab on snacks (8 to 28 PTS), gifts (25 to 120 PTS, including the Pet Rock) and Pad upgrades, with crunch and chime sounds and new reactions.\n"
+            + "Glass Mainframe: a new translucent Mainframe with HOME, CALLS, MODS and SETTINGS, lower idle CPU use on Windows 10 and multi-GPU setups, and a Ko-fi support banner on HOME.\n"
+            + "Points: earn points from daily and one-time missions, opt in to Double or Nothing on mission payouts, and swap points for Max Intelligence passes, treats, Pad upgrades and cosmetics.\n"
             + "Quick tools: hold Alt+Q over games or desktop to pick tools without leaving what you're doing.\n"
             + "Call sigil: hover over her for the radial TYPE, TALK, CALL and MORE ring, with Peek mode (Hide > PEEK), live call timer and mic bars.\n"
-            + "Mods: publish your own mod straight from the Mods page in one click without needing a GitHub account.\n"
-            + "Holocall: close Holocall straight from its top-right X button, the right-click or tray menu, or by double-clicking her tray icon.\n"
-            + "Help: Settings > Help shows live status lights, what to try and a scrubbed Copy for Discord helpers summary.\n"
+            + "Mods and Holocall: one-click mod publish from MODS and cleaner Holocall startup transparency.\n"
+            + "Help: Settings > Help shows live status lights, crash report IDs, what to try and a scrubbed Copy for Discord helpers summary.\n"
             + "Startup: Plug in is my default startup intro, and you can pick another in Settings > MOVES.";
-        internal static readonly string Line = "I just updated to " + Version + ": Peek mode, one-click mod publish, a Holocall close button, and crisp Glass Mainframe polish. Ask me what's new.";
+        internal static readonly string Line = "I just updated to " + Version + ": I have my own Neoni Pad apartment and a Treats Shop where you can feed me snacks and buy me a Pet Rock. Ask me what's new.";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 

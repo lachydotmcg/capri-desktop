@@ -207,15 +207,27 @@ namespace CapriDesktop
 
         private void VerticalBlank(string display, ref GlassWindowNative.GlassVBlank blank, ref bool opened)
         {
+            double started = Now;
+            int minWait = Math.Max(4, 1000 / Math.Max(30, Math.Min(240, refreshHz > 0 ? refreshHz : 60)));
             if (!opened)
             {
                 GlassWindowNative.OpenVBlank(display, ref blank);
                 opened = true;
             }
-            if (blank.Adapter != 0 && GlassWindowNative.D3DKMTWaitForVerticalBlankEvent(ref blank) == 0) return;
+            if (blank.Adapter != 0 && GlassWindowNative.D3DKMTWaitForVerticalBlankEvent(ref blank) == 0)
+            {
+                double spent = Now - started;
+                if (spent < 2.0) pulse.WaitOne(Math.Max(1, minWait - (int)spent));
+                return;
+            }
             GlassWindowNative.CloseVBlank(ref blank);
             if (GlassWindowNative.DwmFlush() != 0)
-                pulse.WaitOne(Math.Max(1, 1000 / (refreshHz > 0 ? refreshHz : 60)));
+            {
+                pulse.WaitOne(minWait);
+                return;
+            }
+            double flushSpent = Now - started;
+            if (flushSpent < 2.0) pulse.WaitOne(Math.Max(1, minWait - (int)flushSpent));
         }
 
         public void Dispose()

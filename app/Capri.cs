@@ -46036,7 +46036,7 @@ namespace CapriDesktop
                 using (MemoryStream stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"))) old = (Preferences)json.ReadObject(stream);
                 if (old.LastVersion != null) throw new Exception("Old settings invented a last version.");
                 greetTried = true;
-                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.2" })
+                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.9" })
                 {
                     CloseTalk(); preferences.LastVersion = last; StartNews(true); CheckNews(0);
                     if (reply != News.Line || heard != "updated" || voiceUntil != 0 || voices != 0 || newsPending || LoadPreferences().LastVersion != News.Version) throw new Exception("Update news did not show and save once from " + (last ?? "missing") + ".");

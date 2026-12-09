@@ -318,6 +318,7 @@ namespace CapriDesktop
         internal float Y { get; private set; }
         internal float TargetX { get; private set; }
         internal float TargetY { get; private set; }
+        internal bool IsWalking { get { return Math.Abs(TargetX - X) > 0.5f || Math.Abs(TargetY - Y) > 0.5f; } }
         internal string ActivityText { get; private set; }
         internal string LastReaction { get; private set; }
         internal int LastFedId { get; private set; }

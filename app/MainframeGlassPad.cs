@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace CapriDesktop
 {
-    internal sealed class GlassPadView : IGlassScene
+    internal sealed class GlassPadView : IGlassScene, IGlassPaced
     {
         internal const float Wide = 580, High = 568;
         private static GlassImage padArt;
@@ -102,7 +102,9 @@ namespace CapriDesktop
 
         public SizeF Size { get { return new SizeF(Wide, High); } }
 
-        public bool Moving(double now) { return GlassUi.Full; }
+        public bool Moving(double now) { return care.IsWalking || GlassUi.Full; }
+
+        public int Pace(double now) { return care.IsWalking ? 0 : 12; }
 
         internal bool Dragging(PointF pt)
         {
@@ -578,8 +580,12 @@ namespace CapriDesktop
             KeyPreview = true;
             view.OnClose = delegate { Close(); };
             Shape(GlassPath.CutBottomRight(new RectangleF(0, 0, GlassPadView.Wide, GlassPadView.High), 18));
-            pulse = new System.Windows.Forms.Timer { Interval = 33 };
-            pulse.Tick += delegate { if (!IsDisposed && Visible) Redraw(); };
+            pulse = new System.Windows.Forms.Timer { Interval = 1000 };
+            pulse.Tick += delegate
+            {
+                if (IsDisposed || !Visible || WindowState == FormWindowState.Minimized) return;
+                if (!view.Moving(GlassClock.Now)) Redraw();
+            };
         }
 
         protected override int HitTest(PointF point) { return view.Dragging(point) ? 2 : 1; }
