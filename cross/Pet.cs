@@ -34,6 +34,8 @@ namespace CapriDesktop
         [DataMember] internal int FirstRunStep;
         [DataMember] internal int Recall;
         [DataMember] internal int Wander;
+        // Stay on this screen: she wanders only the screen she's on, which moves when they drag her or send her to another.
+        [DataMember] internal bool StayOnScreen;
         [DataMember] internal bool NoDance;
         [DataMember] internal int? Sounds;
         [DataMember] internal bool NoChimes;
@@ -821,6 +823,7 @@ namespace CapriDesktop
         private bool hanging, danceHeld, hideAsked;
         private MenuItem hangItem;
         private MenuItem screenItem;
+        private MenuItem stayItem;
         // Their mouse, which "teleport here" goes to. The smoke test hands in its own.
         internal Func<PixelPoint?> MouseAt;
         internal Action<PixelPoint> MoveTo;
@@ -2842,6 +2845,9 @@ namespace CapriDesktop
             screenItem = new MenuItem { Header = "Go to the next screen" };
             screenItem.Click += Guarded(delegate { MoveSelf("other_screen", null); });
             move.Items.Add(screenItem);
+            stayItem = new MenuItem { Header = "Stay on this screen", ToggleType = MenuItemToggleType.CheckBox };
+            stayItem.Click += Guarded(delegate { SetStayOnScreen(!Saved.StayOnScreen); });
+            move.Items.Add(stayItem);
             move.Items.Add(new Separator());
             MenuItem sleeps = new MenuItem { Header = "Fall asleep after" };
             for (int i = 0; i < Sleeps.Length; i++)
@@ -3202,6 +3208,8 @@ namespace CapriDesktop
             sitItem.Header = SitChoice;
             hangItem.Header = HangChoice;
             screenItem.IsVisible = Screens.All.Count > 1;
+            stayItem.IsVisible = screenItem.IsVisible || Saved.StayOnScreen;
+            stayItem.IsChecked = Saved.StayOnScreen;
             napItem.Header = NapChoice;
             for (int i = 0; i < bubblePicks.Count; i++) bubblePicks[i].IsChecked = i == BubbleTime;
             for (int i = 0; i < volumePicks.Count; i++) volumePicks[i].IsChecked = Volumes[i] == Voice.Loudness;
@@ -3492,6 +3500,20 @@ namespace CapriDesktop
         // say so before they get here.
         internal string MoveSelf(string action, string screen)
         {
+            if (action == "stay_here")
+            {
+                bool already = Saved.StayOnScreen;
+                SetStayOnScreen(true);
+                string singleScreen = Screens.All.Count < 2 ? " You've only got the one screen right now, so I'll keep to it if you plug in another." : "";
+                return (already ? "Already staying on this screen." : "Staying on this screen.") + singleScreen + " Drag me or send me to another screen to move where I stay, or say \"you can roam again\".";
+            }
+            if (action == "roam_screens")
+            {
+                bool wasStaying = Saved.StayOnScreen, wasStill = Saved.Wander <= 0;
+                SetStayOnScreen(false);
+                if (wasStill) SetWander(2);
+                return wasStaying ? "Okay, I'll wander your other screens again." : wasStill ? "Okay, I'll wander again." : "I'm already free to wander all your screens.";
+            }
             if (action == "move_mainframe") return MoveMainframe(screen);
             if (action == "hide")
             {
@@ -3909,6 +3931,13 @@ namespace CapriDesktop
                 if (danceItem.IsChecked) on.Add("Dance");
                 return string.Join(" | ", on);
             }
+        }
+
+        internal void SetStayOnScreen(bool on)
+        {
+            Saved.StayOnScreen = on;
+            Save();
+            Sync();
         }
 
         internal void SetDanceToMusic(bool on)
@@ -4981,7 +5010,7 @@ namespace CapriDesktop
         }
 
         // The screens she may wander onto by herself, or null for anywhere: never one a full-screen window covers, like a game
-        // or a video, and only her own while she's on a job.
+        // or a video, and only her own while she's on a job or Stay on this screen is on.
         private List<PixelRect> RoamScreens()
         {
             if (MoveArea != null) return null;
@@ -4997,7 +5026,7 @@ namespace CapriDesktop
                 if (bounds.Contains(new PixelPoint(hip.X, hip.Y - 1))) here = i;
             }
             List<PixelRect> open = new List<PixelRect>();
-            foreach (int i in Hands.RoamScreens(full, here, -1, JobActive)) open.Add(all[i].Bounds);
+            foreach (int i in Hands.RoamScreens(full, here, -1, JobActive || Saved.StayOnScreen)) open.Add(all[i].Bounds);
             return open;
         }
 
@@ -5242,7 +5271,9 @@ namespace CapriDesktop
             PixelPoint hip = Hip;
             PixelRect area = mouse == null ? Area : WorkAt(mouse.Value);
             int wide = Px(body.Size);
-            if (mouse == null || Saved.Wander <= 0 || (seat != null && seat.Free) || (area.Contains(hip) && Math.Abs(hip.X - mouse.Value.X) <= Math.Max(Px(300), wide * 2))) { Plead(now, line); return; }
+            List<PixelRect> open = mouse == null || area.Contains(hip) ? null : RoamScreens();
+            bool keptOff = open != null && !open.Exists(screen => screen.Contains(mouse.Value));
+            if (mouse == null || Saved.Wander <= 0 || (seat != null && seat.Free) || keptOff || (area.Contains(hip) && Math.Abs(hip.X - mouse.Value.X) <= Math.Max(Px(300), wide * 2))) { Plead(now, line); return; }
             int x = mouse.Value.X - area.X < area.Width / 2 ? mouse.Value.X + wide / 2 : mouse.Value.X - wide - wide / 2;
             x = Math.Max(area.X, Math.Min(area.Right - wide, x));
             // Her wait to be noticed starts once she's there and has asked: a glitch-out cut short, by her window closing say, never asked.

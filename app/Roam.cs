@@ -63,6 +63,9 @@ namespace CapriDesktop
 
         internal List<int> Open() { return Hands.RoamScreens(Full, Here, Watched, Stay); }
 
+        // Whether she may go there by herself, like onto her mini player: on a screen she may wander right now.
+        internal bool Allows(Point at) { return Open().Contains(Of(at)); }
+
         // The same place to sit: the same window, or the same screen's taskbar.
         internal static bool Same(Ledge one, Ledge other) { return one.Window == other.Window && one.Floor == other.Floor && (!one.Floor || (one.Left == other.Left && one.Y == other.Y)); }
 
@@ -101,15 +104,15 @@ namespace CapriDesktop
     internal sealed partial class Companion
     {
         // Where she may wander by herself right now: across their screens as they are, never onto one with something full
-        // screen in front, only on the one picked under WATCH > Screens while Watch my screen is on, and only on her own in a
-        // call, on a job or in Gaming Mode.
+        // screen in front, only on the one picked under WATCH > Screens while Watch my screen is on, and only on her own with
+        // Stay on this screen on, in a call, on a job or in Gaming Mode.
         private Roam Roaming()
         {
             Roam roam = Roam.Now();
             Point hip = Hip();
             roam.Here = roam.Of(new Point(hip.X, hip.Y - 1));
             roam.Watched = preferences.Watch ? roam.Named(preferences.WatchScreen) : -1;
-            roam.Stay = CallModeOn || SleepBusy || GamingOn || docked;
+            roam.Stay = preferences.StayOnScreen || CallModeOn || SleepBusy || GamingOn || docked;
             // The smoke test's made-up answer for the window in front stands in for what's open on the PC here too.
             if (!Native.FakedGaming.HasValue) roam.Full = Ledges.FullFronts(roam.Screens, Skip());
             roam.Front = WanderArea();
@@ -241,6 +244,31 @@ namespace CapriDesktop
             int[] stayed = RoamHits(watch, watch.Spots(watchLedges, watchSeat, size, room), size, tries, dice, null);
             if (picked[2] != tries || pickedFull[1] != tries || pickedGone[0] == 0 || pickedGone[1] == 0 || pickedGone[2] == 0 || stayed[1] != tries)
                 throw new Exception("The Screens pick went wrong: watched " + RoamCounts(picked) + ", watched one full " + RoamCounts(pickedFull) + ", pick missing " + RoamCounts(pickedGone) + ", in a call " + RoamCounts(stayed));
+            bool stayWas = preferences.StayOnScreen;
+            bool stayHeld, stayFree;
+            try
+            {
+                preferences.StayOnScreen = true;
+                stayHeld = Roaming().Stay;
+                preferences.StayOnScreen = false;
+                stayFree = Roaming().Stay == (CallModeOn || SleepBusy || GamingOn || docked);
+            }
+            finally { preferences.StayOnScreen = stayWas; }
+            Roam stay = RoamLayout(new[] { main, right }, new[] { 48, 48 }, 0);
+            List<Ledge> stayLedges = RoamLedges(stay, new Rectangle(200, 300, 800, 500), new Rectangle(2200, 200, 900, 600), new Rectangle(1500, 420, 900, 400));
+            stay.Stay = true;
+            int[] stayMain = RoamHits(stay, stay.Spots(stayLedges, stayLedges.Find(ledge => ledge.Floor && ledge.Left == 0), size, room), size, tries, dice, null);
+            bool stayPlayer = stay.Allows(new Point(300, 1031)) && !stay.Allows(new Point(2200, 1031));
+            stay.Here = 1;
+            int[] stayMoved = RoamHits(stay, stay.Spots(stayLedges, stayLedges.Find(ledge => ledge.Floor && ledge.Left == 1920), size, room), size, tries, dice, null);
+            bool stayMovedPlayer = stay.Allows(new Point(2200, 1031)) && !stay.Allows(new Point(300, 1031));
+            stay.Here = 0;
+            stay.Stay = false;
+            stay.Full = new[] { false, true };
+            bool gamePlayer = stay.Allows(new Point(300, 1031)) && !stay.Allows(new Point(2200, 1031));
+            if (!stayHeld || !stayFree || stayMain[0] != tries || stayMoved[1] != tries || !stayPlayer || !stayMovedPlayer || !gamePlayer)
+                throw new Exception("Stay on this screen went wrong: the switch holds her " + stayHeld + ", off leaves the rest " + stayFree + ", on the main screen " + RoamCounts(stayMain) + ", moved to the other " + RoamCounts(stayMoved) + ", her mini player only on her screen " + stayPlayer + " then " + stayMovedPlayer + ", not on a full-screen one " + gamePlayer);
+            checks.Add("PASS Stay on this screen holds her wandering to her own screen on two side-by-side monitors: all " + tries + " picks land on the main screen, and once she's moved to the other all " + tries + " land there; her mini player only draws her onto a screen she may wander, so never the other screen while she stays, or one with a game in front");
             checks.Add("PASS the monitor picked under Mainframe > Settings > WATCH > Screens keeps her wandering there, she keeps to her own screen while that one has something full screen in front, a pick that's missing lets her wander every monitor, and held to her own screen, as in a call, she keeps to it whatever's picked");
 
             Roam before = RoamLayout(new[] { main, right }, new[] { 48, 48 }, 1);

@@ -417,6 +417,19 @@ namespace CapriDesktop
                     foreach (string action in new[] { "sit_on", "lie_down", "sit_up", "walk_around", "wander", "ride_cursor", "hop_off" })
                         if (!Hands.KitFor().Has("move_yourself:" + action)) throw new Exception("The moves list was wrong for " + action + ".");
                     if (platform && tool("lie_down", "Roblox") != "Lying down on a window you name isn't on a Mac yet.") throw new Exception("Mac named lying answered about sitting.");
+                    bool stayWas = pet.Saved.StayOnScreen;
+                    int wanderWas = pet.Saved.Wander;
+                    string stayLine, stayHeld, roamLine, roamHeld;
+                    try
+                    {
+                        stayLine = tool("stay_here", null);
+                        stayHeld = pet.Saved.StayOnScreen ? "on" : "off";
+                        roamLine = tool("roam_screens", null);
+                        roamHeld = pet.Saved.StayOnScreen ? "on" : "off";
+                    }
+                    finally { pet.SetStayOnScreen(stayWas); if (pet.Saved.Wander != wanderWas) pet.SetWander(wanderWas); }
+                    if (!stayLine.StartsWith("Staying on this screen.", StringComparison.Ordinal) || stayHeld != "on" || !roamLine.StartsWith("Okay, I'll wander your other screens again", StringComparison.Ordinal) || roamHeld != "off")
+                        throw new Exception("Stay on this screen went wrong: " + stayLine + " (" + stayHeld + ") / " + roamLine + " (" + roamHeld + ")");
                     if (tool("walk_around", null) != "Going for a little walk." || !pet.walking || pet.clip != pet.walk) throw new Exception("Walk did not start from her tool.");
                     settle();
                     pet.Move(pet.Seated(Math.Min(pet.seat.Right, area.Right) - pet.Px(pet.body.Size * 0.41) - pet.Px(8) - 1, pet.seat.Y));

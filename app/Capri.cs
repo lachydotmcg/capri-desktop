@@ -1095,6 +1095,8 @@ namespace CapriDesktop
         [DataMember] public bool Quiet;
         [DataMember] public bool Silent;
         [DataMember] public bool Wander;
+        // Stay on this screen: she wanders only the screen she's on, which moves when they drag her or send her to another.
+        [DataMember] public bool StayOnScreen;
         [DataMember] public bool NoKeepAwake;
         [DataMember] public bool HideFullScreen;
         [DataMember] public bool PlayerFullScreen;
@@ -2470,6 +2472,7 @@ namespace CapriDesktop
         private readonly ToolStripMenuItem hologramItem;
         private readonly ToolStripMenuItem sleepItem;
         private readonly ToolStripMenuItem wanderItem;
+        private readonly ToolStripMenuItem stayItem;
         private double nextWander = -1;
         private double nextPopIn = -1;
         private Reminders reminders;
@@ -3845,6 +3848,9 @@ namespace CapriDesktop
             wanderItem = Tip(new ToolStripMenuItem("Wander around", null, delegate { ToggleWander(); }), "Let her walk around your screen");
             wanderItem.Checked = preferences.Wander;
             moves.DropDownItems.Add(wanderItem);
+            stayItem = Tip(new ToolStripMenuItem("Stay on this screen", null, delegate { SetStayOnScreen(!preferences.StayOnScreen); }), "Keep her wandering on the screen she's on");
+            stayItem.Checked = preferences.StayOnScreen;
+            moves.DropDownItems.Add(stayItem);
             danceItem = Tip(new ToolStripMenuItem("Dance to music", null, delegate { ToggleDance(); }), "Dance when music plays");
             danceItem.Checked = !preferences.NoDance;
             moves.DropDownItems.Add(danceItem);
@@ -3916,7 +3922,7 @@ namespace CapriDesktop
             taskPanel.JobMic = delegate { return !chatting ? "" : ears.Muted ? "UNMUTE" : "MUTE"; };
             jobEditor.Submitted += FinishJobEdit;
             jobEditor.VisibleChanged += delegate { if (!jobEditor.Visible) FinishJobEdit(null); };
-            menu.Opening += delegate { if (ownRest) WakeRest(!SleepBusy); sitHereItem.Text = seat != null && seat.Free ? "Stand up" : "Sit here"; hangHereItem.Text = hanging ? "Let go" : "Hang here"; lieItem.Text = lying ? "Sit up" : "Lie down"; lieItem.Enabled = lying || (clip == perch && LieWay() != null); sleepItem.Text = napAsked || Asleep ? "Wake up" : "Go to sleep"; danceNowItem.Checked = danceAsked; screenItem.Visible = Screen.AllScreens.Length > 1; };
+            menu.Opening += delegate { if (ownRest) WakeRest(!SleepBusy); sitHereItem.Text = seat != null && seat.Free ? "Stand up" : "Sit here"; hangHereItem.Text = hanging ? "Let go" : "Hang here"; lieItem.Text = lying ? "Sit up" : "Lie down"; lieItem.Enabled = lying || (clip == perch && LieWay() != null); sleepItem.Text = napAsked || Asleep ? "Wake up" : "Go to sleep"; danceNowItem.Checked = danceAsked; screenItem.Visible = Screen.AllScreens.Length > 1; stayItem.Visible = screenItem.Visible || preferences.StayOnScreen; stayItem.Checked = preferences.StayOnScreen; };
             clickDelay = new System.Windows.Forms.Timer();
             clickDelay.Interval = Math.Max(100, SystemInformation.DoubleClickTime);
             clickDelay.Tick += delegate { OnClickDelay(); };
@@ -5126,6 +5132,20 @@ namespace CapriDesktop
         // her Mainframe to another screen, or over to their mouse. `screen` is the window they named for sit_on and lie_down.
         internal string MoveSelf(string action, string screen)
         {
+            if (action == "stay_here")
+            {
+                bool already = preferences.StayOnScreen;
+                SetStayOnScreen(true);
+                string singleScreen = Screen.AllScreens.Length < 2 ? " You've only got the one screen right now, so I'll keep to it if you plug in another." : "";
+                return (already ? "Already staying on this screen." : "Staying on this screen.") + singleScreen + " Drag me or send me to another screen to move where I stay, or say \"you can roam again\".";
+            }
+            if (action == "roam_screens")
+            {
+                bool wasStaying = preferences.StayOnScreen, wasStill = !preferences.Wander;
+                SetStayOnScreen(false);
+                if (wasStill) ToggleWander();
+                return wasStaying ? "Okay, I'll wander your other screens again." : wasStill ? "Okay, I'll wander again." : "I'm already free to wander all your screens.";
+            }
             if (docked && action != "move_mainframe") gaming.Off();
             lieBy = -1;
             if (action == "move_mainframe") return MoveMainframe(screen);
@@ -6489,6 +6509,13 @@ namespace CapriDesktop
             Tell("copy error details", "Copied my error log. Paste it in the Discord so they can fix me.");
         }
 
+        internal void SetStayOnScreen(bool on)
+        {
+            preferences.StayOnScreen = on;
+            stayItem.Checked = on;
+            SavePreferences();
+        }
+
         internal void ToggleWander()
         {
             preferences.Wander = !preferences.Wander;
@@ -6586,7 +6613,8 @@ namespace CapriDesktop
                 popHide = false;
                 return;
             }
-            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Point cursor = Cursor.Position;
+            Rectangle area = Screen.FromPoint(MayRoamTo(cursor) ? cursor : Hip()).WorkingArea;
             Point spot = new Point(area.Left + (int)(random.NextDouble() * Math.Max(1, area.Width - Width)), area.Bottom - Height - 12);
             Action arrive = delegate
             {
@@ -6763,8 +6791,8 @@ namespace CapriDesktop
                 }
                 SayOwn("check-in", line);
             };
-            // With Wander off, or on a Sit here spot, she asks from where she is.
-            if (!preferences.Wander || (seat != null && seat.Free) || (area.Contains(hip) && Math.Abs(hip.X - cursor.X) <= Math.Max(300, Width * 2))) { ask(); return; }
+            // With Wander off, on a Sit here spot, or with their mouse on a screen she keeps off, she asks from where she is.
+            if (!preferences.Wander || (seat != null && seat.Free) || (area.Contains(hip) && Math.Abs(hip.X - cursor.X) <= Math.Max(300, Width * 2)) || (!area.Contains(hip) && !MayRoamTo(cursor))) { ask(); return; }
             int x = cursor.X - area.Left < area.Width / 2 ? cursor.X + Width / 2 : cursor.X - Width - Width / 2;
             Point spot = new Point(Math.Max(area.Left, Math.Min(area.Right - Width, x)), area.Bottom - Height - 12);
             GlitchOut(delegate
@@ -10198,9 +10226,13 @@ namespace CapriDesktop
             int x = plate.Left + (int)(plate.Width * MiniPlayer.Perch);
             Ledge spot = Around().Find(ledge => ledge.Window == player.Handle && ledge.Left <= x && x <= ledge.Right);
             if (spot == null || spot.Y - Headroom() < Screen.FromPoint(new Point(x, spot.Y)).Bounds.Top) return false;
+            if (!MayRoamTo(new Point(x, spot.Y - 1))) return false;
             GlitchOut(delegate { Hop(spot, x); }, false);
             return true;
         }
+
+        // A place on a screen she may wander onto by herself: not one with a game in front, and only her own while she stays on it.
+        private bool MayRoamTo(Point at) { return Roaming().Allows(at); }
 
         private void CarriedOnPlayer()
         {
@@ -59897,7 +59929,11 @@ namespace CapriDesktop
                                     { "Hey Capri, move to my cursor", "move_yourself|come_here|" }, { "come here please", "move_yourself|come_here|" }, { "lie down", "move_yourself|lie_down|" },
                                     { "lay down capri", "move_yourself|lie_down|" }, { "go lie down for a bit", "move_yourself|lie_down|" }, { "sit up", "move_yourself|sit_up|" },
                                     { "walk around", "move_yourself|walk_around|" }, { "go for a walk", "move_yourself|walk_around|" }, { "teleport somewhere", "move_yourself|wander|" },
-                                    { "go somewhere else please", "move_yourself|wander|" }
+                                    { "go somewhere else please", "move_yourself|wander|" }, { "stay here", "move_yourself|stay_here|" }, { "capri stay on this screen", "move_yourself|stay_here|" },
+                                    { "don't leave this monitor", "move_yourself|stay_here|" }, { "stop jumping between screens", "move_yourself|stay_here|" }, { "keep to one monitor please", "move_yourself|stay_here|" },
+                                    { "you can roam again", "move_yourself|roam_screens|" }, { "ok you can wander again", "move_yourself|roam_screens|" }, { "wander across all my screens", "move_yourself|roam_screens|" },
+                                    { "you can leave this screen", "move_yourself|roam_screens|" }, { "roam around", "move_yourself|walk_around|" }, { "switch screens", "move_yourself|other_screen|" },
+                                    { "go to my other monitors", "move_yourself|other_screen|other" }
                                 };
                                 for (int i = 0; i < selfCases.GetLength(0); i++)
                                 {
@@ -59905,7 +59941,9 @@ namespace CapriDesktop
                                     if (selfGot != selfCases[i, 1]) throw new Exception("Her own move was heard wrong: " + selfCases[i, 0] + " -> " + selfGot);
                                 }
                                 foreach (string chat in new[] { "hang on", "hang up", "hop off", "sit with me im bored af", "i love to dance", "do you dance?", "hide and seek?", "my other monitor is broken", "the mainframe looks cool", "come here often?", "i can't stand it", "go away",
-                                    "i need to lie down", "walk me through it", "lay off", "lie to me", "let's go somewhere", "sit on my lap", "sit on it" })
+                                    "i need to lie down", "walk me through it", "lay off", "lie to me", "let's go somewhere", "sit on my lap", "sit on it",
+                                    "stay quiet", "stay awake", "stay on top", "stay with me", "stay here with me", "you can go now", "don't leave me", "you can wander around",
+                                    "come chill here", "come hang out here", "don't change my display", "stop changing my screen" })
                                     if (Hands.Heard(chat, out shortTool, out shortArgs) && (shortTool == "move_yourself" || shortTool == "animate")) throw new Exception("Chat was taken as her own move: " + chat + " -> " + shortTool);
                                 // A window she's told to sit or lie on counts while one by that name is open; "hop on Roblox" still means play it.
                                 Func<System.Collections.Generic.List<OpenWindow>> heardWindows = Hands.Windows;
@@ -59924,7 +59962,7 @@ namespace CapriDesktop
                                 finally { Hands.Windows = heardWindows; }
                                 string moveTool;
                                 ToolArguments writtenMove;
-                                if (!Hands.Valid("move_yourself", new ToolArguments { Action = "come_here" }) || !Hands.Valid("move_yourself", new ToolArguments { Action = "move_mainframe", Screen = "2" }) || Hands.Valid("move_yourself", new ToolArguments { Action = "fly" })
+                                if (!Hands.Valid("move_yourself", new ToolArguments { Action = "come_here" }) || !Hands.Valid("move_yourself", new ToolArguments { Action = "stay_here" }) || !Hands.Valid("move_yourself", new ToolArguments { Action = "roam_screens" }) || !Hands.Valid("move_yourself", new ToolArguments { Action = "move_mainframe", Screen = "2" }) || Hands.Valid("move_yourself", new ToolArguments { Action = "fly" })
                                     || !Hands.Valid("move_yourself", new ToolArguments { Action = "sit_on", Window = "Roblox" }) || Hands.Valid("move_yourself", new ToolArguments { Action = "sit_on" }) || !Hands.Valid("move_yourself", new ToolArguments { Action = "lie_down" })
                                     || !Hands.Typed("move_yourself{\"action\": \"sit_on\", \"window\": \"Roblox\"}", out moveTool, out writtenMove) || writtenMove.Action != "sit_on" || writtenMove.Window != "Roblox"
                                     || !Hands.Valid("animate", new ToolArguments { Name = "dance" }) || Hands.Valid("animate", new ToolArguments { Name = "moonwalk" })
@@ -59942,7 +59980,7 @@ namespace CapriDesktop
                                     || Shifted(new Rectangle(1520, 80, 400, 600), new Rectangle(0, 0, 1920, 1040), new Rectangle(-1280, 0, 1280, 984)) != new Rectangle(-400, 70, 400, 600)
                                     || Placed(new Rectangle(1800, 900, 400, 600), new Rectangle(0, 0, 1920, 1040)) != new Rectangle(1520, 440, 400, 600) || Placed(new Rectangle(50, 50, 3000, 2000), new Rectangle(0, 0, 1920, 1040)) != new Rectangle(0, 0, 3000, 2000))
                                     throw new Exception("Moving her or her Mainframe to another screen landed in the wrong place.");
-                                checks.Add("PASS her own moves in words: \"teleport here\", \"come here\", \"go to my other monitor\", \"move the Mainframe to my other monitor\", \"sit down\", \"stand up\", \"hang here\", \"ride my cursor\", \"hide\", \"play your idle animation\", \"do your glitch\", \"dance\" and \"stop dancing\" need no brain, \"hang on\", \"hang up\", a bare \"hop off\", \"do you dance?\" and \"go away\" stay chat, \"next\", \"left\", \"main\", \"here\" and \"monitor 2\" pick the right screen, and she and the Mainframe land in the same part of the new one");
+                                checks.Add("PASS her own moves in words: \"teleport here\", \"come here\", \"go to my other monitor\", \"stay here\", \"don't leave this monitor\", \"you can roam again\", \"move the Mainframe to my other monitor\", \"sit down\", \"stand up\", \"hang here\", \"ride my cursor\", \"hide\", \"play your idle animation\", \"do your glitch\", \"dance\" and \"stop dancing\" need no brain, \"hang on\", \"hang up\", a bare \"hop off\", \"do you dance?\" and \"go away\" stay chat, \"next\", \"left\", \"main\", \"here\" and \"monitor 2\" pick the right screen, and she and the Mainframe land in the same part of the new one");
                                 Func<Sight> oldLook = Computer.Look;
                                 Func<string, ToolArguments, Sight, string> oldAct = Computer.Act;
                                 Func<IntPtr> oldFront = Computer.Front;
