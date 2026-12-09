@@ -2041,7 +2041,7 @@ namespace CapriDesktop
             ui.EndRise();
 
             ui.BeginRise(Change, 1, dir, GlassMoves.RiseX);
-            float y = Band(ui, 101, "PASSES", "today 0/2 on this PC");
+            float y = Band(ui, 101, "CLAUDE MAX PASSES", "today 0/2 on this PC");
             ui.EndRise();
             for (int i = 0; i < PointsShop.Passes.Length; i++)
             {
@@ -2087,7 +2087,7 @@ namespace CapriDesktop
             if (shop.EmberOpen)
             {
                 ui.BeginRise(Change, 5, dir, GlassMoves.RiseX);
-                y = Band(ui, y, "META EMBER 1.1", "LIMITED TIME \u00b7 UNTIL DEC 15");
+                y = Band(ui, y, "META EMBER 1.1 MAX", "LIMITED TIME \u00b7 UNTIL DEC 15");
                 ui.EndRise();
                 for (int i = 0; i < PointsShop.EmberPasses.Length; i++)
                 {
@@ -2121,8 +2121,8 @@ namespace CapriDesktop
                 g.Inset(promo, Color.FromArgb(120, gold), 1);
                 GlassPath star = GlassPath.Poly(16.5f, y + 11.5f, 21.5f, y + 16, 16.5f, y + 20.5f, 11.5f, y + 16);
                 g.Fill(star, gold);
-                Put(g, "LIMITED TIME PROMO", statFont, gold, 30, y + 16, 170, GlassAlign.Left, true);
-                string promoSub = "ends Dec 15 \u00b7 Ko-fi follow +50";
+                Put(g, "MAX INTELLIGENCE PROMO", statFont, gold, 30, y + 16, 195, GlassAlign.Left, true);
+                string promoSub = "ends Dec 15 \u00b7 Ko-fi +50";
                 float psw = Wide(g, promoSub, mono115);
                 Put(g, promoSub, mono115, dim, edge - 10 - psw, y + 16, psw + 4);
                 ui.EndRise();
