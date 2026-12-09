@@ -676,54 +676,97 @@ namespace CapriDesktop
         private void DrawAlleyCat(GlassCanvas g, double now)
         {
             float cx = care.CatX, cy = care.CatY;
-            float bob = care.CatWalking && GlassUi.Full ? Math.Abs((float)Math.Sin(now / 95.0)) * 3.2f : (GlassUi.Full ? (float)Math.Sin(now / 540.0) * 0.8f : 0f);
+            bool sleeping = !care.CatWalking && !care.CatEmoteActive && (care.CatRoom == PadRoom.Bed || care.CatRoom == PadRoom.LivingRoom);
             float dir = care.CatFacingLeft ? -1f : 1f;
-            float tailWag = GlassUi.Full ? (float)Math.Sin(now / 260.0) * 3.5f : 0f;
-            bool blink = GlassUi.Full && ((int)(now / 140) % 28 == 0);
 
             RectangleF catHit = new RectangleF(cx - 17, cy - 18, 34, 34);
             AddHit("pet.cat", catHit);
             bool hot = hoverId == "pet.cat";
 
             // Shadow + subtle hover highlight halo
-            g.Fill(GlassPath.Ellipse(new RectangleF(cx - 11, cy + 5, 22, 7)), Color.FromArgb(135, 0, 0, 0));
+            g.Fill(GlassPath.Ellipse(new RectangleF(cx - 12, cy + 4.5f, 24, 7.5f)), Color.FromArgb(140, 0, 0, 0));
             if (hot)
-                g.Stroke(GlassPath.Ellipse(new RectangleF(cx - 14, cy + 2, 28, 12)), Pink, 1.3f);
+                g.Stroke(GlassPath.Ellipse(new RectangleF(cx - 15, cy + 1.5f, 30, 12.5f)), Pink, 1.3f);
 
-            float y = cy - bob;
-            // Swishing neon-tipped tail
-            g.Line(cx - dir * 8, y + 1, cx - dir * 13, y - 5 + tailWag, Color.FromArgb(230, 30, 26, 42), 2.4f);
-            g.Fill(GlassPath.Ellipse(new RectangleF(cx - dir * 14.5f, y - 6.5f + tailWag, 3.2f, 3.2f)), Cyan);
-
-            // Sleek dark-cyber cat body & head
             Color coat = Color.FromArgb(245, 24, 22, 36);
             Color rim = hot ? Bright : Pink;
-            GlassPath body = GlassPath.Ellipse(new RectangleF(cx - 8.5f, y - 4, 17, 11));
-            g.Fill(body, coat);
-            g.Stroke(body, Color.FromArgb(175, rim), 1.0f);
 
-            float headX = cx + dir * 5.5f;
-            float headY = y - 8.5f;
-            // Pointed ears + neon pink inner ears
-            g.Fill(GlassPath.Poly(headX - 5.5f, headY + 1, headX - 4.2f, headY - 6.5f, headX - 0.5f, headY - 1), coat);
-            g.Fill(GlassPath.Poly(headX + 5.5f, headY + 1, headX + 4.2f, headY - 6.5f, headX + 0.5f, headY - 1), coat);
-            g.Fill(GlassPath.Poly(headX - 4.4f, headY, headX - 3.8f, headY - 4.5f, headX - 1.5f, headY - 1), Pink);
-            g.Fill(GlassPath.Poly(headX + 4.4f, headY, headX + 3.8f, headY - 4.5f, headX + 1.5f, headY - 1), Pink);
-
-            GlassPath head = GlassPath.Ellipse(new RectangleF(headX - 6.5f, headY - 3, 13, 10.5f));
-            g.Fill(head, coat);
-            g.Stroke(head, Color.FromArgb(190, rim), 1.0f);
-
-            // Glowing cyan eyes
-            if (!blink)
+            if (sleeping)
             {
-                g.Fill(new RectangleF(headX - 3.4f, headY + 1.0f, 2.2f, 2.2f), Cyan);
-                g.Fill(new RectangleF(headX + 1.3f, headY + 1.0f, 2.2f, 2.2f), Cyan);
+                // Cozy curled-up snug cat-bowl / croissant loaf with gentle breathing & floating z!
+                float breath = GlassUi.Full ? (float)Math.Sin(now / 650.0) * 0.9f : 0f;
+                float y = cy - breath * 0.5f;
+                // Round curled body loaf
+                GlassPath bowl = GlassPath.Ellipse(new RectangleF(cx - 11.5f, y - 5.5f - breath * 0.5f, 23, 13.5f + breath));
+                g.Fill(bowl, coat);
+                g.Stroke(bowl, Color.FromArgb(185, rim), 1.05f);
+                // Tucked head resting inside the curl
+                float hx = cx + dir * 4.5f, hy = y - 2.5f;
+                g.Fill(GlassPath.Poly(hx - 4.8f, hy - 1.5f, hx - 3.6f, hy - 6.8f, hx - 0.6f, hy - 2.2f), coat);
+                g.Fill(GlassPath.Poly(hx + 4.8f, hy - 1.5f, hx + 3.6f, hy - 6.8f, hx + 0.6f, hy - 2.2f), coat);
+                g.Fill(GlassPath.Poly(hx - 3.9f, hy - 2.0f, hx - 3.2f, hy - 5.2f, hx - 1.4f, hy - 2.2f), Pink);
+                g.Fill(GlassPath.Poly(hx + 3.9f, hy - 2.0f, hx + 3.2f, hy - 5.2f, hx + 1.4f, hy - 2.2f), Pink);
+                GlassPath head = GlassPath.Ellipse(new RectangleF(hx - 5.5f, hy - 3.2f, 11, 8.8f));
+                g.Fill(head, coat);
+                g.Stroke(head, Color.FromArgb(170, rim), 0.9f);
+                // Peaceful closed sleeping eyes
+                g.Line(hx - 3.2f, hy + 1.2f, hx - 1.0f, hy + 1.2f, Cyan, 1.0f);
+                g.Line(hx + 1.0f, hy + 1.2f, hx + 3.2f, hy + 1.2f, Cyan, 1.0f);
+                // Snug neon-tipped tail curled neatly around front of the loaf
+                g.Line(cx - dir * 8.5f, y + 3.5f, cx + dir * 1.5f, y + 5.8f, Color.FromArgb(225, 36, 30, 52), 2.5f);
+                g.Fill(GlassPath.Ellipse(new RectangleF(cx + dir * 1.5f - 1.6f, y + 4.2f, 3.4f, 3.4f)), Cyan);
+                // Gentle floating cyan 'z'
+                if (GlassUi.Full)
+                {
+                    float zp = (float)((now % 2200) / 2200.0);
+                    int za = (int)(Math.Sin(zp * Math.PI) * 210);
+                    if (za > 8) g.Text("z", PetTagFont, Color.FromArgb(za, Cyan), new RectangleF(hx + 3 + zp * 5, hy - 14 - zp * 10, 12, 10), GlassAlign.Center, 1, false);
+                }
             }
             else
             {
-                g.Line(headX - 3.5f, headY + 2.1f, headX - 1.2f, headY + 2.1f, Cyan, 1.0f);
-                g.Line(headX + 1.2f, headY + 2.1f, headX + 3.5f, headY + 2.1f, Cyan, 1.0f);
+                float bob = care.CatWalking && GlassUi.Full ? Math.Abs((float)Math.Sin(now / 95.0)) * 3.2f : (GlassUi.Full ? (float)Math.Sin(now / 540.0) * 0.8f : 0f);
+                float tailWag = GlassUi.Full ? (float)Math.Sin(now / 260.0) * 3.5f : 0f;
+                bool blink = GlassUi.Full && ((int)(now / 140) % 28 == 0);
+                float y = cy - bob;
+                // Swishing neon-tipped tail
+                g.Line(cx - dir * 8, y + 1, cx - dir * 13, y - 5 + tailWag, Color.FromArgb(230, 30, 26, 42), 2.4f);
+                g.Fill(GlassPath.Ellipse(new RectangleF(cx - dir * 14.5f, y - 6.5f + tailWag, 3.2f, 3.2f)), Cyan);
+
+                GlassPath body = GlassPath.Ellipse(new RectangleF(cx - 8.5f, y - 4, 17, 11));
+                g.Fill(body, coat);
+                g.Stroke(body, Color.FromArgb(175, rim), 1.0f);
+
+                float headX = cx + dir * 5.5f;
+                float headY = y - 8.5f;
+                // Pointed ears + neon pink inner ears
+                g.Fill(GlassPath.Poly(headX - 5.5f, headY + 1, headX - 4.2f, headY - 6.5f, headX - 0.5f, headY - 1), coat);
+                g.Fill(GlassPath.Poly(headX + 5.5f, headY + 1, headX + 4.2f, headY - 6.5f, headX + 0.5f, headY - 1), coat);
+                g.Fill(GlassPath.Poly(headX - 4.4f, headY, headX - 3.8f, headY - 4.5f, headX - 1.5f, headY - 1), Pink);
+                g.Fill(GlassPath.Poly(headX + 4.4f, headY, headX + 3.8f, headY - 4.5f, headX + 1.5f, headY - 1), Pink);
+
+                GlassPath head = GlassPath.Ellipse(new RectangleF(headX - 6.5f, headY - 3, 13, 10.5f));
+                g.Fill(head, coat);
+                g.Stroke(head, Color.FromArgb(190, rim), 1.0f);
+
+                // Glowing cyan eyes (happy curved eyes when just petted!)
+                if (care.CatEmoteActive)
+                {
+                    g.Line(headX - 3.6f, headY + 2.2f, headX - 2.3f, headY + 0.6f, Cyan, 1.1f);
+                    g.Line(headX - 2.3f, headY + 0.6f, headX - 1.0f, headY + 2.2f, Cyan, 1.1f);
+                    g.Line(headX + 1.0f, headY + 2.2f, headX + 2.3f, headY + 0.6f, Cyan, 1.1f);
+                    g.Line(headX + 2.3f, headY + 0.6f, headX + 3.6f, headY + 2.2f, Cyan, 1.1f);
+                }
+                else if (!blink)
+                {
+                    g.Fill(new RectangleF(headX - 3.4f, headY + 1.0f, 2.2f, 2.2f), Cyan);
+                    g.Fill(new RectangleF(headX + 1.3f, headY + 1.0f, 2.2f, 2.2f), Cyan);
+                }
+                else
+                {
+                    g.Line(headX - 3.5f, headY + 2.1f, headX - 1.2f, headY + 2.1f, Cyan, 1.0f);
+                    g.Line(headX + 1.2f, headY + 2.1f, headX + 3.5f, headY + 2.1f, Cyan, 1.0f);
+                }
             }
 
             // Crisp cat name tag right under paws
