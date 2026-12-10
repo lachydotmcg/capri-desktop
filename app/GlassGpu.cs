@@ -414,7 +414,7 @@ namespace CapriDesktop
         internal GlassPaint(ID2D1Brush brush, GlassGradient g) : base(brush)
         {
             Colors = (GlassStop[])g.Stops.Clone();
-            Look = GlassLook.Shade;
+            Look = GlassLook.Key;
             double angle = g.Angle * Math.PI / 180;
             Direction = new GlassPoint((float)Math.Sin(angle), -(float)Math.Cos(angle));
         }
@@ -423,7 +423,7 @@ namespace CapriDesktop
 
         internal bool Matches(GlassGradient g)
         {
-            if (Look != GlassLook.Shade) return false;
+            if (Look != GlassLook.Key) return false;
             for (int i = 0; i < Colors.Length; i++)
                 if (Colors[i].At != g.Stops[i].At || Colors[i].Color != g.Stops[i].Color) return false;
             return true;
@@ -571,13 +571,13 @@ namespace CapriDesktop
         private ID2D1Brush Ink(Color color)
         {
             int argb = color.ToArgb();
-            if (!colored || argb != solidColor || solidLook != GlassLook.Shade)
+            if (!colored || argb != solidColor || solidLook != GlassLook.Key)
             {
                 GlassColor c = Rgba(color);
                 solid.SetColor(ref c);
                 colored = true;
                 solidColor = argb;
-                solidLook = GlassLook.Shade;
+                solidLook = GlassLook.Key;
             }
             return solid;
         }
@@ -889,7 +889,7 @@ namespace CapriDesktop
             {
                 GlassGlow item = n.Value;
                 if (item.Shape != shape || item.Ops != shape.Ops.Count || item.EvenOdd != shape.EvenOdd ||
-                    item.Color != color || item.Look != GlassLook.Shade || item.Scale != scale || item.Sigma != sigma) continue;
+                    item.Color != color || item.Look != GlassLook.Key || item.Scale != scale || item.Sigma != sigma) continue;
                 glow = item;
                 glows.Remove(n);
                 glows.AddFirst(n);
@@ -903,7 +903,7 @@ namespace CapriDesktop
                 glow.Ops = shape.Ops.Count;
                 glow.EvenOdd = shape.EvenOdd;
                 glow.Color = color;
-                glow.Look = GlassLook.Shade;
+                glow.Look = GlassLook.Key;
                 glow.Scale = scale;
                 glow.Sigma = sigma;
                 glows.AddFirst(glow);

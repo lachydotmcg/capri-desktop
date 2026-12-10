@@ -3617,6 +3617,7 @@ namespace CapriDesktop
             menu.Renderer = callLook == null ? menuLook : callLook;
             menu.ForeColor = Mainframe.MenuLook.Ink;
             menu.BackColor = callLook == null ? Mainframe.MenuLook.Panel : GlassCallMenu.Background;
+            Neon.Used += GlassPaletteUsed;
             menu.Font = menuType;
             menu.ShowImageMargin = false;
             menu.ShowCheckMargin = true;
@@ -8564,9 +8565,22 @@ namespace CapriDesktop
             List<Control> windows = new List<Control> { mainframe, typer, menu, playerMenu, callPanel, callPill };
             windows.AddRange(mainframe.Dropdowns);
             Neon.Repaint(preferences.MainframeColours, windows.ToArray());
-            MainframeGlass.Recolour();
-            if (menu.Renderer is GlassCallMenu) GlassMenuBack(menu.Items, menu);
+            GlassPaletteUsed();
             mainframe.ShowColours();
+        }
+
+        // A look put on by her own setting or by a code mod that rewrote Night City's colours (issue #532): the glass
+        // windows, her glass menu with its sigil and her small glass windows repaint from the palette straight away.
+        private void GlassPaletteUsed()
+        {
+            if (IsHandleCreated && InvokeRequired) { BeginInvoke(new Action(GlassPaletteUsed)); return; }
+            GlassLook.Refresh(true);
+            MainframeGlass.Recolour();
+            if (menu != null && menu.Renderer is GlassCallMenu)
+            {
+                GlassMenuBack(menu.Items, menu);
+                menu.Invalidate();
+            }
             foreach (Form open in Application.OpenForms)
             {
                 if (open is MiniPlayer) ((MiniPlayer)open).Restyle();
@@ -49982,6 +49996,7 @@ namespace CapriDesktop
             Section(checks, "SmokeTips", delegate { mainframe.SmokeTips(checks, Path.Combine(output, "tips")); });
             Section(checks, "SmokeSettingsSearch", delegate { mainframe.CheckSearch(checks, output); });
             Section(checks, "SmokeMainframeColours", delegate { SmokeMainframeColours(checks, Path.Combine(output, "colours")); });
+            Section(checks, "SmokeGlassPalette", delegate { MainframeGlass.SmokeGlassPalette(checks, mainframe, Path.Combine(output, "glass-palette")); });
             Section(checks, "SmokeGlassCallRow", delegate { GlassCallRow.SmokeLegacyMenu(menu, CapriCamera.Bundled); GlassCallRow.Smoke(checks); });
             Section(checks, "SmokeGlassCapri", delegate { GlassCapri.Smoke(checks); });
             Section(checks, "SmokeGlassFrame", delegate { MainframeGlass.Smoke(checks); });

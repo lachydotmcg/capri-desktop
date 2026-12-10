@@ -21,6 +21,8 @@ namespace CapriDesktop
             new[] { Gray(92), Gray(108), Gray(84), Gray(170), Gray(255), Gray(250), Gray(222), Gray(78), Gray(104), Gray(118), Gray(140), Gray(246), Gray(236), Gray(72), Gray(190), Gray(30), Gray(130), Gray(252), Gray(160), Gray(40), Gray(150), Gray(244), Gray(88), Gray(248), Gray(216), Gray(80), Gray(254), Gray(210), Gray(240), Gray(253) }
         };
         private static Color[] now = Looks[0];
+        // A code mod may rewrite Night City's colours in place (issue #532); the glass keeps this copy to tell what changed.
+        internal static readonly Color[] NightCityShipped = (Color[])Looks[0].Clone();
         private static int shade;
 
         internal static int PaletteStamp
@@ -77,7 +79,40 @@ namespace CapriDesktop
 
         internal static Color[] LookColours(int look) { return Looks[ClampLook(look)]; }
 
-        internal static void UseLook(int look) { shade = ClampLook(look); now = Looks[shade]; }
+        // Raised whenever a look is put on, including by a mod that rewrote a look's colours, so the glass repaints.
+        internal static event Action Used;
+
+        internal static void UseLook(int look)
+        {
+            shade = ClampLook(look);
+            now = Looks[shade];
+            Action used = Used;
+            if (used != null) used();
+        }
+
+        internal static int NightCityStamp
+        {
+            get
+            {
+                unchecked
+                {
+                    int stamp = 17;
+                    foreach (Color colour in Looks[0]) stamp = stamp * 31 + colour.ToArgb();
+                    return stamp;
+                }
+            }
+        }
+
+        internal static bool NightCityAsShipped
+        {
+            get
+            {
+                Color[] night = Looks[0];
+                if (night.Length != NightCityShipped.Length) return false;
+                for (int i = 0; i < night.Length; i++) if (night[i].ToArgb() != NightCityShipped[i].ToArgb()) return false;
+                return true;
+            }
+        }
 
         internal static Color Tone(int r, int g, int b)
         {
