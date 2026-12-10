@@ -8457,13 +8457,6 @@ namespace CapriDesktop
 
         internal int MainframeSize { get { return Preferences.FrameSize(preferences.MainframeSize); } }
 
-        internal void SetMainframeSize(int size)
-        {
-            preferences.MainframeSize = Preferences.FrameSize(size);
-            preferences.MainframeScale = 0;
-            SavePreferences();
-        }
-
         private void SmokeCursorScale(List<string> checks)
         {
             int baseSize = Look.CursorBaseSize();
@@ -19394,7 +19387,7 @@ namespace CapriDesktop
             preferences.Y = spot.Y;
             preferences.HasPosition = true;
             ModsSaved();
-            return SavePreferences(settingsPath, preferences);
+            return SaveKeptSize();
         }
 
         private bool SavePreferences(string path, Preferences value)
@@ -50183,6 +50176,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGlassText", delegate { SmokeGlassText(checks, output); });
             Section(checks, "SmokeGlassRows", delegate { mainframe.SmokeGlassRows(checks); });
             Section(checks, "SmokeGlassLive", delegate { MainframeGlass.SmokeLive(checks, mainframe, Path.Combine(output, "glass-live")); });
+            Section(checks, "SmokeKeepSize", delegate { MainframeGlass.SmokeKeepSize(checks, mainframe, Path.Combine(output, "keep-size")); });
             Section(checks, "SmokeCursorScale", delegate { SmokeCursorScale(checks); });
             Section(checks, "SmokeFiles", delegate { SmokeFiles(checks); });
             Section(checks, "SmokeModDrop", delegate { SmokeModDrop(checks, output); });
