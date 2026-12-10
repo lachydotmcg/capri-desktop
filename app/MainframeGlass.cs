@@ -68,7 +68,6 @@ namespace CapriDesktop
         internal void GlassSetLegacy(bool legacy) { preferences.LegacyMainframe = legacy; SavePreferences(); }
         internal void GlassOpenState(bool open) { mainframeOpen = open; }
         internal int GlassScale { get { return Preferences.GlassScale(preferences.MainframeScale); } }
-        internal void GlassSetScale(int percent) { preferences.MainframeScale = Preferences.GlassScale(percent); SavePreferences(); }
     }
 
     internal sealed partial class MainframeGlass : GlassWindow, IGlassScene, IGlassPaced
@@ -261,8 +260,12 @@ namespace CapriDesktop
         internal static void Resized(Mainframe old)
         {
             MainframeGlass window = instance;
-            if (window != null && !window.IsDisposed) window.ApplyZoom();
+            if (window == null || window.IsDisposed) return;
+            window.ApplyZoom();
+            window.Redraw();
         }
+
+        internal static Form Showing { get { return instance != null && !instance.IsDisposed && instance.Visible && instance.WindowState != FormWindowState.Minimized ? instance : null; } }
 
         internal static void Flip(Mainframe old)
         {
@@ -461,7 +464,7 @@ namespace CapriDesktop
 
         internal void ResetScale()
         {
-            if (Capri != null) Capri.GlassSetScale(0);
+            if (Capri != null) Capri.GlassResetScale();
             ApplyZoom();
             Redraw();
         }
