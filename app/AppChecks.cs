@@ -200,7 +200,9 @@ capri.onMessage(async function (text) {
             SayGap = TimeSpan.Zero;
             Func<string, string> heard = delegate(string start) { lock (said) return said.Find(line => line.StartsWith(start, StringComparison.Ordinal)); };
             lock (said) said.Clear();
-            OpenApp(mod, "first words");
+            if (!Array.Exists(AppTools(), tool => tool[0] == "smoke_app")) throw new Exception("A mini-app that's on didn't give her a tool to open it.");
+            string opened = Hands.Do("mod", new ToolArguments { Name = "smoke_app", Text = "first words" });
+            if (!opened.StartsWith("Opened Smoke app", StringComparison.Ordinal)) throw new Exception("Her mod tool didn't open a mini-app: " + opened);
             if (!wait(delegate { return heard("report ") != null || heard("Smoke app couldn't open") != null || !openApps.ContainsKey(id); }, 45000) || heard("report ") == null)
                 throw new Exception("A live mini-app didn't report back: " + string.Join(" | ", said.ToArray()));
             Dictionary<string, object> got = HuskJson.Read(heard("report ").Substring(7)) as Dictionary<string, object>;
@@ -209,7 +211,7 @@ capri.onMessage(async function (text) {
                 throw new Exception("A live mini-app's page saw the wrong things: " + heard("report "));
             if (File.Exists(Path.Combine(folder, StartingFile))) throw new Exception("A mini-app that opened was left in starting.txt.");
             if (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "smoke.exe"))) throw new Exception("A mini-app's page saved a download.");
-            checks.Add("PASS mini-apps live: in a real WebView2 box her text reaches the page, a listed host answers, an unlisted host and a web socket are blocked, WebRTC is gone, the page can't navigate away, notes save and load, and nothing is left in starting.txt");
+            checks.Add("PASS mini-apps live: her mod tool opens it in a real WebView2 box, her text reaches the page, a listed host answers, an unlisted host and a web socket are blocked, WebRTC is gone, the page can't navigate away, notes save and load, and nothing is left in starting.txt");
             checks.Add((value("worker") == "42" ? "PASS" : "LIMIT") + " mini-apps live: a page's blob worker " + (value("worker") == "42" ? "runs" : "doesn't run (" + value("worker") + ")"));
             checks.Add((value("frame") == "undefined" || value("frame") == "none" ? "PASS" : "LIMIT") + " mini-apps live: an empty frame the page makes " + (value("frame") == "undefined" || value("frame") == "none" ? "doesn't give it WebRTC back (" + value("frame") + ")" : "still has WebRTC (" + value("frame") + "), so a page could reach an unlisted host through it"));
 
@@ -228,8 +230,8 @@ capri.onMessage(async function (text) {
                 OpenApp(mod, "throw");
                 if (!wait(delegate { return heard("Smoke app broke") != null && !openApps.ContainsKey(id); }, 45000)) throw new Exception("A mini-app's uncaught error didn't close its box: " + string.Join(" | ", said.ToArray()));
             }
-            if (mod.On || Array.Exists(apps, one => one.File.Id == id) || !Off().Contains(id) || heard("Smoke app broke " + StrikesToOff + " times") == null) throw new Exception("Three breaks in a row didn't switch a mini-app off: " + string.Join(" | ", said.ToArray()));
-            checks.Add("PASS mini-apps live: an error its page doesn't catch closes its box, and " + StrikesToOff + " breaks in a row switch it off and keep it off");
+            if (mod.On || Array.Exists(apps, one => one.File.Id == id) || Array.Exists(AppTools(), tool => tool[0] == "smoke_app") || !Off().Contains(id) || heard("Smoke app broke " + StrikesToOff + " times") == null) throw new Exception("Three breaks in a row didn't switch a mini-app off: " + string.Join(" | ", said.ToArray()));
+            checks.Add("PASS mini-apps live: an error its page doesn't catch closes its box, and " + StrikesToOff + " breaks in a row switch it off and keep it off, and her tool to open it goes");
         }
     }
 }
