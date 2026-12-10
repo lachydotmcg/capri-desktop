@@ -242,10 +242,10 @@ capri.onMessage(async function (text) {
             string found = null;
             for (DirectoryInfo at = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory); at != null && found == null; at = at.Parent)
             {
-                string shipped = Path.Combine(at.FullName, "mods", "demo", "neon-breach" + AppExtension);
+                string shipped = Path.Combine(at.FullName, "mods", "demo", "mini-app-demo" + AppExtension);
                 if (File.Exists(shipped)) found = shipped;
             }
-            if (found == null) { checks.Add("LIMIT mini-apps live: the demo mods\\demo\\neon-breach.capri-app isn't beside this build, so it wasn't opened"); return; }
+            if (found == null) { checks.Add("LIMIT mini-apps live: the demo mods\\demo\\mini-app-demo.capri-app isn't beside this build, so it wasn't opened"); return; }
             Func<ModFile, string, bool> yes = delegate { return true; };
             Mod demo = Import(found, yes);
             if (demo == null || demo.On || !Set(demo, true, yes) || !demo.On || demo.File.App.Hosts.Length != 0) throw new Exception("The demo mini-app didn't go in, go on, or asked to reach the internet.");
