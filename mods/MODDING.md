@@ -1,6 +1,6 @@
 # Making Capri mods
 
-Capri reads seven kinds of mod. Import any of them from **Mainframe > CAPRI > Mods > Import mod**.
+Capri reads eight kinds of mod. Import any of them from **Mainframe > CAPRI > Mods > Import mod**.
 
 | File | What it does |
 |---|---|
@@ -8,6 +8,7 @@ Capri reads seven kinds of mod. Import any of them from **Mainframe > CAPRI > Mo
 | `.capri-skin` | A zip of her sprite strips that changes how she looks. Several **stack**: each one turned on goes on top |
 | `.capri-skill` | Know-how for a game that she follows when she plays it |
 | `.capri-tool` | A look-up tool she can use: one to three reads from sites it lists. It can't run code or send anything |
+| `.capri-app` | A mini-app: one web page in its own box beside her, which reaches only the sites it lists. Windows for now |
 | `.capri-code` | C# that runs inside Capri, on Windows, Mac and Linux |
 | `.capri-plugin` | Tools and skills in the same layout as a Claude plugin: MCP servers she starts, and `SKILL.md` skills |
 | `.capri-companion` | A whole companion of your own: name, personality, voice and art. Capri stays the default |
@@ -140,9 +141,76 @@ switch it off until you turn it on again.
 She can write one herself with her `make_tool` tool when you ask for a look-up she doesn't have. It's saved in your mods
 switched off and not approved, so nothing runs until you read it in Mods and turn it on.
 
+## Mini-apps
+
+A `.capri-app` is one HTML page with its script and style inline. It opens in its own box beside her, in Microsoft Edge
+WebView2's own processes, so if the page crashes, hangs or throws an error it doesn't catch, only its box closes. The
+first thing in the file is its header, an HTML comment holding JSON:
+
+```html
+<!-- capri-app {
+  "format": 1,
+  "id": "tip-jar",
+  "name": "Tip jar",
+  "version": "1.0",
+  "author": "You",
+  "description": "Open it when they want to split a tip.",
+  "takes": "A bill total, like 84.50",
+  "hosts": [],
+  "width": 360,
+  "height": 420
+} -->
+<!DOCTYPE html>
+<html><body>
+<p id="out">Hand me a total.</p>
+<script>
+  capri.onMessage(function (text) {
+    var total = parseFloat(text);
+    document.getElementById('out').textContent = isNaN(total) ? 'That isn\'t a number.' : '15% is ' + (total * 0.15).toFixed(2);
+  });
+</script>
+</body></html>
+```
+
+- `id`, `name` and `description` are needed. `description` tells her when to open it. `takes` says what text she can
+  hand it, and is optional.
+- `hosts` lists up to 5 host names its page may reach over https, like `lichess.org`. Leave it out or empty and the page
+  can't reach the internet at all. Each host is exact: `api.example.com` doesn't let in `example.com`.
+- `width` is 240 to 1200 and `height` 200 to 1000. The box starts at that size and can be resized.
+- The file can be up to 512 KB.
+
+Its page gets `window.capri`, and that's the only way it talks to her:
+
+| Call | What it does |
+|---|---|
+| `capri.say(text)` | A line in her bubble, at most one every 3 seconds. She doesn't hear it as you |
+| `capri.save(key, value)` | Keeps any JSON value under a key of letters, numbers, `_`, `.` and `-`, up to 256 KB in all |
+| `capri.load(key)` | A promise of what was saved under that key, or `null` |
+| `capri.onMessage(fn)` | `fn(text)` hears the text she hands it, like a game you pasted to her |
+| `capri.close()` | Closes its box |
+
+What its page can't do:
+
+- Reach any address but https to its `hosts`, on the usual port. Fetches, images, fonts, sockets and everything else
+  to other places are blocked by rules at the top of its page, and Capri checks each request again as it goes out.
+- Leave its page: links and `location` changes are stopped, and it can't open windows, frames or forms.
+- Use `eval`, WebRTC, the camera, the mic, your location, notifications or the clipboard.
+- See your files, your chats, her memory, her settings or your other apps. It can't ask her brain anything.
+
+It goes in switched off. Turning it on shows the hosts it may reach and asks, and an edited file is off until you
+approve it again. Each mini-app that's on gives her a tool to open it, through the same **Use tools your mods added**
+toggle as tool mods, and Mods has an **OPEN** button. A box that crashes, hangs or hits an uncaught error counts against
+it, and three in a row switch it off. One that opens and closes cleanly starts the count again.
+
+She can write one with her `make_app` tool. It's saved in `mods\drafts`, where nothing runs. Turning it on in Mods shows
+the same box, and moves exactly the file you were shown into your mods.
+
+Mini-apps need WebView2, which Windows 10 and 11 normally have. On Mac and Linux they show in Mods but don't open yet,
+since a system browser can't keep a page to its hosts.
+
 ## If a mod stops her starting
 
-Capri remembers which code mod was starting. If she stopped while one was, that mod is off on her next start and the Mods
+Capri remembers which code mod or mini-app was starting. If she stopped while one was, that mod is off on her next start and the Mods
 page says so. Start her with `--no-mods` to start with every mod off for that run, without changing what's saved.
 
 ## Plug-ins
@@ -560,7 +628,7 @@ A `CapriTrack` has `Title`, `Artist`, `Album`, `App` (a name to show, like `Spot
 
 ## Examples
 
-- [demo/](demo) has a checkers game she plays with you, and a tool mod for currency rates.
+- [demo/](demo) has a checkers game she plays with you, a tool mod for currency rates, and a mini-app demo, a slingshot game.
 - [hello-code.capri-code](hello-code.capri-code) answers "mod check".
 - [hooks-tour.capri-code](hooks-tour.capri-code) grows or shrinks her when asked, counts head pats, draws a heart over her head, and adds a menu item and options.
 - [startup-intros.capri-code](startup-intros.capri-code) plays a startup intro.

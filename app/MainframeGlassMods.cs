@@ -75,7 +75,7 @@ namespace CapriDesktop
                 Says = delegate { return old.GlassModsSays; }, UpdateText = delegate { return old.GlassModsUpdateText; },
                 Problem = delegate { return old.GlassModsProblem; }, UpdateBusy = delegate { return old.GlassModsUpdateBusy; },
                 Colours = delegate { return capri.ModList.ColoursNow; },
-                HasOptions = delegate(Mod mod) { return mod.Code && mod.On && capri.HasModOptions(mod.File.Id); }
+                HasOptions = delegate(Mod mod) { return mod.App ? mod.On && Mods.OpenBox != null : mod.Code && mod.On && capri.HasModOptions(mod.File.Id); }
             };
         }
 
@@ -209,17 +209,17 @@ namespace CapriDesktop
 
         private static string Kind(Mod mod)
         {
-            return mod.Code ? "CODE" : mod.Tool ? "TOOL" : mod.Skin ? "SKIN" : mod.Skill ? "SKILL" : mod.Pack != null ? "COMPANION" : "MOD";
+            return mod.Code ? "CODE" : mod.Tool ? "TOOL" : mod.App ? "APP" : mod.Skin ? "SKIN" : mod.Skill ? "SKILL" : mod.Pack != null ? "COMPANION" : "MOD";
         }
 
         private static string IconOf(Mod mod)
         {
-            return mod.Code ? "code" : mod.Tool ? "files" : mod.Skin ? "skin" : mod.Skill ? "spark" : mod.Pack != null ? "you" : "mods";
+            return mod.Code ? "code" : mod.Tool ? "files" : mod.App ? "apps" : mod.Skin ? "skin" : mod.Skill ? "spark" : mod.Pack != null ? "you" : "mods";
         }
 
         private static Color HueOf(Mod mod)
         {
-            return mod.Code ? Color.FromArgb(56, 176, 255) : mod.Skill ? Color.FromArgb(244, 214, 70) : mod.Tool ? cyan : Color.FromArgb(255, 79, 156);
+            return mod.Code ? Color.FromArgb(56, 176, 255) : mod.Skill ? Color.FromArgb(244, 214, 70) : mod.Tool || mod.App ? cyan : Color.FromArgb(255, 79, 156);
         }
 
         private static string By(Mod mod)
@@ -229,7 +229,7 @@ namespace CapriDesktop
 
         internal static string About(Mod mod)
         {
-            string flag = mod.Changed ? "CHANGED, approve it again. " : mod.Code ? "RUNS CODE. " : mod.Tool && mod.File.Recipe != null ? "TOOL, reads from " + string.Join(", ", mod.File.Recipe.Domains) + ". " : mod.Skin || mod.Skill ? "" : Mods.CompanionLabel(mod);
+            string flag = mod.Changed ? "CHANGED, approve it again. " : mod.Code ? "RUNS CODE. " : mod.App ? (mod.Draft ? "DRAFT SHE WROTE, read it before you turn it on. " : "") + "APP, " + (mod.File.App.Hosts.Length == 0 ? "works offline. " : "reaches " + string.Join(", ", mod.File.App.Hosts) + ". ") : mod.Tool && mod.File.Recipe != null ? "TOOL, reads from " + string.Join(", ", mod.File.Recipe.Domains) + ". " : mod.Skin || mod.Skill ? "" : Mods.CompanionLabel(mod);
             string names = mod.Code || mod.File.WakeNames == null || mod.File.WakeNames.Length == 0 ? "" : " Names: " + string.Join(", ", mod.File.WakeNames);
             return (flag + (mod.File.Description ?? "") + names).Trim();
         }
@@ -365,7 +365,7 @@ namespace CapriDesktop
 
         private static GlassHue HueFor(Mod mod)
         {
-            return mod.Code ? GlassHue.Blue : mod.Skill ? GlassHue.Gold : mod.Tool ? GlassHue.Cyan : GlassHue.Pink;
+            return mod.Code ? GlassHue.Blue : mod.Skill ? GlassHue.Gold : mod.Tool || mod.App ? GlassHue.Cyan : GlassHue.Pink;
         }
 
         private void DrawList(GlassUi ui, GlassCanvas g, double now, float installedY)
@@ -418,7 +418,7 @@ namespace CapriDesktop
             bool sure = armed == mod.File.Id && now < armedUntil;
             bool options = Host.HasOptions(mod);
             float removeW = starter ? 0 : Math.Max(ui.ButtonFit("REMOVE", GlassButton.KRed), ui.ButtonFit("SURE?", GlassButton.KRed));
-            float publishW = ui.ButtonFit("PUBLISH", GlassButton.KSmall), optionsW = options ? ui.ButtonFit("OPTIONS", GlassButton.KSmall) : 0;
+            float publishW = ui.ButtonFit("PUBLISH", GlassButton.KSmall), optionsW = options ? ui.ButtonFit(mod.App ? "OPEN" : "OPTIONS", GlassButton.KSmall) : 0;
             float removeX = 430 - removeW, publishX = removeX - (starter ? 0 : 4) - publishW, optionsX = publishX - 4 - optionsW;
             float at = 14 + width + 8;
             string type = By(mod).ToUpperInvariant();
@@ -429,7 +429,7 @@ namespace CapriDesktop
             g.Text(About(mod), mono, ink, new RectangleF(14, under ? 627.5f : 619.5f, 412, 31.2f), GlassAlign.Left, 2, true);
             if (!starter && ui.Button("mods.remove", new RectangleF(removeX, 591, removeW, 22), sure ? "SURE?" : "REMOVE", GlassButton.KRed)) Remove(now);
             if (ui.Button("mods.publish", new RectangleF(publishX, 591, publishW, 22), "PUBLISH", GlassButton.KSmall)) { Host.Publish(mod); Done(now); }
-            if (options && ui.Button("mods.options", new RectangleF(optionsX, 591, optionsW, 22), "OPTIONS", GlassButton.KSmall)) { Host.Options(mod); Done(now); }
+            if (options && ui.Button("mods.options", new RectangleF(optionsX, 591, optionsW, 22), mod.App ? "OPEN" : "OPTIONS", GlassButton.KSmall)) { Host.Options(mod); Done(now); }
         }
 
         private void DrawColours(GlassUi ui, GlassCanvas g, double now)
@@ -620,6 +620,7 @@ namespace CapriDesktop
 
         internal void GlassModsOptions(Mod mod)
         {
+            if (mod.App) { capri.ModList.OpenApp(mod, ""); return; }
             Control made;
             string title;
             string problem = capri.MakeModOptions(mod.File.Id, out made, out title);

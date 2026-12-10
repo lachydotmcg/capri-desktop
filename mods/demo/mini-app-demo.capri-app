@@ -1,0 +1,886 @@
+<!-- capri-app {
+  "format": 1,
+  "id": "mini-app-demo",
+  "name": "Mini-app demo",
+  "version": "1.0",
+  "author": "Capri demos",
+  "description": "Open it when they want a quick game: fling glitch orbs off a night-city rooftop to topple corp towers and take out the surveillance drones inside.",
+  "takes": "Optional: next level, restart, levels, or level 1 to 5",
+  "hosts": [],
+  "width": 880,
+  "height": 520
+} -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mini-app demo</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05060b; overflow: hidden; font: 600 13px/1.3 "Segoe UI", "Bahnschrift", system-ui, sans-serif; color: #e9f9ff; user-select: none; }
+  canvas { display: block; touch-action: none; cursor: crosshair; }
+  .bar { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; align-items: center; gap: 14px; pointer-events: none; }
+  .bar > * { pointer-events: auto; }
+  #level { color: #3ff7ff; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 0 8px #3ff7ff88; }
+  #shots i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; border: 1px solid #3ff7ff66; }
+  #shots i.on { background: #3ff7ff; box-shadow: 0 0 8px #3ff7ff; }
+  #targets { color: #ff3b5c; text-shadow: 0 0 8px #ff3b5c88; }
+  #score { margin-left: auto; font-variant-numeric: tabular-nums; letter-spacing: .05em; }
+  button { font: inherit; color: #e9f9ff; background: #0d0f18cc; border: 1px solid #ff3b5c99; border-radius: 4px; padding: 5px 11px; cursor: pointer; text-transform: uppercase; letter-spacing: .08em; }
+  button:hover { border-color: #ff3b5c; box-shadow: 0 0 10px #ff3b5c66; }
+  button:disabled { opacity: .35; cursor: default; box-shadow: none; }
+  .card { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: #05060bb3; }
+  .card.show { display: flex; }
+  .panel { min-width: 300px; padding: 22px 26px; border: 1px solid #3ff7ff88; background: #0a0c14ee; box-shadow: 0 0 30px #3ff7ff33, inset 0 0 20px #ff3b5c22; text-align: center; }
+  .panel h2 { margin: 0 0 6px; font-size: 26px; letter-spacing: .22em; color: #ff3b5c; text-shadow: 0 0 14px #ff3b5c; }
+  #endStars { font-size: 34px; color: #3ff7ff; text-shadow: 0 0 14px #3ff7ff; letter-spacing: .12em; min-height: 40px; }
+  #endScore { color: #9fb3c0; margin: 4px 0 16px; }
+  .row { display: flex; gap: 8px; justify-content: center; }
+  #grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 12px 0 14px; }
+  #grid button { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 10px 6px; text-transform: none; letter-spacing: 0; font-size: 11px; }
+  #grid b { font-size: 20px; color: #3ff7ff; } #grid span { color: #3ff7ff; letter-spacing: .1em; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="bar"><span id="level"></span><span id="shots"></span><span id="targets"></span><span id="score">0</span><button id="restart" title="Restart this level">&#x21bb;</button><button id="menu">Levels</button></div>
+<div class="card" id="end"><div class="panel"><h2 id="endTitle"></h2><div id="endStars"></div><div id="endScore"></div><div class="row"><button id="again">Retry</button><button id="next">Next</button><button id="menu2">Levels</button></div></div></div>
+<div class="card" id="levels"><div class="panel"><h2>ROOFTOPS</h2><div id="grid"></div><button id="close">Back</button></div></div>
+<script>
+if (!window.capri) window.capri = { say: function () { }, save: function () { }, load: function () { return Promise.resolve(null); }, close: function () { }, onMessage: function () { } };
+var AIR = 0.15, GRAVITY = -11, STEP = 1 / 240, STEPS_PER_FRAME = 4, ITERATIONS = 10, BIAS = 0.2, SLOP = 0.01;
+var NO_EDGE = 0, EDGE1 = 1, EDGE2 = 2, EDGE3 = 3, EDGE4 = 4;
+var nextBodyId = 1;
+
+function Body(kind, x, y, width, height, material) {
+  this.id = nextBodyId++;
+  this.kind = kind;
+  this.x = x; this.y = y; this.angle = 0;
+  this.vx = 0; this.vy = 0; this.spin = 0;
+  this.hw = width / 2; this.hh = height / 2;
+  this.radius = kind === 'circle' ? width / 2 : 0;
+  this.material = material;
+  var area = kind === 'circle' ? Math.PI * this.radius * this.radius : width * height;
+  var mass = material.fixed ? 0 : area * material.density;
+  var inertia = kind === 'circle' ? 0.5 * mass * this.radius * this.radius : mass * (width * width + height * height) / 12;
+  this.mass = mass;
+  this.invMass = mass ? 1 / mass : 0;
+  this.invI = inertia ? 1 / inertia : 0;
+  this.friction = material.friction;
+  this.health = material.health * Math.max(area, 0.35);
+  this.full = this.health;
+  this.dead = false;
+  this.reach = kind === 'circle' ? this.radius : Math.sqrt(this.hw * this.hw + this.hh * this.hh);
+}
+
+function Contact(x, y, nx, ny, separation, key) {
+  this.x = x; this.y = y; this.nx = nx; this.ny = ny; this.separation = separation; this.key = key;
+  this.pn = 0; this.pt = 0; this.massNormal = 0; this.massTangent = 0; this.bias = 0;
+  this.r1x = 0; this.r1y = 0; this.r2x = 0; this.r2y = 0;
+}
+
+function clip(out, input, nx, ny, offset, clipEdge) {
+  var count = 0, a = input[0], b = input[1];
+  var d0 = nx * a.x + ny * a.y - offset, d1 = nx * b.x + ny * b.y - offset;
+  if (d0 <= 0) out[count++] = { x: a.x, y: a.y, in1: a.in1, in2: a.in2, out1: a.out1, out2: a.out2 };
+  if (d1 <= 0) out[count++] = { x: b.x, y: b.y, in1: b.in1, in2: b.in2, out1: b.out1, out2: b.out2 };
+  if (d0 * d1 < 0) {
+    var t = d0 / (d0 - d1), point = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+    if (d0 > 0) { point.in1 = clipEdge; point.in2 = NO_EDGE; point.out1 = a.out1; point.out2 = a.out2; }
+    else { point.in1 = b.in1; point.in2 = b.in2; point.out1 = clipEdge; point.out2 = NO_EDGE; }
+    out[count++] = point;
+  }
+  return count;
+}
+
+function incidentEdge(hx, hy, px, py, c, s, nx, ny) {
+  var lx = -(c * nx + s * ny), ly = -(-s * nx + c * ny), edge;
+  if (Math.abs(lx) > Math.abs(ly)) {
+    edge = lx > 0
+      ? [{ x: hx, y: -hy, in2: EDGE3, out2: EDGE4 }, { x: hx, y: hy, in2: EDGE4, out2: EDGE1 }]
+      : [{ x: -hx, y: hy, in2: EDGE1, out2: EDGE2 }, { x: -hx, y: -hy, in2: EDGE2, out2: EDGE3 }];
+  } else {
+    edge = ly > 0
+      ? [{ x: hx, y: hy, in2: EDGE4, out2: EDGE1 }, { x: -hx, y: hy, in2: EDGE1, out2: EDGE2 }]
+      : [{ x: -hx, y: -hy, in2: EDGE2, out2: EDGE3 }, { x: hx, y: -hy, in2: EDGE3, out2: EDGE4 }];
+  }
+  for (var i = 0; i < 2; i++) {
+    var v = edge[i], x = v.x, y = v.y;
+    v.x = px + c * x - s * y; v.y = py + s * x + c * y; v.in1 = NO_EDGE; v.out1 = NO_EDGE;
+  }
+  return edge;
+}
+
+// Two boxes, as Box2D Lite does it: the axis of least overlap, then the other box's nearest edge clipped to the reference face.
+function collideBoxes(a, b) {
+  var ca = Math.cos(a.angle), sa = Math.sin(a.angle), cb = Math.cos(b.angle), sb = Math.sin(b.angle);
+  var dx = b.x - a.x, dy = b.y - a.y;
+  var dax = ca * dx + sa * dy, day = -sa * dx + ca * dy, dbx = cb * dx + sb * dy, dby = -sb * dx + cb * dy;
+  var c11 = ca * cb + sa * sb, c12 = -ca * sb + sa * cb, c21 = -sa * cb + ca * sb, c22 = sa * sb + ca * cb;
+  var a11 = Math.abs(c11), a12 = Math.abs(c12), a21 = Math.abs(c21), a22 = Math.abs(c22);
+  var faceAx = Math.abs(dax) - a.hw - (a11 * b.hw + a12 * b.hh), faceAy = Math.abs(day) - a.hh - (a21 * b.hw + a22 * b.hh);
+  if (faceAx > 0 || faceAy > 0) return null;
+  var faceBx = Math.abs(dbx) - (a11 * a.hw + a21 * a.hh) - b.hw, faceBy = Math.abs(dby) - (a12 * a.hw + a22 * a.hh) - b.hh;
+  if (faceBx > 0 || faceBy > 0) return null;
+  var axis = 0, separation = faceAx, nx = dax > 0 ? ca : -ca, ny = dax > 0 ? sa : -sa;
+  if (faceAy > 0.95 * separation + 0.01 * a.hh) { axis = 1; separation = faceAy; nx = day > 0 ? -sa : sa; ny = day > 0 ? ca : -ca; }
+  if (faceBx > 0.95 * separation + 0.01 * b.hw) { axis = 2; separation = faceBx; nx = dbx > 0 ? cb : -cb; ny = dbx > 0 ? sb : -sb; }
+  if (faceBy > 0.95 * separation + 0.01 * b.hh) { axis = 3; separation = faceBy; nx = dby > 0 ? -sb : sb; ny = dby > 0 ? cb : -cb; }
+  var fx, fy, front, sx, sy, side, negSide, posSide, negEdge, posEdge, edge;
+  if (axis === 0) {
+    fx = nx; fy = ny; front = a.x * fx + a.y * fy + a.hw; sx = -sa; sy = ca; side = a.x * sx + a.y * sy;
+    negSide = -side + a.hh; posSide = side + a.hh; negEdge = EDGE3; posEdge = EDGE1; edge = incidentEdge(b.hw, b.hh, b.x, b.y, cb, sb, fx, fy);
+  } else if (axis === 1) {
+    fx = nx; fy = ny; front = a.x * fx + a.y * fy + a.hh; sx = ca; sy = sa; side = a.x * sx + a.y * sy;
+    negSide = -side + a.hw; posSide = side + a.hw; negEdge = EDGE2; posEdge = EDGE4; edge = incidentEdge(b.hw, b.hh, b.x, b.y, cb, sb, fx, fy);
+  } else if (axis === 2) {
+    fx = -nx; fy = -ny; front = b.x * fx + b.y * fy + b.hw; sx = -sb; sy = cb; side = b.x * sx + b.y * sy;
+    negSide = -side + b.hh; posSide = side + b.hh; negEdge = EDGE3; posEdge = EDGE1; edge = incidentEdge(a.hw, a.hh, a.x, a.y, ca, sa, fx, fy);
+  } else {
+    fx = -nx; fy = -ny; front = b.x * fx + b.y * fy + b.hh; sx = cb; sy = sb; side = b.x * sx + b.y * sy;
+    negSide = -side + b.hw; posSide = side + b.hw; negEdge = EDGE2; posEdge = EDGE4; edge = incidentEdge(a.hw, a.hh, a.x, a.y, ca, sa, fx, fy);
+  }
+  var first = [], second = [];
+  if (clip(first, edge, -sx, -sy, negSide, negEdge) < 2) return null;
+  if (clip(second, first, sx, sy, posSide, posEdge) < 2) return null;
+  var found = [];
+  for (var i = 0; i < 2; i++) {
+    var p = second[i], depth = fx * p.x + fy * p.y - front;
+    if (depth > 0) continue;
+    var key = axis >= 2 ? (p.in2 | p.in1 << 4 | p.out2 << 8 | p.out1 << 12) : (p.in1 | p.in2 << 4 | p.out1 << 8 | p.out2 << 12);
+    found.push(new Contact(p.x - depth * fx, p.y - depth * fy, nx, ny, depth, key));
+  }
+  return found.length ? found : null;
+}
+
+// A box (a) and a circle (b): the box's nearest point to the circle's centre.
+function collideBoxCircle(a, b) {
+  var c = Math.cos(a.angle), s = Math.sin(a.angle), dx = b.x - a.x, dy = b.y - a.y;
+  var lx = c * dx + s * dy, ly = -s * dx + c * dy;
+  var qx = Math.max(-a.hw, Math.min(a.hw, lx)), qy = Math.max(-a.hh, Math.min(a.hh, ly)), nx, ny, separation;
+  if (qx === lx && qy === ly) {
+    var px = a.hw - Math.abs(lx), py = a.hh - Math.abs(ly);
+    if (px < py) { nx = lx < 0 ? -1 : 1; ny = 0; qx = nx * a.hw; separation = -px - b.radius; }
+    else { nx = 0; ny = ly < 0 ? -1 : 1; qy = ny * a.hh; separation = -py - b.radius; }
+  } else {
+    var ex = lx - qx, ey = ly - qy, distance = Math.sqrt(ex * ex + ey * ey);
+    if (distance > b.radius) return null;
+    nx = ex / distance; ny = ey / distance; separation = distance - b.radius;
+  }
+  var wx = c * nx - s * ny, wy = s * nx + c * ny, px2 = a.x + c * qx - s * qy, py2 = a.y + s * qx + c * qy;
+  return [new Contact(px2 + wx * separation * 0.5, py2 + wy * separation * 0.5, wx, wy, separation, 1)];
+}
+
+function collideCircles(a, b) {
+  var dx = b.x - a.x, dy = b.y - a.y, distance = Math.sqrt(dx * dx + dy * dy), reach = a.radius + b.radius;
+  if (distance > reach) return null;
+  var nx = distance > 1e-9 ? dx / distance : 0, ny = distance > 1e-9 ? dy / distance : 1, separation = distance - reach;
+  return [new Contact(a.x + nx * (a.radius + separation * 0.5), a.y + ny * (a.radius + separation * 0.5), nx, ny, separation, 1)];
+}
+
+function collide(a, b) {
+  if (a.kind === 'box' && b.kind === 'box') return collideBoxes(a, b);
+  if (a.kind === 'box') return collideBoxCircle(a, b);
+  return collideCircles(a, b);
+}
+
+function Pair(a, b) { this.a = a; this.b = b; this.contacts = []; this.friction = Math.sqrt(a.friction * b.friction); }
+
+// Keeps last step's impulses for contacts that are still there, so stacks start each step where they left off.
+Pair.prototype.update = function (fresh) {
+  for (var i = 0; i < fresh.length; i++) {
+    for (var j = 0; j < this.contacts.length; j++) {
+      if (this.contacts[j].key === fresh[i].key) { fresh[i].pn = this.contacts[j].pn; fresh[i].pt = this.contacts[j].pt; break; }
+    }
+  }
+  this.contacts = fresh;
+};
+
+Pair.prototype.prepare = function (inverseStep, hit) {
+  var a = this.a, b = this.b;
+  for (var i = 0; i < this.contacts.length; i++) {
+    var k = this.contacts[i];
+    k.r1x = k.x - a.x; k.r1y = k.y - a.y; k.r2x = k.x - b.x; k.r2y = k.y - b.y;
+    var rn1 = k.r1x * k.nx + k.r1y * k.ny, rn2 = k.r2x * k.nx + k.r2y * k.ny;
+    var normal = a.invMass + b.invMass + a.invI * (k.r1x * k.r1x + k.r1y * k.r1y - rn1 * rn1) + b.invI * (k.r2x * k.r2x + k.r2y * k.r2y - rn2 * rn2);
+    k.massNormal = 1 / normal;
+    var tx = k.ny, ty = -k.nx, rt1 = k.r1x * tx + k.r1y * ty, rt2 = k.r2x * tx + k.r2y * ty;
+    var tangent = a.invMass + b.invMass + a.invI * (k.r1x * k.r1x + k.r1y * k.r1y - rt1 * rt1) + b.invI * (k.r2x * k.r2x + k.r2y * k.r2y - rt2 * rt2);
+    k.massTangent = 1 / tangent;
+    k.bias = -BIAS * inverseStep * Math.min(0, k.separation + SLOP);
+    var dvx = b.vx - b.spin * k.r2y - a.vx + a.spin * k.r1y, dvy = b.vy + b.spin * k.r2x - a.vy - a.spin * k.r1x;
+    var closing = -(dvx * k.nx + dvy * k.ny);
+    if (closing > 0 && hit) hit(a, b, closing);
+    var px = k.pn * k.nx + k.pt * tx, py = k.pn * k.ny + k.pt * ty;
+    a.vx -= a.invMass * px; a.vy -= a.invMass * py; a.spin -= a.invI * (k.r1x * py - k.r1y * px);
+    b.vx += b.invMass * px; b.vy += b.invMass * py; b.spin += b.invI * (k.r2x * py - k.r2y * px);
+  }
+};
+
+Pair.prototype.solve = function () {
+  var a = this.a, b = this.b;
+  for (var i = 0; i < this.contacts.length; i++) {
+    var k = this.contacts[i];
+    var dvx = b.vx - b.spin * k.r2y - a.vx + a.spin * k.r1y, dvy = b.vy + b.spin * k.r2x - a.vy - a.spin * k.r1x;
+    var dpn = k.massNormal * (-(dvx * k.nx + dvy * k.ny) + k.bias), was = k.pn;
+    k.pn = Math.max(was + dpn, 0);
+    dpn = k.pn - was;
+    var px = dpn * k.nx, py = dpn * k.ny;
+    a.vx -= a.invMass * px; a.vy -= a.invMass * py; a.spin -= a.invI * (k.r1x * py - k.r1y * px);
+    b.vx += b.invMass * px; b.vy += b.invMass * py; b.spin += b.invI * (k.r2x * py - k.r2y * px);
+    dvx = b.vx - b.spin * k.r2y - a.vx + a.spin * k.r1y; dvy = b.vy + b.spin * k.r2x - a.vy - a.spin * k.r1x;
+    var tx = k.ny, ty = -k.nx, dpt = k.massTangent * -(dvx * tx + dvy * ty), most = this.friction * k.pn, before = k.pt;
+    k.pt = Math.max(-most, Math.min(most, before + dpt));
+    dpt = k.pt - before;
+    px = dpt * tx; py = dpt * ty;
+    a.vx -= a.invMass * px; a.vy -= a.invMass * py; a.spin -= a.invI * (k.r1x * py - k.r1y * px);
+    b.vx += b.invMass * px; b.vy += b.invMass * py; b.spin += b.invI * (k.r2x * py - k.r2y * px);
+  }
+};
+
+// Rolling resistance: a ball pressed onto something loses a little spin for how hard it's pressed, so it comes to rest.
+var ROLLING = 0.03;
+Pair.prototype.roll = function () {
+  var pressed = 0;
+  for (var i = 0; i < this.contacts.length; i++) pressed += this.contacts[i].pn;
+  var bodies = [this.a, this.b];
+  for (i = 0; i < 2; i++) {
+    var ball = bodies[i];
+    if (ball.kind !== 'circle' || !ball.invI) continue;
+    var most = ROLLING * pressed * ball.invI, spin = ball.spin;
+    ball.spin = Math.abs(spin) <= most ? 0 : spin - (spin > 0 ? most : -most);
+  }
+};
+
+function World() {
+  this.bodies = [];
+  this.pairs = {};
+  this.hit = null;
+}
+
+World.prototype.add = function (body) { this.bodies.push(body); return body; };
+
+World.prototype.step = function (dt) {
+  var bodies = this.bodies, pairs = this.pairs, seen = {}, i, j;
+  for (i = 0; i < bodies.length; i++) {
+    var a = bodies[i];
+    if (a.dead) continue;
+    for (j = i + 1; j < bodies.length; j++) {
+      var b = bodies[j];
+      if (b.dead || (!a.invMass && !b.invMass)) continue;
+      var reach = a.reach + b.reach, dx = b.x - a.x, dy = b.y - a.y;
+      if (dx * dx + dy * dy > reach * reach) continue;
+      var first = a, second = b;
+      if (a.kind === 'circle' && b.kind === 'box') { first = b; second = a; }
+      var found = collide(first, second);
+      if (!found) continue;
+      var key = first.id + ':' + second.id, pair = pairs[key] || (pairs[key] = new Pair(first, second));
+      pair.update(found);
+      seen[key] = true;
+    }
+  }
+  var live = [];
+  for (var name in pairs) { if (seen[name]) live.push(pairs[name]); else delete pairs[name]; }
+  for (i = 0; i < bodies.length; i++) {
+    var body = bodies[i];
+    if (!body.invMass || body.dead) continue;
+    body.vy += GRAVITY * dt;
+    if (body.kind === 'circle') { body.vx *= 1 - AIR * dt; body.spin *= 1 - 0.8 * dt; }
+  }
+  for (i = 0; i < live.length; i++) live[i].prepare(1 / dt, this.hit);
+  for (j = 0; j < ITERATIONS; j++) for (i = 0; i < live.length; i++) live[i].solve();
+  for (i = 0; i < live.length; i++) live[i].roll();
+  for (i = 0; i < bodies.length; i++) {
+    body = bodies[i];
+    if (!body.invMass || body.dead) continue;
+    body.x += body.vx * dt; body.y += body.vy * dt; body.angle += body.spin * dt;
+  }
+};
+
+World.prototype.restless = function () {
+  var most = 0;
+  for (var i = 0; i < this.bodies.length; i++) {
+    var body = this.bodies[i];
+    if (!body.invMass || body.dead) continue;
+    most = Math.max(most, Math.abs(body.vx) + Math.abs(body.vy), Math.abs(body.spin) * body.reach);
+  }
+  return most;
+};
+
+World.prototype.remove = function (body) {
+  body.dead = true;
+  for (var name in this.pairs) if (this.pairs[name].a === body || this.pairs[name].b === body) delete this.pairs[name];
+};
+var MATERIALS = {
+  roof: { fixed: true, friction: 0.9, health: Infinity, points: 0 },
+  glass: { density: 0.6, friction: 0.5, health: 16, points: 300 },
+  carbon: { density: 1.1, friction: 0.7, health: 40, points: 500 },
+  alloy: { density: 2.6, friction: 0.6, health: 95, points: 800 },
+  drone: { density: 0.7, friction: 0.6, health: 9, points: 5000, target: true },
+  orb: { density: 4.5, friction: 0.5, health: Infinity, points: 0, shot: true }
+};
+var WIDTH = 32, SLING_X = 4.2, SLING_Y = 2.6, ORB_RADIUS = 0.34, MOST_PULL = 2.3, POWER = 9.8, BREAK_SPEED = 1.6;
+
+function block(list, x, y, width, height, material) {
+  list.push({ kind: 'box', x: x, y: y + height / 2, w: width, h: height, material: material });
+  return y + height;
+}
+
+function drone(list, x, y) {
+  list.push({ kind: 'circle', x: x, y: y + 0.42, w: 0.84, h: 0.84, material: 'drone' });
+}
+
+// Two posts and a slab across them, standing on y; gives back the height of the slab's top.
+function frame(list, x, y, span, height, posts, slab) {
+  block(list, x - span / 2 + 0.15, y, 0.3, height, posts);
+  block(list, x + span / 2 - 0.15, y, 0.3, height, posts);
+  return block(list, x, y + height, span + 0.3, 0.25, slab || posts);
+}
+
+var LEVELS = [
+  { name: 'Rooftop Ping', shots: 3, build: function (list) {
+    var top = frame(list, 21, 0, 2.2, 1.6, 'carbon', 'glass');
+    drone(list, 21, 0);
+    drone(list, 21, top);
+  } },
+  { name: 'Glass Relay', shots: 3, build: function (list) {
+    var left = frame(list, 18.5, 0, 2.2, 1.6, 'glass');
+    drone(list, 18.5, 0);
+    var right = frame(list, 23.5, 0, 2.2, 1.6, 'glass');
+    right = frame(list, 23.5, right, 2.2, 1.4, 'glass');
+    drone(list, 23.5, 1.85);
+    drone(list, 23.5, right);
+    block(list, 18.5, left, 0.6, 0.6, 'carbon');
+  } },
+  { name: 'Corp Spire', shots: 4, build: function (list) {
+    block(list, 22, 0, 4.4, 1.2, 'roof');
+    var top = frame(list, 22, 1.2, 3.6, 1.6, 'alloy', 'carbon');
+    drone(list, 21.3, 1.2);
+    drone(list, 22.7, 1.2);
+    top = frame(list, 22, top, 2.4, 1.4, 'carbon', 'glass');
+    drone(list, 22, top - 1.65);
+    top = frame(list, 22, top, 1.4, 1.2, 'glass');
+    drone(list, 22, top);
+  } },
+  { name: 'Firewall', shots: 4, build: function (list) {
+    block(list, 16.5, 0, 0.5, 2.8, 'alloy');
+    block(list, 17.2, 0, 0.5, 2.0, 'carbon');
+    block(list, 24, 0, 5, 1.6, 'roof');
+    var top = frame(list, 22.8, 1.6, 2.0, 1.5, 'glass');
+    drone(list, 22.8, 1.6);
+    drone(list, 22.8, top);
+    top = frame(list, 25.2, 1.6, 2.0, 1.5, 'carbon', 'glass');
+    drone(list, 25.2, 1.6);
+    block(list, 25.2, top, 1.0, 1.0, 'alloy');
+  } },
+  { name: 'Black ICE', shots: 5, build: function (list) {
+    block(list, 15.5, 0, 0.6, 0.6, 'alloy');
+    var low = frame(list, 20, 0, 3.2, 1.8, 'alloy', 'carbon');
+    drone(list, 20, 0);
+    var mid = frame(list, 20, low, 2.2, 1.5, 'carbon', 'glass');
+    drone(list, 20, low);
+    frame(list, 20, mid, 1.2, 1.2, 'glass');
+    var right = frame(list, 25, 0, 3.2, 1.8, 'carbon', 'alloy');
+    drone(list, 24.3, 0);
+    drone(list, 25.7, 0);
+    right = frame(list, 25, right, 2.0, 1.5, 'glass');
+    drone(list, 25, right);
+    block(list, 28.5, 0, 1.2, 2.4, 'roof');
+    drone(list, 28.5, 2.4);
+  } }
+];
+
+// One level being played: its bodies, shots, score and where it stands. Nothing here draws.
+function Game(index) {
+  this.index = index;
+  this.level = LEVELS[index];
+  this.world = new World();
+  this.shotsLeft = this.level.shots;
+  this.score = 0;
+  this.state = 'aim';
+  this.awake = false;
+  this.calm = 0;
+  this.flying = 0;
+  this.orb = null;
+  this.wrecks = [];
+  this.targets = 0;
+  this.builtPoints = 0;
+  var game = this, plan = [];
+  block(plan, WIDTH / 2, -1, WIDTH + 20, 1, 'roof');
+  block(plan, SLING_X - 1.2, 0, 2.6, 1.2, 'roof');
+  this.level.build(plan);
+  for (var i = 0; i < plan.length; i++) {
+    var item = plan[i], body = this.world.add(new Body(item.kind, item.x, item.y, item.w, item.h, MATERIALS[item.material]));
+    if (body.material.target) this.targets++;
+    else if (!body.material.fixed) this.builtPoints += body.material.points;
+  }
+  this.total = this.targets;
+  this.world.hit = function (a, b, speed) { game.hit(a, b, speed); };
+}
+
+Game.prototype.hit = function (a, b, speed) {
+  if (!this.armed || speed < BREAK_SPEED) return;
+  var over = speed - BREAK_SPEED;
+  this.harm(a, over * (b.mass ? Math.min(b.mass, 6) : 6));
+  this.harm(b, over * (a.mass ? Math.min(a.mass, 6) : 6));
+};
+
+Game.prototype.harm = function (body, amount) {
+  if (body.dead || !body.invMass || body.material.shot) return;
+  body.health -= amount;
+  if (body.health > 0) return;
+  this.world.remove(body);
+  this.score += body.material.points;
+  this.wrecks.push(body);
+  if (body.material.target) this.targets--;
+};
+
+Game.prototype.launch = function (pullX, pullY) {
+  if (this.state !== 'aim' || this.shotsLeft <= 0) return false;
+  var length = Math.sqrt(pullX * pullX + pullY * pullY);
+  if (length < 0.35) return false;
+  if (length > MOST_PULL) { pullX *= MOST_PULL / length; pullY *= MOST_PULL / length; }
+  var orb = this.world.add(new Body('circle', SLING_X, SLING_Y, ORB_RADIUS * 2, ORB_RADIUS * 2, MATERIALS.orb));
+  orb.vx = -pullX * POWER;
+  orb.vy = -pullY * POWER;
+  this.orb = orb;
+  this.shotsLeft--;
+  this.state = 'fly';
+  this.awake = true;
+  this.armed = true;
+  this.calm = 0;
+  this.flying = 0;
+  return true;
+};
+
+// Where a shot pulled back this far would go, for the dotted arc: it leaves from the fork and slows sideways in the air.
+function arc(pullX, pullY, count) {
+  var length = Math.sqrt(pullX * pullX + pullY * pullY);
+  if (length > MOST_PULL) { pullX *= MOST_PULL / length; pullY *= MOST_PULL / length; }
+  var vx = -pullX * POWER, vy = -pullY * POWER, dots = [];
+  for (var i = 1; i <= count; i++) {
+    var t = i * 0.07;
+    dots.push({ x: SLING_X + vx * (1 - Math.exp(-AIR * t)) / AIR, y: SLING_Y + vy * t + 0.5 * GRAVITY * t * t });
+  }
+  return dots;
+}
+
+// One frame of 1/60 s, for her checks and tests.
+Game.prototype.frame = function () {
+  for (var i = 0; i < STEPS_PER_FRAME; i++) this.tick();
+};
+
+// One step of 1/240 s: the world moves only while something's moving, and a shot ends once everything's still.
+Game.prototype.tick = function () {
+  if (!this.awake) return;
+  this.world.step(STEP);
+  var bodies = this.world.bodies;
+  for (var i = 0; i < bodies.length; i++) {
+    var body = bodies[i];
+    if (!body.dead && body.invMass && (body.y < -6 || body.x < -6 || body.x > WIDTH + 8)) {
+      if (body.material.shot) this.world.remove(body);
+      else this.harm(body, Infinity);
+    }
+  }
+  this.flying += STEP;
+  this.calm = this.world.restless() < 0.12 ? this.calm + STEP : 0;
+  if (this.calm > 0.7 || this.flying > 14) this.settle();
+};
+
+Game.prototype.settle = function () {
+  var bodies = this.world.bodies;
+  for (var i = 0; i < bodies.length; i++) { bodies[i].vx = 0; bodies[i].vy = 0; bodies[i].spin = 0; }
+  this.awake = false;
+  if (this.orb && !this.orb.dead) this.world.remove(this.orb);
+  this.orb = null;
+  if (this.state !== 'fly') return;
+  if (this.targets === 0) {
+    this.score += this.shotsLeft * 10000;
+    this.state = 'won';
+  } else this.state = this.shotsLeft > 0 ? 'aim' : 'lost';
+};
+
+// Stars from the score: one for clearing it, two for a shot to spare or half the build's points, three for a shot to spare
+// and 35% of the build's points, which two spare shots also reach.
+Game.prototype.stars = function () {
+  if (this.state !== 'won') return 0;
+  var base = this.total * 5000, two = base + Math.min(10000, this.builtPoints * 0.5), three = base + 10000 + this.builtPoints * 0.35;
+  return this.score >= three ? 3 : this.score >= two ? 2 : 1;
+};
+var RED = '#ff3b5c', CYAN = '#3ff7ff', INK = '#05060b', VIEW_LEFT = 0.9, VIEW_WIDTH = 29, VIEW_HEIGHT = 13, FLOOR = 0.9;
+var canvas = document.getElementById('view'), paint = canvas.getContext('2d');
+var backdrop = null, game = null, best = {}, pulling = null, scale = 1, shake = 0, sparks = [], said = {}, city = makeCity(), rain = makeRain(), clock = 0;
+
+function $(id) { return document.getElementById(id); }
+
+function seeded(seed) { return function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
+
+function makeCity() {
+  var random = seeded(7), towers = [];
+  for (var layer = 0; layer < 3; layer++) {
+    for (var x = -2; x < 40;) {
+      var width = 1.2 + random() * 2.6, height = (layer === 0 ? 9 : layer === 1 ? 6 : 3.5) + random() * (6 - layer * 1.5), windows = [];
+      for (var wy = 0.8; wy < height - 0.5; wy += 0.7) for (var wx = 0.3; wx < width - 0.3; wx += 0.55) if (random() < 0.22) windows.push([wx, wy, random() < 0.3]);
+      towers.push({ layer: layer, x: x, width: width, height: height, windows: windows, sign: random() < 0.18 && layer > 0 });
+      x += width + 0.2 + random() * 1.2;
+    }
+  }
+  return towers;
+}
+
+function makeRain() {
+  var random = seeded(11), drops = [];
+  for (var i = 0; i < 90; i++) drops.push({ x: random() * 40, y: random() * 20, speed: 18 + random() * 10 });
+  return drops;
+}
+
+function fit() {
+  var ratio = window.devicePixelRatio || 1, wide = window.innerWidth, tall = window.innerHeight;
+  canvas.width = Math.round(wide * ratio);
+  canvas.height = Math.round(tall * ratio);
+  canvas.style.width = wide + 'px';
+  canvas.style.height = tall + 'px';
+  scale = Math.min(canvas.width / VIEW_WIDTH, canvas.height / VIEW_HEIGHT);
+  if (canvas.width && canvas.height) bakeCity();
+}
+
+function toScreen(x, y) { return [(x - VIEW_LEFT) * scale, canvas.height - (y + FLOOR) * scale]; }
+function toWorld(px, py) { return [px / scale + VIEW_LEFT, (canvas.height - py) / scale - FLOOR]; }
+
+function glow(colour, blur) { paint.shadowColor = colour; paint.shadowBlur = blur * scale / 30; }
+
+// The sky, towers and windows don't move, so they're drawn once for each window size and copied in every frame.
+function bakeCity() {
+  backdrop = document.createElement('canvas');
+  backdrop.width = canvas.width;
+  backdrop.height = canvas.height;
+  var ink = backdrop.getContext('2d'), sky = ink.createLinearGradient(0, 0, 0, canvas.height);
+  sky.addColorStop(0, '#07080f'); sky.addColorStop(0.6, '#0d0a18'); sky.addColorStop(1, '#1a0610');
+  ink.fillStyle = sky;
+  ink.fillRect(0, 0, canvas.width, canvas.height);
+  for (var i = 0; i < city.length; i++) {
+    var tower = city[i], drift = tower.layer * 0.15, base = toScreen(tower.x - drift, 0), top = toScreen(tower.x - drift, tower.height);
+    ink.fillStyle = tower.layer === 0 ? '#0b0c14' : tower.layer === 1 ? '#0e1019' : '#11131d';
+    ink.fillRect(base[0], top[1], tower.width * scale, base[1] - top[1]);
+    for (var j = 0; j < tower.windows.length; j++) {
+      var w = tower.windows[j];
+      ink.fillStyle = w[2] ? 'rgba(63,247,255,.25)' : tower.layer === 2 ? 'rgba(63,247,255,.22)' : 'rgba(255,59,92,.16)';
+      ink.fillRect(base[0] + w[0] * scale, base[1] - w[1] * scale, 0.22 * scale, 0.32 * scale);
+    }
+  }
+}
+
+function drawCity() {
+  paint.shadowBlur = 0;
+  if (backdrop) paint.drawImage(backdrop, 0, 0);
+  for (var i = 0; i < city.length; i++) {
+    var tower = city[i], drift = tower.layer * 0.15, base = toScreen(tower.x - drift, 0), top = toScreen(tower.x - drift, tower.height);
+    if (tower.sign) {
+      var flicker = Math.sin(clock * 3 + i) > -0.9 ? 1 : 0.3;
+      glow(i % 2 ? CYAN : RED, 18);
+      paint.strokeStyle = i % 2 ? 'rgba(63,247,255,' + 0.6 * flicker + ')' : 'rgba(255,59,92,' + 0.6 * flicker + ')';
+      paint.lineWidth = 0.06 * scale;
+      paint.strokeRect(base[0] + 0.2 * scale, top[1] + 0.6 * scale, (tower.width - 0.4) * scale, 0.7 * scale);
+      paint.shadowBlur = 0;
+    }
+  }
+  paint.strokeStyle = 'rgba(63,247,255,.18)';
+  paint.lineWidth = Math.max(1, 0.02 * scale);
+  paint.beginPath();
+  for (i = 0; i < rain.length; i++) {
+    var drop = rain[i], y = ((drop.y - clock * drop.speed) % 22 + 22) % 22 - 2, at = toScreen(drop.x, y);
+    paint.moveTo(at[0], at[1]);
+    paint.lineTo(at[0] - 0.05 * scale, at[1] + 0.45 * scale);
+  }
+  paint.stroke();
+}
+
+function drawRoof() {
+  var left = toScreen(-1, 0), right = toScreen(WIDTH + 1, -FLOOR);
+  paint.fillStyle = '#0a0b12';
+  paint.fillRect(left[0], left[1], right[0] - left[0], right[1] - left[1]);
+  glow(CYAN, 20);
+  paint.strokeStyle = CYAN;
+  paint.lineWidth = 0.05 * scale;
+  paint.beginPath(); paint.moveTo(left[0], left[1]); paint.lineTo(right[0], left[1]); paint.stroke();
+  paint.shadowBlur = 0;
+  paint.strokeStyle = 'rgba(255,59,92,.25)';
+  paint.lineWidth = 0.03 * scale;
+  for (var x = 0; x < WIDTH; x += 1.6) { var at = toScreen(x, 0); paint.beginPath(); paint.moveTo(at[0], at[1] + 0.2 * scale); paint.lineTo(at[0] + 0.8 * scale, at[1] + 0.2 * scale); paint.stroke(); }
+}
+
+function drawBody(body) {
+  var at = toScreen(body.x, body.y), material = body.material, worn = body.full === Infinity ? 1 : Math.max(0.25, body.health / body.full);
+  paint.save();
+  paint.translate(at[0], at[1]);
+  paint.rotate(-body.angle);
+  if (body.kind === 'circle') drawRound(body, worn);
+  else {
+    var w = body.hw * 2 * scale, h = body.hh * 2 * scale;
+    if (material.fixed) {
+      paint.fillStyle = '#10121b';
+      paint.fillRect(-w / 2, -h / 2, w, h);
+      paint.strokeStyle = 'rgba(255,59,92,.45)';
+      paint.lineWidth = 0.04 * scale;
+      paint.strokeRect(-w / 2, -h / 2, w, h);
+      paint.fillStyle = 'rgba(255,59,92,.5)';
+      for (var vx = -w / 2 + 0.3 * scale; vx < w / 2 - 0.2 * scale; vx += 0.5 * scale) paint.fillRect(vx, -h / 2 + 0.25 * scale, 0.25 * scale, 0.06 * scale);
+    } else if (material === MATERIALS.glass) {
+      paint.fillStyle = 'rgba(63,247,255,' + (0.12 * worn) + ')';
+      paint.fillRect(-w / 2, -h / 2, w, h);
+      glow(CYAN, 14);
+      paint.strokeStyle = 'rgba(63,247,255,' + (0.35 + 0.6 * worn) + ')';
+      paint.lineWidth = 0.05 * scale;
+      paint.strokeRect(-w / 2, -h / 2, w, h);
+    } else {
+      var alloy = material === MATERIALS.alloy;
+      paint.fillStyle = alloy ? '#20242f' : '#161821';
+      paint.fillRect(-w / 2, -h / 2, w, h);
+      glow(RED, alloy ? 6 : 10);
+      paint.strokeStyle = 'rgba(255,59,92,' + (0.35 + 0.55 * worn) + ')';
+      paint.lineWidth = (alloy ? 0.07 : 0.045) * scale;
+      paint.strokeRect(-w / 2, -h / 2, w, h);
+      paint.shadowBlur = 0;
+      if (alloy) {
+        paint.strokeStyle = 'rgba(255,59,92,.35)';
+        paint.lineWidth = 0.05 * scale;
+        paint.beginPath();
+        paint.rect(-w / 2, -h / 2, w, h);
+        paint.clip();
+        for (var s = -w / 2 - h; s < w / 2; s += 0.35 * scale) { paint.moveTo(s, h / 2); paint.lineTo(s + h, -h / 2); }
+        paint.stroke();
+      }
+    }
+    if (worn < 0.75 && !material.fixed) {
+      paint.shadowBlur = 0;
+      paint.strokeStyle = 'rgba(255,255,255,' + (0.5 - worn * 0.4) + ')';
+      paint.lineWidth = 0.02 * scale;
+      paint.beginPath();
+      paint.moveTo(-w * 0.3, -h * 0.4); paint.lineTo(w * 0.05, h * 0.1); paint.lineTo(w * 0.3, -h * 0.2);
+      paint.stroke();
+    }
+  }
+  paint.restore();
+}
+
+function drawRound(body, worn) {
+  var r = body.radius * scale;
+  if (body.material.shot) {
+    glow(CYAN, 26);
+    var core = paint.createRadialGradient(0, 0, r * 0.1, 0, 0, r);
+    core.addColorStop(0, '#ffffff'); core.addColorStop(0.35, CYAN); core.addColorStop(1, 'rgba(63,247,255,.2)');
+    paint.fillStyle = core;
+    paint.beginPath(); paint.arc(0, 0, r, 0, Math.PI * 2); paint.fill();
+    paint.strokeStyle = RED;
+    paint.lineWidth = 0.04 * scale;
+    paint.beginPath(); paint.arc(0, 0, r * 0.62, clock * 6, clock * 6 + 2); paint.stroke();
+    return;
+  }
+  paint.fillStyle = '#12131c';
+  paint.beginPath(); paint.arc(0, 0, r, 0, Math.PI * 2); paint.fill();
+  glow(RED, 16);
+  paint.strokeStyle = 'rgba(255,59,92,' + (0.45 + 0.5 * worn) + ')';
+  paint.lineWidth = 0.06 * scale;
+  paint.stroke();
+  paint.shadowBlur = 0;
+  paint.rotate(body.angle);
+  paint.beginPath(); paint.moveTo(-r * 0.2, -r); paint.lineTo(-r * 0.35, -r * 1.45); paint.moveTo(r * 0.2, -r); paint.lineTo(r * 0.35, -r * 1.45); paint.stroke();
+  var look = Math.atan2(-(SLING_Y - body.y), SLING_X - body.x);
+  glow(CYAN, 18);
+  paint.fillStyle = CYAN;
+  paint.beginPath(); paint.arc(Math.cos(look) * r * 0.3, Math.sin(look) * r * 0.3, r * 0.3, 0, Math.PI * 2); paint.fill();
+  paint.shadowBlur = 0;
+  paint.fillStyle = INK;
+  paint.beginPath(); paint.arc(Math.cos(look) * r * 0.38, Math.sin(look) * r * 0.38, r * 0.12, 0, Math.PI * 2); paint.fill();
+}
+
+function drawSling() {
+  var base = toScreen(SLING_X, 1.2), fork = toScreen(SLING_X, SLING_Y), held = pulling ? toScreen(SLING_X + pulling.x, SLING_Y + pulling.y) : fork;
+  paint.lineCap = 'round';
+  paint.shadowBlur = 0;
+  paint.strokeStyle = '#2a2d3a';
+  paint.lineWidth = 0.16 * scale;
+  paint.beginPath(); paint.moveTo(base[0], base[1]); paint.lineTo(fork[0], fork[1] + 0.35 * scale); paint.stroke();
+  glow(RED, 14);
+  paint.strokeStyle = RED;
+  paint.lineWidth = 0.07 * scale;
+  paint.beginPath();
+  paint.moveTo(fork[0] - 0.35 * scale, fork[1] - 0.3 * scale); paint.lineTo(fork[0], fork[1] + 0.35 * scale); paint.lineTo(fork[0] + 0.35 * scale, fork[1] - 0.3 * scale);
+  paint.stroke();
+  if (game.state === 'aim' && game.shotsLeft > 0) {
+    if (pulling) {
+      glow(RED, 20);
+      paint.strokeStyle = 'rgba(255,59,92,.9)';
+      paint.lineWidth = 0.05 * scale;
+      paint.beginPath(); paint.moveTo(fork[0] - 0.35 * scale, fork[1] - 0.3 * scale); paint.lineTo(held[0], held[1]); paint.lineTo(fork[0] + 0.35 * scale, fork[1] - 0.3 * scale); paint.stroke();
+      paint.shadowBlur = 0;
+      var dots = arc(pulling.x, pulling.y, 22);
+      for (var i = 0; i < dots.length; i++) {
+        var dot = toScreen(dots[i].x, dots[i].y);
+        paint.fillStyle = 'rgba(63,247,255,' + (0.9 - i * 0.035) + ')';
+        paint.beginPath(); paint.arc(dot[0], dot[1], (0.09 - i * 0.003) * scale, 0, Math.PI * 2); paint.fill();
+      }
+    }
+    paint.save();
+    paint.translate(held[0], held[1]);
+    drawRound({ radius: ORB_RADIUS, material: MATERIALS.orb }, 1);
+    paint.restore();
+  }
+  paint.shadowBlur = 0;
+}
+
+function drawSparks(dt) {
+  for (var i = sparks.length - 1; i >= 0; i--) {
+    var spark = sparks[i];
+    spark.life -= dt;
+    if (spark.life <= 0) { sparks.splice(i, 1); continue; }
+    spark.vy += GRAVITY * 0.5 * dt;
+    spark.x += spark.vx * dt; spark.y += spark.vy * dt;
+    var at = toScreen(spark.x, spark.y);
+    paint.fillStyle = spark.colour;
+    paint.globalAlpha = Math.min(1, spark.life * 2);
+    paint.fillRect(at[0], at[1], 0.08 * scale, 0.08 * scale);
+  }
+  paint.globalAlpha = 1;
+}
+
+function burst(body) {
+  var colour = body.material.target ? CYAN : body.material === MATERIALS.glass ? CYAN : RED;
+  for (var i = 0; i < (body.material.target ? 26 : 14); i++) {
+    var angle = Math.random() * Math.PI * 2, speed = 2 + Math.random() * 6;
+    sparks.push({ x: body.x, y: body.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed + 2, life: 0.5 + Math.random() * 0.6, colour: colour });
+  }
+  shake = Math.max(shake, body.material.target ? 0.3 : 0.12);
+}
+
+function hud() {
+  $('level').textContent = (game.index + 1) + ' / ' + LEVELS.length + ' · ' + game.level.name;
+  $('score').textContent = String(game.score).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  var orbs = '';
+  for (var i = 0; i < game.level.shots; i++) orbs += '<i class="' + (i < game.shotsLeft ? 'on' : '') + '"></i>';
+  $('shots').innerHTML = orbs;
+  $('targets').textContent = game.targets + ' left';
+}
+
+function starsText(count) { return '★★★'.slice(0, count) + '☆☆☆'.slice(0, 3 - count); }
+
+function finish() {
+  var won = game.state === 'won', stars = game.stars(), key = 'l' + game.index, before = best[key] || 0;
+  if (won && stars > before) { best[key] = stars; capri.save('best', best); }
+  $('endTitle').textContent = won ? 'BREACHED' : 'LOCKED OUT';
+  $('endStars').textContent = won ? starsText(stars) : '';
+  $('endScore').textContent = won ? 'Score ' + $('score').textContent + (stars > before && before ? ' · new best' : '') : 'Drones still watching. Try another angle.';
+  $('next').style.display = won && game.index < LEVELS.length - 1 ? '' : 'none';
+  $('end').className = 'card show';
+  if (won) {
+    var line = stars === 3 ? 'Clean breach on ' + game.level.name + '. Three stars.' : game.index === LEVELS.length - 1 ? 'Black ICE is down. That was the last rooftop.' : game.level.name + ' breached, ' + stars + ' star' + (stars > 1 ? 's' : '') + '.';
+    if (!said[line]) { said[line] = true; capri.say(line); }
+  }
+}
+
+function start(index) {
+  game = new Game(Math.max(0, Math.min(LEVELS.length - 1, index)));
+  pulling = null;
+  sparks = [];
+  $('end').className = 'card';
+  $('levels').className = 'card';
+  hud();
+}
+
+function playable(index) { return index >= 0 && index < LEVELS.length && (index === 0 || !!best['l' + (index - 1)]); }
+
+function showLevels() {
+  var html = '';
+  for (var i = 0; i < LEVELS.length; i++) {
+    var unlocked = playable(i);
+    html += '<button data-level="' + i + '"' + (unlocked ? '' : ' disabled') + '><b>' + (i + 1) + '</b>' + LEVELS[i].name + '<span>' + (unlocked ? starsText(best['l' + i] || 0) : 'locked') + '</span></button>';
+  }
+  $('grid').innerHTML = html;
+  $('levels').className = 'card show';
+}
+
+function heard(text) {
+  var words = String(text).toLowerCase(), number = /level\s*(\d)/.exec(words);
+  if (number) { if (playable(+number[1] - 1)) start(+number[1] - 1); }
+  else if (/next/.test(words)) { if (playable(game.index + 1)) start(game.index + 1); }
+  else if (/restart|again|retry/.test(words)) start(game.index);
+  else if (/levels|menu/.test(words)) showLevels();
+}
+
+function pointer(event) {
+  var box = canvas.getBoundingClientRect(), ratio = canvas.width / box.width;
+  return toWorld((event.clientX - box.left) * ratio, (event.clientY - box.top) * ratio);
+}
+
+function drop() { pulling = null; }
+canvas.addEventListener('pointercancel', drop);
+canvas.addEventListener('lostpointercapture', drop);
+canvas.addEventListener('pointerdown', function (event) {
+  if (event.button !== 0 || !game || game.state !== 'aim' || game.shotsLeft <= 0) return;
+  var at = pointer(event);
+  if (Math.hypot(at[0] - SLING_X, at[1] - SLING_Y) > 1.6) return;
+  pulling = { x: 0, y: 0 };
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener('pointermove', function (event) {
+  if (!pulling) return;
+  var at = pointer(event), x = at[0] - SLING_X, y = at[1] - SLING_Y, length = Math.hypot(x, y);
+  if (length > MOST_PULL) { x *= MOST_PULL / length; y *= MOST_PULL / length; }
+  pulling.x = x; pulling.y = y;
+});
+canvas.addEventListener('pointerup', function () {
+  if (!pulling) return;
+  var pull = pulling;
+  pulling = null;
+  if (game.launch(pull.x, pull.y)) hud();
+});
+
+var last = 0, owed = 0;
+// The world moves in steps of 1/240 s of real time, however fast the screen refreshes, so motion stays even at 75 or 144 Hz.
+function loop(now) {
+  var dt = Math.min(0.1, last ? (now - last) / 1000 : 1 / 60);
+  last = now;
+  clock += dt;
+  owed = Math.min(owed + dt, 4 / 60);
+  if (game) {
+    var wrecks = game.wrecks.length, was = game.state;
+    for (; owed >= STEP; owed -= STEP) game.tick();
+    for (var i = wrecks; i < game.wrecks.length; i++) burst(game.wrecks[i]);
+    if (game.wrecks.length !== wrecks || game.state !== was) hud();
+    if (was === 'fly' && (game.state === 'won' || game.state === 'lost')) finish();
+  }
+  paint.setTransform(1, 0, 0, 1, 0, 0);
+  if (shake > 0) { shake = Math.max(0, shake - dt); paint.translate((Math.random() - 0.5) * shake * scale * 0.4, (Math.random() - 0.5) * shake * scale * 0.4); }
+  drawCity();
+  drawRoof();
+  if (game) {
+    var bodies = game.world.bodies;
+    for (var j = 0; j < bodies.length; j++) if (!bodies[j].dead && bodies[j].y > -1) drawBody(bodies[j]);
+    drawSling();
+  }
+  drawSparks(dt);
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', fit);
+$('restart').onclick = function () { start(game.index); };
+$('again').onclick = function () { start(game.index); };
+$('next').onclick = function () { start(game.index + 1); };
+$('menu').onclick = showLevels;
+$('menu2').onclick = showLevels;
+$('grid').onclick = function (event) { var pick = event.target.closest('button'); if (pick && !pick.disabled) start(+pick.dataset.level); };
+$('close').onclick = function () { $('levels').className = 'card'; };
+fit();
+start(0);
+requestAnimationFrame(loop);
+capri.onMessage(heard);
+capri.load('best').then(function (kept) {
+  if (!kept || typeof kept !== 'object') return;
+  best = kept;
+  var resume = 0;
+  while (resume < LEVELS.length - 1 && best['l' + resume]) resume++;
+  if (game && game.state === 'aim' && game.shotsLeft === game.level.shots && game.index === 0) start(resume);
+});
+</script>
+</body>
+</html>

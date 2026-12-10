@@ -401,6 +401,13 @@ namespace CapriDesktop
 
         private string Struck(Mod mod, string why)
         {
+            if (!Strike(mod, why)) return mod.File.Name + " didn't work: " + why + ".";
+            return mod.File.Name + " broke " + StrikesToOff + " times in a row (" + why + "), so Capri switched it off. Tell them it needs fixing, and that they can turn it back on in Mods.";
+        }
+
+        // Counts a broken run against a tool mod or mini-app, and switches it off for good at the third in a row.
+        private bool Strike(Mod mod, string why)
+        {
             int count;
             lock (strikes)
             {
@@ -408,9 +415,10 @@ namespace CapriDesktop
                 strikes[mod.File.Id] = ++count;
                 if (count >= StrikesToOff) strikes.Remove(mod.File.Id);
             }
-            if (count < StrikesToOff) return mod.File.Name + " didn't work: " + why + ".";
+            if (count < StrikesToOff) return false;
             mod.On = false;
             recipes = Array.FindAll(recipes, one => one.File.Id != mod.File.Id);
+            apps = Array.FindAll(apps, one => one.File.Id != mod.File.Id);
             try
             {
                 lock (offGate)
@@ -424,7 +432,7 @@ namespace CapriDesktop
             Brain.Log("mods", -1, mod.File.Id + " switched off after " + StrikesToOff + " broken runs: " + why);
             Action<Action> post = OnWindow;
             if (post != null) post(Load);
-            return mod.File.Name + " broke " + StrikesToOff + " times in a row (" + why + "), so Capri switched it off. Tell them it needs fixing, and that they can turn it back on in Mods.";
+            return true;
         }
 
         private void Forgive(string id)
@@ -640,9 +648,9 @@ namespace CapriDesktop
 
         private bool TakenByOther(string id, string extension)
         {
-            foreach (string kind in new[] { Extension, CodeExtension, SkinExtension, SkillExtension, ToolExtension })
+            foreach (string kind in new[] { Extension, CodeExtension, SkinExtension, SkillExtension, ToolExtension, AppExtension })
                 if (kind != extension && File.Exists(Path.Combine(folder, id + kind))) return true;
-            return false;
+            return File.Exists(Path.Combine(Drafts, id + AppExtension));
         }
 
         // Started with --no-mods, every mod that was in at the start stays off this run, unless they turn it on or import it again.
