@@ -232,6 +232,41 @@ capri.onMessage(async function (text) {
             }
             if (mod.On || Array.Exists(apps, one => one.File.Id == id) || Array.Exists(AppTools(), tool => tool[0] == "smoke_app") || !Off().Contains(id) || heard("Smoke app broke " + StrikesToOff + " times") == null) throw new Exception("Three breaks in a row didn't switch a mini-app off: " + string.Join(" | ", said.ToArray()));
             checks.Add("PASS mini-apps live: an error its page doesn't catch closes its box, and " + StrikesToOff + " breaks in a row switch it off and keep it off, and her tool to open it goes");
+            LiveDemo(checks, wait, said);
+        }
+
+        // The demo mini-app from mods\demo, found by walking up from this build: it goes in, opens in a real box, talks over
+        // the bridge, takes a message and runs a few seconds without breaking.
+        private void LiveDemo(List<string> checks, Func<Func<bool>, int, bool> wait, List<string> said)
+        {
+            string found = null;
+            for (DirectoryInfo at = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory); at != null && found == null; at = at.Parent)
+            {
+                string shipped = Path.Combine(at.FullName, "mods", "demo", "neon-breach" + AppExtension);
+                if (File.Exists(shipped)) found = shipped;
+            }
+            if (found == null) { checks.Add("LIMIT mini-apps live: the demo mods\\demo\\neon-breach.capri-app isn't beside this build, so it wasn't opened"); return; }
+            Func<ModFile, string, bool> yes = delegate { return true; };
+            Mod demo = Import(found, yes);
+            if (demo == null || demo.On || !Set(demo, true, yes) || !demo.On || demo.File.App.Hosts.Length != 0) throw new Exception("The demo mini-app didn't go in, go on, or asked to reach the internet.");
+            string id = demo.File.Id;
+            bool opened = false;
+            lock (said) said.Clear();
+            OpenApp(demo, "");
+            if (!openApps.ContainsKey(id)) throw new Exception("The demo mini-app didn't open a box.");
+            wait(delegate { return heardCount.ContainsKey(id) || !openApps.ContainsKey(id); }, 30000);
+            opened = heardCount.ContainsKey(id);
+            OpenApp(demo, "level 3");
+            wait(delegate { return !openApps.ContainsKey(id); }, 3000);
+            int count;
+            lock (strikes) strikes.TryGetValue(id, out count);
+            string[] lines;
+            lock (said) lines = said.ToArray();
+            if (!opened || !openApps.ContainsKey(id) || count != 0 || Array.Exists(lines, line => line.IndexOf("broke", StringComparison.Ordinal) >= 0 || line.IndexOf("couldn't open", StringComparison.Ordinal) >= 0))
+                throw new Exception("The demo mini-app broke or never spoke over the bridge: " + string.Join(" | ", lines));
+            openApps[id].Shut();
+            wait(delegate { return !openApps.ContainsKey(id); }, 5000);
+            checks.Add("PASS mini-apps live: the " + demo.File.Name + " demo goes in off, turns on, opens in a real box with no hosts, asks for its notes over the bridge, takes a message and runs without breaking");
         }
     }
 }
