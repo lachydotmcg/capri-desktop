@@ -123,7 +123,7 @@ namespace CapriDesktop
                     List<Mod> stack = pet.ModList.SkinStack;
                     modNames[i].Text = mod.File.Name + (string.IsNullOrEmpty(mod.File.Version) ? "" : " v" + mod.File.Version);
                     modNames[i].Ink = mod.On ? MainframeTheme.White : MainframeTheme.Faint;
-                    modAbouts[i].Text = ((mod.Changed ? "CHANGED, approve it again. " : mod.Code ? "RUNS CODE. " : mod.Tool ? "TOOL, reads from " + string.Join(", ", mod.File.Recipe.Domains) + ". " : mod.Skin ? (mod.On && stack.Count > 1 ? "SKIN, LAYER " + (stack.IndexOf(mod) + 1) + " OF " + stack.Count + ". " : "SKIN. ") : mod.Skill ? "SKILL. " : Mods.CompanionLabel(mod))
+                    modAbouts[i].Text = ((mod.Changed ? "CHANGED, approve it again. " : mod.Code ? "RUNS CODE. " : mod.App ? (mod.Draft ? "DRAFT SHE WROTE, read it before you turn it on. " : "") + "APP, Windows only for now, " + (mod.File.App.Hosts.Length == 0 ? "works offline. " : "reaches " + string.Join(", ", mod.File.App.Hosts) + ". ") : mod.Tool ? "TOOL, reads from " + string.Join(", ", mod.File.Recipe.Domains) + ". " : mod.Skin ? (mod.On && stack.Count > 1 ? "SKIN, LAYER " + (stack.IndexOf(mod) + 1) + " OF " + stack.Count + ". " : "SKIN. ") : mod.Skill ? "SKILL. " : Mods.CompanionLabel(mod))
                         + (string.IsNullOrEmpty(mod.File.Author) ? "" : "by " + mod.File.Author + ". ") + (mod.File.Description ?? "")
                         + (mod.Code || mod.File.WakeNames == null || mod.File.WakeNames.Length == 0 ? "" : " Names: " + string.Join(", ", mod.File.WakeNames))
                         + (mod.Skill && mod.File.Games != null && mod.File.Games.Length > 0 ? " For " + mod.File.Games[0] + "." : "")).Trim();
@@ -227,7 +227,7 @@ namespace CapriDesktop
                 IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
                     Title = "Import mod", AllowMultiple = false,
-                    FileTypeFilter = new[] { new FilePickerFileType("Capri mods") { Patterns = new[] { "*" + Mods.Extension, "*" + Mods.SkinExtension, "*" + Mods.SkillExtension, "*" + Mods.CodeExtension, "*" + Mods.ToolExtension, "*" + Mods.PluginExtension, "*" + Mods.CompanionExtension, "plugin.json", "capri-plugin.json", ".mcp.json", "mcp.json" } } }
+                    FileTypeFilter = new[] { new FilePickerFileType("Capri mods") { Patterns = new[] { "*" + Mods.Extension, "*" + Mods.SkinExtension, "*" + Mods.SkillExtension, "*" + Mods.CodeExtension, "*" + Mods.ToolExtension, "*" + Mods.AppExtension, "*" + Mods.PluginExtension, "*" + Mods.CompanionExtension, "plugin.json", "capri-plugin.json", ".mcp.json", "mcp.json" } } }
                 });
                 if (!closed && files.Count > 0)
                 {

@@ -44,6 +44,7 @@ namespace CapriDesktop
         internal string[] SkillNames = new string[0];
         internal string[] Extra = new string[0];
         internal ToolRecipe Recipe;
+        internal MiniApp App;
     }
 
     [DataContract]
@@ -78,7 +79,7 @@ namespace CapriDesktop
         internal ModFile File;
         internal string Path;
         internal bool On;
-        internal bool Code, Changed, Skin, Skill, Own, Tool, Plugin, Starter;
+        internal bool Code, Changed, Skin, Skill, Own, Tool, Plugin, Starter, App, Draft;
         internal string Hash;
         internal CompanionInfo Pack;
         internal string Folder;
@@ -115,7 +116,7 @@ namespace CapriDesktop
         private volatile SoundsLike sounds;
         private volatile bool logging;
 
-        internal static readonly string[] Handed = { PluginExtension, Extension, CodeExtension, SkinExtension, SkillExtension, ToolExtension };
+        internal static readonly string[] Handed = { PluginExtension, Extension, CodeExtension, SkinExtension, SkillExtension, ToolExtension, AppExtension };
         internal const string Dropped = "I handed you these mod files.";
 
         internal static string FileName(string path) { return Regex.Match(path ?? "", @"[^\\/]*$").Value; }
@@ -188,6 +189,8 @@ namespace CapriDesktop
                     found.AddRange(Directory.GetFiles(folder, "*" + CompanionExtension));
                     found.AddRange(Directory.GetFiles(folder, "*" + PluginExtension));
                     found.AddRange(Directory.GetFiles(folder, "*" + ToolExtension));
+                    found.AddRange(Directory.GetFiles(folder, "*" + AppExtension));
+                    if (Directory.Exists(Drafts)) found.AddRange(Directory.GetFiles(Drafts, "*" + AppExtension));
                     found.Sort(StringComparer.OrdinalIgnoreCase);
                     files = found.ToArray();
                 }
@@ -213,6 +216,7 @@ namespace CapriDesktop
                         if (IsCompanionFile(file)) { All.Add(LoadCompanion(file, off)); continue; }
                         if (string.Equals(Path.GetExtension(file), PluginExtension, StringComparison.OrdinalIgnoreCase)) { All.Add(LoadPlugin(file, off)); continue; }
                         if (string.Equals(Path.GetExtension(file), ToolExtension, StringComparison.OrdinalIgnoreCase)) { All.Add(LoadTool(file, off)); continue; }
+                        if (string.Equals(Path.GetExtension(file), AppExtension, StringComparison.OrdinalIgnoreCase)) { All.Add(LoadApp(file, off, string.Equals(Path.GetDirectoryName(file), Drafts, StringComparison.OrdinalIgnoreCase))); continue; }
                         ModFile read = Read(File.ReadAllText(file));
                         if (!string.Equals(read.Id, Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase)) throw new ModException("its file name doesn't match its id, " + read.Id + ".");
                         All.Add(new Mod { File = read, Path = file, On = !off.Contains(read.Id) });
@@ -253,12 +257,13 @@ namespace CapriDesktop
             if (string.Equals(Path.GetExtension(file), SkinExtension, StringComparison.OrdinalIgnoreCase)) return ImportSkin(file, keepOff == null);
             if (string.Equals(Path.GetExtension(file), SkillExtension, StringComparison.OrdinalIgnoreCase)) return ImportSkill(file);
             if (string.Equals(Path.GetExtension(file), ToolExtension, StringComparison.OrdinalIgnoreCase)) return ImportTool(file, ask, keepOff);
+            if (string.Equals(Path.GetExtension(file), AppExtension, StringComparison.OrdinalIgnoreCase)) return ImportApp(file, keepOff);
             if (IsCompanionFile(file)) return ImportCompanion(file, keepOff == null);
             if (IsPluginFile(file)) return ImportPlugin(file, ask, keepOff);
             string text;
             try
             {
-                if (!string.Equals(Path.GetExtension(file), Extension, StringComparison.OrdinalIgnoreCase)) throw new ModException("That isn't a " + Extension + ", " + CodeExtension + ", " + SkinExtension + ", " + SkillExtension + ", " + ToolExtension + ", " + PluginExtension + " or " + CompanionExtension + " file.");
+                if (!string.Equals(Path.GetExtension(file), Extension, StringComparison.OrdinalIgnoreCase)) throw new ModException("That isn't a " + Extension + ", " + CodeExtension + ", " + SkinExtension + ", " + SkillExtension + ", " + ToolExtension + ", " + AppExtension + ", " + PluginExtension + " or " + CompanionExtension + " file.");
                 if (new FileInfo(file).Length > Largest) throw new ModException("That mod is too big. A mod is a small settings file.");
                 text = File.ReadAllText(file);
             }
@@ -311,6 +316,7 @@ namespace CapriDesktop
             if (mod.Code) return SetCode(mod, on, ask);
             if (mod.Plugin) return SetPlugin(mod, on, ask);
             if (mod.Tool) return SetTool(mod, on, ask);
+            if (mod.App) return SetApp(mod, on, ask);
             if (mod.Skin) { SetSkin(mod, on); return true; }
             if (mod.Pack != null) { SetCompanion(mod, on); return true; }
             HashSet<string> off = Off();
@@ -332,7 +338,14 @@ namespace CapriDesktop
 
         internal void Remove(Mod mod)
         {
-            if (mod.Code || mod.Tool) RemoveCode(mod);
+            if (mod.Draft)
+            {
+                File.Delete(mod.Path);
+                Load();
+                return;
+            }
+            if (mod.Code || mod.Tool || mod.App) RemoveCode(mod);
+            if (mod.App) RemoveApp(mod);
             if (mod.Plugin) RemovePlugin(mod);
             if (mod.Skin) RemoveSkin(mod);
             if (mod.Pack != null) RemoveCompanion(mod);
@@ -427,6 +440,7 @@ namespace CapriDesktop
                     }
             skills = on.ToArray();
             recipes = All.FindAll(mod => mod.Tool && mod.On).ToArray();
+            apps = All.FindAll(mod => mod.App && mod.On).ToArray();
             knownSkills = known.ToArray();
             UsePlugins();
             skillNote = Standing(skills);

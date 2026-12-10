@@ -92,6 +92,8 @@
     <Compile Include="../app/PointsChecks.cs" Link="Shared/PointsChecks.cs" />
     <Compile Include="../app/MaxPass.cs" Link="Shared/MaxPass.cs" />
     <Compile Include="../app/ToolMods.cs" Link="Shared/ToolMods.cs" />
+    <Compile Include="../app/AppMods.cs" Link="Shared/AppMods.cs" />
+    <Compile Include="../app/AppChecks.cs" Link="Shared/AppChecks.cs" />
     <Compile Include="../app/SoundsLike.cs" Link="Shared/SoundsLike.cs" />
     <Compile Include="../app/Voice.cs" Link="Shared/Voice.cs" />
     <Compile Include="../app/VoicePack.cs" Link="Shared/VoicePack.cs" />

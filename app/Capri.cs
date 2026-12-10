@@ -3993,6 +3993,12 @@ namespace CapriDesktop
             Hands.RecipeTools = ModList.RecipeTools;
             Hands.RunRecipe = ModList.RunRecipe;
             Hands.MakeTool = ModList.MakeTool;
+            Mods.OpenBox = delegate(AppPage page) { AppBox opened = new AppBox(page, this); opened.Show(); return opened; };
+            Mods.BoxMissing = delegate { string why; return WebViewRuntime.Client(out why) == null ? why : null; };
+            ModList.AppSays = delegate(string line) { Post(delegate { AppLine(line); }); };
+            Hands.AppTools = ModList.AppTools;
+            Hands.RunApp = ModList.RunApp;
+            Hands.MakeApp = ModList.MakeApp;
             ModList.HeardSpeech = ModsHeard;
             ModList.SkinChanged = Reskinned;
             if (CompanionPack.Style != null) kokoro.Style = CompanionPack.Style;
@@ -14824,6 +14830,13 @@ namespace CapriDesktop
             if (points) pointsReply = remarkTicket;
             if (bubbleOnly || ready) Begin(remarkTicket, line, TalkState.Talking, prepared);
             else Answer(remarkTicket, line, TalkState.Talking);
+        }
+
+        // A mini-app's line waits until she's done thinking and talking, so it never takes the place of her own answer.
+        private void AppLine(string line)
+        {
+            if (LineBusy) { ownLines.Enqueue(delegate { AppLine(line); }); return; }
+            Remark("(app)", line, true);
         }
 
         internal void SetUpFreeVoice(bool told = false)
@@ -26791,7 +26804,7 @@ namespace CapriDesktop
                 { "capri_settings", "{\"action\":\"list\"}" }, { "app_volume", "{\"action\":\"now\"}" }, { "pc_status", "{}" }, { "internet_status", "{}" },
                 { "call_errand", "{\"action\":\"open_app\"}" }, { "call_say", "{\"text\":\"Lachy's on in 15.\"}" },
                 { "game_notes", "{\"action\":\"read\",\"name\":\"The Binding of Isaac\"}" }, { "read_skill", "{\"name\":\"BTD6 strategy\"}" },
-                { "make_tool", "{\"text\":\"{}\"}" }, { "send_gif", "{\"name\":\"party\"}" }, { "import_mod", "{\"path\":\"C:\\\\Mods\\\\drop-tools.capri-plugin\"}" }
+                { "make_tool", "{\"text\":\"{}\"}" }, { "make_app", "{\"text\":\"<!-- capri-app {} -->\"}" }, { "send_gif", "{\"name\":\"party\"}" }, { "import_mod", "{\"path\":\"C:\\\\Mods\\\\drop-tools.capri-plugin\"}" }
             };
             for (int i = 0; i < Hands.Count; i++)
             {
@@ -49994,6 +50007,22 @@ namespace CapriDesktop
             Section(checks, "SmokeShardLive", delegate { SmokeShardLive(checks, Path.Combine(output, "shard-live")); });
             Section(checks, "SmokeCompanionMaker", delegate { string makerOut = Path.Combine(output, "companion-maker"); Directory.CreateDirectory(makerOut); mainframe.CheckCompanionMaker(checks, makerOut); });
             Section(checks, "SmokeCompanionLeftovers", delegate { CheckCompanionLeftovers(checks, Path.Combine(output, "companion-leftovers")); });
+            Section(checks, "SmokeMiniApps", delegate
+            {
+                string appsOut = Path.Combine(output, "mini-apps-test");
+                Directory.CreateDirectory(appsOut);
+                ModList.CheckApps(checks, appsOut, delegate(Func<bool> done, int most)
+                {
+                    Stopwatch waited = Stopwatch.StartNew();
+                    while (!done())
+                    {
+                        if (waited.ElapsedMilliseconds > most) return false;
+                        Application.DoEvents();
+                        Thread.Sleep(10);
+                    }
+                    return true;
+                });
+            });
             Section(checks, "SmokeModsFit", delegate { string fitOut = Path.Combine(output, "mods-fit-test"); Directory.CreateDirectory(fitOut); mainframe.CheckModsFit(checks, fitOut); });
             Section(checks, "SmokeModAsk", delegate { SmokeModAsk(checks, output); });
             Section(checks, "SmokeStartFailure", delegate { SmokeStartFailure(checks, output); });
