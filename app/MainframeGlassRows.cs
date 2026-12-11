@@ -623,6 +623,11 @@ namespace CapriDesktop
             GlassSwitch(section, "startwin", "Start with Windows", false, "She wakes up when your PC does.", startup);
             GlassSwitch(section, "ondiscord", "Show on Discord", false, "Shows what she's up to on your Discord profile.", discord);
             GlassSwitch(section, "chats", "Remember our chats", false, "She keeps daily transcripts and memories.md on this PC, never uploaded.", remembering);
+            GlassRow points = new GlassRow { Id = "points_rewards", Label = "Points and rewards", Kind = "pick", Hint = "Off: no points, Max passes, titles or designs, and nothing is sent to the points server." };
+            points.Dimmed = delegate { return !Enabled; };
+            points.Note = delegate { return capri.PointsSettingNote; };
+            GlassSwitchLogic(points, delegate { return capri.PointsOn; }, delegate { return Enabled; }, delegate { capri.SetPointsOn(!capri.PointsOn); });
+            section.Rows.Add(points);
             GlassAction(section, "security", "Security", "wide", false, "Asks before paying or what you didn't say. Opens the Security sheet.", security, tail: true).Note = GlassText(blackwallNote);
             GlassSlide(section, "power", "Power saver", "pick", false, "How lightly she runs in games, or always.", powerSaver);
             GlassRow motion = new GlassRow { Id = "motion", Label = "Mainframe motion", Kind = "pick", Hint = "Auto follows Windows animation effects. Light keeps fades and drops big moves." };

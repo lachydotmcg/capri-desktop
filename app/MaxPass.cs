@@ -41,6 +41,11 @@ namespace CapriDesktop
     // on the Capri Worker (/max/device and /max/redeem).
     internal static class MaxPass
     {
+        internal delegate string Transport(string path, string body, out int status);
+        internal static Transport Run;
+        internal static Func<bool> Allowed;
+        internal const string OffMessage = "Points and rewards are off.";
+        internal static bool Enabled { get { return Allowed == null || Allowed(); } }
         internal static string WorkerBase = "https://capri-reactions.lachydotmcg.workers.dev";
         private static readonly object Gate = new object();
 
@@ -217,6 +222,8 @@ namespace CapriDesktop
         private static string PostJson(string path, string body, out int status)
         {
             status = 0;
+            if (!Enabled) throw new BrainException(OffMessage, true);
+            if (Run != null) return Run(path, body, out status);
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(WorkerBase.TrimEnd('/') + path);
             req.Method = "POST";
             req.ContentType = "application/json";
@@ -264,6 +271,7 @@ namespace CapriDesktop
         internal static string EnsureDevice(string dataDir, out string error)
         {
             error = null;
+            if (!Enabled) { error = OffMessage; return null; }
             if (string.IsNullOrEmpty(dataDir)) { error = "No Capri data folder."; return null; }
             lock (Gate)
             {
@@ -307,7 +315,7 @@ namespace CapriDesktop
 
         internal static void RegisterInBackground(string dataDir)
         {
-            if (string.IsNullOrEmpty(dataDir)) return;
+            if (!Enabled || string.IsNullOrEmpty(dataDir)) return;
             try { string ignored; EnsureDevice(dataDir, out ignored); } catch (Exception) { }
         }
 
@@ -338,6 +346,7 @@ namespace CapriDesktop
 
         private static PointsServerResult PostPoints(string dataDir, string path, string purpose, string extraFields)
         {
+            if (!Enabled) return new PointsServerResult { Message = OffMessage };
             string regError;
             string device = EnsureDevice(dataDir, out regError);
             if (device == null) return new PointsServerResult { Ok = false, Message = regError ?? "Couldn't reach the points server." };
@@ -408,6 +417,7 @@ namespace CapriDesktop
 
         internal static MaxRedeemResult Redeem(string dataDir, int passIndex)
         {
+            if (!Enabled) return new MaxRedeemResult { Message = OffMessage };
             string regError;
             string device = EnsureDevice(dataDir, out regError);
             if (device == null) return new MaxRedeemResult { Ok = false, Message = regError ?? "Couldn't register this PC." };

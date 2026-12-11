@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.Serialization;
 using System.Threading;
 #if CROSS
 using Preferences = CapriDesktop.Settings;
@@ -7,6 +8,39 @@ using Preferences = CapriDesktop.Settings;
 
 namespace CapriDesktop
 {
+    [DataContract]
+    internal sealed class PassBrain
+    {
+        [DataMember] public int Tier;
+        [DataMember] public bool PlanPicked, NoAi, ProviderOn;
+        [DataMember] public string PaidKey, PaidModel, PaidPlan, PlanModel, TextKey, TextModel, BrainProviderKind, Name;
+
+        internal static PassBrain Keep(Preferences prefs, string name)
+        {
+            return new PassBrain
+            {
+                Tier = prefs.Tier, PlanPicked = prefs.PlanPicked, NoAi = prefs.NoAi, ProviderOn = prefs.ProviderOn,
+                PaidKey = prefs.PaidKey, PaidModel = prefs.PaidModel, PaidPlan = prefs.PaidPlan, PlanModel = prefs.PlanModel,
+                TextKey = prefs.TextKey, TextModel = prefs.TextModel, BrainProviderKind = prefs.BrainProviderKind, Name = name
+            };
+        }
+
+        internal void Restore(Preferences prefs)
+        {
+            prefs.Tier = Tier;
+            prefs.PlanPicked = PlanPicked;
+            prefs.NoAi = NoAi;
+            prefs.ProviderOn = ProviderOn;
+            prefs.PaidKey = PaidKey;
+            prefs.PaidModel = PaidModel;
+            prefs.PaidPlan = PaidPlan;
+            prefs.PlanModel = PlanModel;
+            prefs.TextKey = TextKey;
+            prefs.TextModel = TextModel;
+            prefs.BrainProviderKind = BrainProviderKind;
+        }
+    }
+
     internal struct PointsPay
     {
         internal readonly string Source;
@@ -111,6 +145,7 @@ namespace CapriDesktop
         private long last = -1, idle = -1;
         private int lastDay, sinceSave;
         private bool awake;
+        private string passSeal, passKey;
 
         internal PointsShop(Preferences prefs, Func<DateTimeOffset> time, Func<bool> save, Action changed = null, Action<PointsPay> paid = null, Random random = null)
         {
@@ -126,35 +161,56 @@ namespace CapriDesktop
 
         internal int Balance { get { return Math.Max(0, prefs.PointsBalance); } }
         internal string BalanceText { get { return Balance.ToString("N0"); } }
-        internal int TitleId { get { return prefs.PointsTitle - 1; } }
-        internal string Title { get { int id = prefs.PointsTitle - 1; return id >= 0 && id < Frame && Equipped(id) ? Rewards[id] : null; } }
+        internal bool Enabled { get { return !prefs.PointsOff; } }
+        private int Pick(int id) { return Enabled ? id : -1; }
+        internal int TitleId { get { return Pick(prefs.PointsTitle - 1); } }
+        internal string Title { get { int id = TitleId; return id >= 0 && id < Frame && Equipped(id) ? Rewards[id] : null; } }
         internal bool GoldFrame { get { return Equipped(Frame); } }
-        internal int Skin { get { return BoughtLook(prefs.PointsSkin, Gunmetal, Holo); } }
-        internal int Sigil { get { return BoughtLook(prefs.PointsSigil, Cyan, GoldSigil); } }
+        internal int Skin { get { return Pick(BoughtLook(prefs.PointsSkin, Gunmetal, Holo)); } }
+        internal int Sigil { get { return Pick(BoughtLook(prefs.PointsSigil, Cyan, GoldSigil)); } }
         internal bool Double { get { return prefs.PointsDouble; } }
         internal string Note { get; private set; }
         internal int LastFlip = -1, LastGain;
         internal DateTimeOffset Now { get { return time(); } }
-        internal DateTimeOffset MaxEnds { get; set; }
+        internal DateTimeOffset MaxEnds { get { return prefs.MaxUntil > 0 && prefs.MaxUntil <= 253402300799999L ? DateTimeOffset.FromUnixTimeMilliseconds(prefs.MaxUntil) : DateTimeOffset.MinValue; } }
         internal bool Redeeming { get; private set; }
         internal string MaxNote { get; private set; }
-        internal bool MaxActive { get { return FundedMax && MaxEnds > Now; } }
+        internal bool HasPass { get { return prefs.MaxBrain != null; } }
+        private string PassKey
+        {
+            get
+            {
+                if (passSeal != prefs.MaxCode) { passSeal = prefs.MaxCode; passKey = Voice.Unprotect(passSeal); }
+                return passKey;
+            }
+        }
+        internal bool MaxActive { get { return Enabled && FundedMax && HasPass && MaxEnds > Now && Cloud.IsCode(PassKey); } }
+        internal bool Ember { get { return prefs.MaxKind == "Ember"; } }
+        internal string PassName { get { return Ember ? "Ember" : "Max"; } }
+        internal string PassModel { get { return Ember ? "Meta Ember 1.1" : "Claude Haiku 5.5"; } }
+        internal int Minutes { get { return (int)Math.Max(0, Math.Ceiling((MaxEnds - Now).TotalMinutes)); } }
+        internal string PassPill { get { int left = Minutes; return "MAX " + (left < 60 ? left + "m" : (int)Math.Ceiling(left / 60.0) + "h"); } }
+        internal string PassNote { get { return PassName + " pass: " + PassModel + ", " + Minutes + " min left"; } }
+        internal string ReadyLine { get { return Ember ? "Ember 1.1 is on until " + MaxEnds.ToLocalTime().ToString("t") + "." : "Max is on until " + MaxEnds.ToLocalTime().ToString("t") + ". I'm on Claude now."; } }
+        internal string FailedLine(int id) { return "The " + (IsEmberPass(id) ? "Ember" : "Max") + " pass worked but I couldn't switch to it. I'm still on your old brain."; }
         internal bool EmberOpen { get; set; }
-        internal bool MaxReady { get { return FundedMax && !MaxActive && !Redeeming && Balance >= PassPrices[0]; } }
+        internal bool MaxReady { get { return Enabled && FundedMax && !HasPass && !Redeeming && Balance >= PassPrices[0]; } }
         internal bool CanBuyPass(int id)
         {
-            if (!FundedMax || MaxActive || Redeeming) return false;
+            if (!Enabled || !FundedMax || HasPass || Redeeming) return false;
             if (IsEmberPass(id)) return EmberOpen && Balance >= EmberPrices[id - EmberFirst];
             return id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id];
         }
 
         internal string SyncDir;
         internal Action<Action> PostUi;
+        internal Action<WaitCallback> Queue;
         internal Action<Dictionary<int, int>> TreatsSynced;
         internal bool HasServer { get { return !string.IsNullOrEmpty(SyncDir); } }
 
         internal void CheckLocalSeal()
         {
+            if (!Enabled) return;
             if (string.IsNullOrEmpty(prefs.PointsSeal)) return;
             if (MaxPass.VerifyLocal(prefs.PointsSeal, prefs.PointsBalance, prefs.PointsLifetime, prefs.PointsOwned, prefs.PointsFollows, prefs.PointsMilestones)) return;
             prefs.PointsBalance = 0;
@@ -170,7 +226,7 @@ namespace CapriDesktop
 
         internal void ApplyServerState(PointsServerResult res)
         {
-            if (res == null || !res.HasState) return;
+            if (!Enabled || res == null || !res.HasState) return;
             prefs.PointsBalance = Math.Max(0, res.Balance);
             prefs.PointsLifetime = Math.Max(0, res.Lifetime);
             prefs.PointsOwned = res.Owned;
@@ -191,6 +247,7 @@ namespace CapriDesktop
 
         internal void ApplyServerBalance(int balance)
         {
+            if (!Enabled) return;
             prefs.PointsBalance = Math.Max(0, balance);
             Write();
             Changed();
@@ -200,9 +257,10 @@ namespace CapriDesktop
         {
             string dir = SyncDir;
             Action<Action> post = PostUi;
-            if (string.IsNullOrEmpty(dir) || post == null) return;
-            ThreadPool.QueueUserWorkItem(delegate
+            if (!Enabled || string.IsNullOrEmpty(dir) || post == null) return;
+            Work(delegate
             {
+                if (!Enabled) return;
                 PointsServerResult res = MaxPass.PointsState(dir);
                 if (res != null && res.HasState) post(delegate { ApplyServerState(res); });
             });
@@ -212,12 +270,19 @@ namespace CapriDesktop
         {
             string dir = SyncDir;
             Action<Action> post = PostUi;
-            if (string.IsNullOrEmpty(dir) || post == null) return;
-            ThreadPool.QueueUserWorkItem(delegate
+            if (!Enabled || string.IsNullOrEmpty(dir) || post == null) return;
+            Work(delegate
             {
+                if (!Enabled) return;
                 PointsServerResult res = MaxPass.PointsEarn(dir, kind, id, doubleFlip);
                 if (res != null && res.HasState) post(delegate { ApplyServerState(res); });
             });
+        }
+
+        private void Work(WaitCallback work)
+        {
+            if (Queue != null) Queue(work);
+            else ThreadPool.QueueUserWorkItem(work);
         }
 
         internal bool BeginRedeem(int id)
@@ -231,13 +296,12 @@ namespace CapriDesktop
 
         internal void FinishRedeem(int id, DateTimeOffset expires, int? serverBalance = null)
         {
-            Redeeming = false;
+            if (!Enabled) { Redeeming = false; return; }
             Snapshot before = new Snapshot(prefs);
             int price = PassCost(id);
             if (serverBalance.HasValue) prefs.PointsBalance = Math.Max(0, serverBalance.Value);
             else if (price > 0 && prefs.PointsBalance >= price) prefs.PointsBalance -= price;
-            MaxEnds = expires;
-            MaxNote = IsEmberPass(id) ? "Ember 1.1 promo pass active!" : "Max pass active!";
+            MaxNote = "Switching to your pass...";
             List<PointsPay> pays = new List<PointsPay>();
             bool firstPassMile = false;
             if ((prefs.PointsMilestones & (1 << FirstPass)) == 0)
@@ -251,6 +315,61 @@ namespace CapriDesktop
             }
             Commit(before, pays.Count > 0 ? pays : null);
             if (firstPassMile) SyncEarn("milestone", FirstPass, false);
+        }
+
+        internal bool UsePass(int id, DateTimeOffset expires, string code, string oldName)
+        {
+            if (!Enabled || HasPass || expires <= Now || !Cloud.IsCode(code)) return false;
+            string sealedCode;
+            try { sealedCode = Voice.Protect(code); }
+            catch (Exception) { return false; }
+            if (string.IsNullOrEmpty(sealedCode) || Voice.Unprotect(sealedCode) != code) return false;
+            PassBrain before = PassBrain.Keep(prefs, oldName);
+            prefs.MaxBrain = before;
+            prefs.MaxUntil = expires.ToUnixTimeMilliseconds();
+            prefs.MaxKind = IsEmberPass(id) ? "Ember" : "Max";
+            prefs.MaxCode = sealedCode;
+            prefs.Tier = 2;
+            prefs.PlanPicked = false;
+            prefs.NoAi = false;
+            prefs.ProviderOn = false;
+            prefs.BrainProviderKind = "anthropic";
+            if (!Write())
+            {
+                before.Restore(prefs);
+                ClearPass();
+                return false;
+            }
+            Redeeming = false;
+            MaxNote = ReadyLine;
+            Changed();
+            return true;
+        }
+
+        internal Cloud PassCloud()
+        {
+            return MaxActive ? new Cloud(PassKey, Brain.Fastest) { Pass = this } : null;
+        }
+
+        private void ClearPass()
+        {
+            prefs.MaxBrain = null;
+            prefs.MaxCode = null;
+            prefs.MaxKind = null;
+            prefs.MaxUntil = 0;
+        }
+
+        internal string StopPass(bool stopped)
+        {
+            if (!HasPass) return null;
+            string line = PassName + " pass ended. I'm back on " + prefs.MaxBrain.Name + ".";
+            prefs.MaxBrain.Restore(prefs);
+            ClearPass();
+            Redeeming = false;
+            MaxNote = stopped ? "Your Max pass was stopped." : line;
+            Write();
+            Changed();
+            return line;
         }
 
         internal void FailRedeem(string message, int? serverBalance = null)
@@ -313,6 +432,7 @@ namespace CapriDesktop
 
         internal bool SetDouble(bool on)
         {
+            if (!Enabled) return false;
             if (on == Double) return true;
             Snapshot before = new Snapshot(prefs);
             prefs.PointsDouble = on;
@@ -323,7 +443,7 @@ namespace CapriDesktop
         {
             heads = null;
             payout = 0;
-            if (coins < 1 || coins > 3 || stake <= 0 || stake > Balance) return false;
+            if (!Enabled || coins < 1 || coins > 3 || stake <= 0 || stake > Balance) return false;
             Random r = rng ?? random ?? new Random(Guid.NewGuid().GetHashCode());
             bool[] roll = new bool[coins];
             bool allHeads = true;
@@ -378,6 +498,7 @@ namespace CapriDesktop
 
         private bool Earn(int first, int second = -1)
         {
+            if (!Enabled) return false;
             DateTimeOffset now = Now;
             int day = Day(now);
             bool a = Count(first, day) < Limits[first];
@@ -405,6 +526,7 @@ namespace CapriDesktop
 
         internal void Pulse(long ms, long idleMs, bool active)
         {
+            if (!Enabled) { BreakCompany(); return; }
             DateTimeOffset now = Now;
             int day = Day(now), before = 0, after = 0;
             long gap = ms - last;
@@ -478,7 +600,7 @@ namespace CapriDesktop
 
         internal bool BeginFollow(int id)
         {
-            if (id < 0 || id >= Follows.Length || FollowDone(id) || followNotes[id] == Checking) return false;
+            if (!Enabled || id < 0 || id >= Follows.Length || FollowDone(id) || followNotes[id] == Checking) return false;
             followNotes[id] = Checking;
             Changed();
             return true;
@@ -486,7 +608,7 @@ namespace CapriDesktop
 
         internal bool FinishFollow(int id, string answer, bool blind)
         {
-            if (id < 0 || id >= Follows.Length || FollowDone(id) || followNotes[id] != Checking) return false;
+            if (!Enabled || id < 0 || id >= Follows.Length || FollowDone(id) || followNotes[id] != Checking) return false;
             if (blind || !string.Equals((answer ?? "").Trim(), "yes", StringComparison.OrdinalIgnoreCase))
             {
                 followNotes[id] = blind ? Blind : NoFollow;
@@ -532,7 +654,7 @@ namespace CapriDesktop
 
         internal bool Equipped(int id)
         {
-            if (!Owned(id)) return false;
+            if (Pick(id) < 0 || !Owned(id)) return false;
             if (id >= Cyan) return Sigil == id;
             if (id >= Gunmetal) return Skin == id;
             return id == Frame ? prefs.PointsFrame : prefs.PointsTitle == id + 1;
@@ -540,6 +662,7 @@ namespace CapriDesktop
 
         internal string BuyReason(int id)
         {
+            if (!Enabled) return MaxPass.OffMessage;
             if (id < 0 || id >= Rewards.Length) return "Reward not found.";
             if (Owned(id)) return "Already owned.";
             int need = Prices[id] - Balance;
@@ -559,6 +682,7 @@ namespace CapriDesktop
 
         internal string FinishBuy(PointsServerResult res)
         {
+            if (!Enabled) return MaxPass.OffMessage;
             if (res != null && res.HasState) ApplyServerState(res);
             if (res == null || !res.Ok)
                 return (res != null && !string.IsNullOrEmpty(res.Message)) ? res.Message : "Couldn't verify points with the server.";
@@ -569,6 +693,7 @@ namespace CapriDesktop
         {
             count = 0;
             syncedTreats = null;
+            if (!Enabled) return MaxPass.OffMessage;
             if (treatId < 0 || treatId >= CapriCare.Catalog.Length) return "Treat not found.";
             TreatItem item = CapriCare.Catalog[treatId];
             if (item.Kind == TreatKind.Upgrade && alreadyOwned) return "Already unlocked in your Neoni Pad.";
@@ -590,7 +715,7 @@ namespace CapriDesktop
 
         internal bool Equip(int id)
         {
-            if (!Owned(id)) return false;
+            if (!Enabled || !Owned(id)) return false;
             if (id >= Gunmetal && Equipped(id)) return true;
             Snapshot before = new Snapshot(prefs);
             if (id >= Cyan) prefs.PointsSigil = id;

@@ -379,7 +379,15 @@ namespace CapriDesktop
         internal readonly bool Code;
         private volatile string model;
         internal string Model { get { return Code ? Brain.Fastest : model; } set { model = Code ? Brain.Fastest : value; } }
-        internal volatile string CodeNote = "Capri code: Claude Haiku 5.5.";
+        private volatile string codeNote = "Capri code: Claude Haiku 5.5.";
+        internal PointsShop Pass;
+        internal volatile bool PassRefused;
+        internal string CodeNote { get { return Pass == null ? codeNote : Pass.PassNote; } }
+        internal string CodeModel { get { return Pass == null ? "Claude Haiku 5.5" : Pass.PassModel; } }
+        internal void RefusePass(BrainException problem)
+        {
+            if (Pass != null && problem != null && (problem.Message == "That Capri code has expired." || problem.Detail == "That Capri code has expired.")) PassRefused = true;
+        }
         internal Cloud(string key, string model) { Code = IsCode(key); Key = Code ? key.Trim().ToUpperInvariant() : key; Kind = KindOf(Key); Model = model; }
         internal Cloud(int port, string model, string address = null) { Host = Brain.LocalAddress(address) ?? Brain.LocalHost(port); Port = new Uri(Host).Port; Kind = "local"; Model = model; }
         internal bool Claude { get { return Kind == "anthropic"; } }
@@ -395,13 +403,13 @@ namespace CapriDesktop
 
         internal void ReadCode(WebHeaderCollection headers)
         {
-            if (!Code) return;
+            if (!Code || Pass != null) return;
             decimal left;
             if (!decimal.TryParse(headers["capri-code-left"], System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out left) || left < 0) return;
             string note = "Capri code: Claude Haiku 5.5, $" + left.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " left";
             DateTime ends;
             if (DateTime.TryParse(headers["capri-code-expires"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out ends)) note += " until " + ends.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture);
-            CodeNote = note + ".";
+            codeNote = note + ".";
         }
 
         internal static string KindOf(string key)
@@ -4055,7 +4063,7 @@ namespace CapriDesktop
         internal string ThinkingExtra { get { ThinkingPick pick = CurrentPick; return pick == null ? null : pick.Extra; } }
         internal bool ThinkingOpen { get { return ThinkingLevels.Closed(CurrentKind, CurrentCode) == null && !string.IsNullOrEmpty(CurrentModel); } }
         internal int ThinkingLevel { get { return Usable(CurrentPick, CurrentKind, CurrentModel); } }
-        internal string ThinkingWhy(int level) { return LevelWhy(CurrentKind, CurrentModel, level, CurrentCode); }
+        internal string ThinkingWhy(int level) { return Remote != null && Remote.Pass != null ? "set by the " + Remote.Pass.PassName + " pass" : LevelWhy(CurrentKind, CurrentModel, level, CurrentCode); }
 
         // Tells the Mainframe when a model turns down a level, since that happens partway through a chat.
         internal Action ThinkingChanged;
@@ -5333,6 +5341,7 @@ namespace CapriDesktop
         private T Send<T>(string url, object body, int timeout, string tools = null, Action<HttpWebRequest> sign = null, string parts = null, int ticket = -1, string secret = null) where T : class
         {
             Cloud sending = Remote;
+            if (sending != null && sending.Pass != null && (!sending.Pass.MaxActive || sending.PassRefused)) throw new BrainException("That Capri code has expired.", true);
             lock (gate)
             {
                 Check(ticket);
@@ -5395,6 +5404,7 @@ namespace CapriDesktop
                     }
                     string kind = request.Headers["x-opencode-session"] != null ? "opencode" : sending == null ? null : sending.Kind;
                     BrainException problem = Problem(error, sign != null, kind, secret, imageParts);
+                    if (sending != null && request.Headers["x-api-key"] == sending.Key) sending.RefusePass(problem);
                     if (sending != null && problem.RetryAt != default(DateTime))
                         lock (gate) { waitingRemote = sending; waitingSource = sending.Source; waiting = problem; }
                     throw problem;
