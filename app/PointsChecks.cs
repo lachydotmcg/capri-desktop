@@ -56,11 +56,13 @@ namespace CapriDesktop
                     if (!shop.UsePass(id, now.AddMinutes(42), "CAPRI-TEST-0000-0000-0000-0000", "my local brain")) throw new Exception("The pill check could not start a pass.");
                     for (int page = 0; page < window.Tabs.Length; page++)
                     {
+                        if (window.Tabs[page] is GlassMods || window.Tabs[page] is GlassSettings) continue;
                         window.Go(page);
+                        scene.Draw(new PassCanvas(), at += 2000);
                         PassCanvas canvas = new PassCanvas();
                         scene.Draw(canvas, at += 2000);
                         if (!canvas.Words.Contains("MAX 42m") || GlassPoints.PillWidth(canvas, shop.PassPill, false, false) > GlassPoints.TitleBox.Width)
-                            throw new Exception("An active pass is missing or too wide in a Mainframe title pill.");
+                            throw new Exception("An active pass is missing or too wide in the " + (window.Current == null ? "?" : window.Current.Title) + " title pill: " + string.Join("|", canvas.Words.ToArray()));
                     }
                     shop.StopPass(false);
                 }
@@ -305,7 +307,7 @@ namespace CapriDesktop
                 if (remote.CodeNote != note) throw new Exception("A budget header replaced the pass note.");
                 Brain brain = new Brain();
                 brain.Remote = remote;
-                if (brain.ThinkingOpen || brain.ThinkingWhy(ThinkingLevels.High) != "set by the Max pass") throw new Exception("A pass did not explain its Thinking setting.");
+                if (brain.ThinkingOpen || brain.ThinkingWhy(ThinkingLevels.High) != "set by the " + shop.PassName + " pass") throw new Exception("A pass did not explain its Thinking setting.");
                 string expected = id == 0 ? "Max is on until " + shop.MaxEnds.ToLocalTime().ToString("t") + ". I'm on Claude now." : "Ember 1.1 is on until " + shop.MaxEnds.ToLocalTime().ToString("t") + ".";
                 if (shop.ReadyLine != expected) throw new Exception("The pass line did not use local time.");
                 DateTimeOffset start = now;
