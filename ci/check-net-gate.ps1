@@ -41,3 +41,4 @@ if ($problems.Count -gt 0)
     exit 1
 }
 Write-Output 'PASS every connection goes through NetGate'
+exit 0

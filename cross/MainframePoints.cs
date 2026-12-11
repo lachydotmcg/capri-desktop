@@ -14,6 +14,7 @@ namespace CapriDesktop
 
         internal void OpenPoints(int tab = -1)
         {
+            if (!pet.PointsOn) return;
             if (PointsWindow == null)
             {
                 PointsSheet sheet = new PointsSheet(pet);
@@ -147,7 +148,7 @@ namespace CapriDesktop
             Sync();
         }
 
-        private void Changed() { if (!closed) Sync(); }
+        private void Changed() { if (!closed) { if (!pet.PointsOn) Close(); else Sync(); } }
 
         private NeonCaption Text(int part, string name, string text, double x, double y, double width, double height, IBrush ink, double size = MainframeTheme.Size, bool bold = false, TextAlignment align = TextAlignment.Left)
         {
@@ -219,9 +220,10 @@ namespace CapriDesktop
 
         internal static string PassWhy(PointsShop shop, int i)
         {
+            if (!shop.Enabled) return MaxPass.OffMessage;
             if (!PointsShop.FundedMax) return PointsShop.PassLock;
             if (shop.Redeeming) return "Redeeming...";
-            if (shop.MaxActive) return "One pass at a time";
+            if (shop.HasPass) return "One pass at a time";
             int need = PointsShop.PassPrices[i] - shop.Balance;
             return need > 0 ? "Need " + need + " more points" : null;
         }
@@ -258,7 +260,8 @@ namespace CapriDesktop
                 note.Text = shop.Note ?? "Earn them with her. Spend them on Max passes and looks.";
                 note.Ink = shop.Note == null ? MainframeTheme.Faint : Gold;
 
-                ((NeonCaption)Rows["Max state"]).Text = shop.MaxActive ? "Ends in " + (shop.MaxEnds - now).ToString(@"hh\:mm\:ss") : "Smarter replies · reads your screen · longer jobs";
+                ((NeonCaption)Rows["Max line"]).Text = shop.MaxActive ? shop.PassName + " pass: " + shop.PassModel : "Her Claude brain, not her free one";
+                ((NeonCaption)Rows["Max state"]).Text = shop.MaxActive ? shop.PassNote : "Smarter replies · reads your screen · longer jobs";
                 for (int i = 0; i < PointsShop.Passes.Length; i++)
                 {
                     string why = PassWhy(shop, i);
@@ -266,7 +269,8 @@ namespace CapriDesktop
                     ((NeonCaption)Rows["Pass why " + i]).Text = why ?? "";
                 }
                 var pool = (NeonCaption)Rows["Pool"];
-                pool.Text = !string.IsNullOrEmpty(shop.MaxNote) ? shop.MaxNote.ToUpperInvariant() : "MAX PASSES OPEN";
+                pool.Text = shop.MaxActive ? shop.PassPill : shop.MaxNote == null ? "MAX PASSES OPEN" : shop.Redeeming ? "SWITCHING TO YOUR PASS" : "PASS NOT ACTIVE";
+                ((NeonCaption)Rows["Max note"]).Text = shop.MaxNote ?? "Max passes come from a shared daily pool, and her Claude brain stays on until yours ends.";
                 pool.Ink = !string.IsNullOrEmpty(shop.MaxNote) && !shop.MaxActive && !shop.Redeeming ? Gold : MainframeTheme.Cyan;
 
                 ((NeonCaption)Rows["Today"]).Text = "+" + shop.TodayTotal(now) + " today · resets at midnight";

@@ -546,8 +546,10 @@ namespace CapriDesktop
             spendLine = Caption("", 148, 704, 208, 18, MainframeTheme.Faint, 34.0 / 3); spendLine.Align = TextAlignment.Right; spendLine.Ellipsis = true;
             readers.Add(() => spendLine.Text = Spend.Line());
             var pointsKey = Key("Points", 28, 734, 112, 20, () => OpenPoints()); pointsKey.Chevron = true;
+            items[items.Count - 1].When = delegate { return pet.PointsOn; };
             AutomationProperties.SetName(pointsKey, "Points: earn them with her, then spend them on Max passes and looks");
             pointsLine = Caption("", 148, 734, 208, 18, MainframeTheme.Faint, 34.0 / 3); pointsLine.Align = TextAlignment.Right; pointsLine.Ellipsis = true;
+            items[items.Count - 1].When = delegate { return pet.PointsOn; };
             AutomationProperties.SetName(pointsLine, "Points balance");
             readers.Add(() => { pointsLine.Text = pet.PointsLine; GoldFrame = pet.Points.GoldFrame; });
             building = 1;
@@ -869,7 +871,7 @@ namespace CapriDesktop
                 updateNote.Text = pet.MainframeUpdate;
                 Read(nickname, Brain.Nickname); Read(weatherCity, pet.WeatherCity); Read(custom, pet.Brain.Model); Read(localAddress, pet.Brain.Server); Read(voiceId, pet.Saved.VoiceId);
                 more.Text = paged || modded ? "Back" : "Settings"; advanced.Text = pet.Saved.AdvancedSettings ? "Simple Settings" : "Advanced Settings";
-                string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeBrainProviderId + "|" + pet.MainframeVoiceMode + "|" + (pet.MainframeVoiceKey != null) + "|" + Expanded + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi;
+                string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeBrainProviderId + "|" + pet.MainframeVoiceMode + "|" + (pet.MainframeVoiceKey != null) + "|" + Expanded + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi + "|" + pet.PointsOn;
                 if (layout != next) { layout = next; ArrangePage(); }
                 HearingStatus hearing = pet.HearingNow;
                 bool main = !paged && !modded;

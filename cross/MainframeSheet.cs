@@ -965,6 +965,7 @@ namespace CapriDesktop
         private readonly Dictionary<string, NeonCaption> notes = new Dictionary<string, NeonCaption>();
         private readonly NeonHead other;
         private int? revision;
+        private bool? pointsOn;
         private double high;
         private bool syncing;
         internal readonly Dictionary<string, NeonSwitch> Rows = new Dictionary<string, NeonSwitch>();
@@ -981,6 +982,7 @@ namespace CapriDesktop
             PinHeader(title);
             PinHeader(close);
             other = Put(Page, new NeonHead { Text = "Other" }, 0, 0, Wide, 29);
+            AddRow("points-rewards", "Points and rewards", pet.PointsSettingNote);
             AddRow("", "Offline", "Pause outside connections. Local connections still work.");
             foreach (NetPlace place in NetGate.Places) AddRow(place.Id, place.Name, place.Sends);
             foreach (NetPlace place in NetGate.Groups) AddRow(place.Id, place.Name, place.Sends);
@@ -999,7 +1001,8 @@ namespace CapriDesktop
             toggle.IsCheckedChanged += delegate
             {
                 if (syncing) return;
-                if (id == "") NetGate.Offline = toggle.Checked;
+                if (id == "points-rewards") pet.SetPointsOn(toggle.Checked);
+                else if (id == "") NetGate.Offline = toggle.Checked;
                 else NetGate.Set(id, toggle.Checked);
                 Sync();
             };
@@ -1015,7 +1018,7 @@ namespace CapriDesktop
         {
             var toggle = Rows[id];
             var caption = notes[id];
-            toggle.Checked = id == "" ? NetGate.Offline : NetGate.On(id);
+            toggle.Checked = id == "points-rewards" ? pet.PointsOn : id == "" ? NetGate.Offline : NetGate.On(id);
             Canvas.SetTop(toggle, y);
             Canvas.SetTop(caption, y + 24);
             caption.Text = note;
@@ -1028,11 +1031,12 @@ namespace CapriDesktop
         internal void Sync()
         {
             int current = NetGate.Revision;
-            if (revision == current) return;
+            if (revision == current && pointsOn == pet.PointsOn) return;
             syncing = true;
             try
             {
-                int y = PositionRow("", "Pause outside connections. Local connections still work.", 60);
+                int y = PositionRow("points-rewards", pet.PointsSettingNote, 60);
+                y = PositionRow("", "Pause outside connections. Local connections still work.", y);
                 foreach (NetPlace place in NetGate.Places) y = PositionRow(place.Id, NetGate.Hosts(place.Id), y);
                 foreach (NetPlace place in NetGate.Groups) y = PositionRow(place.Id, NetGate.Hosts(place.Id), y);
                 string[] seen = NetGate.Seen();
@@ -1047,6 +1051,7 @@ namespace CapriDesktop
                 high = y + 18;
                 if (IsVisible) FitPage();
                 revision = current;
+                pointsOn = pet.PointsOn;
             }
             finally { syncing = false; }
         }

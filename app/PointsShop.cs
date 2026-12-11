@@ -11,6 +11,34 @@ namespace CapriDesktop
     [DataContract]
     internal sealed class PassBrain
     {
+#if CROSS
+        [DataMember] public int? BrainTier;
+        [DataMember] public bool NoAi, NativePlan;
+        [DataMember] public string BrainProvider, CloudModel, FreeModel, PaidModel, Name;
+        [DataMember] public ProviderModelPick[] ProviderModels;
+
+        internal static PassBrain Keep(Preferences prefs, string name)
+        {
+            return new PassBrain
+            {
+                BrainTier = prefs.BrainTier, NoAi = prefs.NoAi, NativePlan = prefs.NativePlan,
+                BrainProvider = prefs.BrainProvider, CloudModel = prefs.CloudModel, FreeModel = prefs.FreeModel,
+                PaidModel = prefs.PaidModel, ProviderModels = prefs.ProviderModels, Name = name
+            };
+        }
+
+        internal void Restore(Preferences prefs)
+        {
+            prefs.BrainTier = BrainTier;
+            prefs.NoAi = NoAi;
+            prefs.NativePlan = NativePlan;
+            prefs.BrainProvider = BrainProvider;
+            prefs.CloudModel = CloudModel;
+            prefs.FreeModel = FreeModel;
+            prefs.PaidModel = PaidModel;
+            prefs.ProviderModels = ProviderModels;
+        }
+#else
         [DataMember] public int Tier;
         [DataMember] public bool PlanPicked, NoAi, ProviderOn;
         [DataMember] public string PaidKey, PaidModel, PaidPlan, PlanModel, TextKey, TextModel, BrainProviderKind, Name;
@@ -39,6 +67,7 @@ namespace CapriDesktop
             prefs.TextModel = TextModel;
             prefs.BrainProviderKind = BrainProviderKind;
         }
+#endif
     }
 
     internal struct PointsPay
@@ -146,6 +175,10 @@ namespace CapriDesktop
         private int lastDay, sinceSave;
         private bool awake;
         private string passSeal, passKey;
+#if CROSS
+        internal const string PassFile = "points-pass-key";
+        private string PassPath { get { return string.IsNullOrEmpty(SyncDir) ? null : System.IO.Path.Combine(SyncDir, PassFile); } }
+#endif
 
         internal PointsShop(Preferences prefs, Func<DateTimeOffset> time, Func<bool> save, Action changed = null, Action<PointsPay> paid = null, Random random = null)
         {
@@ -180,7 +213,11 @@ namespace CapriDesktop
         {
             get
             {
+#if CROSS
+                if (passSeal != prefs.MaxCode) { passSeal = prefs.MaxCode; passKey = passSeal == PassFile && PassPath != null ? SecretFile.Read(PassPath) : null; }
+#else
                 if (passSeal != prefs.MaxCode) { passSeal = prefs.MaxCode; passKey = Voice.Unprotect(passSeal); }
+#endif
                 return passKey;
             }
         }
@@ -321,19 +358,35 @@ namespace CapriDesktop
         {
             if (!Enabled || HasPass || expires <= Now || !Cloud.IsCode(code)) return false;
             string sealedCode;
+#if CROSS
+            if (PassPath == null || !SecretFile.Write(PassPath, code, "pass code")) return false;
+            if (SecretFile.Read(PassPath) != code) { SecretFile.Write(PassPath, null, "pass code"); return false; }
+            sealedCode = PassFile;
+#else
             try { sealedCode = Voice.Protect(code); }
             catch (Exception) { return false; }
             if (string.IsNullOrEmpty(sealedCode) || Voice.Unprotect(sealedCode) != code) return false;
+#endif
             PassBrain before = PassBrain.Keep(prefs, oldName);
             prefs.MaxBrain = before;
             prefs.MaxUntil = expires.ToUnixTimeMilliseconds();
             prefs.MaxKind = IsEmberPass(id) ? "Ember" : "Max";
             prefs.MaxCode = sealedCode;
+#if CROSS
+            passSeal = null;
+            passKey = null;
+            prefs.BrainTier = 2;
+            prefs.NoAi = false;
+            prefs.NativePlan = false;
+            prefs.BrainProvider = "anthropic";
+            prefs.CloudModel = Brain.Fastest;
+#else
             prefs.Tier = 2;
             prefs.PlanPicked = false;
             prefs.NoAi = false;
             prefs.ProviderOn = false;
             prefs.BrainProviderKind = "anthropic";
+#endif
             if (!Write())
             {
                 before.Restore(prefs);
@@ -353,11 +406,39 @@ namespace CapriDesktop
 
         private void ClearPass()
         {
+#if CROSS
+            if (PassPath != null) SecretFile.Write(PassPath, null, "pass code");
+            passSeal = null;
+            passKey = null;
+#endif
             prefs.MaxBrain = null;
             prefs.MaxCode = null;
             prefs.MaxKind = null;
             prefs.MaxUntil = 0;
         }
+
+#if CROSS
+        internal Action ClearPassForSave()
+        {
+            if (!HasPass) return null;
+            PassBrain brain = prefs.MaxBrain;
+            long until = prefs.MaxUntil;
+            string code = prefs.MaxCode, kind = prefs.MaxKind;
+            prefs.MaxBrain = null;
+            prefs.MaxUntil = 0;
+            prefs.MaxCode = null;
+            prefs.MaxKind = null;
+            return delegate { prefs.MaxBrain = brain; prefs.MaxUntil = until; prefs.MaxCode = code; prefs.MaxKind = kind; };
+        }
+
+        internal void PassSwitchSaved()
+        {
+            ClearPass();
+            Redeeming = false;
+            MaxNote = "Your Max pass was stopped.";
+            Changed();
+        }
+#endif
 
         internal string StopPass(bool stopped)
         {

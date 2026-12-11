@@ -280,6 +280,7 @@ namespace CapriDesktop
             checks.Add("PASS Points off sends zero requests for pulses, pats, board wins, replies, buys and redeems, hides rewards and keeps saved picks");
         }
 
+#if !CROSS
         internal static void Passes(List<string> checks)
         {
             DateTimeOffset now = DateTimeOffset.Now;
@@ -333,6 +334,7 @@ namespace CapriDesktop
                 throw new Exception("An unsaved pass changed the old brain.");
             checks.Add("PASS Max and Ember survive restart, keep protected old keys, show minutes and models, and restore the exact brain on expiry or points off");
         }
+#endif
 
         internal static void Missions(List<string> checks)
         {

@@ -235,7 +235,7 @@ namespace CapriDesktop
                     try
                     {
                         string[] seen = NetGate.Seen();
-                        if (sheet.Rows.Count != 1 + NetGate.Places.Length + NetGate.Groups.Length + seen.Length || !sheet.Rows.ContainsKey(""))
+                        if (sheet.Rows.Count != 2 + NetGate.Places.Length + NetGate.Groups.Length + seen.Length || !sheet.Rows.ContainsKey("") || !sheet.Rows.ContainsKey("points-rewards"))
                             throw new Exception("Privacy did not have one switch per place.");
                         foreach (NetPlace place in NetGate.Places)
                             if (!sheet.Rows.ContainsKey(place.Id)) throw new Exception("Privacy missed " + place.Name + ".");
@@ -5520,6 +5520,8 @@ namespace CapriDesktop
         {
             PointsChecks.Missions(checks);
             PointsChecks.Double(checks);
+            PointsChecks.Off(checks, folder);
+            PointsPassChecks(frame);
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             bool pagedWas = frame.SettingsShown;
             Settings saved = pet.Saved;
@@ -5608,6 +5610,275 @@ namespace CapriDesktop
                 saved.PointsFlips = 0;
                 frame.ShowSettings(pagedWas);
                 frame.Sync();
+            }
+        }
+
+        private void PointsPassChecks(Mainframe frame)
+        {
+            var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            Settings savedWas = pet.Saved;
+            Cloud remoteWas = pet.Brain.Remote;
+            IBrainProvider providerWas = pet.Brain.Provider;
+            string modelWas = pet.Brain.Model, serverWas = pet.Brain.Server, serverKeyWas = pet.Brain.ServerKey;
+            bool offWas = Brain.Off, pagedWas = frame.SettingsShown;
+            object shopWas = typeof(Pet).GetField("pointsShop", fields).GetValue(pet);
+            object settingsWas = typeof(Pet).GetField("pointsSettings", fields).GetValue(pet);
+            object stoppedWas = typeof(Pet).GetField("passStopped", fields).GetValue(pet);
+            object modelsWas = typeof(Pet).GetField("cloudModels", fields).GetValue(pet);
+            object problemWas = typeof(Pet).GetField("frameProblem", fields).GetValue(pet);
+            Func<string, bool, List<string>> checkWas = pet.BrainKeyCheck;
+            Action<string> saidWas = pet.PointsSaid, cueWas = pet.PointsCue;
+            Func<bool> allowedWas = MaxPass.Allowed;
+            MaxPass.Transport runWas = MaxPass.Run;
+            string dir = Program.Smoke ?? folder;
+            var files = new Dictionary<string, byte[]>();
+            foreach (string name in BrainKeyStores)
+            {
+                string path = Path.Combine(dir, name);
+                files[path] = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            }
+            string passPath = Path.Combine(dir, PointsShop.PassFile);
+            files[passPath] = File.Exists(passPath) ? File.ReadAllBytes(passPath) : null;
+            foreach (string name in new[] { "max-device.key", "max-device.id" })
+            {
+                string path = Path.Combine(dir, name);
+                files[path] = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            }
+            var kept = new Dictionary<string, byte[]>();
+            DateTimeOffset now = DateTimeOffset.Now;
+            const string code = "CAPRI-TEST-0000-0000-0000-0000", oldKey = "AIzaPoints-pass-smoke";
+            string redeemCode = code;
+            var lines = new List<string>();
+            var cues = new List<string>();
+            var entered = new ManualResetEvent(false);
+            var release = new ManualResetEvent(false);
+            PrivacySheet privacy = null;
+            PointsSheet sheet = null;
+            PointsShop shop = null;
+            int requests = 0;
+            Action attach = delegate
+            {
+                shop = new PointsShop(pet.Saved, delegate { return now; }, delegate { return true; });
+                shop.SyncDir = dir;
+                typeof(Pet).GetField("pointsShop", fields).SetValue(pet, shop);
+                typeof(Pet).GetField("pointsSettings", fields).SetValue(pet, pet.Saved);
+            };
+            Action sameKeys = delegate
+            {
+                foreach (KeyValuePair<string, byte[]> file in kept)
+                {
+                    byte[] current = File.Exists(file.Key) ? File.ReadAllBytes(file.Key) : null;
+                    if ((current == null) != (file.Value == null) || current != null && !System.Linq.Enumerable.SequenceEqual(current, file.Value))
+                        throw new Exception("A Max pass changed a saved brain key file.");
+                }
+            };
+            Action wait = delegate { MainframeWait(delegate { return !shop.Redeeming && !pet.MainframeConnecting; }, "the Max pass connection"); };
+            try
+            {
+                pet.Saved = new Settings
+                {
+                    Silent = true, VoiceProvider = Speakers.Off, BrainTier = 1, BrainProvider = "google",
+                    CloudModel = "gemini-90-flash", FreeModel = "gemini-90-flash", PaidModel = "gpt-90-mini", PointsBalance = 900,
+                    PointsOwned = (1 << 1) | (1 << PointsShop.Frame), PointsTitle = 2, PointsFrame = true,
+                    ProviderModels = new[] { new ProviderModelPick { Provider = "google", Model = "gemini-90-flash", Tier = 1 } }
+                };
+                attach();
+                foreach (string name in new[] { "brain-key", "brain-free-key", "brain-google-key" })
+                    if (!SecretFile.Write(Path.Combine(dir, name), oldKey, "brain key")) throw new Exception("The fake old brain key could not be saved.");
+                if (!SecretFile.Write(Path.Combine(dir, "brain-paid-key"), "sk-proj-points-old", "brain key")) throw new Exception("The fake paid key could not be saved.");
+                foreach (string name in BrainKeyStores)
+                {
+                    string path = Path.Combine(dir, name);
+                    kept[path] = File.Exists(path) ? File.ReadAllBytes(path) : null;
+                }
+                pet.Brain.Provider = null;
+                pet.Brain.SetServer(null, null);
+                pet.Brain.Remote = new Cloud(oldKey, pet.Saved.CloudModel);
+                pet.Brain.Model = pet.Saved.CloudModel;
+                Brain.Off = false;
+                MaxPass.Allowed = delegate { return pet.PointsOn; };
+                MaxPass.Run = delegate(string path, string body, out int status)
+                {
+                    Interlocked.Increment(ref requests);
+                    status = 200;
+                    return path == "/max/device" ? "{\"device\":\"points-smoke\"}" : path == "/max/redeem" ?
+                        "{\"code\":\"" + redeemCode + "\",\"expires\":" + now.AddMinutes(42).ToUnixTimeMilliseconds() + ",\"balance\":800}" : "{\"ok\":true}";
+                };
+                pet.PointsSaid = delegate(string line) { lines.Add(line); };
+                pet.PointsCue = delegate(string cue)
+                {
+                    if (pet.Brain.Remote == null || pet.Brain.Remote.Pass != shop || !shop.MaxActive) throw new Exception("Max ready played before the pass was in use.");
+                    cues.Add(cue);
+                };
+                pet.BrainKeyCheck = delegate { throw new BrainException("The fake server is down.", true); };
+                pet.RedeemPointsPass(0);
+                wait();
+                if (shop.HasPass || pet.Brain.Remote.Key != oldKey || lines.Count != 1 || lines[0] != shop.FailedLine(0) || cues.Count != 0 || File.Exists(passPath))
+                    throw new Exception("A failed Max pass lost the old brain or announced success.");
+                sameKeys();
+                checks.Add("PASS Mac and Linux keep the old brain when a redeemed pass cannot connect");
+
+                int probes = 0;
+                pet.BrainKeyCheck = delegate { probes++; return new List<string>(); };
+                redeemCode = "sk-proj-not-a-pass";
+                pet.RedeemPointsPass(0); wait();
+                if (shop.HasPass || probes != 0 || pet.Brain.Remote.Key != oldKey || cues.Count != 0) throw new Exception("An invalid pass code reached a provider or changed her brain.");
+                redeemCode = code;
+                pet.RedeemPointsPass(0); wait();
+                if (shop.HasPass || probes != 1 || pet.Brain.Remote.Key != oldKey || cues.Count != 0 || File.Exists(passPath)) throw new Exception("A pass without a chat model replaced the old brain.");
+                checks.Add("PASS Mac and Linux refuse malformed pass codes and empty model lists without a success cue or saved pass");
+
+                pet.BrainKeyCheck = delegate { entered.Set(); if (!release.WaitOne(3000)) throw new Exception("The fake pass check timed out."); return new List<string> { Brain.Fastest }; };
+                lines.Clear();
+                pet.RedeemPointsPass(0);
+                MainframeWait(delegate { return entered.WaitOne(0); }, "the held Max pass check");
+                if (shop.HasPass || lines.Count != 0 || cues.Count != 0 || pet.Brain.Remote.Key != oldKey) throw new Exception("Max was announced while its code was still being checked.");
+                release.Set();
+                wait();
+                if (!shop.MaxActive || pet.Brain.Remote.Pass != shop || pet.Brain.Remote.Key != code || lines.Count != 1 || lines[0] != shop.ReadyLine || cues.Count != 1 || cues[0] != "max-ready")
+                    throw new Exception("A connected Max pass did not announce the brain in use.");
+                sameKeys();
+                if (SecretFile.Read(passPath) != code || pet.Saved.MaxCode != PointsShop.PassFile) throw new Exception("The pass did not use its own native secret file.");
+                if (!OperatingSystem.IsWindows() && File.GetUnixFileMode(passPath) != (UnixFileMode.UserRead | UnixFileMode.UserWrite)) throw new Exception("Other users can read the pass file.");
+                frame.ShowSettings(false);
+                frame.OpenPoints();
+                sheet = frame.PointsWindow;
+                sheet.Sync(); frame.Sync();
+                string passNote = "Max pass: Claude Haiku 5.5, 42 min left";
+                if (((NeonCaption)sheet.Rows["Max state"]).Text != passNote || pet.MainframeBrainNote != passNote || frame.BrainKindLabel != "MAX 42m" ||
+                    pet.MainframeBrainName != "Max pass: Claude Haiku 5.5" || ((NeonCaption)sheet.Rows["Pool"]).Text != "MAX 42m" || sheet.Crowded() != null)
+                    throw new Exception("The Mac and Linux pass labels lost its name, model or minutes.");
+                Settings copy = SettingsCopy();
+                Pet.NewSettings sidecar = Pet.Newest(copy);
+                using (MemoryStream stream = new MemoryStream())
+                {
+                    var json = new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Pet.NewSettings));
+                    json.WriteObject(stream, sidecar);
+                    if (System.Text.Encoding.UTF8.GetString(stream.ToArray()).Contains(code)) throw new Exception("The sidecar contains the pass secret.");
+                    stream.Position = 0;
+                    sidecar = (Pet.NewSettings)json.ReadObject(stream);
+                }
+                Settings recovered = Pet.Kept(new Settings { VoiceProvider = Speakers.Off }, sidecar);
+                if (recovered.MaxBrain == null || recovered.MaxUntil != copy.MaxUntil || recovered.MaxCode != copy.MaxCode || recovered.MaxKind != "Max" || recovered.MaxBrain.BrainProvider != "google")
+                    throw new Exception("The sidecar lost the pass or its old brain.");
+                sheet.Close(); sheet = null;
+                copy.NoAi = true; copy.NativePlan = true; copy.BrainTier = 0; copy.BrainProvider = null;
+                pet.Saved = copy;
+                attach();
+                pet.Brain.Remote = null;
+                pet.RestorePointsPass();
+                if (!shop.MaxActive || pet.Brain.Remote.Key != code || pet.Brain.Remote.CodeNote != passNote || pet.Saved.NoAi || pet.Saved.NativePlan || pet.Saved.BrainTier != 2 || cues.Count != 1 || lines.Count != 1)
+                    throw new Exception("Restart lost the pass or announced it twice.");
+                var headers = new System.Net.WebHeaderCollection(); headers["capri-code-left"] = "1.25";
+                pet.Brain.Remote.ReadCode(headers);
+                if (pet.Brain.Remote.CodeNote != passNote || pet.Brain.ThinkingOpen || pet.Brain.ThinkingWhy(ThinkingLevels.High) != "set by the Max pass")
+                    throw new Exception("The pass lost its brain note or Thinking explanation.");
+                now = now.AddMinutes(43);
+                pet.CheckPointsPass();
+                if (shop.HasPass || pet.Saved.MaxUntil != 0 || pet.Saved.MaxCode != null || File.Exists(passPath) || pet.Saved.BrainTier != 1 || pet.Saved.BrainProvider != "google" ||
+                    pet.Saved.CloudModel != "gemini-90-flash" || pet.Saved.PaidModel != "gpt-90-mini" || pet.Brain.Remote.Key != oldKey || pet.Brain.Model != "gemini-90-flash")
+                    throw new Exception("Expiry did not restore the old brain and clear the native pass.");
+                sameKeys();
+                checks.Add("PASS Mac and Linux activate before the line and max-ready, retain native keys, save the pass and old brain in both settings files, resume quietly, show its model and minutes, and restore the old brain at expiry");
+
+                pet.BrainKeyCheck = delegate { return new List<string> { Brain.Fastest }; };
+                shop.EmberOpen = true;
+                pet.RedeemPointsPass(PointsShop.EmberFirst);
+                wait();
+                if (!shop.MaxActive || pet.MainframeBrainNote != "Ember pass: Meta Ember 1.1, 42 min left") throw new Exception("The Ember pass lost its model or time.");
+                pet.Brain.Remote.RefusePass(new BrainException("That Capri code has expired.", true));
+                pet.CheckPointsPass();
+                if (shop.HasPass || pet.Brain.Remote.Key != oldKey || File.Exists(passPath)) throw new Exception("A refused pass stayed in use.");
+                pet.RedeemPointsPass(0);
+                wait();
+                frame.OpenPoints(); sheet = frame.PointsWindow;
+                privacy = new PrivacySheet(pet);
+                if (!privacy.Rows["points-rewards"].Checked) throw new Exception("Points and rewards did not start on in Privacy.");
+                privacy.Rows["points-rewards"].Flip(); frame.Sync();
+                int beforeOff = requests;
+                if (pet.PointsOn || !SettingsCopy().PointsOff || MaxPass.Enabled || shop.HasPass || pet.Brain.Remote.Key != oldKey || pet.PointsLine != "" ||
+                    shop.Title != null || shop.GoldFrame || frame.GoldFrame || frame.Button("Points") != null || frame.PointsWindow != null || File.Exists(passPath) ||
+                    pet.PointsSettingNote != "Your Max pass was stopped." || MaxPass.Redeem(dir, 0).Ok || requests != beforeOff)
+                    throw new Exception("Points off left a pass, reward, sheet or server request active.");
+                sheet = null;
+                sameKeys();
+                privacy.Rows["points-rewards"].Flip(); frame.Sync();
+                if (!pet.PointsOn || SettingsCopy().PointsOff || shop.Title != "NETRUNNER" || !shop.GoldFrame || frame.Button("Points") == null) throw new Exception("Points on lost the saved rewards.");
+                entered.Reset(); release.Reset();
+                pet.BrainKeyCheck = delegate { entered.Set(); if (!release.WaitOne(3000)) throw new Exception("The held pass check timed out."); return new List<string> { Brain.Fastest }; };
+                pet.RedeemPointsPass(0);
+                MainframeWait(delegate { return entered.WaitOne(0); }, "the pass before points off");
+                privacy.Rows["points-rewards"].Flip();
+                privacy.Rows["points-rewards"].Flip();
+                int readyBefore = cues.Count;
+                release.Set(); wait();
+                if (shop.HasPass || pet.Brain.Remote.Key != oldKey || cues.Count != readyBefore || File.Exists(passPath)) throw new Exception("A late pass connection ignored points off.");
+                sameKeys();
+                checks.Add("PASS Mac and Linux restore the old brain after an expired-code refusal or Points off, hide rewards and the Points sheet, keep saved picks, and reject a late pass check after off and on");
+
+                pet.BrainKeyCheck = delegate { return new List<string> { Brain.Fastest }; };
+                pet.RedeemPointsPass(0); wait();
+                pet.SelectCloudProvider("google", 1);
+                pet.CheckPointsPass();
+                if (shop.HasPass || pet.Brain.Remote.Key != oldKey || File.Exists(passPath)) throw new Exception("Selecting the old provider kept the pass or saved its key.");
+                sameKeys();
+                pet.RedeemPointsPass(0); wait();
+                pet.MainframeForgetBrain();
+                if (shop.HasPass || pet.Brain.Remote.Key != oldKey) throw new Exception("Forgetting a pass also forgot the old brain.");
+                sameKeys();
+                pet.RedeemPointsPass(0); wait();
+                Action restorePass = shop.ClearPassForSave();
+                if (restorePass == null || shop.HasPass || SecretFile.Read(passPath) != code) throw new Exception("A provider save removed the pass code before it committed.");
+                restorePass();
+                if (!shop.MaxActive || pet.Brain.Remote.Pass != shop) throw new Exception("A provider rollback did not keep the active pass.");
+                string endpoint = Pet.AddEndpoint(pet.Saved, "Points server", "http://localhost:9182/v1");
+                if (!pet.UseEndpoint(endpoint, "points-local") || shop.HasPass || pet.Brain.Remote != null || pet.Brain.Model != "points-local" || File.Exists(passPath))
+                    throw new Exception("Selecting a custom provider left the pass active.");
+                pet.CheckPointsPass();
+                if (pet.Brain.Model != "points-local" || pet.Saved.BrainProvider != Pet.EndpointProviderId(endpoint) || SettingsCopy().MaxBrain != null || Pet.Newest(pet.Saved).MaxCode != null)
+                    throw new Exception("The old pass undid the custom provider selection.");
+                checks.Add("PASS Mac and Linux stop a pass when a provider replaces it, keep native keys when returning to the old provider, and let Forget stop just the pass");
+
+                foreach (bool noAi in new[] { false, true })
+                {
+                    pet.Saved = new Settings { NoAi = noAi, NativePlan = noAi, BrainTier = 0, Model = "points-local", CloudModel = "kept-cloud", PaidModel = "kept-paid" };
+                    attach();
+                    pet.Brain.Remote = null; pet.Brain.Provider = null; pet.Brain.SetServer(null, null); pet.Brain.Model = noAi ? null : pet.Saved.Model; Brain.Off = noAi;
+                    if (!shop.UsePass(0, now.AddMinutes(42), code, noAi ? "No AI" : "points-local")) throw new Exception("The local-brain pass did not start.");
+                    pet.RestorePointsPass();
+                    pet.Saved.MaxUntil = now.AddMinutes(-1).ToUnixTimeMilliseconds();
+                    pet.CheckPointsPass();
+                    if (shop.HasPass || pet.Saved.NoAi != noAi || pet.Saved.NativePlan != noAi || Brain.Off != noAi || pet.Brain.Remote != null || pet.Brain.Model != (noAi ? null : "points-local") ||
+                        pet.Saved.CloudModel != "kept-cloud" || pet.Saved.PaidModel != "kept-paid" || File.Exists(passPath))
+                        throw new Exception("Expiry lost the local brain, No AI or saved native plan choice.");
+                }
+                checks.Add("PASS Mac and Linux return to the local brain or No AI with the native plan choice kept after pass expiry");
+
+                Settings unsavedPrefs = new Settings { NoAi = true, NativePlan = true, BrainTier = 0, BrainProvider = "custom-kept", CloudModel = "old", PaidModel = "paid" };
+                var unsaved = new PointsShop(unsavedPrefs, delegate { return now; }, delegate { return false; });
+                unsaved.SyncDir = Path.Combine(folder, "points-unsaved");
+                if (unsaved.UsePass(0, now.AddHours(1), code, "No AI") || unsaved.HasPass || !unsavedPrefs.NoAi || !unsavedPrefs.NativePlan || unsavedPrefs.BrainTier != 0 || unsavedPrefs.BrainProvider != "custom-kept" ||
+                    unsavedPrefs.CloudModel != "old" || unsavedPrefs.PaidModel != "paid" || File.Exists(Path.Combine(unsaved.SyncDir, PointsShop.PassFile)))
+                    throw new Exception("An unsaved pass changed native settings or left its code behind.");
+                checks.Add("PASS a Mac or Linux pass save failure restores No AI, plan and provider picks and removes its native code");
+            }
+            finally
+            {
+                release.Set();
+                MainframeWait(delegate { return !pet.MainframeConnecting; }, "the final pass check");
+                if (privacy != null) privacy.Close();
+                if (sheet != null) sheet.Close();
+                pet.Saved = savedWas;
+                pet.Brain.Remote = remoteWas; pet.Brain.Provider = providerWas; pet.Brain.Model = modelWas; pet.Brain.SetServer(serverWas, serverKeyWas); Brain.Off = offWas;
+                pet.BrainKeyCheck = checkWas; pet.PointsSaid = saidWas; pet.PointsCue = cueWas;
+                MaxPass.Allowed = allowedWas; MaxPass.Run = runWas;
+                typeof(Pet).GetField("pointsShop", fields).SetValue(pet, shopWas);
+                typeof(Pet).GetField("pointsSettings", fields).SetValue(pet, settingsWas);
+                typeof(Pet).GetField("passStopped", fields).SetValue(pet, stoppedWas);
+                typeof(Pet).GetField("cloudModels", fields).SetValue(pet, modelsWas);
+                typeof(Pet).GetField("frameProblem", fields).SetValue(pet, problemWas);
+                foreach (KeyValuePair<string, byte[]> file in files) { if (file.Value == null) File.Delete(file.Key); else File.WriteAllBytes(file.Key, file.Value); }
+                frame.ShowSettings(pagedWas); frame.Sync();
             }
         }
 
@@ -7638,7 +7909,7 @@ namespace CapriDesktop
         {
             "brain-key", "brain-free-key", "brain-paid-key",
             "brain-nvidia-key", "brain-google-key", "brain-openrouter-key",
-            "brain-openai-key", "brain-anthropic-key", "brain-deepseek-key", "brain-xai-key"
+            "brain-openai-key", "brain-anthropic-key", "brain-deepseek-key", "brain-xai-key", "brain-opencode-key"
         };
 
         private void MainframeConnections(Mainframe frame)

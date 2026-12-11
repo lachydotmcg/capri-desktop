@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Runtime.Serialization;
 using System.Threading;
 using Avalonia.Controls;
@@ -36,6 +38,9 @@ namespace CapriDesktop
     {
         private PointsShop pointsShop;
         private Settings pointsSettings;
+        private int pointsRedeem;
+        private bool passStopped;
+        internal Action<string> PointsSaid, PointsCue;
 
         internal static readonly int[] PointsMissions = { PointsShop.Company, PointsShop.Chat, PointsShop.Pats, PointsShop.Computer };
 
@@ -49,12 +54,175 @@ namespace CapriDesktop
                 {
                     pointsSettings = Saved;
                     pointsShop = new PointsShop(Saved, delegate { return DateTimeOffset.Now; }, WriteSettings, ShowPoints);
+                    pointsShop.SyncDir = Program.Smoke == null ? folder : null;
                 }
                 return pointsShop;
             }
         }
 
-        private bool EarnPoints { get { return Program.Smoke == null && !quitting; } }
+        private bool EarnPoints { get { return PointsOn && Program.Smoke == null && !quitting; } }
+        internal bool PointsOn { get { return !Saved.PointsOff; } }
+        internal string PointsSettingNote { get { return passStopped ? "Your Max pass was stopped." : "Off: no points, Max passes, titles or designs, and nothing is sent to the points server."; } }
+
+        internal void SetPointsOn(bool on)
+        {
+            if (PointsOn == on) return;
+            Saved.PointsOff = !on;
+            ++pointsRedeem;
+            Points.BreakCompany();
+            passStopped = !on && Points.HasPass;
+            if (!on)
+            {
+                if (Points.Redeeming) { ++brainRequests; Points.FailRedeem(MaxPass.OffMessage); }
+                EndPointsPass(true, false);
+            }
+            Save();
+            ShowPoints();
+            if (on && Program.Smoke == null) Points.SyncFromServer();
+        }
+
+        private void CancelPointsRedeem()
+        {
+            if (pointsShop == null || !pointsShop.Redeeming) return;
+            ++pointsRedeem;
+            pointsShop.FailRedeem("Pass switch cancelled.");
+        }
+
+        internal void CheckPointsPass()
+        {
+            if (pointsShop == null || !pointsShop.HasPass) return;
+            Cloud remote = Brain.Remote;
+            if (!PointsOn || !pointsShop.MaxActive || remote == null || remote.Pass != pointsShop || remote.PassRefused)
+                EndPointsPass(!PointsOn, PointsOn);
+        }
+
+        internal void RestorePointsPass()
+        {
+            PointsShop shop = Points;
+            if (!shop.HasPass) return;
+            if (!shop.MaxActive) { EndPointsPass(!PointsOn, false); return; }
+            Cloud remote = shop.PassCloud();
+            if (remote == null) { EndPointsPass(!PointsOn, false); return; }
+            Saved.NoAi = false;
+            Saved.NativePlan = false;
+            Saved.BrainTier = 2;
+            Saved.BrainProvider = "anthropic";
+            Saved.CloudModel = remote.Model;
+            if (Brain.Provider != null) Brain.Provider.Cancel();
+            Brain.Provider = null;
+            Brain.Remote = remote;
+            Brain.Model = remote.Model;
+            Brain.Off = false;
+        }
+
+        private void EndPointsPass(bool stopped, bool say)
+        {
+            if (pointsShop == null || !pointsShop.HasPass) return;
+            ++pointsRedeem;
+            ++brainRequests;
+            ++cloudRequests;
+            ++localRequests;
+            ++asking;
+            StopProviderWork();
+            if (Talk != null) Talk.Dismiss(false);
+            string line = pointsShop.StopPass(stopped);
+            Brain.Off = Saved.NoAi;
+            Brain.Remote = null;
+            Brain.Model = null;
+            cloudModels = null;
+            cloudListing = false;
+            frameProblem = null;
+            if (!Saved.NoAi)
+            {
+                string key = ReadSecret(BrainKeyFile);
+                if (Saved.NativePlan)
+                {
+                    try { SelectPlan(); }
+                    catch (Exception error) { frameProblem = error.Message; }
+                }
+                else if (Saved.BrainTier != 0 && Cloud.KindOf(key) != null)
+                {
+                    Brain.Remote = new Cloud(key, Saved.CloudModel);
+                    Brain.Model = Brain.Remote.Model;
+                }
+                else
+                {
+                    Brain.Model = Brain.Server == null ? Saved.Model : Saved.ServerModel;
+                    RestoreCustomEndpoint();
+                    RestoreOwnBrain();
+                    if (Program.Smoke == null) FindBrain();
+                }
+            }
+            NotifySettings();
+            if (say && line != null) PointsPassSay(line);
+        }
+
+        private bool UsePointsPass(int id, DateTimeOffset expires, string code, List<string> models)
+        {
+            if (!PointsOn || models == null || !models.Contains(Brain.Fastest)) return false;
+            string oldName = Saved.NoAi ? "No AI" : Brain.Provider != null ? "ChatGPT plan" : Brain.Remote != null ? Brain.Remote.Name : Brain.Model ?? "my local brain";
+            if (!Points.UsePass(id, expires, code, oldName)) return false;
+            Cloud remote = Points.PassCloud();
+            if (remote == null) { Points.StopPass(false); return false; }
+            StopProviderWork();
+            ++brainRequests;
+            ++cloudRequests;
+            ++localRequests;
+            ++asking;
+            Brain.Off = false;
+            Brain.Remote = remote;
+            Brain.Model = remote.Model;
+            cloudModels = models;
+            cloudListing = false;
+            frameProblem = null;
+            NotifySettings();
+            PointsPassSound("max-ready");
+            PointsPassSay(Points.ReadyLine);
+            return true;
+        }
+
+        private void LeavePointsPass(bool hadPass)
+        {
+            CancelPointsRedeem();
+            ++brainRequests;
+            ++cloudRequests;
+            if (hadPass) pointsShop.PassSwitchSaved();
+        }
+
+        private void PointsPassProblem(int id)
+        {
+            string line = Points.FailedLine(id);
+            Points.FailRedeem(line);
+            frameProblem = line;
+            NotifySettings();
+            PointsPassSay(line);
+        }
+
+        private void PointsPassSay(string line)
+        {
+            if (quitting) return;
+            if (PointsSaid != null) PointsSaid(line);
+            else Reply(++asking, "(pass)", line);
+        }
+
+        private void PointsPassSound(string cue)
+        {
+            if (PointsCue != null) { PointsCue(cue); return; }
+            if (Sfx.Out == null || Sfx.Level <= 0) return;
+            using (Stream stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("Capri.Sfx." + cue + ".wav"))
+            {
+                if (stream == null) return;
+                using (MemoryStream wav = new MemoryStream())
+                {
+                    stream.CopyTo(wav);
+                    int rate;
+                    short[] samples = Voice.Samples(wav.ToArray(), out rate);
+                    if (rate != Sfx.Rate) return;
+                    for (int i = 0; i < samples.Length; i++) samples[i] = (short)(samples[i] * Math.Min(100, Sfx.Level) / 100);
+                    Sfx.Out(samples);
+                }
+            }
+        }
 
         private void ShowPoints()
         {
@@ -66,8 +234,9 @@ namespace CapriDesktop
             get
             {
                 PointsShop shop = Points;
+                if (!shop.Enabled) return "";
                 string line = shop.BalanceText + " pts";
-                if (shop.MaxActive) line += " · Max on";
+                if (shop.MaxActive) line += " · " + shop.PassPill;
                 else if (shop.MaxReady) line += " · Max ready";
                 return shop.Title == null ? line : line + " · " + shop.Title;
             }
@@ -76,7 +245,8 @@ namespace CapriDesktop
         private void StartPoints()
         {
             PointsShop shop = Points;
-            shop.SyncDir = folder;
+            MaxPass.Allowed = delegate { return PointsOn; };
+            if (!shop.HasPass) SecretFile.Write(Path.Combine(shop.SyncDir, PointsShop.PassFile), null, "pass code");
             shop.PostUi = delegate(Action work) { Dispatcher.UIThread.Post(delegate { Program.Guard(work); }); };
             shop.CheckLocalSeal();
             shop.SyncFromServer();
@@ -109,7 +279,7 @@ namespace CapriDesktop
 
         internal void OpenPointsFollow(int id)
         {
-            if (id >= 0 && id < PointsShop.Follows.Length && Program.Smoke == null) Browse(PointsShop.Follows[id].Url);
+            if (PointsOn && id >= 0 && id < PointsShop.Follows.Length && Program.Smoke == null) Browse(PointsShop.Follows[id].Url);
         }
 
         internal void CheckPointsFollow(Window[] clear, int id)
@@ -150,19 +320,22 @@ namespace CapriDesktop
         {
             PointsShop shop = Points;
             if (!shop.BeginRedeem(id)) return;
-            string dir = folder;
+            int request = ++pointsRedeem, look = brainRequests;
+            string dir = shop.SyncDir;
             ThreadPool.QueueUserWorkItem(delegate
             {
+                if (!PointsOn || request != pointsRedeem) return;
                 MaxRedeemResult res = MaxPass.Redeem(dir, id);
                 Dispatcher.UIThread.Post(delegate
                 {
                     Program.Guard(delegate
                     {
-                        if (quitting) return;
+                        if (quitting || !PointsOn || request != pointsRedeem) return;
+                        if (look != brainRequests) { shop.FailRedeem(shop.FailedLine(id), res.Balance); return; }
                         if (res.Ok)
                         {
                             shop.FinishRedeem(id, res.Expires, res.Balance);
-                            SaveBrainKey(Cloud.IsCode(res.Code) ? res.Code.Trim().ToUpperInvariant() : res.Code, 2);
+                            SaveBrainKey(Cloud.IsCode(res.Code) ? res.Code.Trim().ToUpperInvariant() : res.Code, 2, null, id, res.Expires);
                         }
                         else shop.FailRedeem(res.Message, res.Balance);
                     });
