@@ -230,11 +230,11 @@ namespace CapriDesktop
         private static byte[] Download(string url)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest ask = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest ask = (HttpWebRequest)NetGate.Open(url);
             ask.Timeout = 20000;
             ask.ReadWriteTimeout = 20000;
-            ask.AllowAutoRedirect = true;
-            using (HttpWebResponse answer = (HttpWebResponse)ask.GetResponse())
+            ask.AllowAutoRedirect = false;
+            using (HttpWebResponse answer = (HttpWebResponse)NetGate.Response(ask))
             {
                 if (answer.StatusCode != HttpStatusCode.OK) return null;
                 using (Stream body = answer.GetResponseStream())

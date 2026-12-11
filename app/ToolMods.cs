@@ -318,7 +318,7 @@ namespace CapriDesktop
         private static string Fetch(string url)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, "mod-hosts");
             request.UserAgent = "Capri-Desktop";
             request.Accept = "application/json";
             request.AllowAutoRedirect = false;
@@ -326,7 +326,7 @@ namespace CapriDesktop
             request.ReadWriteTimeout = StepWait;
             try
             {
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request, redirects: false))
                 using (Stream body = response.GetResponseStream())
                     return Answer(request.RequestUri.Host, (int)response.StatusCode, body);
             }

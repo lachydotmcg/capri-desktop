@@ -379,12 +379,12 @@ namespace CapriDesktop
                 long before = have;
                 try
                 {
-                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+                    HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, "packs");
                     request.UserAgent = "Capri-Desktop";
                     request.Timeout = 30000;
                     request.ReadWriteTimeout = 60000;
                     if (have > 0) request.AddRange(have);
-                    using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                    using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request))
                     {
                         if (have > 0 && response.StatusCode != HttpStatusCode.PartialContent) have = 0;
                         using (Stream body = response.GetResponseStream())
@@ -405,6 +405,7 @@ namespace CapriDesktop
                 }
                 catch (WebException error)
                 {
+                    if (NetGate.Problem(error) != null) throw;
                     using (HttpWebResponse response = error.Response as HttpWebResponse)
                     {
                         if (stopped()) throw new OperationCanceledException();
@@ -603,10 +604,10 @@ namespace CapriDesktop
         {
             try
             {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Address + "/health");
+                HttpWebRequest request = (HttpWebRequest)NetGate.Open(Address + "/health");
                 request.Proxy = null;
                 request.Timeout = 2000;
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse()) return response.StatusCode == HttpStatusCode.OK;
+                using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request)) return response.StatusCode == HttpStatusCode.OK;
             }
             catch (WebException) { return false; }
         }

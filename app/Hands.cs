@@ -7237,14 +7237,14 @@ namespace CapriDesktop
         private static string Download(string address)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(address);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(address);
             request.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
             request.Headers["Accept-Language"] = "en";
             request.Timeout = 8000;
             request.ReadWriteTimeout = 8000;
             try
             {
-                using (WebResponse response = request.GetResponse())
+                using (WebResponse response = NetGate.Response(request))
                 using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) return reader.ReadToEnd();
             }
             catch (WebException) { return ""; }

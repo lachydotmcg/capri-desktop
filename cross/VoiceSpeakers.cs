@@ -154,7 +154,7 @@ namespace CapriDesktop
         internal static byte[] Post(Uri endpoint, string key, string model, string json, string name, bool fish, int patience)
         {
             byte[] payload = Encoding.UTF8.GetBytes(json);
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(endpoint);
+            HttpWebRequest request = NetGate.Open(endpoint, "voice");
             request.Method = "POST";
             if (endpoint.IsLoopback) request.Proxy = null;
             request.UserAgent = "Capri-Desktop";
@@ -168,13 +168,14 @@ namespace CapriDesktop
             System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                using (Stream upload = request.GetRequestStream()) upload.Write(payload, 0, payload.Length);
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (Stream upload = NetGate.Stream(request)) upload.Write(payload, 0, payload.Length);
+                using (HttpWebResponse response = NetGate.Response(request))
                 using (Stream stream = response.GetResponseStream())
                     return Sound(Read(stream, name), response.ContentType, name);
             }
             catch (WebException error)
             {
+                if (NetGate.Problem(error) != null) throw new VoiceException(error.Message);
                 HttpWebResponse response = error.Response as HttpWebResponse;
                 if (response == null)
                 {

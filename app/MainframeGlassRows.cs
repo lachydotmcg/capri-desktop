@@ -23,8 +23,8 @@ namespace CapriDesktop
     internal sealed class GlassRow
     {
         internal static readonly string[] Empty = new string[0];
-        internal string Id, Label, Kind, Hint;
-        internal bool Advanced, Secret;
+        internal string Id, Label, Kind, Hint, Heading;
+        internal bool Advanced, Secret, ShowNote;
         internal Func<string> Value = delegate { return ""; };
         internal Func<string[]> Options = delegate { return Empty; };
         internal Func<int> Index = delegate { return -1; };
@@ -47,6 +47,9 @@ namespace CapriDesktop
         private static readonly string[] GlassSwitchNames = { "Off", "On" };
         private static readonly string[] GlassMotionNames = { "Auto", "Full", "Light", "Off" };
         private List<GlassSection> glassSections;
+        private GlassSection glassPrivacy;
+        private int? glassPrivacyRevision;
+        private int glassPrivacyPlaces;
         private Control glassPressed;
         private readonly HashSet<Control> glassControls = new HashSet<Control>();
         private bool glassPicking;
@@ -464,7 +467,11 @@ namespace CapriDesktop
 
         internal List<GlassSection> GlassSections()
         {
-            if (glassSections != null) return glassSections;
+            if (glassSections != null)
+            {
+                GlassRefreshPrivacyRows();
+                return glassSections;
+            }
             glassSections = new List<GlassSection>();
             GlassSection section;
 
@@ -623,6 +630,11 @@ namespace CapriDesktop
             GlassSwitch(section, "startwin", "Start with Windows", false, "She wakes up when your PC does.", startup);
             GlassSwitch(section, "ondiscord", "Show on Discord", false, "Shows what she's up to on your Discord profile.", discord);
             GlassSwitch(section, "chats", "Remember our chats", false, "She keeps daily transcripts and memories.md on this PC, never uploaded.", remembering);
+            GlassRow points = new GlassRow { Id = "points_rewards", Label = "Points and rewards", Kind = "pick", Hint = "Off: no points, Max passes, titles or designs, and nothing is sent to the points server." };
+            points.Dimmed = delegate { return !Enabled; };
+            points.Note = delegate { return capri.PointsSettingNote; };
+            GlassSwitchLogic(points, delegate { return capri.PointsOn; }, delegate { return Enabled; }, delegate { capri.SetPointsOn(!capri.PointsOn); });
+            section.Rows.Add(points);
             GlassAction(section, "security", "Security", "wide", false, "Asks before paying or what you didn't say. Opens the Security sheet.", security, tail: true).Note = GlassText(blackwallNote);
             GlassSlide(section, "power", "Power saver", "pick", false, "How lightly she runs in games, or always.", powerSaver);
             GlassRow motion = new GlassRow { Id = "motion", Label = "Mainframe motion", Kind = "pick", Hint = "Auto follows Windows animation effects. Light keeps fades and drops big moves." };
@@ -709,6 +721,14 @@ namespace CapriDesktop
             section = GlassGroup("scanner", "SCANNER", "scan", "bl");
             GlassSwitch(section, "scan", "Scanner", false, "Hold Ctrl + Alt + S and I tag what's in the window in front. Tap it to keep the tags up.", scannerSwitch).Note = GlassText(scannerNote);
 
+            glassPrivacy = GlassGroup("privacy", "PRIVACY", "keys", "bl", hint: "Choose where Capri can connect.");
+            GlassPrivacySwitch("privacy.offline", "Offline", "Stop all outside connections. Local connections still work.",
+                delegate { return NetGate.Offline; }, delegate { NetGate.Offline = !NetGate.Offline; });
+            foreach (NetPlace place in NetGate.Places) GlassPrivacyPlace(place);
+            foreach (NetPlace place in NetGate.Groups) GlassPrivacyPlace(place);
+            glassPrivacyPlaces = glassPrivacy.Rows.Count;
+            GlassRefreshPrivacyRows();
+
             section = GlassGroup("shard", "SHARD", "shard", "pk", hint: "Carry her to another PC, or keep a copy. Exports leave your keys out; backups don't.");
             GlassPair(section, "shardx", "Shard", false, "Export saves her personality, memories, voice and looks as one file, without your keys.", exportShardKey, importShardKey);
 
@@ -750,6 +770,40 @@ namespace CapriDesktop
             }
         }
 
+        private GlassRow GlassPrivacySwitch(string id, string label, string hint, Func<bool> on, Action flip)
+        {
+            GlassRow row = new GlassRow { Id = id, Label = label, Kind = "pick", Hint = hint };
+            row.Dimmed = delegate { return !Enabled; };
+            GlassSwitchLogic(row, on, delegate { return Enabled; }, flip);
+            glassPrivacy.Rows.Add(row);
+            return row;
+        }
+
+        private void GlassPrivacyPlace(NetPlace place)
+        {
+            GlassRow row = GlassPrivacySwitch("privacy.place." + place.Id, place.Name, place.Sends,
+                delegate { return NetGate.On(place.Id); }, delegate { if (place.Id == "points") capri.SetPointsOn(!capri.PointsOn); else NetGate.Set(place.Id, !NetGate.On(place.Id)); });
+            row.ShowNote = true;
+            row.Note = delegate { return NetGate.Hosts(place.Id); };
+        }
+
+        internal void GlassRefreshPrivacyRows()
+        {
+            int revision = NetGate.Revision;
+            if (glassPrivacy == null || glassPrivacyRevision == revision) return;
+            glassPrivacy.Rows.RemoveRange(glassPrivacyPlaces, glassPrivacy.Rows.Count - glassPrivacyPlaces);
+            foreach (string host in NetGate.Seen())
+            {
+                bool first = glassPrivacy.Rows.Count == glassPrivacyPlaces;
+                GlassRow row = GlassPrivacySwitch("privacy.other." + host, host, "What Capri sends depends on which feature connects.",
+                    delegate { return NetGate.On(host); }, delegate { NetGate.Set(host, !NetGate.On(host)); });
+                row.ShowNote = true;
+                row.Note = delegate { return host; };
+                if (first) row.Heading = "OTHER";
+            }
+            glassPrivacyRevision = revision;
+        }
+
         private static bool GlassFreeVoiceOption(ToolStripMenuItem item)
         {
             if (item.Text == "Your voice (HD)") return true;
@@ -766,10 +820,56 @@ namespace CapriDesktop
             GlassSwitchLogic(row, delegate { return huskVerbosityItem.Checked; }, delegate { return row.Shown() && !row.Dimmed(); }, huskVerbosityItem.PerformClick);
         }
 
+        private void SmokeGlassPrivacy(List<string> checks)
+        {
+            List<GlassSection> page = GlassPageSections(null);
+            GlassSection privacy = page.Find(section => section.Id == "privacy");
+            if (privacy != glassPrivacy || privacy.Rows.Count != 1 + NetGate.Places.Length + NetGate.Groups.Length)
+                throw new Exception("Glass Privacy did not list every place and group once.");
+            GlassRow offline = privacy.Rows[0];
+            if (offline.Id != "privacy.offline" || offline.On() || !offline.OptionEnabled(1))
+                throw new Exception("Glass Privacy did not start with the Offline switch.");
+            offline.Pick(1);
+            if (!offline.On() || !NetGate.Offline) throw new Exception("Glass Privacy did not turn Offline on.");
+            offline.Flip();
+            if (offline.On() || NetGate.Offline) throw new Exception("Glass Privacy did not turn Offline off.");
+
+            int index = 1;
+            foreach (NetPlace place in NetGate.Places) SmokeGlassPrivacyPlace(privacy.Rows[index++], place);
+            foreach (NetPlace place in NetGate.Groups) SmokeGlassPrivacyPlace(privacy.Rows[index++], place);
+
+            const string host = "privacy-row-smoke.invalid";
+            Uri url = new Uri("https://" + host + "/private?test=1");
+            if (NetGate.Check(url) != null) throw new Exception("Glass Privacy's new host was not allowed.");
+            if (GlassPageSections(null) != page || privacy.Rows.Count != index + 1)
+                throw new Exception("Glass Privacy did not refresh its cached rows for Other.");
+            GlassRow other = privacy.Rows[index];
+            if (other.Heading != "OTHER" || other.Label != host || other.Note() != host || !other.On())
+                throw new Exception("Glass Privacy did not show the discovered host under Other.");
+            other.Pick(0);
+            if (NetGate.Check(url) != host || other.On() || GlassPageSections(null) != page || privacy.Rows.Count != index + 1)
+                throw new Exception("Glass Privacy did not block the Other host through its switch.");
+            checks.Add("PASS Glass Privacy lists each place and group, changes the switches, and refreshes Other");
+        }
+
+        private static void SmokeGlassPrivacyPlace(GlassRow row, NetPlace place)
+        {
+            if (row.Id != "privacy.place." + place.Id || row.Label != place.Name || row.Hint != place.Sends ||
+                !row.ShowNote || row.Note() != NetGate.Hosts(place.Id) || row.On() != NetGate.On(place.Id))
+                throw new Exception("Glass Privacy did not show the hosts, help and choice for " + place.Name + ".");
+            bool on = row.On();
+            row.Step(1);
+            if (row.On() == on || NetGate.On(place.Id) == on)
+                throw new Exception("Glass Privacy did not change the choice for " + place.Name + ".");
+            row.Pick(on ? 1 : 0);
+            if (row.On() != on || NetGate.On(place.Id) != on)
+                throw new Exception("Glass Privacy did not restore the choice for " + place.Name + ".");
+        }
+
         internal void SmokeGlassRows(List<string> checks)
         {
             List<GlassSection> sections = GlassSections();
-            if (sections != GlassSections() || sections.Count != 19) throw new Exception("Glass Settings lost its section list.");
+            if (sections != GlassSections() || sections.Count != 20) throw new Exception("Glass Settings lost its section list.");
             HashSet<string> ids = new HashSet<string>();
             int rows = 0;
             foreach (GlassSection section in sections)
@@ -834,6 +934,10 @@ namespace CapriDesktop
                 }
                 checks.Add("PASS Glass Settings actions leave disabled controls alone");
                 Enabled = true;
+
+                string privacyError = NetGate.Smoke(delegate { SmokeGlassPrivacy(checks); });
+                if (privacyError != null) throw new Exception(privacyError);
+                GlassRefreshPrivacyRows();
 
                 GlassRow check = GlassSmokeRow(sections, "checkin");
                 GlassRow water = GlassSmokeRow(sections, "ci_water");

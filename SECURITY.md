@@ -4,8 +4,9 @@
 
 The app has no analytics and no usage pings. Crash reports are off until you pick Help > Send crash reports (Windows only). Then, a minute and a half after she starts, she sends any new crash, freeze or unexpected-close lines from her log (up to 30), her version, your Windows version and whether she's the Store copy to `capri-reactions.lachydotmcg.workers.dev/crash`, with saved keys, your user folder, your user name and your PC's name taken out first.
 
-Two exceptions:
+Three exceptions:
 
+- **Points and rewards** is on by default. While it's on, she tells our worker each time you earn points (time with her, chats, head pats, board games, follows), and when you buy a reward or a Max pass, under an id for your PC. It never sends what you said. Turn it off in Mainframe > Settings > HABITS or PRIVACY. See **Points and Max passes** below.
 - **Capri Remote on a phone** sends one anonymous count a day, with no key, chat or id. See **Phone only with a key** below.
 - **The Quest build** carries a Meta telemetry ID from Meta's SDK.
 
@@ -25,6 +26,7 @@ The website is separate from the app. Its Cloudflare worker, `capri-reactions`, 
 - **Crash reports.** Only sent if you turned them on. Each keeps the day, version, platform, Windows version, Store flag and the cleaned lines, for 90 days. One address can send 5 a day, counted under a salted daily hash that later reports delete.
 - **Capri codes.** Each code's salted hash, name, kind, budget, spend, request count and last use. Never the chats sent with it.
 - **Phone counts.** The daily phone count and free phone brain counts. See **Capri Remote** below.
+- **Points and Max passes.** Each PC that uses points gets a random id and a key pair; the worker keeps the id, the public key, when it was made and a salted hash of your IP address range. Against that id it keeps your balance, lifetime points, today's missions, what you own, follows, milestones, coin flips, treats and Max pass purchases. A Max pass is a Capri code (see below) tied to that id, kept with a salted daily hash of your IP address and network, to limit passes a day.
 
 The project's own stats page and code admin need keys only the project has.
 
@@ -38,31 +40,53 @@ GitHub hosts the website and the downloads, and Microsoft hosts the Store copy. 
 
 ## What the app connects to
 
-| What | Where it goes | When |
-| --- | --- | --- |
-| Update checks | `api.github.com` | After she starts, then every three hours on Windows and every six on Mac and Linux, or when you check |
-| Updates | `github.com` | On Windows, and in the Linux AppImage or Capri.app on a Mac, a new release downloads by itself. Other Mac and Linux copies send you to the release page |
-| Crash reports | `capri-reactions.lachydotmcg.workers.dev/crash` | Only if you turn on Help > Send crash reports (Windows only). A minute and a half after she starts, if there are new crash lines. See the top of this page |
-| Free voice and ears packs | GitHub releases | The installer gets the free voice. The app gets any missing free voice or ears pack when she starts |
-| Brain, vision, HD voice and wake word packs | GitHub releases and `huggingface.co` | When you set one up or turn it on. If one goes missing while it's still on, she gets it again. Ollama downloads its own models |
-| Local brains and HD voice | Addresses on your own PC | When she finds, loads and uses them |
-| Cloud brains and voices | Your provider, or the server address you entered | After you connect one: model lists, tests, chats, speech and jobs. Greetings, screen watching and memory summaries can send requests by themselves, depending on your settings |
-| Capri codes | `capri-reactions.lachydotmcg.workers.dev/brain` | When you use a Capri code as your Claude key. Her Claude requests go through our worker. See **Capri codes** below |
-| Windows online speech | Microsoft, through Windows | During voice chat, when her own ears aren't ready or don't cover your language, if online speech is on in Windows |
-| Searches, music and web links | DuckDuckGo, YouTube and the sites you ask for | When you ask for a search, a song or a site, or press a link. Your search words go to that site. Her computer, off by default, opens Bing in its own browser |
-| Weather | `geocoding-api.open-meteo.com` and `api.open-meteo.com` | Only if you turn Weather on: when you ask, and about every 30 minutes from 6am to 9pm if you set a home city. Sends the place name, then its map position |
-| Email | Your email provider's mail servers, such as `imap.gmail.com` | Only after you connect an email with an app password. She reads, moves and sends mail for her mail tools, and stays connected while Watch for new mail is on |
-| Plug-ins | The service each plug-in names, such as `mcp.notion.com` | Only after you turn one on: its sign-in, its tool list, and the tool calls she makes with what she puts in them |
-| Mods directory | `api.github.com`, `raw.githubusercontent.com` and `capri-reactions.lachydotmcg.workers.dev/mods` | When you open Mods: the list, previews, READMEs, install counts and ratings. Installing a mod adds one to its count, and rating one sends your stars |
-| Mods you add | The hosts they use | A web tool reads only the hosts it lists, once you turn it on. A code mod runs on your PC and can connect anywhere. Mods tells you when one uses the network |
-| Discord status | The Discord app on your PC, and `capriai.app` | On by default. She passes her activity text, version, start time and links, and Discord shares your status. She checks her website for the status pictures |
-| Discord bot | Discord, and npm on the first connection | Only after you set up your own bot in Mainframe. Its first connection installs pinned voice packages from npm. In a call it hears people and speaks her replies. See [its privacy notes](discord-companion/README.md#privacy) |
-| Capri Remote | `capri-remote.lachydotmcg.workers.dev` on Cloudflare | While Remote is on (Windows only, off by default) |
-| Phone notifications | The push service of your phone's browser, such as `fcm.googleapis.com` or `web.push.apple.com` | Only if a paired phone turns them on. Each one is end-to-end encrypted |
-| Room window | `capriai.app` | When you open it, she loads its page from her website |
-| The Quest build | Your brain, hearing and voice providers | With your keys: NVIDIA, OpenAI, Claude or DeepSeek to chat, Groq, OpenAI or Fish Audio to hear you, and Fish Audio to speak |
+| What | Where it goes | What it sends | When | Turn it off |
+| --- | --- | --- | --- | --- |
+| Update checks and downloads | `api.github.com`, `github.com` and GitHub's download hosts | Her version, then the download request | After she starts, then every three hours on Windows and every six on Mac and Linux, or when you check. On Windows, and in the Linux AppImage or Capri.app on a Mac, a new release downloads by itself | PRIVACY > Update checks and downloads |
+| Brain, voice, ears and wake word packs | GitHub releases and `huggingface.co` | The download request | The installer gets the free voice. She gets missing packs when she starts, and others when you set one up. Ollama downloads its own models | PRIVACY > Brain and voice packs |
+| Crash reports | `capri-reactions.lachydotmcg.workers.dev/crash` | Up to 30 new crash lines, her version, your Windows version and Store flag, with keys, user folder, user name and PC name taken out | Only if you turn on Help > Send crash reports (Windows only), a minute and a half after she starts | Off by default. Help > Send crash reports, or PRIVACY > Crash reports |
+| Capri codes and Max passes | `capri-reactions.lachydotmcg.workers.dev/brain` | Your chats and pictures, passed on to Anthropic, or to the Meta Ember model for an Ember pass, and not saved | When your brain is a Capri code or a Max pass | Use another brain, or PRIVACY > Capri codes |
+| Points and rewards | `capri-reactions.lachydotmcg.workers.dev/points` and `/max` | Your PC's id, a signed proof, and which points you earned, bought or flipped | On by default, while you use her | HABITS or PRIVACY > Points and rewards. Off also hides points, passes, titles and designs, and stops a running pass |
+| Mods directory | `api.github.com`, `raw.githubusercontent.com`, `github.com` and `capri-reactions.lachydotmcg.workers.dev/mods` | The list request; installing adds one to a mod's count, rating sends your stars | When you open Mods | PRIVACY > Mods directory |
+| Mods you add | The hosts they use | Whatever the mod sends | A web tool reads only the hosts it lists, once you turn it on. Mods tells you when one uses the network | PRIVACY > Mods' own hosts. A code mod runs on your PC and can connect on its own, so remove a code mod you don't trust |
+| Cloud brains and voices | Your provider, or the server address you entered | Your chats, tool results, pictures and the words she speaks | After you connect one. Greetings, screen watching and memory summaries can send requests by themselves, depending on your settings | PRIVACY > Your brain or Your voice, or use a brain on your PC |
+| Local brains and HD voice | Addresses on your own PC | Your chats | When she finds, loads and uses them | Never blocked: they don't leave your PC |
+| Windows online speech | Microsoft, through Windows | Your voice | During voice chat, when her own ears aren't ready or don't cover your language, if online speech is on in Windows | Windows Settings > Privacy > Speech |
+| Searches and music | DuckDuckGo and YouTube | Your search words | When you ask for a search or a song | PRIVACY > Searches and music |
+| Links you open | The sites you ask for, in your browser | What your browser sends | When you ask for a site or press a link. Her computer, off by default, opens Bing in its own browser | Your browser's own settings |
+| Weather | `geocoding-api.open-meteo.com` and `api.open-meteo.com` | The place name, then its map position | Only if you turn Weather on: when you ask, and about every 30 minutes from 6am to 9pm if you set a home city | Weather off, or PRIVACY > Weather |
+| Connection checks | `www.google.com`, `1.1.1.1`, `8.8.8.8` | A ping or address lookup | Only when you ask her about your connection | PRIVACY > Connection checks |
+| Email | Your email provider's mail servers, such as `imap.gmail.com` | Your sign-in and the mail she reads, moves or sends | Only after you connect an email with an app password, and while Watch for new mail is on | PRIVACY > Email |
+| Plug-ins | The service each plug-in names, such as `mcp.notion.com` | Its sign-in, and the tool calls she makes with what she puts in them | Only after you turn one on | PRIVACY > Plug-ins. A plug-in that runs as a program on your PC connects on its own |
+| Discord status | The Discord app on your PC, and `capriai.app` | Her activity text, version, start time and links; Discord shares your status | On by default. She checks her website for the status pictures | HABITS > Show on Discord, or PRIVACY > Her website |
+| Discord bot | Discord, and npm on the first connection | What people say in a call, and her replies | Only after you set up your own bot in Mainframe. See [its privacy notes](discord-companion/README.md#privacy) | Turn the bot off in Mainframe. It runs as its own program, so PRIVACY doesn't cover it |
+| Capri Remote | `capri-remote.lachydotmcg.workers.dev` on Cloudflare | End-to-end encrypted chats, calls and screen frames | While Remote is on (Windows only, off by default) | Remote off, or PRIVACY > Capri Remote |
+| Phone notifications | Your phone browser's push service, such as `fcm.googleapis.com` or `web.push.apple.com` | End-to-end encrypted notifications | Only if a paired phone turns them on | PRIVACY > Phone notifications |
+| Room window | `capriai.app` | The page request | When you open it | PRIVACY > Her website |
+| The Quest build | Your brain, hearing and voice providers | Your chats and voice | With your keys: NVIDIA, OpenAI, Claude or DeepSeek to chat, Groq, OpenAI or Fish Audio to hear you, and Fish Audio to speak | Not covered by PRIVACY yet |
 
 Anything online sees ordinary connection details, such as your IP address and the address asked for.
+
+## Turn connections off
+
+Open Mainframe > Settings > PRIVACY (on Mac and Linux, Mainframe > Privacy). Every place she connects to is listed there with its addresses and its own switch:
+
+- **Offline** stops every outside connection at once. Brains and voices on your PC keep working.
+- **Built-in places**, one switch each: the rows in the table above.
+- **Your own choices**, one switch each group: your brain, your voice, email, plug-ins and mods' own hosts.
+- **Other**: any address she reaches that isn't one of those shows up here the first time, by host only, with its own switch.
+
+A switched-off place is refused before anything is sent, and she says which switch to change. Every connection in the app goes through one gate (`NetGate` in `app/Network.cs`), and CI fails if code connects without it, so a new address always shows up in the menu.
+
+What PRIVACY can't stop: programs she starts that make their own connections (plug-ins that run as programs, the Discord bot, Ollama's downloads), code mods once they're running, and pages in your browser. Turn those off where they're set up.
+
+## Points and Max passes
+
+Points and rewards is on by default. You earn points for time with her, chats, head pats, board games and follows, and spend them on titles, designs, treats and Max passes. A Max pass switches her brain to Claude Haiku 5.5 through our worker for an hour or a day. The Ember promo pass uses Meta Ember 1.1 the same way.
+
+- **While a pass is on**, the Mainframe title shows **MAX** and the minutes left, a MAX tag sits by her, and her brain reads "Max pass: Claude Haiku 5.5, 42 min left".
+- **Your own brain stays saved.** When the pass ends, when the server says it expired, or when you turn points off, she switches back to the brain you had.
+- **Turning it off** (HABITS or PRIVACY > Points and rewards) stops every request to `/points` and `/max`, stops a running pass, and hides points, passes, titles and designs. What you bought stays saved on your PC for when you turn it back on. What the worker already has stays there; see **What the website counts** above.
 
 ## Capri Remote
 

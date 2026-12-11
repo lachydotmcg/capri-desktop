@@ -228,10 +228,10 @@ namespace CapriDesktop
         {
             try
             {
-                HttpWebRequest asking = (HttpWebRequest)WebRequest.Create(Art + "plugged.gif");
+                HttpWebRequest asking = (HttpWebRequest)NetGate.Open(Art + "plugged.gif");
                 asking.Method = "HEAD";
                 asking.Timeout = Wait;
-                using (HttpWebResponse answer = (HttpWebResponse)asking.GetResponse()) return answer.StatusCode == HttpStatusCode.OK;
+                using (HttpWebResponse answer = (HttpWebResponse)NetGate.Response(asking)) return answer.StatusCode == HttpStatusCode.OK;
             }
             catch (WebException) { return false; }
             catch (IOException) { return false; }

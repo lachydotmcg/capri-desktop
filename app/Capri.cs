@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -273,6 +273,7 @@ namespace CapriDesktop
             fresh.CloudVoice = old.CloudVoice;
             // Their crash report choice is theirs, not a cause of crashes, and a start that keeps crashing is the one to hear about.
             fresh.CrashReports = old.CrashReports; fresh.CrashesSentThrough = old.CrashesSentThrough;
+            fresh.NetOff = old.NetOff; fresh.NetSeen = old.NetSeen; fresh.Offline = old.Offline; fresh.PointsOff = old.PointsOff;
             fresh.TalkMods = old.TalkMods; fresh.TalkVk = old.TalkVk; fresh.MuteMods = old.MuteMods; fresh.MuteVk = old.MuteVk;
             fresh.TypeMods = old.TypeMods; fresh.TypeVk = old.TypeVk; fresh.HideMods = old.HideMods; fresh.HideVk = old.HideVk;
             fresh.QuietMods = old.QuietMods; fresh.QuietVk = old.QuietVk;
@@ -1016,6 +1017,9 @@ namespace CapriDesktop
     [DataContract]
     internal sealed partial class Preferences : IExtensibleDataObject
     {
+        [DataMember(EmitDefaultValue = false)] public string[] NetOff;
+        [DataMember(EmitDefaultValue = false)] public string[] NetSeen;
+        [DataMember(EmitDefaultValue = false)] public bool Offline;
         public ExtensionDataObject ExtensionData { get; set; }
         [DataMember] public int X;
         [DataMember] public int Y;
@@ -1647,12 +1651,12 @@ namespace CapriDesktop
             Stopwatch elapsed = Stopwatch.StartNew();
             for (int redirect = 0; redirect < 6; redirect++)
             {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(uri);
+                HttpWebRequest request = (HttpWebRequest)NetGate.Open(uri, "updates");
                 request.UserAgent = "Capri-Desktop";
                 request.Timeout = 15000;
                 request.ReadWriteTimeout = 15000;
                 request.AllowAutoRedirect = false;
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request, redirects: false))
                 {
                     int status = (int)response.StatusCode;
                     if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)
@@ -2520,6 +2524,9 @@ namespace CapriDesktop
         private GlassPointsAbove pointsView;
         private System.Windows.Forms.Timer pointsTimer;
         private bool pointsDrawFailed;
+        private GlassPointsAbove maxView;
+        private bool passStopped;
+        private int pointsRedeem;
         internal bool PointsReduced { get { return !preferences.Motion || GlassMotion.PointsReduced; } }
 
         internal PointsShop Points
@@ -2726,7 +2733,86 @@ namespace CapriDesktop
         }
 
         internal string PointsNote { get { return pointsShop == null ? null : pointsShop.Note; } }
-        private bool EarnPoints { get { return !testing && !quitting; } }
+        private bool EarnPoints { get { return !preferences.PointsOff && !testing && !quitting; } }
+        internal bool PointsOn { get { return !preferences.PointsOff; } }
+        internal string PointsSettingNote { get { return passStopped ? "Your Max pass was stopped." : "Off: no points, Max passes, titles or designs, and nothing is sent to the points server."; } }
+
+        internal void SetPointsOn(bool on)
+        {
+            if (PointsOn == on) return;
+            preferences.PointsOff = !on;
+            ++pointsRedeem;
+            Points.BreakCompany();
+            passStopped = !on && Points.HasPass;
+            if (!on)
+            {
+                ++cloudListing;
+                if (Points.Redeeming) Points.FailRedeem(MaxPass.OffMessage);
+                EndPointsPass(true, false);
+                pointsAbove.Reset();
+                ClosePointsAbove();
+                GlassCasino.ClosePoints();
+            }
+            SavePreferences();
+            MainframeGlass.Poke(mainframe);
+            if (on && !testing) Points.SyncFromServer();
+        }
+
+        private void CheckPointsPass()
+        {
+            if (pointsShop == null || !pointsShop.HasPass) return;
+            Cloud remote = brain.Remote;
+            if (!PointsOn || !pointsShop.MaxActive || remote != null && remote.Pass == pointsShop && remote.PassRefused)
+                EndPointsPass(!PointsOn, PointsOn);
+        }
+
+        private void CancelPointsRedeem()
+        {
+            if (pointsShop == null || !pointsShop.Redeeming) return;
+            ++pointsRedeem;
+            pointsShop.FailRedeem("Pass switch cancelled.");
+        }
+
+        private void EndPointsPass(bool stopped, bool say, bool find = true)
+        {
+            CancelPointsRedeem();
+            if (!Points.HasPass) return;
+            ++brainLook;
+            ++cloudListing;
+            ++providerListing;
+            brain.Cancel();
+            ++asking;
+            CloseTalk();
+            string line = Points.StopPass(stopped);
+            Brain.Off = preferences.NoAi;
+            LoadProvider();
+            brain.Remote = preferences.NoAi ? null : TierCloud();
+            brain.Model = brain.Remote == null ? brain.Server == null ? null : preferences.ProviderModel : brain.Remote.Model;
+            cloudModels = null;
+            ShowTiers();
+            if (find && !testing) FindBrain();
+            else if (brain.Remote != null) mainframe.ShowCloud(brain.Remote, null);
+            if (say && line != null) PointsPassSay(line);
+            if (maxView != null && !maxView.IsDisposed) maxView.Hide();
+        }
+
+        private void MaxAbove()
+        {
+            if (testing || quitting || pointsShop == null || !pointsShop.MaxActive || PointsBlocked())
+            {
+                if (maxView != null && !maxView.IsDisposed && maxView.Visible) maxView.Hide();
+                return;
+            }
+            if (maxView == null || maxView.IsDisposed) maxView = new GlassPointsAbove(null, true);
+            Form owner = HoloShowing ? (Form)holoWindow : this;
+            if (maxView.Owner != owner) maxView.Owner = owner;
+            maxView.Above = preferences.OnTop;
+            Rectangle holo = HoloShowing ? holoWindow.Bounds : Rectangle.Empty;
+            Point head = holo.IsEmpty ? Head() : new Point(holo.Left + holo.Width / 2, holo.Top);
+            if (pointsView != null && !pointsView.IsDisposed && pointsView.Visible) head.Y = pointsView.Top;
+            try { maxView.PlaceMax(GlassClock.Now, head, Screen.FromPoint(head).WorkingArea, TalkScale()); }
+            catch (Exception) { if (maxView.Visible) maxView.Hide(); }
+        }
 
         private bool PointsBlocked()
         {
@@ -2738,6 +2824,7 @@ namespace CapriDesktop
 
         private void PointsPaid(PointsPay pay)
         {
+            if (!PointsOn) return;
             MainframeGlass window = MainframeGlass.VisibleWindow;
             if (window != null)
             {
@@ -2761,7 +2848,7 @@ namespace CapriDesktop
 
         private void TickPointsAbove()
         {
-            if (quitting) { ClosePointsAbove(); return; }
+            if (quitting || !PointsOn) { ClosePointsAbove(); return; }
             double now = GlassClock.Now;
             PointsMoment moment = pointsAbove.Tick(now, PointsBlocked(), PointsReduced);
             if (moment == null)
@@ -2808,11 +2895,12 @@ namespace CapriDesktop
         {
             if (pointsTimer != null) { pointsTimer.Dispose(); pointsTimer = null; }
             if (pointsView != null) { pointsView.Dispose(); pointsView = null; }
+            if (maxView != null) { maxView.Dispose(); maxView = null; }
         }
 
         internal void OpenPointsFollow(int id)
         {
-            if (id >= 0 && id < PointsShop.Follows.Length) Post(delegate { Browse(PointsShop.Follows[id].Url); });
+            if (PointsOn && id >= 0 && id < PointsShop.Follows.Length) Post(delegate { if (PointsOn) Browse(PointsShop.Follows[id].Url); });
         }
 
         private bool PointsVision()
@@ -2834,10 +2922,12 @@ namespace CapriDesktop
 
         internal void CheckPointsFollow(MainframeGlass window, int id)
         {
+            if (!PointsOn) return;
             PointsShop shop = Points;
             if (!shop.BeginFollow(id)) return;
             ThreadPool.QueueUserWorkItem(delegate
             {
+                if (!PointsOn) return;
                 string answer = null;
                 bool blind = false;
                 try
@@ -2870,23 +2960,23 @@ namespace CapriDesktop
 
         internal void RedeemPointsPass(MainframeGlass window, int id)
         {
+            if (!PointsOn) return;
             PointsShop shop = Points;
             if (!shop.BeginRedeem(id)) return;
             string dir = Path.GetDirectoryName(settingsPath);
+            int request = ++pointsRedeem, look = brainLook;
             ThreadPool.QueueUserWorkItem(delegate
             {
+                if (!PointsOn || request != pointsRedeem) return;
                 MaxRedeemResult res = MaxPass.Redeem(dir, id);
                 Post(delegate
                 {
-                    if (quitting) return;
+                    if (quitting || !PointsOn || request != pointsRedeem) return;
+                    if (look != brainLook) { shop.FailRedeem(shop.FailedLine(id), res.Balance); return; }
                     if (res.Ok)
                     {
                         shop.FinishRedeem(id, res.Expires, res.Balance);
-                        ConnectText(res.Code, 2);
-                        GlassSound.Play("max-ready");
-                        FirstRunSay(PointsShop.IsEmberPass(id)
-                            ? "Ember 1.1 limited-time pass active! Meta's fast brain is switched on."
-                            : "Max pass active! My Claude brain is switched on.");
+                        ConnectPointsPass(id, res);
                     }
                     else
                     {
@@ -2895,6 +2985,32 @@ namespace CapriDesktop
                     }
                 });
             });
+        }
+
+        private void ConnectPointsPass(int id, MaxRedeemResult res)
+        {
+            if (!PointsOn) return;
+            ++brainLook;
+            ++providerListing;
+            ++cloudListing;
+            ListCloud(res.Code, true, 2, passId: id, passEnds: res.Expires);
+        }
+
+        private void PointsPassProblem(int id)
+        {
+            string line = Points.FailedLine(id);
+            Points.FailRedeem(line);
+            mainframe.ShowProblem(line);
+            PointsPassSay(line);
+        }
+
+        private void PointsPassSay(string line)
+        {
+            if (quitting) return;
+            heard = "pass";
+            box.Prompt = "";
+            remarkTicket = ++asking;
+            Answer(remarkTicket, line, TalkState.Talking);
         }
 
         private void PointsReply(int ticket, string said, TalkState state)
@@ -3712,6 +3828,7 @@ namespace CapriDesktop
             heyCapri = new WakeWord(data);
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
+            NetGate.Bind(delegate { return preferences; }, delegate { Post(delegate { SavePreferences(); if (crashItem != null) crashItem.Text = CrashItemText; if (mainframe != null) mainframe.Sync(); }); }, delegate { Post(delegate { if (!quitting) Tell("offline", NetGate.OfflineLine); }); });
             MainframeGlass.Legacy = preferences.LegacyMainframe;
             if (smoke) MainframeGlass.ForceOff = true;
             MainframeGlass.SheetOpener = GlassSheet.Open;
@@ -4097,6 +4214,8 @@ namespace CapriDesktop
                 if (!testing) SavePreferences();
             }
             SplitKeys();
+            MaxPass.Allowed = delegate { return PointsOn; };
+            if (Points.HasPass && !Points.MaxActive) Points.StopPass(preferences.PointsOff);
             LoadProvider();
             Brain.Off = preferences.NoAi;
             brain.Remote = preferences.NoAi ? null : TierCloud();
@@ -4153,6 +4272,7 @@ namespace CapriDesktop
                 if (husk != null) husk.Tick();
                 CheckHuskFront(signalNow);
                 long signalIdle = Native.IdleMilliseconds(-1);
+                if (!testing) { CheckPointsPass(); MaxAbove(); }
                 if (EarnPoints) Points.Pulse(clock.ElapsedMilliseconds, signalIdle, !hidden && !Asleep && !napping && !ownNap);
                 if (!testing && careState != null)
                 {
@@ -4240,7 +4360,7 @@ namespace CapriDesktop
                 Points.PostUi = Post;
                 Points.TreatsSynced = delegate(Dictionary<int, int> synced) { CareState.SyncServerTreats(synced); };
                 Points.CheckLocalSeal();
-                Points.SyncFromServer();
+                if (PointsOn) Points.SyncFromServer();
                 CapriCare.Active = CareState;
             }
         }
@@ -4769,7 +4889,7 @@ namespace CapriDesktop
                         ready = updater.Download(found);
                     }
                 }
-                catch (Exception error) { problem = error is BrainException ? error.Message : found == null ? "Couldn't check for updates. I'll try again in 3 hours." : "Couldn't download the update. I'll try again in 3 hours."; }
+                catch (Exception error) { problem = NetGate.Problem(error) ?? (error is BrainException ? error.Message : found == null ? "Couldn't check for updates. I'll try again in 3 hours." : "Couldn't download the update. I'll try again in 3 hours."); }
                 Post(delegate { ShowUpdate(found, ready, problem, asked); });
             });
         }
@@ -4777,12 +4897,12 @@ namespace CapriDesktop
         internal static Release FetchLatestRelease()
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/lachydotmcg/capri-desktop/releases/latest");
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open("https://api.github.com/repos/lachydotmcg/capri-desktop/releases/latest");
             request.UserAgent = "Capri-Desktop";
             request.Accept = "application/vnd.github+json";
             request.Timeout = 10000;
             request.ReadWriteTimeout = 10000;
-            using (WebResponse response = request.GetResponse())
+            using (WebResponse response = NetGate.Response(request))
             using (Stream body = response.GetResponseStream()) return ParseRelease(body);
         }
 
@@ -12531,6 +12651,7 @@ namespace CapriDesktop
         {
             ++brainLook;
             if (AfterLine(delegate { ChooseLocalBrain(server, model, local); })) return;
+            EndPointsPass(true, false, false);
             ++providerListing;
             preferences.ProviderOn = false;
             brain.SetServer(null, null);
@@ -12653,6 +12774,7 @@ namespace CapriDesktop
                     string pair;
                     try { pair = Voice.Protect(address + "\n" + (key ?? "")); }
                     catch (System.Security.Cryptography.CryptographicException) { mainframe.ProviderProblem("Couldn't save the provider address and key."); return; }
+                    EndPointsPass(true, false, false);
                     string previous = preferences.BrainProvider, previousModel = preferences.ProviderModel, previousKind = preferences.BrainProviderKind;
                     ProviderEndpointEntry[] prevEndpoints = preferences.ProviderEndpoints;
                     ProviderModelEntry[] prevModels = preferences.ProviderModels;
@@ -13851,6 +13973,8 @@ namespace CapriDesktop
 
         private Cloud TierCloud()
         {
+            Cloud pass = Points.PassCloud();
+            if (pass != null) return pass;
             if (preferences.Tier == 0 && preferences.ProviderOn && brain.Server != null) return null;
             if (preferences.Tier == 0 && preferences.BrainPort > 0 && preferences.BrainPort <= 65535 && !string.IsNullOrEmpty(preferences.LocalModel)) return new Cloud(preferences.BrainPort, preferences.LocalModel, preferences.BrainAddress);
             string key = Voice.Unprotect(preferences.Tier == 1 ? preferences.NvidiaKey : preferences.Tier == 2 ? preferences.PlanPicked ? preferences.PaidPlan : preferences.PaidKey : null);
@@ -13877,6 +14001,7 @@ namespace CapriDesktop
 
         private void Keep(Cloud remote)
         {
+            if (remote.Pass != null) return;
             if (remote.Kind == "local") { preferences.BrainPort = remote.Port; preferences.BrainAddress = remote.Host; preferences.LocalModel = remote.Model; }
             else if (preferences.Tier == 1) preferences.NvidiaModel = remote.Model;
             else if (remote.Plan) preferences.PlanModel = remote.Model;
@@ -13894,6 +14019,7 @@ namespace CapriDesktop
         internal void ChooseTier(int tier, bool force = false)
         {
             ++brainLook;
+            if (Points.HasPass || Points.Redeeming) { EndPointsPass(true, false, false); force = true; }
             if (tier == preferences.Tier && !preferences.NoAi && !force) return;
             if (AfterLine(delegate { ChooseTier(tier, force); })) return;
             // Picking any brain switches No AI off.
@@ -13924,6 +14050,7 @@ namespace CapriDesktop
         // they are. Off: the brain they had before comes back, the way picking its tier does.
         internal void SetNoAi(bool on)
         {
+            if (on) EndPointsPass(true, false, false);
             ++brainLook;
             ++cloudListing;
             ++providerListing;
@@ -13972,6 +14099,7 @@ namespace CapriDesktop
         internal void UseApiKey()
         {
             if (AfterLine(UseApiKey)) return;
+            EndPointsPass(true, false, false);
             preferences.PlanPicked = false;
             ChooseTier(2, true);
         }
@@ -13981,12 +14109,14 @@ namespace CapriDesktop
             if (!Plans.Is(kind)) return;
             if (Plans.KindOf(Voice.Unprotect(preferences.PaidPlan)) != kind) { ConnectText(kind == "codex" ? Plans.CodexKey : Plans.ClaudeKey, 2); return; }
             if (AfterLine(delegate { UsePlan(kind); })) return;
+            EndPointsPass(true, false, false);
             preferences.PlanPicked = true;
             ChooseTier(2, true);
         }
 
         private void ConnectText(string key, int targetTier)
         {
+            CancelPointsRedeem();
             if (preferences.NoAi) SetNoAi(false);
             ++brainLook;
             ++providerListing;
@@ -14015,6 +14145,7 @@ namespace CapriDesktop
         {
             ++brainLook;
             if (AfterLine(ForgetText)) return;
+            EndPointsPass(true, false, false);
             ++cloudListing;
             ++providerListing;
             brain.Cancel();
@@ -14057,14 +14188,18 @@ namespace CapriDesktop
             FindBrain();
         }
 
-        private void ListCloud(string key, bool connecting, int targetTier = -1, int look = -1)
+        private void ListCloud(string key, bool connecting, int targetTier = -1, int look = -1, int passId = -1, DateTimeOffset passEnds = default(DateTimeOffset))
         {
+            Cloud passRemote = brain.Remote != null && brain.Remote.Key == key && brain.Remote.Pass != null ? brain.Remote : null;
+            bool passKey = passId >= 0 || passRemote != null;
+            if (passKey && !PointsOn) return;
             int listing = cloudListing, refresh = look < 0 ? ++cloudRefresh : cloudRefresh;
             int pickedTier = targetTier < 0 ? preferences.Tier : targetTier;
             Cloud probe = new Cloud(key, null);
             if (connecting) mainframe.ShowProblem(probe.Plan ? "Looking for " + probe.Name + "..." : "Checking key...");
             ThreadPool.QueueUserWorkItem(delegate
             {
+                if (passKey && !PointsOn) return;
                 System.Collections.Generic.List<string> found = null;
                 string problem = null;
                 try
@@ -14072,27 +14207,39 @@ namespace CapriDesktop
                     found = Brain.CloudModels(key, pickedTier == 1);
                     if (connecting && probe.Plan) PlanBrain.Check(probe.Kind);
                 }
-                catch (BrainException error) { problem = error.Message; }
+                catch (BrainException error) { problem = error.Message; if (passRemote != null) passRemote.RefusePass(error); }
                 catch (Exception error) { Brain.Log("https://" + probe.Company.ToLowerInvariant() + "/models", -1, error.Message); problem = brain.Remote != null && brain.Remote.Key == key && brain.Remote.Model != null ? probe.Company + " is slow. Using " + brain.Remote.Model + "." : "Couldn't reach " + probe.Company + ". Check your internet."; }
                 Post(delegate
                 {
                     if (OldBrainLook(look)) return;
+                    if (passKey && !PointsOn) return;
                     if (listing != cloudListing || !connecting && refresh != cloudRefresh) return;
-                    if (problem != null) { if (look < 0 && (connecting || brain.Remote != null && brain.Remote.Key == key)) TextProblem(problem, connecting); return; }
+                    if (problem != null) { if (passId >= 0) PointsPassProblem(passId); else if (look < 0 && (connecting || brain.Remote != null && brain.Remote.Key == key)) TextProblem(problem, connecting); return; }
                     if (connecting)
                     {
                         string providerId = probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind;
                         string preferredModel = BrainProviders.ConnectModelFor(preferences, providerId, pickedTier, key, found, Brain.DefaultCloudModel(probe.Kind, found), Voice.Unprotect);
                         Cloud remote = new Cloud(key, preferredModel);
-                        if (remote.Model == null) { TextProblem("That key can't use any chat models.", true); return; }
+                        if (remote.Model == null) { if (passId >= 0) PointsPassProblem(passId); else TextProblem("That key can't use any chat models.", true); return; }
+                        if (passId >= 0)
+                        {
+                            string oldName = preferences.NoAi ? "No AI" : brain.Remote != null ? brain.Remote.Plan ? Plans.Plan(brain.Remote.Kind) : brain.Remote.Name : brain.Model ?? "my local brain";
+                            if (!Points.UsePass(passId, passEnds, key, oldName)) { PointsPassProblem(passId); return; }
+                            remote.Pass = Points;
+                            Brain.Off = false;
+                        }
+                        else EndPointsPass(true, false, false);
                         brain.Cancel();
                         brain.SetServer(null, null);
                         brain.Remote = remote;
                         DropLocalBrain(true);
                         UseSpare();
-                        BrainProviders.SetKey(preferences, probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind, key, pickedTier, Voice.Protect, Voice.Unprotect);
-                        preferences.Tier = pickedTier;
-                        Keep(remote);
+                        if (passId < 0)
+                        {
+                            BrainProviders.SetKey(preferences, probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind, key, pickedTier, Voice.Protect, Voice.Unprotect);
+                            preferences.Tier = pickedTier;
+                            Keep(remote);
+                        }
                         ShowTiers();
                     }
                     if (brain.Remote == null || brain.Remote.Key != key) return;
@@ -14105,7 +14252,8 @@ namespace CapriDesktop
                     }
                     brain.Model = brain.Remote.Model;
                     mainframe.ShowCloud(brain.Remote, cloudModels);
-                    if (connecting) Greet();
+                    if (connecting && passId >= 0) { GlassSound.Play("max-ready"); PointsPassSay(Points.ReadyLine); }
+                    else if (connecting) Greet();
                 });
             });
         }
@@ -14124,6 +14272,7 @@ namespace CapriDesktop
         {
             ++brainLook;
             if (AfterLine(SelectLocalBrain)) return;
+            EndPointsPass(true, false, false);
             preferences.NoAi = false;
             Brain.Off = false;
             preferences.ProviderOn = false;
@@ -14139,6 +14288,7 @@ namespace CapriDesktop
             int resolvedTier = Cloud.MediumKind(kind) ? (tier == 2 ? 2 : 1) : 2;
             if (kind == "nvidia") resolvedTier = 1;
             if (AfterLine(delegate { SelectCloudProvider(kind, resolvedTier); })) return;
+            EndPointsPass(true, false, false);
             preferences.NoAi = false;
             Brain.Off = false;
             ++cloudListing;
@@ -14191,6 +14341,7 @@ namespace CapriDesktop
             string key = BrainProviders.EndpointKey(ep, Voice.Unprotect);
             if (!string.IsNullOrEmpty(ep.Key) && key == null) { mainframe.ProviderProblem("Couldn't read the saved provider key."); return; }
             if (key != null && !Brain.ServerKeySafe(address)) key = null;
+            EndPointsPass(true, false, false);
             preferences.NoAi = false;
             Brain.Off = false;
             ++cloudListing;
@@ -18171,7 +18322,17 @@ namespace CapriDesktop
                 bool stuck = false;
                 try { said = JoinSpeech(ticket, text, Computer.Mask(ScanTurn(scanNote, delegate { return PhoneTurn(think, text, phoned); }))); }
                 catch (BrainException error) { said = error.Message == Brain.Offline ? Brain.Offline : error.Told ? error.Message : "My brain couldn't answer. The error is under Mainframe > BRAIN."; problem = error.Message; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
-                catch (Exception error) { if (plain && (error is OperationCanceledException || error is WebException && ((WebException)error).Status == WebExceptionStatus.RequestCanceled)) return; said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
+                catch (Exception error)
+                {
+                    if (NetGate.Problem(error) == NetGate.OfflineLine)
+                    {
+                        bool noticed = NetGate.Noticed(error);
+                        Post(delegate { if (!noticed && ticket == asking) CloseTalk(); });
+                        return;
+                    }
+                    if (plain && (error is OperationCanceledException || error is WebException && ((WebException)error).Status == WebExceptionStatus.RequestCanceled)) return;
+                    said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; state = TalkState.Dormant; stuck = Brain.Stalled(error);
+                }
                 if (string.IsNullOrWhiteSpace(said)) { said = Brain.Wordless; problem = said; state = TalkState.Dormant; }
                 try
                 {
@@ -42057,10 +42218,10 @@ namespace CapriDesktop
                 try
                 {
                     Brain.Warm(warmHost);
-                    HttpWebRequest warmFollow = (HttpWebRequest)WebRequest.Create(warmHost + "/v1/models");
+                    HttpWebRequest warmFollow = (HttpWebRequest)NetGate.Open(warmHost + "/v1/models");
                     warmFollow.Proxy = null;
                     warmFollow.Timeout = warmFollow.ReadWriteTimeout = 3000;
-                    using (WebResponse warmReply = warmFollow.GetResponse())
+                    using (WebResponse warmReply = NetGate.Response(warmFollow))
                     using (StreamReader warmReader = new StreamReader(warmReply.GetResponseStream())) warmBody = warmReader.ReadToEnd();
                 }
                 catch (WebException) { }
@@ -49915,6 +50076,60 @@ namespace CapriDesktop
             finally { EndWatchAlong(); Computer.Glimpse = scrollGlimpseWas; Hands.Foreground = scrollFrontWas; ScrollPress = scrollPressWas; facingLeft = scrollFacingWas; }
         }
 
+        private static void SmokePrivacyRequests(List<string> checks, string output)
+        {
+            string problem = NetGate.Smoke(delegate
+            {
+                Action<Action, string> refuses = delegate(Action send, string name)
+                {
+                    bool stopped = false;
+                    try { send(); }
+                    catch (Exception error)
+                    {
+                        if (error.Message.IndexOf(name + " is off in Privacy.", StringComparison.Ordinal) < 0) throw new Exception("A network caller lost its Privacy line: " + error.Message);
+                        stopped = true;
+                    }
+                    if (!stopped) throw new Exception("A network caller bypassed Privacy: " + name);
+                };
+                NetGate.Set("voice", false);
+                refuses(delegate { Voice.Open("/v1/voices", "", "GET"); }, "Your voice");
+                NetGate.Set("email", false);
+                refuses(delegate { MailWire.Connect("mail.privacy.invalid", 993, true, false); }, "Email");
+                NetGate.Set("plugins", false);
+                refuses(delegate { McpHttp.Send("GET", "https://plugin.privacy.invalid/mcp", null, null, null, null, 100); }, "Plug-ins");
+                NetGate.Set("mod-hosts", false);
+                refuses(delegate { Mods.CheckCodeNet("new System.Net.WebClient().DownloadString(\"https://mod.privacy.invalid/data\")"); }, "Mods' own hosts");
+                NetGate.Set("packs", false);
+                refuses(delegate { Engine.Fetch("https://huggingface.co/privacy-smoke", Path.Combine(output, "privacy-pack"), 1, null, "test pack", delegate { }, delegate { return false; }); }, "Brain and voice packs");
+                refuses(delegate { Brain.Pull("privacy-smoke", delegate { }, delegate { return false; }); }, "Brain and voice packs");
+                System.Net.Sockets.TcpListener redirect = null, destination = null;
+                List<string> asked = new List<string>(), arrived = new List<string>();
+                try
+                {
+                    NetGate.Set("codes", false);
+                    string host = FakeServer(new[] { "" }, asked, out redirect, status: 302, headers: "Location: https://capri-reactions.lachydotmcg.workers.dev/brain/chat\r\n");
+                    HttpWebRequest request = NetGate.Open(host, "mods");
+                    request.Timeout = 2000;
+                    refuses(delegate { using (WebResponse response = NetGate.Response(request)) { } }, "Capri codes");
+                    if (asked.Count != 1) throw new Exception("Privacy did not check the redirect after its local request.");
+                    redirect.Stop(); redirect = null;
+                    string final = FakeServer(new[] { "part" }, arrived, out destination, status: 206);
+                    host = FakeServer(new[] { "" }, asked, out redirect, status: 302, headers: "Location: " + final + "/part\r\n");
+                    request = NetGate.Open(host);
+                    request.AddRange(4);
+                    request.Headers["X-Secret"] = "private-test-value";
+                    request.Timeout = 2000;
+                    using (HttpWebResponse response = NetGate.Response(request))
+                    using (StreamReader body = new StreamReader(response.GetResponseStream()))
+                        if ((int)response.StatusCode != 206 || body.ReadToEnd() != "part") throw new Exception("Privacy broke a download redirect.");
+                    if (arrived.Count != 1 || arrived[0].IndexOf("Range: bytes=4-", StringComparison.OrdinalIgnoreCase) < 0 || arrived[0].Contains("private-test-value")) throw new Exception("Privacy lost a resumed download or leaked a header across addresses.");
+                }
+                finally { if (redirect != null) redirect.Stop(); if (destination != null) destination.Stop(); }
+            });
+            if (problem != null) throw new Exception(problem);
+            checks.Add("PASS network callers keep Privacy errors and redirects recheck each address without leaking headers or losing a download range");
+        }
+
         private void RunSmokeSections(System.Collections.Generic.List<string> checks, string output, Func<string> findGame)
         {
             // The Mainframe's layout at every simulated DPI, text and size runs in step 1 through her local brain picker. Named
@@ -50270,7 +50485,14 @@ namespace CapriDesktop
             Section(checks, "SmokeWordingFixes", delegate { SmokeWordingFixes(checks, output); });
             Section(checks, "SmokeHelpQuotes", delegate { SmokeHelpQuotes(checks); });
             Section(checks, "SmokeSmallWording", delegate { SmokeSmallWording(checks); });
-            Section(checks, "SmokePrivacy", delegate { SmokePrivacy(checks, output); });
+            Section(checks, "SmokePrivacy", delegate
+            {
+                SmokePrivacy(checks, output);
+                string problem = NetGate.Smoke();
+                if (problem != null) throw new Exception(problem);
+                SmokePrivacyRequests(checks, output);
+                checks.Add("PASS Privacy blocks places and chosen hosts, splits worker paths, keeps local brains online, remembers Other hosts once and limits her offline line");
+            });
             Section(checks, "SmokeMemoryWindow", delegate { SmokeMemoryWindow(checks, output); });
             Section(checks, "SmokeGifs", delegate { SmokeGifs(checks, output); });
             Section(checks, "SmokeHolo", delegate { SmokeHolo(checks, output); });
@@ -51707,6 +51929,7 @@ namespace CapriDesktop
             using (TcpClient client = new TcpClient())
             {
                 client.SendTimeout = client.ReceiveTimeout = 1500;
+                NetGate.Demand(new UriBuilder("tcp", "127.0.0.1", port).Uri);
                 client.Connect(IPAddress.Loopback, port);
                 byte[] bytes = Encoding.UTF8.GetBytes(body);
                 string headers = "POST /event HTTP/1.1\r\nHost: 127.0.0.1\r\n" + (token == null ? "" : "X-Capri-Token: " + token + "\r\n") + (origin == null ? "" : "Origin: " + origin + "\r\n") + "Content-Length: " + (declared < 0 ? bytes.Length : declared) + "\r\nConnection: close\r\n\r\n";
@@ -55761,6 +55984,10 @@ namespace CapriDesktop
 
         private void SmokePoints(List<string> checks, string output)
         {
+            PointsChecks.Off(checks, output);
+            PointsChecks.Passes(checks);
+            SmokePointsPass(checks);
+            SmokePointsPassViews(checks);
             PointsChecks.Missions(checks);
             SmokePointsChess(checks);
             SmokePointsSaves(checks, output);

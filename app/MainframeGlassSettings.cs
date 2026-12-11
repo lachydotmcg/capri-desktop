@@ -12,10 +12,12 @@ namespace CapriDesktop
 
         internal List<GlassSection> GlassPageSections(MainframeGlass window)
         {
+            GlassRefreshPrivacyRows();
             if (glassPage != null && glassPageFor == window) return glassPage;
             List<GlassSection> page = new List<GlassSection>();
             foreach (GlassSection one in GlassSections())
             {
+                if (one.Id == "privacy") { page.Add(one); continue; }
                 GlassSection copy = new GlassSection { Id = one.Id, Name = one.Name, Icon = one.Icon, Hue = one.Hue, Advanced = one.Advanced, BandNote = one.BandNote, Hint = one.Hint };
                 copy.Band.AddRange(one.Band);
                 copy.Rows.AddRange(one.Rows);
@@ -95,7 +97,7 @@ namespace CapriDesktop
         private sealed class Item
         {
             internal GlassRow Row;
-            internal string Head;
+            internal string Head, Note;
             internal float Y, H;
         }
 
@@ -147,6 +149,7 @@ namespace CapriDesktop
         private string query = "", sel = "", wantFocus, scanKey = "set.in.0", resKey = "set.res.0", hitsFor;
         private double playAt = double.NaN;
         private int plays;
+        private int hitsPrivacyRevision;
         private float scanDir = 1;
         private bool restart = true, scrollSel, wantSearch, moved, pushed;
         private GlassUi last;
@@ -192,6 +195,8 @@ namespace CapriDesktop
             sheetTo = delegate(string name) { window.OpenSheet(name); };
             changed = delegate { window.Changed(); };
             rank = delegate(string label, string section, string hint, string asked) { return Mainframe.GlassRank(old, label, section, hint, asked); };
+            NetGate.Changed += window.Changed;
+            window.Disposed += delegate { NetGate.Changed -= window.Changed; };
         }
 
         private List<GlassSection> Sections()
@@ -421,13 +426,32 @@ namespace CapriDesktop
             return n;
         }
 
-        private List<Item> Items()
+        private static void AddItem(List<Item> items, GlassRow row, GlassUi ui, ref float y)
+        {
+            string note = ui != null && row.ShowNote ? row.Note() : "";
+            float h = RowH;
+            if (note.Length > 0) h += ui.G.Measure(note, fNote, 408, 0).Height + 2;
+            items.Add(new Item { Row = row, Note = note, Y = y, H = h });
+            y += h;
+        }
+
+        private List<Item> Items(GlassUi ui = null)
         {
             List<Item> items = new List<Item>();
             float y = 0;
             if (view == View.Section && open != null)
             {
-                foreach (GlassRow row in open.Rows) if (Visible(row, false)) { items.Add(new Item { Row = row, Y = y, H = RowH }); y += RowH; }
+                if (open.Id == "privacy" && Window != null) Window.Old.GlassRefreshPrivacyRows();
+                foreach (GlassRow row in open.Rows)
+                {
+                    if (!Visible(row, false)) continue;
+                    if (row.Heading != null)
+                    {
+                        items.Add(new Item { Head = row.Heading, Y = y, H = HeadH });
+                        y += HeadH;
+                    }
+                    AddItem(items, row, ui, ref y);
+                }
                 List<GlassRow> more = QuickOf(open);
                 if (more != null && more.Count > 0)
                 {
@@ -436,7 +460,7 @@ namespace CapriDesktop
                     {
                         items.Add(new Item { Head = "QUICK TOOLS", Y = y, H = HeadH });
                         y += HeadH;
-                        foreach (GlassRow row in shown) { items.Add(new Item { Row = row, Y = y, H = RowH }); y += RowH; }
+                        foreach (GlassRow row in shown) AddItem(items, row, ui, ref y);
                     }
                 }
             }
@@ -452,8 +476,7 @@ namespace CapriDesktop
                         items.Add(new Item { Head = group.Name, Y = y, H = HeadH });
                         y += HeadH;
                     }
-                    items.Add(new Item { Row = hit.Row, Y = y, H = RowH });
-                    y += RowH;
+                    AddItem(items, hit.Row, ui, ref y);
                 }
             }
             return items;
@@ -461,8 +484,10 @@ namespace CapriDesktop
 
         private List<Hit> Ranked()
         {
-            if (hitsFor == query) return hits;
+            int revision = NetGate.Revision;
+            if (hitsFor == query && hitsPrivacyRevision == revision) return hits;
             hitsFor = query;
+            hitsPrivacyRevision = revision;
             List<Hit> found = new List<Hit>();
             int order = 0;
             List<GlassSection> sections = Sections();
@@ -488,7 +513,8 @@ namespace CapriDesktop
                 if (section.Id == "games" && quick != null) all.AddRange(quick);
                 foreach (GlassRow row in all)
                 {
-                    int score = rank == null ? 0 : rank(row.Label, section.Id == "setup" ? "SET ONCE" : section.Name, row.Hint, query);
+                    string facts = row.ShowNote ? row.Hint + " " + row.Note() : row.Hint;
+                    int score = rank == null ? 0 : rank(row.Label, section.Id == "setup" ? "SET ONCE" : section.Name, facts, query);
                     if (score > 0) found.Add(new Hit { Row = row, Section = section, Score = score, Order = order });
                     order++;
                 }
@@ -857,7 +883,7 @@ namespace CapriDesktop
 
         private void DrawResults(GlassUi ui, double now)
         {
-            List<Item> items = Items();
+            List<Item> items = Items(ui);
             float view = 545.4f;
             if (items.Count == 0)
             {
@@ -879,7 +905,7 @@ namespace CapriDesktop
 
         private static string StripHint(GlassRow row)
         {
-            string note = row.Note == null ? "" : row.Note();
+            string note = row.ShowNote || row.Note == null ? "" : row.Note();
             string hint = row.Hint ?? "";
             if (note.Length == 0 || hint.Contains(note)) return hint;
             return hint.Length == 0 ? note : hint + " " + note;
@@ -890,7 +916,7 @@ namespace CapriDesktop
             GlassSection section = open;
             if (section == null) { view = View.Index; return; }
             bool on = Adv;
-            List<Item> items = Items();
+            List<Item> items = Items(ui);
             int count = 0;
             foreach (Item item in items) if (item.Row != null) count++;
             ui.BeginRise(scanKey, 0, scanDir, GlassMoves.RiseX);
@@ -987,7 +1013,7 @@ namespace CapriDesktop
                     continue;
                 }
                 bool up = BeginUp(ui, now, GlassMoves.RowDelay(index));
-                DrawRow(ui, item.Row, 0, item.Y, w, now);
+                DrawRow(ui, item.Row, 0, item.Y, w, now, item.H, item.Note);
                 EndUp(ui, up);
                 if (scrollSel && item.Row.Id == sel) { ui.ScrollTo(scrollId, item.Y); scrollSel = false; }
                 index++;
@@ -1000,17 +1026,23 @@ namespace CapriDesktop
             ui.EndScroll();
         }
 
-        private void DrawRow(GlassUi ui, GlassRow row, float x, float y, float w, double now)
+        private void DrawRow(GlassUi ui, GlassRow row, float x, float y, float w, double now, float height = RowH, string note = null)
         {
-            RectangleF frame = new RectangleF(x, y, w, RowH);
+            RectangleF frame = new RectangleF(x, y, w, height);
             bool wide = row.Kind == "wide" || row.Kind == "danger" || row.Kind == "pair" || row.Kind == "fieldw";
             bool focused = sel == row.Id;
             bool dim = row.Dimmed();
             string id = "set.r." + row.Id;
-            if (ui.SettingRow(id, frame, wide ? "" : row.Label, row.Hint ?? "", focused, dim)) sel = row.Id;
+            if (ui.SettingRow(id, frame, wide || row.ShowNote ? "" : row.Label, row.Hint ?? "", focused, dim)) sel = row.Id;
             if (moved && ui.Over(frame)) sel = row.Id;
             if (dim) ui.G.PushOpacity(.45f);
             float right = x + w - 4;
+            if (row.ShowNote)
+            {
+                ui.G.Text(row.Label, fLabel, focused ? Color.FromArgb(255, 194, 190) : Ink, new RectangleF(x + 10, y + 11, w - 202, 15), GlassAlign.Left, 1, true);
+                if (!string.IsNullOrEmpty(note))
+                    ui.G.Text(note, fNote, Mute, new RectangleF(x + 10, y + RowH - 2, 408, height - RowH + 2), GlassAlign.Left, 0, false);
+            }
             if (row.Advanced && !wide) ui.G.Text("ADVANCED", fAdv, Color.FromArgb(230, Gold.R, Gold.G, Gold.B), new RectangleF(x + 10 + Wide(ui, row.Label, fLabel) + 8, y + 15, 60, 11), GlassAlign.Left, 1, false);
             if (row.Busy())
             {

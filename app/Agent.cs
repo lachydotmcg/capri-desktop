@@ -109,6 +109,7 @@ namespace CapriDesktop
         private readonly object sending = new object();
         private readonly CancellationTokenSource stop = new CancellationTokenSource();
         private ClientWebSocket socket;
+        private Uri address;
         private Thread worker;
         private volatile bool ready;
         private volatile string lastHeard;
@@ -246,18 +247,22 @@ namespace CapriDesktop
             {
                 // A link that stops taking what she sends is dropped after a few seconds, so it can't hold up her window, which
                 // sends from its own thread. Dropping it ends the voice link the way a lost connection does.
-                try { if (!socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, stop.Token).Wait(5000)) socket.Abort(); }
-                catch (Exception) { }
+                try { NetGate.Demand(address, "voice"); if (!socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, stop.Token).Wait(5000)) socket.Abort(); }
+                catch (Exception) { if (socket != null) socket.Abort(); }
             }
         }
 
         private void Run(string url, string voiceId)
         {
             string problem = null;
+            Action privacy = delegate { if (address != null && NetGate.Check(address, "voice") != null && socket != null) socket.Abort(); };
             try
             {
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
                 socket = new ClientWebSocket();
+                address = new Uri(url);
+                NetGate.Changed += privacy;
+                NetGate.Demand(address, "voice");
                 socket.ConnectAsync(new Uri(url), stop.Token).Wait();
                 Send("{\"type\":\"conversation_initiation_client_data\",\"conversation_config_override\":{\"agent\":{\"prompt\":{\"prompt\":" + Voice.Quote(Prompt + Brain.Speech() + Brain.Remembered()) + "}" + (Language != "en" ? ",\"language\":" + Voice.Quote(Language) : "") + "},\"tts\":{\"voice_id\":" + Voice.Quote(voiceId) + "}}}");
                 byte[] buffer = new byte[65536];
@@ -280,8 +285,9 @@ namespace CapriDesktop
             catch (Exception error)
             {
                 while (error is AggregateException && error.InnerException != null) error = error.InnerException;
-                problem = error is VoiceException ? error.Message : Voice.Short("Voice link dropped: " + error.Message);
+                problem = NetGate.Problem(error) ?? (error is VoiceException ? error.Message : Voice.Short("Voice link dropped: " + error.Message));
             }
+            finally { NetGate.Changed -= privacy; }
             ready = false;
             if (stop.IsCancellationRequested) return;
             Action<string> closed = Closed;

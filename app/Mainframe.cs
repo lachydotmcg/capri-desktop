@@ -2107,7 +2107,7 @@ namespace CapriDesktop
         private void Heartbeat()
         {
             if (IsDisposed || support == null) { heartbeat.Stop(); return; }
-            if (menuRemote != null && menuRemote.Code && brainNote.Text.StartsWith("Capri code: ", StringComparison.Ordinal) && brainNote.Text != menuRemote.CodeNote)
+            if (menuRemote != null && menuRemote.Code && (brainNote.Text.StartsWith("Capri code: ", StringComparison.Ordinal) || menuRemote.Pass != null && brainNote.Text.StartsWith(menuRemote.Pass.PassName + " pass: ", StringComparison.Ordinal)) && brainNote.Text != menuRemote.CodeNote)
             {
                 brainNote.Text = menuRemote.CodeNote;
                 Arrange(expanded);
@@ -4110,10 +4110,10 @@ namespace CapriDesktop
             shownCloud = remote;
             shownServer = false;
             if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.CloudConnected();
-            brainName.Text = remote.Name + (remote.Model == null ? "" : " · " + remote.Model);
+            brainName.Text = remote.Pass != null ? remote.Pass.PassName + " pass · " + remote.CodeModel : remote.Name + (remote.Model == null ? "" : " · " + remote.Model);
             brainNote.Text = remote == forgotten ? remote.Plan ? "Using your saved " + Plans.Plan(remote.Kind) + "." : "Back on your saved API key." : remote.Code ? remote.CodeNote : remote.Kind == "local" ? "Running on this PC · :" + remote.Port : remote.Kind == "nvidia" ? NvidiaNote
                 : remote.Plan ? "Using your " + Plans.Plan(remote.Kind) + " · " + remote.Name + " on this PC" : "Using your " + remote.Company + " key";
-            models.Text = remote.Code ? "Claude Haiku 5.5" : remote.Plan ? Plans.Shown(remote.Kind, remote.Model, true) : remote.Model;
+            models.Text = remote.Code ? remote.CodeModel : remote.Plan ? Plans.Shown(remote.Kind, remote.Model, true) : remote.Model;
             models.Visible = remote.Model != null;
             hint.Visible = false;
             if (remote.Kind == "local") { LocalMenu(null, remote); Arrange(false); return; }
@@ -4136,7 +4136,7 @@ namespace CapriDesktop
                 for (int i = 0; i < listed.Length; i++)
                 {
                     string pick = listed[i];
-                    ToolStripMenuItem choice = Choice(remote.Code ? "Claude Haiku 5.5" : Brain.Shown(remote.Kind, pick), pick == remote.Model, delegate { capri.ChooseCloudModel(remote, pick); });
+                    ToolStripMenuItem choice = Choice(remote.Code ? remote.CodeModel : Brain.Shown(remote.Kind, pick), pick == remote.Model, delegate { capri.ChooseCloudModel(remote, pick); });
                     choice.Enabled = !remote.Code;
                     choice.Tag = pick;
                     choices[i] = choice;

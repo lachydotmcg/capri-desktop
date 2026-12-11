@@ -63,6 +63,8 @@ if ($Suggest)
     else { Write-Output 'No changed files mapped to a specific group; run -Group <name>, -Steps or full -SmokeTest.' }
     if (-not $SmokeTest) { return }
 }
+& (Join-Path $PSScriptRoot 'check-net-gate.ps1') -Root $root
+if ($LASTEXITCODE -ne 0) { throw 'A connection skips NetGate. See the lines above.' }
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
 $wpf = Join-Path $framework 'WPF'

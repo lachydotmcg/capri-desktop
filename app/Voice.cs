@@ -250,7 +250,7 @@ namespace CapriDesktop
         internal static HttpWebRequest Open(string path, string key, string method)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Host + path);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(Host + path, "voice");
             request.Method = method;
             request.UserAgent = "Capri-Desktop";
             request.Headers["xi-api-key"] = key;
@@ -268,9 +268,9 @@ namespace CapriDesktop
                 {
                     request.ContentType = "application/json";
                     request.ContentLength = body.Length;
-                    using (Stream upload = request.GetRequestStream()) upload.Write(body, 0, body.Length);
+                    using (Stream upload = NetGate.Stream(request)) upload.Write(body, 0, body.Length);
                 }
-                using (WebResponse response = request.GetResponse())
+                using (WebResponse response = NetGate.Response(request))
                 using (Stream stream = response.GetResponseStream())
                 using (MemoryStream copy = new MemoryStream())
                 {
@@ -280,6 +280,7 @@ namespace CapriDesktop
             }
             catch (WebException error)
             {
+                if (NetGate.Problem(error) != null) throw new VoiceException(error.Message);
                 HttpWebResponse response = error.Response as HttpWebResponse;
                 if (response == null) throw new VoiceException("Can't reach ElevenLabs. Check your internet.");
                 int status = (int)response.StatusCode;
@@ -4008,10 +4009,10 @@ namespace CapriDesktop
                     bool up = false;
                     try
                     {
-                        HttpWebRequest request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + number + "/health");
+                        HttpWebRequest request = (HttpWebRequest)NetGate.Open("http://127.0.0.1:" + number + "/health");
                         request.Proxy = null;
                         request.Timeout = 2000;
-                        using (HttpWebResponse response = (HttpWebResponse)request.GetResponse()) up = response.StatusCode == HttpStatusCode.OK;
+                        using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request)) up = response.StatusCode == HttpStatusCode.OK;
                     }
                     catch (WebException) { }
                     if (up)
@@ -4125,7 +4126,7 @@ namespace CapriDesktop
         private byte[] Ask(int number, string path, string json)
         {
             byte[] payload = Encoding.UTF8.GetBytes(json);
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + number + path);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open("http://127.0.0.1:" + number + path);
             request.Method = "POST";
             request.Proxy = null;
             request.ContentType = "application/json";
@@ -4134,8 +4135,8 @@ namespace CapriDesktop
             request.ReadWriteTimeout = request.Timeout;
             try
             {
-                using (Stream upload = request.GetRequestStream()) upload.Write(payload, 0, payload.Length);
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (Stream upload = NetGate.Stream(request)) upload.Write(payload, 0, payload.Length);
+                using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request))
                 using (Stream stream = response.GetResponseStream())
                 using (MemoryStream copy = new MemoryStream())
                 {
@@ -4432,7 +4433,7 @@ namespace CapriDesktop
                 UriBuilder at = new UriBuilder(tts.Scheme, tts.Host, tts.Port, "/model");
                 at.Query = "self=true&page_size=100&page_number=" + page;
                 if (tts.Scheme == Uri.UriSchemeHttps) ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(at.Uri);
+                HttpWebRequest request = (HttpWebRequest)NetGate.Open(at.Uri, "voice");
                 request.Method = "GET";
                 request.UserAgent = "Capri-Desktop";
                 if (tts.IsLoopback) request.Proxy = null;
@@ -4442,7 +4443,7 @@ namespace CapriDesktop
                 FishPage found;
                 try
                 {
-                    using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                    using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request))
                     using (Stream stream = response.GetResponseStream())
                         found = (FishPage)new DataContractJsonSerializer(typeof(FishPage)).ReadObject(stream);
                 }
@@ -4486,7 +4487,7 @@ namespace CapriDesktop
                 + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"voices\"; filename=\"" + Regex.Replace(file.Name, "[\"\\r\\n]", "_") + "\"\r\nContent-Type: application/octet-stream\r\n\r\n");
             byte[] tail = Encoding.UTF8.GetBytes("\r\n--" + boundary + "--\r\n");
             if (tts.Scheme == Uri.UriSchemeHttps) ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(new UriBuilder(tts.Scheme, tts.Host, tts.Port, "/model").Uri);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(new UriBuilder(tts.Scheme, tts.Host, tts.Port, "/model").Uri, "voice");
             request.Method = "POST";
             request.UserAgent = "Capri-Desktop";
             if (tts.IsLoopback) request.Proxy = null;
@@ -4498,14 +4499,14 @@ namespace CapriDesktop
             request.ReadWriteTimeout = 120000;
             try
             {
-                using (Stream upload = request.GetRequestStream())
+                using (Stream upload = NetGate.Stream(request))
                 {
                     upload.Write(head, 0, head.Length);
                     using (FileStream sound = file.OpenRead()) sound.CopyTo(upload);
                     upload.Write(tail, 0, tail.Length);
                 }
                 FishMade made;
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request))
                 using (Stream stream = response.GetResponseStream())
                     made = (FishMade)new DataContractJsonSerializer(typeof(FishMade)).ReadObject(stream);
                 if (made == null || string.IsNullOrEmpty(made.Id)) throw new VoiceException("Fish Audio didn't say which voice it made. Look for it on fish.audio.");
@@ -4633,7 +4634,7 @@ namespace CapriDesktop
         {
             byte[] payload = Encoding.UTF8.GetBytes(json);
             if (endpoint.Scheme == Uri.UriSchemeHttps) ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(endpoint);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(endpoint, "voice");
             request.Method = "POST";
             // A server on this PC is reached directly, never through a proxy.
             if (endpoint.IsLoopback) request.Proxy = null;
@@ -4648,8 +4649,8 @@ namespace CapriDesktop
             bool theirs = name == Theirs;
             try
             {
-                using (Stream upload = request.GetRequestStream()) upload.Write(payload, 0, payload.Length);
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (Stream upload = NetGate.Stream(request)) upload.Write(payload, 0, payload.Length);
+                using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request))
                 using (Stream stream = response.GetResponseStream())
                 using (MemoryStream copy = new MemoryStream())
                 {

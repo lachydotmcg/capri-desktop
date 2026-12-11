@@ -1,5 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Runtime.Serialization.Json;
+using System.Threading;
+#if !CROSS
+using System.Windows.Forms;
+#endif
 #if CROSS
 using Preferences = CapriDesktop.Settings;
 #endif
@@ -20,8 +27,315 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
+    internal sealed partial class Companion
+    {
+        private sealed class PassCanvas : GlassBlankCanvas
+        {
+            internal readonly List<string> Words = new List<string>();
+            public override void Text(string text, GlassFont font, System.Drawing.Color colour, System.Drawing.RectangleF box, GlassAlign align = GlassAlign.Left, int lines = 1, bool ellipsis = true)
+            {
+                Words.Add(text);
+                base.Text(text, font, colour, box, align, lines, ellipsis);
+            }
+        }
+
+        private static void SmokePointsPassViews(List<string> checks)
+        {
+            DateTimeOffset now = DateTimeOffset.Now;
+            Preferences prefs = new Preferences { PointsBalance = 900, PointsOwned = 1 << 2, PointsTitle = 3 };
+            PointsShop shop = new PointsShop(prefs, delegate { return now; }, delegate { return true; });
+            using (MainframeGlass window = new MainframeGlass(null, null, "1.0"))
+            {
+                GlassHome home = (GlassHome)window.Tabs[MainframeGlass.Home];
+                home.Use(new GlassHomeFake { Shop = shop }, window.Anim, false);
+                IGlassScene scene = window;
+                double at = 0;
+                foreach (int id in new[] { 0, PointsShop.EmberFirst })
+                {
+                    if (!shop.UsePass(id, now.AddMinutes(42), "CAPRI-TEST-0000-0000-0000-0000", "my local brain")) throw new Exception("The pill check could not start a pass.");
+                    for (int page = 0; page < window.Tabs.Length; page++)
+                    {
+                        if (window.Tabs[page] is GlassMods || window.Tabs[page] is GlassSettings) continue;
+                        window.Go(page);
+                        scene.Draw(new PassCanvas(), at += 2000);
+                        PassCanvas canvas = new PassCanvas();
+                        scene.Draw(canvas, at += 2000);
+                        if (!canvas.Words.Contains("MAX 42m") || GlassPoints.PillWidth(canvas, shop.PassPill, false, false) > GlassPoints.TitleBox.Width)
+                            throw new Exception("An active pass is missing or too wide in the " + (window.Current == null ? "?" : window.Current.Title) + " title pill: " + string.Join("|", canvas.Words.ToArray()));
+                    }
+                    shop.StopPass(false);
+                }
+                window.ShowPoints();
+                if (!(window.Current is GlassPoints)) throw new Exception("The enabled Points page did not open.");
+                prefs.PointsOff = true;
+                PassCanvas off = new PassCanvas();
+                scene.Draw(off, at += 2000);
+                window.ShowPoints();
+                if (window.Current is GlassPoints || off.Words.Contains("POINTS") || off.Words.Contains("PTS") || off.Words.Contains("EDGERUNNER") || off.Words.Contains("MAX 42m"))
+                    throw new Exception("Points off left the Points page, pill or title visible.");
+                GlassCasinoView casino = new GlassCasinoView(shop);
+                if (casino.CanFlip() || casino.StartFlip(0)) throw new Exception("Points off left the casino available.");
+            }
+            using (GlassPointsAbove chip = new GlassPointsAbove(null, true))
+            {
+                IGlassScene scene = chip;
+                PassCanvas canvas = new PassCanvas();
+                scene.Draw(canvas, 0);
+                if (!canvas.Words.Contains("MAX") || scene.Moving(0) || scene.Moving(10000) || chip.Visible)
+                    throw new Exception("The MAX chip is missing, animated or visible in a smoke check.");
+            }
+            checks.Add("PASS Max and Ember pills show on every Mainframe page, Points off hides the page and rewards, and the MAX chip draws without motion");
+        }
+
+        private void SmokePointsPass(List<string> checks)
+        {
+            Preferences prefsWas = preferences;
+            PointsShop shopWas = pointsShop;
+            Cloud remoteWas = brain.Remote;
+            Engine localWas = brain.Local;
+            string modelWas = brain.Model, serverWas = brain.Server, serverKeyWas = brain.ServerKey, codesWas = Brain.Codes;
+            List<string> modelsWas = cloudModels;
+            GlassSound soundsWas = GlassSound.Main;
+            int levelWas = Sfx.Level;
+            List<string> cues = new List<string>();
+            bool offWas = Brain.Off, chattingWas = chatting, typingWas = typer.Visible, findingWas = finding, stoppedWas = passStopped;
+            List<System.Net.Sockets.TcpListener> servers = new List<System.Net.Sockets.TcpListener>();
+            DateTimeOffset now = DateTimeOffset.Now;
+            const string code = "CAPRI-TEST-0000-0000-0000-0000";
+            string paid = Voice.Protect("sk-proj-points-old"), medium = Voice.Protect("AQ.points-old");
+            Action wait = delegate
+            {
+                System.Diagnostics.Stopwatch until = System.Diagnostics.Stopwatch.StartNew();
+                while (Points.Redeeming && until.ElapsedMilliseconds < 4000) { Application.DoEvents(); Thread.Sleep(5); }
+                if (Points.Redeeming) throw new Exception("The fake pass connection did not finish.");
+            };
+            try
+            {
+                GlassSound.Main = new GlassSound(delegate { }, delegate { return 0; }, delegate(string cue) { cues.Add(cue); return null; }) { Off = false };
+                Sfx.Level = 100;
+                CloseTalk();
+                typer.Hide();
+                chatting = false;
+                finding = false;
+                preferences = new Preferences { Silent = true, Tiered = true, Tier = 1, PlanPicked = true, NvidiaKey = medium, NvidiaModel = "gemini-90-flash", PaidKey = paid, PaidModel = "gpt-90-mini", PointsBalance = 900 };
+                pointsShop = new PointsShop(preferences, delegate { return now; }, delegate { return true; });
+                brain.SetServer(null, null);
+                brain.Remote = new Cloud("AQ.points-old", "gemini-90-flash");
+                brain.Model = brain.Remote.Model;
+                brain.Local = null;
+                Brain.Off = false;
+                System.Net.Sockets.TcpListener failed;
+                List<string> asked = new List<string>();
+                Brain.Codes = FakeServer(new[] { "{\"error\":{\"message\":\"The fake server is down.\"}}" }, asked, out failed, status: 503);
+                servers.Add(failed);
+                if (!Points.BeginRedeem(0)) throw new Exception("The fake pass was not redeemable.");
+                Points.FinishRedeem(0, now.AddHours(1));
+                ConnectPointsPass(0, new MaxRedeemResult { Ok = true, Code = code, Expires = now.AddHours(1) });
+                if (Points.MaxActive) throw new Exception("A pass became active before its connection finished.");
+                wait();
+                string failure = "The Max pass worked but I couldn't switch to it. I'm still on your old brain.";
+                if (Points.HasPass || preferences.PaidKey != paid || preferences.Tier != 1 || !preferences.PlanPicked || brain.Remote.Key != "AQ.points-old" || reply != failure || !mainframe.Status.EndsWith(" | " + failure, StringComparison.Ordinal) || cues.Contains("max-ready"))
+                    throw new Exception("A failed pass connection lost the old brain or its failure line.");
+                checks.Add("PASS A failed pass connection keeps the exact old key and plan and shows the same plain failure in her line and Mainframe");
+
+                CloseTalk();
+                System.Net.Sockets.TcpListener connected;
+                Brain.Codes = FakeServer(new[] { "{\"data\":[{\"id\":\"" + Brain.Fastest + "\"}]}" }, new List<string>(), out connected);
+                servers.Add(connected);
+                if (!Points.BeginRedeem(0)) throw new Exception("The second fake pass was not redeemable.");
+                Points.FinishRedeem(0, now.AddMinutes(42));
+                ConnectPointsPass(0, new MaxRedeemResult { Ok = true, Code = code, Expires = now.AddMinutes(42) });
+                wait();
+                if (!Points.MaxActive || brain.Remote.Pass != Points || preferences.PaidKey != paid || preferences.PaidModel != "gpt-90-mini" || reply != Points.ReadyLine || !mainframe.Status.EndsWith(" | " + Points.PassNote, StringComparison.Ordinal) || !cues.Contains("max-ready"))
+                    throw new Exception("A connected pass did not confirm the real brain.");
+                MaxAbove();
+                if (maxView != null && maxView.Visible) throw new Exception("A smoke run showed the MAX chip.");
+                now = now.AddMinutes(43);
+                CheckPointsPass();
+                if (Points.HasPass || preferences.PaidKey != paid || preferences.Tier != 1 || !preferences.PlanPicked || brain.Remote.Key != "AQ.points-old" || reply != "Max pass ended. I'm back on Gemini.")
+                    throw new Exception("The pulse did not restore the exact old brain at expiry.");
+
+                if (!Points.UsePass(PointsShop.EmberFirst, now.AddHours(1), code, "Gemini")) throw new Exception("The fake Ember pass did not start.");
+                brain.Remote = Points.PassCloud();
+                brain.Remote.RefusePass(new BrainException("That Capri code has expired.", true));
+                CheckPointsPass();
+                if (Points.HasPass || preferences.Tier != 1 || !preferences.PlanPicked || brain.Remote.Key != "AQ.points-old")
+                    throw new Exception("A refused pass code did not restore the old brain.");
+
+                if (!Points.UsePass(0, now.AddHours(1), code, "Gemini")) throw new Exception("The off-switch pass did not start.");
+                brain.Remote = Points.PassCloud();
+                GlassSection habits = mainframe.GlassSections().Find(delegate(GlassSection section) { return section.Id == "habits"; });
+                GlassRow row = habits.Rows.Find(delegate(GlassRow item) { return item.Id == "points_rewards"; });
+                if (row == null || row.Value() != "On") throw new Exception("The Points and rewards switch is missing from Habits.");
+                row.Pick(0);
+                if (PointsOn || EarnPoints || Points.HasPass || preferences.PaidKey != paid || preferences.Tier != 1 || !preferences.PlanPicked || row.Note() != "Your Max pass was stopped.")
+                    throw new Exception("Points off did not stop the pass and restore the old brain.");
+                row.Step(1);
+                if (!PointsOn || Points.HasPass || preferences.PaidKey != paid || preferences.Tier != 1) throw new Exception("Turning points on revived a stopped pass.");
+                checks.Add("PASS Max confirms only after connection; pulse expiry, server refusal and the Habits switch restore the old brain");
+            }
+            finally
+            {
+                ++brainLook;
+                ++cloudListing;
+                ++providerListing;
+                foreach (System.Net.Sockets.TcpListener server in servers) server.Stop();
+                CloseTalk();
+                preferences = prefsWas;
+                pointsShop = shopWas;
+                passStopped = stoppedWas;
+                brain.SetServer(serverWas, serverKeyWas);
+                brain.Remote = remoteWas;
+                brain.Local = localWas;
+                brain.Model = modelWas;
+                cloudModels = modelsWas;
+                Brain.Codes = codesWas;
+                Brain.Off = offWas;
+                GlassSound.Main = soundsWas;
+                Sfx.Level = levelWas;
+                chatting = chattingWas;
+                finding = findingWas;
+                if (typingWas) typer.Show();
+                ShowTiers();
+                if (remoteWas != null) mainframe.ShowCloud(remoteWas, modelsWas);
+                SavePreferences();
+            }
+        }
+    }
+#endif
+
     internal static class PointsChecks
     {
+        private static Preferences Reload(Preferences prefs)
+        {
+            using (MemoryStream stream = new MemoryStream())
+            {
+                DataContractJsonSerializer json = new DataContractJsonSerializer(typeof(Preferences));
+                json.WriteObject(stream, prefs);
+                stream.Position = 0;
+                return (Preferences)json.ReadObject(stream);
+            }
+        }
+
+        internal static void Off(List<string> checks, string output)
+        {
+            if (new Preferences().PointsOff || Reload(new Preferences()).PointsOff) throw new Exception("Points did not stay on by default.");
+            DateTimeOffset now = DateTimeOffset.Now;
+            Preferences prefs = new Preferences
+            {
+                PointsOff = true, PointsBalance = 2400, PointsTitle = 3, PointsFrame = true,
+                PointsOwned = (1 << 2) | (1 << PointsShop.Frame) | (1 << PointsShop.Holo) | (1 << PointsShop.GoldSigil),
+                PointsSkin = PointsShop.Holo, PointsSigil = PointsShop.GoldSigil
+            };
+            int requests = 0, saves = 0, posts = 0, queued = 0;
+            Func<bool> allowed = MaxPass.Allowed;
+            MaxPass.Transport run = MaxPass.Run;
+            PointsShop shop = new PointsShop(prefs, delegate { return now; }, delegate { saves++; return true; });
+            shop.SyncDir = Path.Combine(output, "points-off");
+            shop.PostUi = delegate(Action action) { posts++; action(); };
+            shop.Queue = delegate(WaitCallback work) { queued++; work(null); };
+            try
+            {
+                MaxPass.Allowed = delegate { return !prefs.PointsOff; };
+                MaxPass.Run = delegate(string path, string body, out int status) { requests++; status = 200; return "{\"ok\":true}"; };
+                prefs.PointsProgress[PointsShop.Company] = PointsShop.Goals[PointsShop.Company] - 1;
+                prefs.PointsProgress[PointsShop.Chat] = PointsShop.Goals[PointsShop.Chat] - 1;
+                prefs.PointsProgress[PointsShop.Pats] = PointsShop.Goals[PointsShop.Pats] - 1;
+                shop.Pulse(0, 0, true);
+                now = now.AddSeconds(1);
+                shop.Pulse(1000, 0, true);
+                shop.SyncFromServer();
+                if (shop.Pat() || shop.Board(1) || shop.Reply() || shop.Job() || shop.BeginRedeem(0) || shop.BeginFollow(0) || shop.Equip(2) || shop.SetDouble(true))
+                    throw new Exception("Points off still accepted a points action.");
+                if (shop.Buy(PointsShop.Frame) != MaxPass.OffMessage) throw new Exception("Points off still allowed a reward purchase.");
+                int count, payout;
+                Dictionary<int, int> treats;
+                bool[] heads;
+                if (shop.BuyTreat(0, false, out count, out treats) != MaxPass.OffMessage || shop.Gamble(1, 1, out heads, out payout))
+                    throw new Exception("Points off still allowed treats or a coin toss.");
+                string error;
+                if (MaxPass.EnsureDevice(shop.SyncDir, out error) != null || error != MaxPass.OffMessage) throw new Exception("Points off registered a device.");
+                MaxPass.RegisterInBackground(shop.SyncDir);
+                PointsServerResult[] results =
+                {
+                    MaxPass.PointsState(shop.SyncDir), MaxPass.PointsEarn(shop.SyncDir, "mission", 0, false),
+                    MaxPass.PointsBuy(shop.SyncDir, 0), MaxPass.PointsTreat(shop.SyncDir, 0), MaxPass.PointsFlip(shop.SyncDir, 1, 1)
+                };
+                foreach (PointsServerResult res in results)
+                    if (res.Ok || res.Message != MaxPass.OffMessage) throw new Exception("A points entry point ignored the off switch.");
+                MaxRedeemResult redeem = MaxPass.Redeem(shop.SyncDir, 0);
+                if (redeem.Ok || redeem.Message != MaxPass.OffMessage || requests != 0 || queued != 0 || posts != 0 || saves != 0 || shop.Balance != 2400)
+                    throw new Exception("Points off sent a request or changed saved points.");
+                if (shop.Title != null || shop.TitleId != -1 || shop.GoldFrame || shop.Skin != -1 || shop.Sigil != -1 || shop.MaxActive || shop.MaxReady)
+                    throw new Exception("Points off still exposed an equipped reward or pass.");
+                prefs = Reload(prefs);
+                if (!prefs.PointsOff) throw new Exception("The points off switch did not survive restart.");
+                prefs.PointsOff = false;
+                shop = new PointsShop(prefs, delegate { return now; }, delegate { return true; });
+                if (shop.Balance != 2400 || shop.Title != "EDGERUNNER" || !shop.GoldFrame || shop.Skin != PointsShop.Holo || shop.Sigil != PointsShop.GoldSigil)
+                    throw new Exception("Turning points on lost the balance or equipped rewards.");
+            }
+            finally { MaxPass.Allowed = allowed; MaxPass.Run = run; }
+            checks.Add("PASS Points off sends zero requests for pulses, pats, board wins, replies, buys and redeems, hides rewards and keeps saved picks");
+        }
+
+#if !CROSS
+        internal static void Passes(List<string> checks)
+        {
+            DateTimeOffset now = DateTimeOffset.Now;
+            const string code = "CAPRI-TEST-0000-0000-0000-0000";
+            foreach (int id in new[] { 0, PointsShop.EmberFirst })
+            {
+                string key = Voice.Protect("sk-proj-points-old"), plan = Voice.Protect(Plans.ClaudeKey);
+                Preferences prefs = new Preferences
+                {
+                    Tier = 2, Tiered = true, PlanPicked = true, PaidKey = key, PaidModel = "gpt-90-mini", PaidPlan = plan, PlanModel = "sonnet",
+                    TextKey = plan, TextModel = "sonnet", BrainProviderKind = "claude-plan", PointsBalance = 800
+                };
+                PointsShop shop = new PointsShop(prefs, delegate { return now; }, delegate { return true; });
+                if (!shop.UsePass(id, now.AddMinutes(42), code, "Claude plan") || !shop.MaxActive || shop.Minutes != 42 || shop.PassPill != "MAX 42m" || prefs.PaidKey != key || prefs.PaidPlan != plan)
+                    throw new Exception("A pass overwrote a key or showed the wrong time.");
+                prefs = Reload(prefs);
+                shop = new PointsShop(prefs, delegate { return now; }, delegate { return true; });
+                Cloud remote = shop.PassCloud();
+                string note = id == 0 ? "Max pass: Claude Haiku 5.5, 42 min left" : "Ember pass: Meta Ember 1.1, 42 min left";
+                if (!shop.MaxActive || remote == null || remote.Key != code || shop.Minutes != 42 || remote.CodeNote != note || shop.PassPill != "MAX 42m" || prefs.MaxCode == code || prefs.MaxBrain.PaidKey != key)
+                    throw new Exception("Restart lost the pass, its protected key or its label.");
+                WebHeaderCollection headers = new WebHeaderCollection();
+                headers["capri-code-left"] = "1.25";
+                remote.ReadCode(headers);
+                if (remote.CodeNote != note) throw new Exception("A budget header replaced the pass note.");
+                Brain brain = new Brain();
+                brain.Remote = remote;
+                if (brain.ThinkingOpen || brain.ThinkingWhy(ThinkingLevels.High) != "set by the " + shop.PassName + " pass") throw new Exception("A pass did not explain its Thinking setting.");
+                string expected = id == 0 ? "Max is on until " + shop.MaxEnds.ToLocalTime().ToString("t") + ". I'm on Claude now." : "Ember 1.1 is on until " + shop.MaxEnds.ToLocalTime().ToString("t") + ".";
+                if (shop.ReadyLine != expected) throw new Exception("The pass line did not use local time.");
+                DateTimeOffset start = now;
+                now = now.AddMinutes(43);
+                if (shop.MaxActive || shop.StopPass(false) != (id == 0 ? "Max" : "Ember") + " pass ended. I'm back on Claude plan.") throw new Exception("An expired pass stayed active or lost its ending line.");
+                if (prefs.Tier != 2 || !prefs.PlanPicked || prefs.PaidKey != key || prefs.PaidModel != "gpt-90-mini" || prefs.PaidPlan != plan || prefs.PlanModel != "sonnet" || prefs.TextKey != plan || prefs.TextModel != "sonnet" || prefs.BrainProviderKind != "claude-plan" || prefs.MaxBrain != null || prefs.MaxCode != null || prefs.MaxUntil != 0)
+                    throw new Exception("Expiry did not restore the exact saved brain.");
+                now = start;
+                if (!shop.UsePass(id, now.AddHours(5), code, "Claude plan") || shop.PassPill != "MAX 5h") throw new Exception("A long pass did not show hours.");
+                prefs.PointsOff = true;
+                if (shop.MaxActive) throw new Exception("Points off left a pass active.");
+                shop.StopPass(true);
+                if (prefs.PaidKey != key || prefs.Tier != 2 || !prefs.PlanPicked || shop.MaxNote != "Your Max pass was stopped.") throw new Exception("Points off lost the old brain.");
+            }
+            Cloud ordinary = new Cloud(code, null);
+            WebHeaderCollection budget = new WebHeaderCollection();
+            budget["capri-code-left"] = "1.25";
+            ordinary.ReadCode(budget);
+            if (!ordinary.CodeNote.Contains("$1.25 left")) throw new Exception("An ordinary Capri code lost its budget note.");
+            Preferences unsaved = new Preferences { Tier = 1, PlanPicked = true, PaidKey = "protected-old-key", PaidModel = "old-model" };
+            PointsShop refused = new PointsShop(unsaved, delegate { return now; }, delegate { return false; });
+            if (refused.UsePass(0, now.AddHours(1), code, "Gemini") || refused.HasPass || unsaved.Tier != 1 || !unsaved.PlanPicked || unsaved.PaidKey != "protected-old-key" || unsaved.PaidModel != "old-model")
+                throw new Exception("An unsaved pass changed the old brain.");
+            checks.Add("PASS Max and Ember survive restart, keep protected old keys, show minutes and models, and restore the exact brain on expiry or points off");
+        }
+#endif
+
         internal static void Missions(List<string> checks)
         {
             DateTimeOffset now = new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.FromHours(11));

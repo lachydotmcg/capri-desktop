@@ -551,7 +551,7 @@ namespace CapriDesktop
         {
             PointsShop shop = LivePoints;
             CapriCare care = LiveCare;
-            if (shop != null) shop.SyncFromServer();
+            if (shop != null && shop.Enabled) shop.SyncFromServer();
             Action<string, string> onReact = Capri != null ? (Action<string, string>)Capri.ReactToPad : null;
             Action onChat = Capri != null ? (Action)Capri.OpenPadChat : null;
             GlassPad.Open(this, shop, care, GiveTreat, Changed, onReact, onChat);
@@ -577,7 +577,7 @@ namespace CapriDesktop
         internal void ShowPoints()
         {
             PointsShop shop = LivePoints;
-            if (shop == null) return;
+            if (shop == null || !shop.Enabled) return;
             maxDot = false;
             if (pointsPage != null && Current == pointsPage)
             {
@@ -631,6 +631,7 @@ namespace CapriDesktop
 
         internal void PayPoints(PointsPay pay)
         {
+            if (LivePoints == null || !LivePoints.Enabled) return;
             pointPayouts.Enqueue(pay);
             pointsLast = pay.After;
             Changed();
@@ -659,6 +660,15 @@ namespace CapriDesktop
 
         private void PointsFrame(double now)
         {
+            PointsShop shop = LivePoints;
+            if (shop != null && !shop.Enabled)
+            {
+                PointsLand = null;
+                pointPayouts.Clear();
+                maxReady = maxActive = maxDot = false;
+                if (Current is GlassPoints) Back();
+                return;
+            }
             if (PointsLand != null && PointsLand.Age(now) >= PointsLand.End)
             {
                 GlassSound.Play(PointsLand, now);
@@ -668,14 +678,12 @@ namespace CapriDesktop
                 PointsLand = new PointsMoment(pointPayouts.Dequeue(), now, Capri == null ? GlassMotion.PointsReduced : Capri.PointsReduced);
             if (PointsLand != null) GlassSound.Play(PointsLand, now);
 
-            PointsShop shop = LivePoints;
             if (shop == null) return;
             bool ready = shop.MaxReady, active = shop.MaxActive;
             if (ready == maxReady && active == maxActive) return;
             if (ready && !maxReady)
             {
                 maxDot = !(Current is GlassPoints);
-                GlassSound.Play("max-ready");
             }
             if (!ready) maxDot = false;
             maxReady = ready;
@@ -1015,6 +1023,7 @@ namespace CapriDesktop
                 pendingBoot = 0;
                 if (pendingDir == 0) pendingDir = 1;
             }
+            PointsFrame(now);
             GlassPage page = Current;
             if (pendingDir != 0)
             {
@@ -1023,7 +1032,6 @@ namespace CapriDesktop
                 page.Entered(dir, now);
                 Anim.Play("title", now);
             }
-            PointsFrame(now);
             Ui.Begin(g, Anim, now);
             if (boot && !double.IsNaN(bootAt) && now - bootAt >= GlassMoves.BootEndMs) boot = false;
             Ui.Booting = boot;
@@ -1302,7 +1310,7 @@ namespace CapriDesktop
         {
             DrawTitleText(g, now, page.Title ?? "");
             PointsShop shop = LivePoints;
-            if (shop != null && GlassPoints.Pill(Ui, GlassPoints.TitleKey, GlassPoints.TitleBox, PointsText(shop, now), false, shop.MaxReady, PointsLand, shop.MaxActive, maxDot)) ShowPoints();
+            if (shop != null && shop.Enabled && GlassPoints.Pill(Ui, GlassPoints.TitleKey, GlassPoints.TitleBox, shop.MaxActive ? shop.PassPill : PointsText(shop, now), false, shop.MaxReady, PointsLand, shop.MaxActive, maxDot)) ShowPoints();
             if (Ui.IconButton("frame.min", new RectangleF(394, 18, 30, 30), "minimize")) WindowState = FormWindowState.Minimized;
             if (Ui.IconButton("frame.close", new RectangleF(428, 18, 30, 30), "close")) Dismiss();
         }
@@ -1461,6 +1469,23 @@ namespace CapriDesktop
                     string png = Path.Combine(output, "glass-live-" + names[i] + ".png");
                     GlassGpu.Shot(new GlassLiveScene(w), GlassClock.Now, 1, png);
                     if (!File.Exists(png)) throw new Exception("The " + names[i] + " tab drew no picture.");
+                }
+                foreach (string id in new[] { "privacy", "habits" })
+                {
+                    w.Go(Settings);
+                    ((GlassSettings)w.Tabs[Settings]).OpenSection(id);
+                    SmokePump(600);
+                    foreach (int down in new[] { 0, 600, 5000 })
+                    {
+                        w.Ui.ScrollTo("set.sc." + id, down);
+                        SmokePump(700);
+                        foreach (int percent in new[] { 100, 125, 150 })
+                        {
+                            string png = Path.Combine(output, "glass-live-" + id + "-" + down + "-" + percent + ".png");
+                            GlassGpu.Shot(new GlassLiveScene(w), GlassClock.Now, percent / 100f, png);
+                            if (!File.Exists(png)) throw new Exception("The " + id + " settings drew no picture at " + percent + "%.");
+                        }
+                    }
                 }
                 w.ShowPoints();
                 w.ShowPoints();
