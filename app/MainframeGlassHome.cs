@@ -769,8 +769,7 @@ namespace CapriDesktop
             PointsMoment moment = Window == null ? null : Window.PointsLand;
             RectangleF points = new RectangleF(291, 9, 137, 25);
             bool active = shop != null && shop.MaxActive, ready = shop != null && shop.MaxReady, unseen = Window != null && Window.MaxUnseen;
-            if (active) balance = shop.PassPill;
-            homeCoinX = points.Right - GlassPoints.PillWidth(g, balance, true, false, !active) - 12 - 15;
+            homeCoinX = points.Right - GlassPoints.PillWidth(g, balance, true, false) - 12 - 15;
             if (shop != null && shop.Enabled)
             {
                 if (GlassPoints.Pill(ui, PointsKey, points, balance, true, ready, moment, active) && Window != null) Window.ShowPoints();
@@ -1772,18 +1771,17 @@ namespace CapriDesktop
             return n < PointsShop.PassPrices[0] ? (PointsShop.PassPrices[0] - n) + " TO MAX 1H" : "MAX BACK AT MIDNIGHT";
         }
 
-        internal static float PillWidth(GlassCanvas g, string number, bool home, bool dot, bool unit = true)
+        internal static float PillWidth(GlassCanvas g, string number, bool home, bool dot)
         {
             float number2 = Wide(g, number, home ? homeNum : pillNum);
-            if (home) return 8 + 12 + 6 + number2 + (unit ? 6 + Wide(g, "PTS", homeUnit) : 0) + 10;
+            if (home) return 8 + 12 + 6 + number2 + 6 + Wide(g, "PTS", homeUnit) + 10;
             return 8 + 11 + 6 + number2 + 9 + (dot ? 9 : 0);
         }
 
         internal static bool Pill(GlassUi ui, string id, RectangleF box, string number, bool home, bool ready, PointsMoment moment, bool active = false, bool dot = false)
         {
             GlassCanvas g = ui.G;
-            bool unit = !(home && active);
-            float width = PillWidth(g, number, home, !home && dot, unit), cut = home ? 7 : 6;
+            float width = PillWidth(g, number, home, !home && dot), cut = home ? 7 : 6;
             RectangleF chip = new RectangleF(box.Right - width, box.Y, width, box.Height);
             bool open = ui.Hit(id, chip), lit = ready || active && !home;
             float hover = lit ? 0 : home ? ui.HoverT(id, 150) : ui.IsHot(id) ? 1 : 0;
@@ -1799,7 +1797,7 @@ namespace CapriDesktop
             GlassFont font = home ? homeNum : pillNum;
             float wide = Wide(g, number, font);
             DrawCount(g, number, font, text, new RectangleF(x, centre - font.Line / 2, wide + 1, font.Line), home ? moment : null, ui.Now, -1);
-            if (home && unit) Put(g, "PTS", homeUnit, lit || active ? cyan : dim, x + wide + 6, centre, 40);
+            if (home) Put(g, "PTS", homeUnit, lit || active ? cyan : dim, x + wide + 6, centre, 40);
             if (!home && dot)
             {
                 float cx = chip.Right - 9;
