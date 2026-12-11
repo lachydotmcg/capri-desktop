@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
@@ -46,6 +47,11 @@ namespace CapriDesktop
         [DataMember] internal bool Silent;
         [DataMember] internal int Typing;
         [DataMember] internal bool NoDiscord;
+        [DataMember(EmitDefaultValue = false)] public string[] NetOff;
+        [DataMember(EmitDefaultValue = false)] public string[] NetSeen;
+        [DataMember(EmitDefaultValue = false)] public bool Offline;
+        [DataMember(EmitDefaultValue = false)] public bool PointsOff;
+        [DataMember(EmitDefaultValue = false)] public bool CrashReports;
         [DataMember] internal string CloudModel;
         [DataMember] internal string UpdateSeen;
         [DataMember] internal string LastVersion;
@@ -929,6 +935,9 @@ namespace CapriDesktop
             HearingTapRun = Program.Smoke == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ? HearingTap.Run : delegate(Action<double> level, CancellationToken stop) { return Task.CompletedTask; };
             fresh = Program.Smoke == null && !File.Exists(Path.Combine(folder, "cross.json"));
             Saved = Program.Smoke != null ? new Settings() : Load();
+            NetGate.Bind(delegate { return Saved; },
+                delegate { Dispatcher.UIThread.Post(delegate { Program.Guard(delegate { WriteSettings(); }); }); },
+                delegate { Dispatcher.UIThread.Post(delegate { Program.Guard(delegate { Talk.Answer("(privacy)", NetGate.OfflineLine); }); }); });
             if (Program.Smoke == null && Saved.SidecarHistoryRetention != null) Saved.HistoryRetention = null;
             if (string.IsNullOrWhiteSpace(Saved.RemoteHost)) Saved.RemoteHost = RemoteLink.DefaultHost;
             Brain.Lite = Saved.Lite;
@@ -1589,12 +1598,12 @@ namespace CapriDesktop
 
         private static string FetchUpdate()
         {
-            using (System.Net.Http.HttpClient client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) })
-            {
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("Capri-Desktop");
-                client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-                return client.GetStringAsync(LatestRelease).GetAwaiter().GetResult();
-            }
+            HttpWebRequest request = NetGate.Open(LatestRelease, "updates");
+            request.Timeout = 15000;
+            request.UserAgent = "Capri-Desktop";
+            request.Accept = "application/vnd.github+json";
+            using (HttpWebResponse response = NetGate.Response(request))
+            using (StreamReader reader = new StreamReader(response.GetResponseStream())) return reader.ReadToEnd();
         }
 
         // A newer finished release puts "Get Capri X" in her menu, or "Restart Capri to update to X" once a Linux AppImage
@@ -6785,7 +6794,7 @@ namespace CapriDesktop
                     string after = null;
                     // As on Windows, a provider's own error text goes in the BRAIN note, and she says where to find it.
                     string problem = null;
-                    bool stuck = false, failed = false;
+                    bool stuck = false, failed = false, netOffline = false, noticed = false;
                     RemoteTurn.Run(phone, delegate
                     {
                         try
@@ -6801,12 +6810,33 @@ namespace CapriDesktop
                             else said = think == null ? Brain.Ask(text, follows, out after, typed: phone == null ? null : phone.Typed) : think(text);
                         }
                         catch (BrainException error) { said = error.Message == Brain.Offline ? Offline : error.Told ? error.Message : "My brain couldn't answer. The error is under Mainframe > BRAIN."; problem = error.Told || error.Message == Brain.Offline ? said : error.Message; stuck = Brain.Stalled(error); failed = true; }
-                        catch (Exception error) { said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; stuck = Brain.Stalled(error); failed = true; }
+                        catch (Exception error)
+                        {
+                            netOffline = NetGate.Problem(error) == NetGate.OfflineLine;
+                            noticed = NetGate.Noticed(error);
+                            said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; stuck = Brain.Stalled(error); failed = true;
+                        }
                     }, delegate
                     {
                         if (phone != null) KeepRemoteHold(phone);
                         if (voiceTicket != 0) voiceRecovery.End(voiceTicket);
                     });
+                    if (netOffline)
+                    {
+                        Dispatcher.UIThread.Post(delegate
+                        {
+                            if (phone != null) phone.Waiting = false;
+                            try
+                            {
+                                if (ticket != asking) return;
+                                if (phone != null && phone.Current) Reply(ticket, text, NetGate.OfflineLine, null, false, phone);
+                                else if (!noticed) Talk.Dismiss(false);
+                            }
+                            finally { RemoteEnd(phone); }
+                        });
+                        posted = true;
+                        return;
+                    }
                     if (phone != null && phone.Question != null) said = phone.Question;
                     if (string.IsNullOrWhiteSpace(said)) { said = Brain.Wordless; problem = said; failed = true; }
                     Dispatcher.UIThread.Post(delegate
@@ -7677,6 +7707,11 @@ namespace CapriDesktop
         [DataContract]
         internal sealed class NewSettings
         {
+            [DataMember(EmitDefaultValue = false)] internal string[] NetOff;
+            [DataMember(EmitDefaultValue = false)] internal string[] NetSeen;
+            [DataMember(EmitDefaultValue = false)] internal bool Offline;
+            [DataMember(EmitDefaultValue = false)] internal bool PointsOff;
+            [DataMember(EmitDefaultValue = false)] internal bool CrashReports;
             [DataMember] internal bool NoChimes;
             [DataMember] internal bool NoChimeSent;
             [DataMember] internal bool NoChimeHeard;
@@ -7760,6 +7795,14 @@ namespace CapriDesktop
             }
             if (saved != null && newer != null)
             {
+                if (saved.NetOff == null && saved.NetSeen == null && !saved.Offline && !saved.PointsOff && !saved.CrashReports)
+                {
+                    saved.NetOff = newer.NetOff;
+                    saved.NetSeen = newer.NetSeen;
+                    saved.Offline = newer.Offline;
+                    saved.PointsOff = newer.PointsOff;
+                    saved.CrashReports = newer.CrashReports;
+                }
                 if (saved.BrainProvider == null) saved.BrainProvider = newer.BrainProvider;
                 if (saved.ProviderModels == null) saved.ProviderModels = RecoveredProviderModels(saved, newer.ProviderModels, folder);
                 if (saved.ProviderEndpoints == null) saved.ProviderEndpoints = newer.ProviderEndpoints;
@@ -7819,7 +7862,8 @@ namespace CapriDesktop
 
         internal static NewSettings Newest(Settings saved)
         {
-            return new NewSettings { NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
+            return new NewSettings { NetOff = saved.NetOff, NetSeen = saved.NetSeen, Offline = saved.Offline, PointsOff = saved.PointsOff, CrashReports = saved.CrashReports,
+                NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
                 MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
                 CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention };
         }

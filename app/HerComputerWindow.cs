@@ -87,11 +87,11 @@ namespace CapriDesktop
                 try
                 {
                     ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                    var request = (HttpWebRequest)WebRequest.Create(url);
+                    var request = (HttpWebRequest)NetGate.Open(url);
                     request.Timeout = request.ReadWriteTimeout = 3500;
                     request.AllowAutoRedirect = false;
                     const int limit = 256 * 1024;
-                    using (var response = (HttpWebResponse)request.GetResponse())
+                    using (var response = (HttpWebResponse)NetGate.Response(request, redirects: false))
                     using (var input = response.GetResponseStream())
                     using (var output = new MemoryStream())
                     {

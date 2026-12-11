@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -273,6 +273,7 @@ namespace CapriDesktop
             fresh.CloudVoice = old.CloudVoice;
             // Their crash report choice is theirs, not a cause of crashes, and a start that keeps crashing is the one to hear about.
             fresh.CrashReports = old.CrashReports; fresh.CrashesSentThrough = old.CrashesSentThrough;
+            fresh.NetOff = old.NetOff; fresh.NetSeen = old.NetSeen; fresh.Offline = old.Offline; fresh.PointsOff = old.PointsOff;
             fresh.TalkMods = old.TalkMods; fresh.TalkVk = old.TalkVk; fresh.MuteMods = old.MuteMods; fresh.MuteVk = old.MuteVk;
             fresh.TypeMods = old.TypeMods; fresh.TypeVk = old.TypeVk; fresh.HideMods = old.HideMods; fresh.HideVk = old.HideVk;
             fresh.QuietMods = old.QuietMods; fresh.QuietVk = old.QuietVk;
@@ -1016,6 +1017,9 @@ namespace CapriDesktop
     [DataContract]
     internal sealed partial class Preferences : IExtensibleDataObject
     {
+        [DataMember(EmitDefaultValue = false)] public string[] NetOff;
+        [DataMember(EmitDefaultValue = false)] public string[] NetSeen;
+        [DataMember(EmitDefaultValue = false)] public bool Offline;
         public ExtensionDataObject ExtensionData { get; set; }
         [DataMember] public int X;
         [DataMember] public int Y;
@@ -1647,12 +1651,12 @@ namespace CapriDesktop
             Stopwatch elapsed = Stopwatch.StartNew();
             for (int redirect = 0; redirect < 6; redirect++)
             {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(uri);
+                HttpWebRequest request = (HttpWebRequest)NetGate.Open(uri, "updates");
                 request.UserAgent = "Capri-Desktop";
                 request.Timeout = 15000;
                 request.ReadWriteTimeout = 15000;
                 request.AllowAutoRedirect = false;
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request, redirects: false))
                 {
                     int status = (int)response.StatusCode;
                     if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)
@@ -3824,6 +3828,7 @@ namespace CapriDesktop
             heyCapri = new WakeWord(data);
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
+            NetGate.Bind(delegate { return preferences; }, delegate { Post(delegate { SavePreferences(); if (crashItem != null) crashItem.Text = CrashItemText; if (mainframe != null) mainframe.Sync(); }); }, delegate { Post(delegate { if (!quitting) Tell("offline", NetGate.OfflineLine); }); });
             MainframeGlass.Legacy = preferences.LegacyMainframe;
             if (smoke) MainframeGlass.ForceOff = true;
             MainframeGlass.SheetOpener = GlassSheet.Open;
@@ -4884,7 +4889,7 @@ namespace CapriDesktop
                         ready = updater.Download(found);
                     }
                 }
-                catch (Exception error) { problem = error is BrainException ? error.Message : found == null ? "Couldn't check for updates. I'll try again in 3 hours." : "Couldn't download the update. I'll try again in 3 hours."; }
+                catch (Exception error) { problem = NetGate.Problem(error) ?? (error is BrainException ? error.Message : found == null ? "Couldn't check for updates. I'll try again in 3 hours." : "Couldn't download the update. I'll try again in 3 hours."); }
                 Post(delegate { ShowUpdate(found, ready, problem, asked); });
             });
         }
@@ -4892,12 +4897,12 @@ namespace CapriDesktop
         internal static Release FetchLatestRelease()
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/lachydotmcg/capri-desktop/releases/latest");
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open("https://api.github.com/repos/lachydotmcg/capri-desktop/releases/latest");
             request.UserAgent = "Capri-Desktop";
             request.Accept = "application/vnd.github+json";
             request.Timeout = 10000;
             request.ReadWriteTimeout = 10000;
-            using (WebResponse response = request.GetResponse())
+            using (WebResponse response = NetGate.Response(request))
             using (Stream body = response.GetResponseStream()) return ParseRelease(body);
         }
 
@@ -18317,7 +18322,17 @@ namespace CapriDesktop
                 bool stuck = false;
                 try { said = JoinSpeech(ticket, text, Computer.Mask(ScanTurn(scanNote, delegate { return PhoneTurn(think, text, phoned); }))); }
                 catch (BrainException error) { said = error.Message == Brain.Offline ? Brain.Offline : error.Told ? error.Message : "My brain couldn't answer. The error is under Mainframe > BRAIN."; problem = error.Message; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
-                catch (Exception error) { if (plain && (error is OperationCanceledException || error is WebException && ((WebException)error).Status == WebExceptionStatus.RequestCanceled)) return; said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
+                catch (Exception error)
+                {
+                    if (NetGate.Problem(error) == NetGate.OfflineLine)
+                    {
+                        bool noticed = NetGate.Noticed(error);
+                        Post(delegate { if (!noticed && ticket == asking) CloseTalk(); });
+                        return;
+                    }
+                    if (plain && (error is OperationCanceledException || error is WebException && ((WebException)error).Status == WebExceptionStatus.RequestCanceled)) return;
+                    said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; state = TalkState.Dormant; stuck = Brain.Stalled(error);
+                }
                 if (string.IsNullOrWhiteSpace(said)) { said = Brain.Wordless; problem = said; state = TalkState.Dormant; }
                 try
                 {
@@ -42203,10 +42218,10 @@ namespace CapriDesktop
                 try
                 {
                     Brain.Warm(warmHost);
-                    HttpWebRequest warmFollow = (HttpWebRequest)WebRequest.Create(warmHost + "/v1/models");
+                    HttpWebRequest warmFollow = (HttpWebRequest)NetGate.Open(warmHost + "/v1/models");
                     warmFollow.Proxy = null;
                     warmFollow.Timeout = warmFollow.ReadWriteTimeout = 3000;
-                    using (WebResponse warmReply = warmFollow.GetResponse())
+                    using (WebResponse warmReply = NetGate.Response(warmFollow))
                     using (StreamReader warmReader = new StreamReader(warmReply.GetResponseStream())) warmBody = warmReader.ReadToEnd();
                 }
                 catch (WebException) { }
@@ -50061,6 +50076,60 @@ namespace CapriDesktop
             finally { EndWatchAlong(); Computer.Glimpse = scrollGlimpseWas; Hands.Foreground = scrollFrontWas; ScrollPress = scrollPressWas; facingLeft = scrollFacingWas; }
         }
 
+        private static void SmokePrivacyRequests(List<string> checks, string output)
+        {
+            string problem = NetGate.Smoke(delegate
+            {
+                Action<Action, string> refuses = delegate(Action send, string name)
+                {
+                    bool stopped = false;
+                    try { send(); }
+                    catch (Exception error)
+                    {
+                        if (error.Message.IndexOf(name + " is off in Privacy.", StringComparison.Ordinal) < 0) throw new Exception("A network caller lost its Privacy line: " + error.Message);
+                        stopped = true;
+                    }
+                    if (!stopped) throw new Exception("A network caller bypassed Privacy: " + name);
+                };
+                NetGate.Set("voice", false);
+                refuses(delegate { Voice.Open("/v1/voices", "", "GET"); }, "Your voice");
+                NetGate.Set("email", false);
+                refuses(delegate { MailWire.Connect("mail.privacy.invalid", 993, true, false); }, "Email");
+                NetGate.Set("plugins", false);
+                refuses(delegate { McpHttp.Send("GET", "https://plugin.privacy.invalid/mcp", null, null, null, null, 100); }, "Plug-ins");
+                NetGate.Set("mod-hosts", false);
+                refuses(delegate { Mods.CheckCodeNet("new System.Net.WebClient().DownloadString(\"https://mod.privacy.invalid/data\")"); }, "Mods' own hosts");
+                NetGate.Set("packs", false);
+                refuses(delegate { Engine.Fetch("https://huggingface.co/privacy-smoke", Path.Combine(output, "privacy-pack"), 1, null, "test pack", delegate { }, delegate { return false; }); }, "Brain and voice packs");
+                refuses(delegate { Brain.Pull("privacy-smoke", delegate { }, delegate { return false; }); }, "Brain and voice packs");
+                System.Net.Sockets.TcpListener redirect = null, destination = null;
+                List<string> asked = new List<string>(), arrived = new List<string>();
+                try
+                {
+                    NetGate.Set("codes", false);
+                    string host = FakeServer(new[] { "" }, asked, out redirect, status: 302, headers: "Location: https://capri-reactions.lachydotmcg.workers.dev/brain/chat\r\n");
+                    HttpWebRequest request = NetGate.Open(host, "mods");
+                    request.Timeout = 2000;
+                    refuses(delegate { using (WebResponse response = NetGate.Response(request)) { } }, "Capri codes");
+                    if (asked.Count != 1) throw new Exception("Privacy did not check the redirect after its local request.");
+                    redirect.Stop(); redirect = null;
+                    string final = FakeServer(new[] { "part" }, arrived, out destination, status: 206);
+                    host = FakeServer(new[] { "" }, asked, out redirect, status: 302, headers: "Location: " + final + "/part\r\n");
+                    request = NetGate.Open(host);
+                    request.AddRange(4);
+                    request.Headers["X-Secret"] = "private-test-value";
+                    request.Timeout = 2000;
+                    using (HttpWebResponse response = NetGate.Response(request))
+                    using (StreamReader body = new StreamReader(response.GetResponseStream()))
+                        if ((int)response.StatusCode != 206 || body.ReadToEnd() != "part") throw new Exception("Privacy broke a download redirect.");
+                    if (arrived.Count != 1 || arrived[0].IndexOf("Range: bytes=4-", StringComparison.OrdinalIgnoreCase) < 0 || arrived[0].Contains("private-test-value")) throw new Exception("Privacy lost a resumed download or leaked a header across addresses.");
+                }
+                finally { if (redirect != null) redirect.Stop(); if (destination != null) destination.Stop(); }
+            });
+            if (problem != null) throw new Exception(problem);
+            checks.Add("PASS network callers keep Privacy errors and redirects recheck each address without leaking headers or losing a download range");
+        }
+
         private void RunSmokeSections(System.Collections.Generic.List<string> checks, string output, Func<string> findGame)
         {
             // The Mainframe's layout at every simulated DPI, text and size runs in step 1 through her local brain picker. Named
@@ -50416,7 +50485,14 @@ namespace CapriDesktop
             Section(checks, "SmokeWordingFixes", delegate { SmokeWordingFixes(checks, output); });
             Section(checks, "SmokeHelpQuotes", delegate { SmokeHelpQuotes(checks); });
             Section(checks, "SmokeSmallWording", delegate { SmokeSmallWording(checks); });
-            Section(checks, "SmokePrivacy", delegate { SmokePrivacy(checks, output); });
+            Section(checks, "SmokePrivacy", delegate
+            {
+                SmokePrivacy(checks, output);
+                string problem = NetGate.Smoke();
+                if (problem != null) throw new Exception(problem);
+                SmokePrivacyRequests(checks, output);
+                checks.Add("PASS Privacy blocks places and chosen hosts, splits worker paths, keeps local brains online, remembers Other hosts once and limits her offline line");
+            });
             Section(checks, "SmokeMemoryWindow", delegate { SmokeMemoryWindow(checks, output); });
             Section(checks, "SmokeGifs", delegate { SmokeGifs(checks, output); });
             Section(checks, "SmokeHolo", delegate { SmokeHolo(checks, output); });
@@ -51853,6 +51929,7 @@ namespace CapriDesktop
             using (TcpClient client = new TcpClient())
             {
                 client.SendTimeout = client.ReceiveTimeout = 1500;
+                NetGate.Demand(new UriBuilder("tcp", "127.0.0.1", port).Uri);
                 client.Connect(IPAddress.Loopback, port);
                 byte[] bytes = Encoding.UTF8.GetBytes(body);
                 string headers = "POST /event HTTP/1.1\r\nHost: 127.0.0.1\r\n" + (token == null ? "" : "X-Capri-Token: " + token + "\r\n") + (origin == null ? "" : "Origin: " + origin + "\r\n") + "Content-Length: " + (declared < 0 ? bytes.Length : declared) + "\r\nConnection: close\r\n\r\n";

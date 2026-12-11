@@ -425,7 +425,8 @@ namespace CapriDesktop
                             if (body.Length > HuskBridge.BodyLimit) return;
                             using (TcpClient client = new TcpClient())
                             {
-                                IAsyncResult pending = client.BeginConnect(IPAddress.Loopback, port, null, null);
+                NetGate.Demand(new UriBuilder("tcp", "127.0.0.1", port).Uri);
+                IAsyncResult pending = client.BeginConnect(IPAddress.Loopback, port, null, null);
                                 using (WaitHandle wait = pending.AsyncWaitHandle)
                                 {
                                     if (!wait.WaitOne(300)) return;

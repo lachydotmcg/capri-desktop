@@ -528,6 +528,7 @@ namespace CapriDesktop
         internal static void Open(string url)
         {
             if (!url.StartsWith("https://", StringComparison.Ordinal) && !url.StartsWith("http://", StringComparison.Ordinal)) throw new McpException("That isn't a web address.");
+            NetGate.Demand(new Uri(url), "plugins");
 #if CROSS
             ProcessStartInfo info = new ProcessStartInfo(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { UseShellExecute = false };
             info.ArgumentList.Add(url);

@@ -224,7 +224,7 @@ namespace CapriDesktop
             status = 0;
             if (!Enabled) throw new BrainException(OffMessage, true);
             if (Run != null) return Run(path, body, out status);
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(WorkerBase.TrimEnd('/') + path);
+            HttpWebRequest req = (HttpWebRequest)NetGate.Open(WorkerBase.TrimEnd('/') + path);
             req.Method = "POST";
             req.ContentType = "application/json";
             req.UserAgent = "Capri-Desktop";

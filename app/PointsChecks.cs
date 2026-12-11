@@ -4,7 +4,9 @@ using System.IO;
 using System.Net;
 using System.Runtime.Serialization.Json;
 using System.Threading;
+#if !CROSS
 using System.Windows.Forms;
+#endif
 #if CROSS
 using Preferences = CapriDesktop.Settings;
 #endif
@@ -25,6 +27,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         private sealed class PassCanvas : GlassBlankCanvas
@@ -198,6 +201,7 @@ namespace CapriDesktop
             }
         }
     }
+#endif
 
     internal static class PointsChecks
     {

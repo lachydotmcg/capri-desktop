@@ -956,6 +956,102 @@ namespace CapriDesktop
         }
     }
 
+    internal sealed class PrivacySheet : MainframeWindow
+    {
+        private const int Wide = 480, Inset = 28, Room = Wide - 2 * Inset;
+        private const double NoteSize = 34.0 / 3;
+        private readonly Pet pet;
+        private readonly DispatcherTimer status = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        private readonly Dictionary<string, NeonCaption> notes = new Dictionary<string, NeonCaption>();
+        private readonly NeonHead other;
+        private int? revision;
+        private double high;
+        private bool syncing;
+        internal readonly Dictionary<string, NeonSwitch> Rows = new Dictionary<string, NeonSwitch>();
+
+        internal PrivacySheet(Pet owner) : base("Privacy")
+        {
+            pet = owner;
+            Steered = true;
+            FitsScreen = true;
+            ShowInTaskbar = false;
+            var title = Put(Page, new NeonCaption { Text = "PRIVACY >", Size = 20, Bold = true, Display = true }, 24, 15, 288, 29);
+            var close = Put(Page, new NeonButton { Glyph = 2 }, Wide - 50, 20, 26, 22, "Close");
+            close.Click += delegate { Close(); };
+            PinHeader(title);
+            PinHeader(close);
+            other = Put(Page, new NeonHead { Text = "Other" }, 0, 0, Wide, 29);
+            AddRow("", "Offline", "Pause outside connections. Local connections still work.");
+            foreach (NetPlace place in NetGate.Places) AddRow(place.Id, place.Name, place.Sends);
+            foreach (NetPlace place in NetGate.Groups) AddRow(place.Id, place.Name, place.Sends);
+            Sync();
+            Opened += delegate { FitPage(); status.Start(); };
+            status.Tick += delegate { Program.Guard(Sync); };
+            Closed += delegate { status.Stop(); };
+        }
+
+        private void AddRow(string id, string name, string help)
+        {
+            var toggle = Put(Page, new NeonSwitch { Text = name, Switch = 68 }, Inset, 0, Room, 22, name);
+            Rows.Add(id, toggle);
+            ToolTip.SetTip(toggle, help);
+            AutomationProperties.SetHelpText(toggle, help);
+            toggle.IsCheckedChanged += delegate
+            {
+                if (syncing) return;
+                if (id == "") NetGate.Offline = toggle.Checked;
+                else NetGate.Set(id, toggle.Checked);
+                Sync();
+            };
+            notes.Add(id, Put(Page, new NeonCaption { Ink = MainframeTheme.Faint, Size = NoteSize, Top = true, Wrap = true }, Inset, 0, Room, 18));
+        }
+
+        private void FitPage()
+        {
+            Fit(Wide, high, Pet.FrameSize(pet.Saved.MainframeSize) == 0 ? 1 : pet.Saved.MainframeSize / 100.0);
+        }
+
+        private int PositionRow(string id, string note, int y)
+        {
+            var toggle = Rows[id];
+            var caption = notes[id];
+            toggle.Checked = id == "" ? NetGate.Offline : NetGate.On(id);
+            Canvas.SetTop(toggle, y);
+            Canvas.SetTop(caption, y + 24);
+            caption.Text = note;
+            var words = MainframeTheme.Words(note, NoteSize);
+            words.MaxTextWidth = Room;
+            caption.Height = Math.Max(16, Math.Ceiling(words.Height) + 2);
+            return y + 30 + (int)caption.Height;
+        }
+
+        internal void Sync()
+        {
+            int current = NetGate.Revision;
+            if (revision == current) return;
+            syncing = true;
+            try
+            {
+                int y = PositionRow("", "Pause outside connections. Local connections still work.", 60);
+                foreach (NetPlace place in NetGate.Places) y = PositionRow(place.Id, NetGate.Hosts(place.Id), y);
+                foreach (NetPlace place in NetGate.Groups) y = PositionRow(place.Id, NetGate.Hosts(place.Id), y);
+                string[] seen = NetGate.Seen();
+                other.IsVisible = seen.Length > 0;
+                Canvas.SetTop(other, y + 2);
+                if (other.IsVisible) y += 36;
+                foreach (string host in seen)
+                {
+                    if (!Rows.ContainsKey(host)) AddRow(host, host, "Allow Capri to connect to this host.");
+                    y = PositionRow(host, host, y);
+                }
+                high = y + 18;
+                if (IsVisible) FitPage();
+                revision = current;
+            }
+            finally { syncing = false; }
+        }
+    }
+
     internal sealed class MainframeSheet : MainframeWindow
     {
         private readonly Pet pet;

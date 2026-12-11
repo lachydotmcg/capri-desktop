@@ -229,6 +229,31 @@ namespace CapriDesktop
                 string doomWrong = Doomscroll.Check();
                 if (doomWrong != null) throw new Exception(doomWrong);
                 checks.Add("PASS doomscroll guard's shared rules: window titles alone, the sys.md sites and never watch lists, nudge, perch, sulk, five more minutes and the cheer");
+                string privacyWrong = NetGate.Smoke(delegate
+                {
+                    var sheet = new PrivacySheet(pet);
+                    try
+                    {
+                        string[] seen = NetGate.Seen();
+                        if (sheet.Rows.Count != 1 + NetGate.Places.Length + NetGate.Groups.Length + seen.Length || !sheet.Rows.ContainsKey(""))
+                            throw new Exception("Privacy did not have one switch per place.");
+                        foreach (NetPlace place in NetGate.Places)
+                            if (!sheet.Rows.ContainsKey(place.Id)) throw new Exception("Privacy missed " + place.Name + ".");
+                        foreach (NetPlace place in NetGate.Groups)
+                            if (!sheet.Rows.ContainsKey(place.Id)) throw new Exception("Privacy missed " + place.Name + ".");
+                        const string freshHost = "privacy-menu.capri.test";
+                        NetGate.Offline = false;
+                        NetGate.Demand(new Uri("https://" + freshHost + "/"));
+                        sheet.Sync();
+                        if (!sheet.Rows.ContainsKey(freshHost) || !sheet.Rows[freshHost].Checked)
+                            throw new Exception("Privacy did not show a newly seen host.");
+                        sheet.Rows[freshHost].Flip();
+                        if (NetGate.On(freshHost)) throw new Exception("Privacy did not turn off a discovered host.");
+                    }
+                    finally { sheet.Close(); }
+                });
+                if (privacyWrong != null) throw new Exception(privacyWrong);
+                checks.Add("PASS Privacy lists each place and group, adds new hosts, and applies the switches and Offline gate.");
                 string weatherWrong = Weather.Check();
                 if (weatherWrong != null) throw new Exception(weatherWrong);
                 Func<bool> weatherWas = Hands.WeatherOn;

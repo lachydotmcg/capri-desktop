@@ -152,6 +152,18 @@ namespace CapriDesktop
             return found.ToArray();
         }
 
+        internal static void CheckCodeNet(string text)
+        {
+            if (!Regex.IsMatch(text ?? "", @"HttpClient|WebClient|WebRequest|TcpClient|UdpClient|Socket\(|ClientWebSocket")) return;
+            try
+            {
+                string[] hosts = Addresses(text);
+                if (hosts.Length == 0) NetGate.DemandGroup("mod-hosts");
+                foreach (string host in hosts) NetGate.Demand(new UriBuilder("https", host).Uri, "mod-hosts");
+            }
+            catch (System.Net.WebException error) { throw new ModException(error.Message); }
+        }
+
         internal static string Unreadable(string text, out bool packed)
         {
             packed = false;
@@ -323,6 +335,7 @@ namespace CapriDesktop
             bool stay = keepOff != null && keepOff.Contains(read.Id);
             if (!ask(read, hash)) return null;
             offThisRun.Remove(read.Id);
+            CheckCodeNet(text);
             ICapriMod made = Compile(text);
             string home = Path.Combine(folder, read.Id + CodeExtension);
             try
@@ -372,7 +385,7 @@ namespace CapriDesktop
             if (!same && !ask(mod.File, hash)) return false;
             MarkStarting(mod.File.Id, true);
             ICapriMod made;
-            try { made = Compile(Words(bytes)); }
+            try { CheckCodeNet(Words(bytes)); made = Compile(Words(bytes)); }
             catch (ModException) { MarkStarting(mod.File.Id, false); throw; }
             StartOne(mod.File.Id, made);
             if (!same) Approve(mod.File.Id, hash);
@@ -458,6 +471,8 @@ namespace CapriDesktop
 
         private void StartOne(string id, ICapriMod made)
         {
+            Mod starting = All.Find(delegate(Mod one) { return one.File.Id == id; });
+            if (starting != null) CheckCodeNet(Words(File.ReadAllBytes(starting.Path)));
             StopOne(id);
             string missing = MissingRequired(id);
             if (missing != null) { Unload(made); throw new ModException("That mod needs " + missing + " installed and on first."); }
@@ -518,6 +533,7 @@ namespace CapriDesktop
                         byte[] bytes = File.ReadAllBytes(starting.Path);
                         if (HashOf(bytes) != starting.Hash) throw new ModException("it changed after it was approved.");
                         MarkStarting(starting.File.Id, true);
+                        CheckCodeNet(Words(bytes));
                         ICapriMod made = Compile(Words(bytes));
                         onWindow(delegate
                         {
@@ -550,7 +566,12 @@ namespace CapriDesktop
             bool taken = false;
             foreach (KeyValuePair<string, ICapriMod> entry in new List<KeyValuePair<string, ICapriMod>>(running))
             {
-                try { if (entry.Value.Heard(words)) taken = true; }
+                try
+                {
+                    Mod mod = All.Find(delegate(Mod one) { return one.File.Id == entry.Key; });
+                    if (mod != null) CheckCodeNet(Words(File.ReadAllBytes(mod.Path)));
+                    if (entry.Value.Heard(words)) taken = true;
+                }
                 catch (Exception error) { Brain.Log("mod " + entry.Key, -1, Inner(error).ToString()); }
             }
             return taken;

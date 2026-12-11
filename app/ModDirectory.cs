@@ -950,7 +950,7 @@ namespace CapriDesktop
             try
             {
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://capri-reactions.lachydotmcg.workers.dev/mods/submit");
+                HttpWebRequest req = (HttpWebRequest)NetGate.Open("https://capri-reactions.lachydotmcg.workers.dev/mods/submit");
                 req.Method = "POST";
                 req.UserAgent = "Capri-Desktop";
                 req.ContentType = "application/json";
@@ -958,12 +958,12 @@ namespace CapriDesktop
                 req.ReadWriteTimeout = 30000;
                 byte[] body = Encoding.UTF8.GetBytes(json.ToString());
                 req.ContentLength = body.Length;
-                using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+                using (Stream s = NetGate.Stream(req)) s.Write(body, 0, body.Length);
                 int status = 0;
                 string raw = null;
                 try
                 {
-                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    using (HttpWebResponse resp = (HttpWebResponse)NetGate.Response(req))
                     {
                         status = (int)resp.StatusCode;
                         using (StreamReader r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) raw = r.ReadToEnd();
@@ -1027,12 +1027,12 @@ namespace CapriDesktop
         private static byte[] Fetch(string url, long most, int wait, int readWait)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, "mods");
             request.UserAgent = "Capri-Desktop";
             request.Accept = url.Contains("/blobs/") ? "application/vnd.github.raw+json" : "application/vnd.github+json";
             request.Timeout = wait;
             request.ReadWriteTimeout = readWait;
-            using (WebResponse response = request.GetResponse())
+            using (WebResponse response = NetGate.Response(request))
             using (Stream body = response.GetResponseStream())
             using (MemoryStream kept = new MemoryStream())
             {
@@ -1050,15 +1050,15 @@ namespace CapriDesktop
         private static byte[] Push(string url, string json)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, "mods");
             request.Method = "POST";
             request.UserAgent = "Capri-Desktop";
             request.ContentType = "application/json";
             request.Timeout = 15000;
             request.ReadWriteTimeout = 15000;
             byte[] sent = Encoding.UTF8.GetBytes(json);
-            using (Stream body = request.GetRequestStream()) body.Write(sent, 0, sent.Length);
-            using (WebResponse response = request.GetResponse())
+            using (Stream body = NetGate.Stream(request)) body.Write(sent, 0, sent.Length);
+            using (WebResponse response = NetGate.Response(request))
             using (Stream body = response.GetResponseStream())
             using (MemoryStream kept = new MemoryStream())
             {

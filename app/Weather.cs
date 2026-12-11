@@ -96,11 +96,11 @@ namespace CapriDesktop
         internal static string Download(string url)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(url);
             request.UserAgent = "Capri-Desktop";
             request.Timeout = 10000;
             request.ReadWriteTimeout = 10000;
-            using (WebResponse response = request.GetResponse())
+            using (WebResponse response = NetGate.Response(request))
             using (Stream body = response.GetResponseStream())
             using (StreamReader reader = new StreamReader(body, Encoding.UTF8))
             {

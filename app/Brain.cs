@@ -1353,7 +1353,7 @@ namespace CapriDesktop
             try
             {
                 HttpWebRequest listing = Open("/api/tags", 3000);
-                using (WebResponse response = listing.GetResponse())
+                using (WebResponse response = NetGate.Response(listing, redirects: false))
                 using (StreamReader reader = new StreamReader(response.GetResponseStream()))
                 {
                     string text = reader.ReadToEnd();
@@ -1364,8 +1364,8 @@ namespace CapriDesktop
                 card.Method = "POST";
                 card.ContentType = "application/json";
                 byte[] asked = Encoding.UTF8.GetBytes("{\"model\":" + Voice.Quote(model) + "}");
-                using (Stream sending = card.GetRequestStream()) sending.Write(asked, 0, asked.Length);
-                using (WebResponse response = card.GetResponse())
+                using (Stream sending = NetGate.Stream(card)) sending.Write(asked, 0, asked.Length);
+                using (WebResponse response = NetGate.Response(card, redirects: false))
                 using (StreamReader reader = new StreamReader(response.GetResponseStream()))
                 {
                     Match blocks = Regex.Match(reader.ReadToEnd(), "\"[\\w.]*\\.block_count\"\\s*:\\s*(\\d+)");
@@ -2184,7 +2184,7 @@ namespace CapriDesktop
             if (signed) SignServer(request, key, go ? NewOpenCodeSession() : null);
             try
             {
-                using (WebResponse response = request.GetResponse())
+                using (WebResponse response = NetGate.Response(request, redirects: false))
                 using (Stream body = response.GetResponseStream())
                 {
                     if (signed) CheckRedirect(response);
@@ -2224,7 +2224,7 @@ namespace CapriDesktop
         internal static string[] InstalledModels()
         {
             HttpWebRequest request = Open("/api/tags", 3000);
-            using (WebResponse response = request.GetResponse())
+            using (WebResponse response = NetGate.Response(request, redirects: false))
             using (Stream body = response.GetResponseStream())
             {
                 ModelList list = (ModelList)new DataContractJsonSerializer(typeof(ModelList)).ReadObject(body);
@@ -2344,7 +2344,7 @@ namespace CapriDesktop
             {
                 try
                 {
-                    using (WebResponse response = request.GetResponse())
+                    using (WebResponse response = NetGate.Response(request, redirects: false))
                     using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) return ReadLocalModels(port, reader.ReadToEnd(), address);
                 }
                 catch (WebException error) { if (error.Response != null) error.Response.Close(); }
@@ -2402,7 +2402,7 @@ namespace CapriDesktop
             Sign(request, key, claude);
             try
             {
-                using (WebResponse response = request.GetResponse())
+                using (WebResponse response = NetGate.Response(request, redirects: false))
                 {
                     CheckRedirect(response);
                     using (StreamReader body = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
@@ -3711,8 +3711,8 @@ namespace CapriDesktop
                 request.Method = "POST";
                 request.ContentType = "application/json";
                 byte[] asked = Encoding.UTF8.GetBytes("{\"model\":" + Voice.Quote(model) + "}");
-                using (Stream sending = request.GetRequestStream()) sending.Write(asked, 0, asked.Length);
-                using (WebResponse response = request.GetResponse())
+                using (Stream sending = NetGate.Stream(request)) sending.Write(asked, 0, asked.Length);
+                using (WebResponse response = NetGate.Response(request, redirects: false))
                 using (StreamReader reader = new StreamReader(response.GetResponseStream()))
                 {
                     Match listed = Regex.Match(reader.ReadToEnd(), "\"capabilities\"\\s*:\\s*\\[([^\\]]*)\\]");
@@ -4883,14 +4883,15 @@ namespace CapriDesktop
 
         internal static void Pull(string tag, Action<string, long, long> progress, Func<bool> cancelled)
         {
+            NetGate.DemandGroup("packs");
             HttpWebRequest request = Open("/api/pull", 30000);
             request.ReadWriteTimeout = 600000;
             request.Method = "POST";
             request.ContentType = "application/json";
             byte[] payload = Json(new PullRequest { Model = tag });
             request.ContentLength = payload.Length;
-            using (Stream outgoing = request.GetRequestStream()) outgoing.Write(payload, 0, payload.Length);
-            using (WebResponse response = request.GetResponse())
+            using (Stream outgoing = NetGate.Stream(request)) outgoing.Write(payload, 0, payload.Length);
+            using (WebResponse response = NetGate.Response(request, redirects: false))
             using (StreamReader lines = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
             {
                 DataContractJsonSerializer reader = new DataContractJsonSerializer(typeof(PullLine));
@@ -5050,6 +5051,8 @@ namespace CapriDesktop
 
         internal static string Explain(Exception error, Cloud remote = null)
         {
+            string blocked = NetGate.Problem(error);
+            if (blocked != null) return blocked;
             WebException web = error as WebException;
             if (web != null && web.Status == WebExceptionStatus.RequestCanceled) return null;
             if (web != null && remote != null && remote.Kind == "local") return "Can't reach " + remote.Name + ". Check that your local server is running at " + remote.Host + ", then try me again.";
@@ -5369,8 +5372,8 @@ namespace CapriDesktop
                 try
                 {
                     request.ContentLength = payload.Length;
-                    using (Stream outgoing = request.GetRequestStream()) outgoing.Write(payload, 0, payload.Length);
-                    using (WebResponse response = request.GetResponse())
+                    using (Stream outgoing = NetGate.Stream(request)) outgoing.Write(payload, 0, payload.Length);
+                    using (WebResponse response = NetGate.Response(request, redirects: false))
                     using (Stream incoming = response.GetResponseStream())
                     {
                         if (sign != null) CheckRedirect(response);
@@ -5933,6 +5936,7 @@ namespace CapriDesktop
             string host;
             try { host = new Uri(sending.Claude ? ClaudeAddress(sending.Key, "/models") : Address(sending.Kind, "/models")).GetLeftPart(UriPartial.Authority); }
             catch (BrainException) { return; }
+            if (sending.Code) host = Codes;
             int now = Environment.TickCount;
             lock (gate)
             {
@@ -5950,7 +5954,7 @@ namespace CapriDesktop
             {
                 HttpWebRequest request = Create(host + "/", 10000);
                 request.Method = "HEAD";
-                using (WebResponse response = request.GetResponse()) { }
+                using (WebResponse response = NetGate.Response(request, redirects: false)) { }
             }
             catch (WebException error) { if (error.Response != null) error.Response.Close(); }
             catch (Exception) { }
@@ -5959,7 +5963,7 @@ namespace CapriDesktop
         private static HttpWebRequest Create(string url, int timeout)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, url == Codes || url.StartsWith(Codes + "/", StringComparison.OrdinalIgnoreCase) ? "codes" : "brain");
             // Cancelled before it's sent: nothing goes out, and its caller gets the usual cancelled request it already handles.
 #if CROSS
             if (Off && !Probing) { TurnAway(url); request.Abort(); }

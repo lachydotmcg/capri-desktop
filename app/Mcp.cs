@@ -210,6 +210,7 @@ namespace CapriDesktop
 
         internal override void Start(int timeout)
         {
+            NetGate.DemandGroup("plugins");
             lock (gate)
             {
                 if (started && !ended) return;
@@ -354,6 +355,7 @@ namespace CapriDesktop
 
         internal override object Request(string method, object parameters, int timeout)
         {
+            NetGate.DemandGroup("plugins");
             Reply reply = new Reply();
             long id;
             lock (gate)

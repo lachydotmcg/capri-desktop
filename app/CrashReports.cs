@@ -126,7 +126,7 @@ namespace CapriDesktop
         private static int Send(string body)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Address);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(Address);
             request.Method = "POST";
             request.UserAgent = "Capri-Desktop";
             request.ContentType = "application/json";
@@ -135,8 +135,8 @@ namespace CapriDesktop
             byte[] bytes = Encoding.UTF8.GetBytes(body);
             try
             {
-                using (Stream sent = request.GetRequestStream()) sent.Write(bytes, 0, bytes.Length);
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse()) return (int)response.StatusCode;
+                using (Stream sent = NetGate.Stream(request)) sent.Write(bytes, 0, bytes.Length);
+                using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request)) return (int)response.StatusCode;
             }
             catch (WebException error)
             {
