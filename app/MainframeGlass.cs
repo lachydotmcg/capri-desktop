@@ -1470,6 +1470,23 @@ namespace CapriDesktop
                     GlassGpu.Shot(new GlassLiveScene(w), GlassClock.Now, 1, png);
                     if (!File.Exists(png)) throw new Exception("The " + names[i] + " tab drew no picture.");
                 }
+                foreach (string id in new[] { "privacy", "habits" })
+                {
+                    w.Go(Settings);
+                    ((GlassSettings)w.Tabs[Settings]).OpenSection(id);
+                    SmokePump(600);
+                    foreach (int down in new[] { 0, 600, 5000 })
+                    {
+                        w.Ui.ScrollTo("set.sc." + id, down);
+                        SmokePump(700);
+                        foreach (int percent in new[] { 100, 125, 150 })
+                        {
+                            string png = Path.Combine(output, "glass-live-" + id + "-" + down + "-" + percent + ".png");
+                            GlassGpu.Shot(new GlassLiveScene(w), GlassClock.Now, percent / 100f, png);
+                            if (!File.Exists(png)) throw new Exception("The " + id + " settings drew no picture at " + percent + "%.");
+                        }
+                    }
+                }
                 w.ShowPoints();
                 w.ShowPoints();
                 w.Go(Settings);

@@ -172,12 +172,25 @@ namespace CapriDesktop
             lock (gate)
             {
                 NetPlace built = Array.Find(Places, delegate(NetPlace one) { return one.Id == id; });
-                if (built != null) return string.Join(", ", built.Hosts);
+                if (built != null) return Shown(built.Hosts);
                 List<string> known;
                 if (hosts.TryGetValue(id, out known)) return string.Join(", ", known.ToArray());
                 NetPlace place = Find(id);
                 return place == null ? id : string.Join(", ", place.Hosts);
             }
+        }
+
+        internal static string Shown(string[] list)
+        {
+            List<string> shown = new List<string>();
+            foreach (string one in list)
+            {
+                int slash = one.IndexOf('/');
+                string host = slash < 0 ? one : one.Substring(0, slash), path = slash < 0 ? "" : one.Substring(slash);
+                string item = path.Length > 1 && path.IndexOf('/', 1) < 0 ? host + path : host;
+                if (!shown.Contains(item)) shown.Add(item);
+            }
+            return string.Join(", ", shown.ToArray());
         }
 
         internal static bool Local(Uri uri)
@@ -447,7 +460,7 @@ namespace CapriDesktop
                 if (Check(other) != "new-address.invalid") throw new Exception("Privacy forgot an Other switch.");
                 if (Check(other, "updates") != "new-address.invalid") throw new Exception("A download bypassed its Other switch.");
                 Set("updates", false);
-                if (Check(new Uri("https://release-assets.githubusercontent.com/pack"), "packs") != null || Hosts("updates") != string.Join(", ", Places[0].Hosts)) throw new Exception("Privacy mixed shared download hosts or lost its host notes.");
+                if (Check(new Uri("https://release-assets.githubusercontent.com/pack"), "packs") != null || Hosts("updates") != Shown(Places[0].Hosts)) throw new Exception("Privacy mixed shared download hosts or lost its host notes.");
                 Set("voice", false);
                 if (Check(new Uri("https://chosen-provider.invalid/tts"), "voice") != "Your voice" || Has(prefs.NetSeen, "chosen-provider.invalid")) throw new Exception("Privacy lost a chosen host's source group.");
                 Set("points", false);
