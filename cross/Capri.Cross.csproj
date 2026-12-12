@@ -88,6 +88,7 @@
     <Compile Include="../app/MailChecks.cs" Link="Shared/MailChecks.cs" />
     <Compile Include="../app/StarterPlugins.cs" Link="Shared/StarterPlugins.cs" />
     <Compile Include="../app/ServiceLogos.cs" Link="Shared/ServiceLogos.cs" />
+    <Compile Include="../app/CapriCare.cs" Link="Shared/CapriCare.cs" />
     <Compile Include="../app/PointsShop.cs" Link="Shared/PointsShop.cs" />
     <Compile Include="../app/PointsChecks.cs" Link="Shared/PointsChecks.cs" />
     <Compile Include="../app/MaxPass.cs" Link="Shared/MaxPass.cs" />
