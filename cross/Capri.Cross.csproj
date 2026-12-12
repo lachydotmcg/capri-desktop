@@ -89,6 +89,9 @@
     <Compile Include="../app/StarterPlugins.cs" Link="Shared/StarterPlugins.cs" />
     <Compile Include="../app/ServiceLogos.cs" Link="Shared/ServiceLogos.cs" />
     <Compile Include="../app/CapriCare.cs" Link="Shared/CapriCare.cs" />
+    <Compile Include="../app/Minis.cs" Link="Shared/Minis.cs" />
+    <Compile Include="../app/ChessBoard.cs" Link="Shared/ChessBoard.cs" />
+    <Compile Include="../app/Chess.cs" Link="Shared/Chess.cs" />
     <Compile Include="../app/PointsShop.cs" Link="Shared/PointsShop.cs" />
     <Compile Include="../app/GlassCanvas.cs" Link="Shared/GlassCanvas.cs" />
     <Compile Include="../app/GlassMotion.cs" Link="Shared/GlassMotion.cs" />

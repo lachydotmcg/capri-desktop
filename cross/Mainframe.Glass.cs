@@ -27,6 +27,7 @@ namespace CapriDesktop
             "SOUNDS|sounds|speaker|cy",
             "INPUT|input|mic|cy",
             "WATCH|watch|eye|cy",
+            "GAMES|games|games|gd",
             "HABITS|habits|habits|bl",
             "MOVES|moves|moves|gd",
             "KEYS|keys|keys|bl",
@@ -567,6 +568,16 @@ namespace CapriDesktop
                     made.Add(sounds);
                 }
             }
+            GlassSection games = GlassGroup("GAMES", false);
+            games.Hint = "Play a mini-game with her: chess, connect four, tic-tac-toe or rock, paper, scissors.";
+            games.Band.Add(new GlassBandButton
+            {
+                Label = "Play...",
+                Press = delegate { MainframeGlass glass = pet.Glass; if (glass != null) glass.OpenMenu(pet.GlassGamesMenu()); },
+                Shown = delegate { return true; },
+                Dimmed = delegate { return false; }
+            });
+            made.Add(games);
             if (face != null)
             {
                 GlassAct(face, "x_hide", "Show or hide her", "act", showHide, GlassMain(showHide));

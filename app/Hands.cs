@@ -2732,7 +2732,7 @@ namespace CapriDesktop
         private static readonly string[] MacPresses = { "screenshot", "task_manager", "discord_mute", "discord_deafen", "show_desktop", "emoji", "narrator", "magnifier", "record", "clipboard" }, LinuxPresses = { "screenshot", "show_desktop", "task_manager" };
         // Her moves still missing outside Windows.
         private static string[] WindowsMoves { get { return new string[0]; } }
-        private static readonly string[] WindowsTools = { "draw", "desktop_icons", "watch_along", "gaming_mode", "clip", "mini_game", "workspace", "listen", "voice_chat" };
+        private static readonly string[] WindowsTools = { "draw", "desktop_icons", "watch_along", "gaming_mode", "clip", "workspace", "listen", "voice_chat" };
         // Her window tool's arranging, still missing on Linux.
         private static readonly string[] WindowsArranging = { "maximize", "restore", "snap_left", "snap_right", "snap_top", "snap_bottom", "move_to_screen", "move", "resize", "pin_on_top", "unpin" };
 #endif
@@ -2864,7 +2864,9 @@ namespace CapriDesktop
             { "watch_along", "watching videos together", "Watching videos together is only on Windows for now." },
             { "gaming_mode", "Gaming Mode", "Gaming Mode is only on Windows for now." },
             { "clip", "game clips", "Game clips are only on Windows for now." },
+#if !CROSS
             { "mini_game", "mini games", "My mini games are only on Windows for now." },
+#endif
             { "workspace", "Workspace", "Workspace is only on Windows for now." },
             { "game_notes", "saved game controls", "Saved game controls are only on Windows for now." },
 #if CROSS

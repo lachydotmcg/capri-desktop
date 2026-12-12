@@ -3177,9 +3177,11 @@ namespace CapriDesktop
             Action<string> runWas = Hands.Run;
             Func<string, string> fetchWas = Hands.Fetch;
             int opened = 0, searched = 0;
-            const string line = "My mini games are only on Windows for now.";
+            Func<ToolArguments, string> miniWas = Hands.Mini;
+            List<string> boards = new List<string>();
             try
             {
+                Hands.Mini = delegate(ToolArguments board) { boards.Add(board.Name); return "Board's up: " + board.Name; };
                 Hands.Plan = delegate { return new KeyValuePair<string, ToolArguments>(); };
                 Hands.Catalog = delegate { return new List<InstalledApp>(); };
                 Hands.Windows = delegate { return new List<OpenWindow>(); };
@@ -3197,7 +3199,7 @@ namespace CapriDesktop
                         {
                             string tool;
                             ToolArguments args;
-                            if (!Hands.Direct(words, out tool, out args) || tool != "mini_game" || !Hands.Valid(tool, args) || Hands.Do(tool, args) != line || Hands.KitFor().Lacking(words) != line) throw new Exception("A mini game became music on Mac or Linux: " + words);
+                            if (!Hands.Direct(words, out tool, out args) || tool != "mini_game" || !Hands.Valid(tool, args) || Hands.Do(tool, args) != "Board's up: " + args.Name || Hands.KitFor().Lacking(words) != null) throw new Exception("A mini game didn't open its board on Mac or Linux: " + words);
                             List<KeyValuePair<string, ToolArguments>> calls = new List<KeyValuePair<string, ToolArguments>> { new KeyValuePair<string, ToolArguments>("play_music", new ToolArguments { Song = "Chess", Kind = "album" }) };
                             Hands.Rescue(words, calls);
                             if (calls.Count != 1 || calls[0].Key != "play_music") throw new Exception("A brain's chess album pick was swapped for another tool.");
@@ -3212,8 +3214,9 @@ namespace CapriDesktop
                     {
                         bool asked = false;
                         pet.Think = brain ? delegate(string words) { asked = true; return "wrong reply"; } : (Func<string, string>)null;
+                        boards.Clear();
                         pet.Hear("play chess");
-                        if (pet.Talk.Reply != line || asked) throw new Exception("Chess didn't give its Windows-only line locally.");
+                        if (boards.Count != 1 || boards[0] != "chess" || asked) throw new Exception("Chess didn't open its board locally: " + string.Join(", ", boards) + (asked ? " (asked her brain)" : ""));
                         pet.Talk.Dismiss();
                     }
                 }
@@ -3223,6 +3226,7 @@ namespace CapriDesktop
             {
                 Hands.OnMac = macWas;
                 Hands.OwnHands = ownWas;
+                Hands.Mini = miniWas;
                 pet.Think = thinkWas;
                 Hands.Plan = planWas;
                 Hands.Catalog = catalogWas;
@@ -3232,7 +3236,8 @@ namespace CapriDesktop
                 Hands.Run = runWas;
                 Hands.Fetch = fetchWas;
             }
-            checks.Add("PASS mini games on Mac and Linux give the Windows-only line without Spotify, with or without a brain or uinput, while Chess by an artist stays music and online chess opens a site");
+            checks.Add("PASS mini games on Mac and Linux open her chess, tic-tac-toe, connect four and rock paper scissors boards without Spotify, with or without a brain or uinput, while Chess by an artist stays music and online chess opens a site");
+            pet.MiniBoardChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

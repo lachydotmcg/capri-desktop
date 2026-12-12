@@ -1018,6 +1018,7 @@ namespace CapriDesktop
             Hands.LookOn = (focus, screen) => RequestedVision.Run(Brain, new ToolArguments { Focus = focus, Screen = screen });
             Hands.NativeLook = args => RequestedVision.Run(Brain, args);
             Hands.Nap = NapTool;
+            SetUpMinis();
             Hands.MoveSelf = MoveTool;
             Hands.Mainframe = MainframeTool;
             Hands.ImportMod = ImportModTool;
@@ -6714,6 +6715,14 @@ namespace CapriDesktop
                 return;
             }
             if (TimingTool(ticket, text, tool, args)) return;
+            if (tool == "mini_game" && phone == null && Hands.Unable(tool, args) == null)
+            {
+                string done = Hands.Do(tool, args);
+                if (args.Action == "move") { Talk.Dismiss(); return; }
+                Brain.Remember(text, done, typed);
+                Reply(ticket, text, done, null, false, phone);
+                return;
+            }
             // Something that can't work here, like clones on Linux or chaos mode outside Windows: she says so herself and why,
             // brain or no brain, instead of her brain joking about it. Asked for that and something she can do too, like "open
             // Spotify. Chaos mode", the rest goes ahead and she says why after it (a Codex review, 2 Nov).

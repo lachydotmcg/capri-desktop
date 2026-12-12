@@ -63,7 +63,7 @@ namespace CapriDesktop
                             || Hands.Valid(names[i], null) || Hands.Valid(names[i], new ToolArguments { Action = "invalid" }))
                             throw new Exception("A cross tool lost its catalog row or argument checks: " + names[i]);
                     }
-                    foreach (string name in new[] { "desktop_icons", "watch_along", "gaming_mode", "clip", "mini_game", "voice_chat", "listen" })
+                    foreach (string name in new[] { "desktop_icons", "watch_along", "gaming_mode", "clip", "voice_chat", "listen" })
                         if (kit.Has(name) || kit.Tools.Contains("\"name\":\"" + name + "\"")) throw new Exception("A Windows tool was exposed: " + name);
                     Hands.TerminalAvailable = () => false;
                     foreach (string name in new[] { "run_terminal", "terminal_job" })

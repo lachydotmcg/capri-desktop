@@ -125,6 +125,19 @@ namespace CapriDesktop
             return menu;
         }
 
+        internal ContextMenu GlassGamesMenu()
+        {
+            ContextMenu menu = GlassMenu();
+            string[] names = { "chess", "connect_four", "tic_tac_toe", "rock_paper_scissors" };
+            string[] titles = { "Chess", "Connect four", "Tic-tac-toe", "Rock, paper, scissors" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                string name = names[i];
+                menu.Items.Add(GlassItem(titles[i], delegate { Talk.Answer("(mini game)", MiniTool(new ToolArguments { Name = name, Action = "open" })); }));
+            }
+            return menu;
+        }
+
         private static ContextMenu GlassMenu()
         {
             ContextMenu menu = new ContextMenu { Background = MainframeTheme.Ground, Foreground = MainframeTheme.White, BorderBrush = MainframeTheme.Brim, BorderThickness = new Avalonia.Thickness(1), FontFamily = MainframeTheme.Text, FontSize = MainframeTheme.Size };
