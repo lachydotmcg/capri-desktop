@@ -92,11 +92,19 @@ namespace CapriDesktop
                     Line("volume up / quieter", "your PC's volume"),
                     Line("mute / unmute", "your PC's sound"),
                     "",
+#if CROSS
+                    "> Name an app and the press goes to it. Otherwise it goes to whatever is playing.",
+#else
                     "> Name an app and the press goes to it. Otherwise it goes to whatever Windows says is playing.",
+#endif
                     "",
                     "## Playlist",
                     "",
+#if CROSS
+                    Line("playlist add ~/Music", "adds a folder. type it"),
+#else
                     Line(@"playlist add D:\Music\x", "adds a folder. type it"),
+#endif
                     Line("play my playlist", "starts"),
                     Line("skip / next song", "next"),
                     Line("previous song", "back one"),
@@ -121,7 +129,11 @@ namespace CapriDesktop
                     Line("look at my screen", "takes a look"),
                     Line("remember that i main jett", "a note in me.md"),
                     Line("forget about my old job", "takes that note out"),
+#if CROSS
+                    Line("read ~/notes.txt", "reads the file to you"),
+#else
                     Line(@"read D:\notes.txt", "reads the file to you"),
+#endif
                     Line("repeat song / repeat playlist", "the playlist, not a repeat of your words"),
                     Line("show commands", "opens this"),
                     ""

@@ -499,6 +499,10 @@ namespace CapriDesktop
             miniPlayer.Changed = on => { Saved.NoPlayer = !on; Save(); };
             miniPlayer.Notice = line => { Brain.Log("mini player", -1, line); Talk.Answer("(mini player)", line); };
             Hands.MiniPlayer = miniPlayer.Tool;
+            var readOthers = miniPlayer.Read;
+            var sendOthers = miniPlayer.Send;
+            miniPlayer.Read = () => PlaylistSong() ?? readOthers();
+            miniPlayer.Send = (song, key) => song != null && song.App == "Capri" ? PlaylistKey(key) : sendOthers(song, key);
             Opened += (_, _) => { if (Program.Smoke == null) miniPlayer.Start(); };
             Closed += (_, _) => miniPlayer.Close();
         }

@@ -262,6 +262,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal static class FolderTunes
     {
         private static readonly object gate = new object();
@@ -412,4 +413,5 @@ namespace CapriDesktop
 
         internal static bool Busy { get { return Mode == "playing"; } }
     }
+#endif
 }

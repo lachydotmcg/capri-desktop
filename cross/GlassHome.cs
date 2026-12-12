@@ -35,6 +35,7 @@ namespace CapriDesktop
             new GlassTool("weather", "WEATHER", 0, "weather", "Weather for your city from Open-Meteo. No key needed."),
             new GlassTool("doomscroll", "DOOMSCROLL", 0, "hourglass", "She cuts your doomscrolling short. Say 5 more minutes and she gives you five."),
             new GlassTool("games", "GAMES", 1, "games", "Chess, Connect four, Tic-tac-toe and RPS with her."),
+            new GlassTool("music", "MUSIC", 1, "music", "She plays your music."),
             new GlassTool("editor", "FILE EDITOR", 2, "files", "Edit who she is and what she knows about you."),
             new GlassTool("memories", "MEMORIES", 3, "brain", "What she remembers about you."),
             new GlassTool("resources", "RESOURCES", 0, "wave", "What Capri and everything else is using on your PC."),
@@ -44,7 +45,9 @@ namespace CapriDesktop
             new GlassTool("errors", "COPY ERRORS", 0, "trash", "Copy her error log to send to us."),
             new GlassTool("privacy", "PRIVACY", 0, "eye", "What she keeps, and what leaves your PC."),
             new GlassTool("move", "MOVE", 1, "moves", "Sit, hang, sleep, dance, wander or change screen."),
+            new GlassTool("rules", "HER RULES", 2, "files", "The rules she follows, like apps she never watches."),
             new GlassTool("folder", "HER FOLDER", 3, "files", "The folder where she keeps her things."),
+            new GlassTool("commands", "COMMANDS", 3, "spark", "Things you can ask her."),
             new GlassTool("layers", "VOICE LAYERS", 3, "wave", "Robot, glitch and other effects on her voice."),
             new GlassTool("size", "SIZE", 3, "skin", "How big she is on your screen."),
             new GlassTool("join", "JOIN DISCORD", 3, "call", "Talk with other people who use Capri.")
@@ -334,6 +337,9 @@ namespace CapriDesktop
                 case "weather": GoSettings(window, "weather"); break;
                 case "doomscroll": GoSettings(window, "doomscroll"); break;
                 case "games": window.OpenMenu(capri.GlassGamesMenu()); break;
+                case "music": capri.PlayMyMusic(); break;
+                case "rules": capri.OpenSys(); break;
+                case "commands": capri.OpenCommands(); break;
                 case "setup": GoSettings(window, "setup"); break;
                 case "motion": window.ToggleMotion(); break;
                 case "editor": capri.OpenFiles(0); break;

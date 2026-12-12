@@ -1020,6 +1020,7 @@ namespace CapriDesktop
             Hands.Nap = NapTool;
             SetUpMinis();
             SetUpHerComputer();
+            SetUpPlaylist();
             Hands.MoveSelf = MoveTool;
             Hands.Mainframe = MainframeTool;
             Hands.ImportMod = ImportModTool;
@@ -1488,6 +1489,7 @@ namespace CapriDesktop
                 if (Program.Smoke == null) CheckNudge(now);
                 if (Program.Smoke == null) CheckGlance(now);
                 if (Program.Smoke == null) CheckDoomscroll(now);
+                if (Program.Smoke == null) CheckPlaylist(now);
                 if (Program.Smoke == null) CheckSleep(now);
             }
             Face();
