@@ -1021,6 +1021,7 @@ namespace CapriDesktop
             SetUpMinis();
             SetUpHerComputer();
             SetUpPlaylist();
+            SetUpClips();
             Hands.MoveSelf = MoveTool;
             Hands.Mainframe = MainframeTool;
             Hands.ImportMod = ImportModTool;
@@ -3711,6 +3712,7 @@ namespace CapriDesktop
                 case "dance_to_music": return !Saved.NoDance;
                 case "always_on_top": return OnTop;
                 case "mini_player": return !Saved.NoPlayer;
+                case "clip_my_games": return Saved.ClipGames;
                 case "typing_sound": return TypingSound;
                 case "glitch_in": return !Saved.NoIntro;
                 case "watch_my_screen": return Saved.Watch;
@@ -3748,6 +3750,7 @@ namespace CapriDesktop
                 case "dance_to_music": SetDanceToMusic(on); break;
                 case "always_on_top": SetOnTop(on); break;
                 case "mini_player": miniPlayer.SetEnabled(on); miniPlayer.Refresh(); break;
+                case "clip_my_games": SetClips(on); break;
                 case "typing_sound": SetTypingMode(on ? 1 : 2); break;
                 case "glitch_in": SetIntro(on); break;
                 case "watch_my_screen": SetWatch(on, false); break;

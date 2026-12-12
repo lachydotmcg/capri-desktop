@@ -1414,7 +1414,7 @@ namespace CapriDesktop
         internal static bool CrossSetting(string name)
         {
 #if CROSS
-            if (name == "mini_player") return true;
+            if (name == "mini_player" || name == "clip_my_games") return true;
             if (name == "hologram") return OnMac;
 #endif
             return Array.IndexOf(new[] { "head_pats", "legacy_stand", "follow_ups", "care_water", "care_stretch", "care_eyes", "care_late_night", "care_meals", "care_long_game", "care_boredom", "voice", "quiet", "check_ins", "wander", "dance_to_music", "always_on_top", "typing_sound", "glitch_in", "watch_my_screen", "startup", "discord_presence", "voice_layers", "show_advanced", "size", "pop_ins", "sleep", "volume", "voice_speed", "replies", "reply_limit", "mainframe_size", "mainframe_colours", "bubble", "glance_gap", "voice_pitch", "voice_robot", "voice_glitch", "layer_1_pitch", "layer_1_delay", "layer_2_pitch", "layer_2_delay", "sounds", "language", "reply_language", "music_app", "preview_voice", "edit_check_in_lines" }, name) >= 0;
@@ -1562,11 +1562,11 @@ namespace CapriDesktop
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"start\",\"scroll\",\"stop\"]}},\"required\":[\"action\"]}", "watch videos with you and react", "watch videos with them" },
             { "gaming_mode", "Turn Gaming Mode on or off: you watch their game and react when something happens, until it closes. Use it only when they ask for Gaming Mode or your game reactions, however they word it; chat about their game isn't asking. It stays off while their game comments are Off; don't turn those on for it. Playing the game yourself uses use_computer.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"on\",\"off\",\"up\",\"down\",\"left\",\"right\",\"reset\"]}},\"required\":[\"action\"]}", "react to your games in Gaming Mode", "turn Gaming Mode on or off" },
+#endif
             { "clip", "Save recent game video, open their clips folder or open the last saved clip when they ask, suggest or hint at it. save is the default and needs Clip my games on. Omit seconds for their default length. Opening saved clips works with recording off.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"save by default, open_folder or open_last\",\"enum\":[\"save\",\"open_folder\",\"open_last\"]},\"seconds\":{\"type\":\"string\",\"description\":\"How many seconds to save, if they said\"}}}", "clip games or open your clips", "save game clips or open saved clips" },
             { "mini_game", "Play your own tic-tac-toe, connect four, rock paper scissors or native chess board beside you. Online play goes to their browser. A move uses their square, column or rock/paper/scissors as text; chess moves use the mouse. again starts a new round; close closes your board. Every board takes a level of easy, normal or hard, normal by default, and action level changes it on an open board; on the three simple boards that starts a new round. Chess also has undo, hint and resign, and takes their side, white by default. No board needs a brain or key.",
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Which desktop board\",\"enum\":[\"tic_tac_toe\",\"connect_four\",\"rock_paper_scissors\",\"chess\"]},\"action\":{\"type\":\"string\",\"description\":\"What to do on the board\",\"enum\":[\"open\",\"move\",\"again\",\"close\",\"undo\",\"hint\",\"resign\",\"level\"]},\"text\":{\"type\":\"string\",\"description\":\"Their move on a non-chess board\"},\"level\":{\"type\":\"string\",\"description\":\"How hard you play on this board\",\"enum\":[\"easy\",\"normal\",\"hard\"]},\"side\":{\"type\":\"string\",\"description\":\"Their chess pieces\",\"enum\":[\"white\",\"black\"]}},\"required\":[\"name\"]}", "play her mini games with you (tic-tac-toe, connect four, rock paper scissors and chess) on her own desktop boards, even without a brain", "play tic-tac-toe, connect four, rock paper scissors or chess" },
-#endif
             { "watch_for", "Watch for something that will show on their screen: tell me when, let me know when, warn me if, keep an eye on, or watch for. Stay quiet until it happens. Use remind for anything that goes by the clock. Watches last until she closes; list names them, stop with text stops a matching watch, and stop without text stops them all.",
               "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"What to watch for, in their words, or which watch to stop\"},\"action\":{\"type\":\"string\",\"description\":\"What to do; watch by default\",\"enum\":[\"watch\",\"list\",\"stop\"]},\"often\":{\"type\":\"string\",\"description\":\"Once by default, or every time after the condition clears\",\"enum\":[\"once\",\"every_time\"]}}}", "watch your screen for something and tell you when it happens", "tell them when something shows on their screen" },
             { "fake_crash", "Show your five-second " + CrashKind + " or stop it when they ask, suggest or hint at the prank. It never crashes their PC and won't start over full screen, a stream or a mouse job.",
@@ -1923,7 +1923,9 @@ namespace CapriDesktop
 #if !CROSS
         internal static Func<ToolArguments, string> VoiceChat = delegate { return "Couldn't change voice chat."; };
         internal static Func<ToolArguments, string> Workspace = delegate { return "Couldn't open Workspace."; };
+#endif
         internal static Func<string, string> OpenClip = delegate { return "Couldn't open your clips."; };
+#if !CROSS
         internal static Func<string, string> SendGif = delegate { return "Couldn't send a GIF just now."; };
 #endif
         // Mac and Linux have no clones, hologram or icon tricks yet, so asking for them gets this straight away instead of a joke from her brain.
@@ -2338,9 +2340,7 @@ namespace CapriDesktop
                 if (tool == "clip")
                 {
                     if (!Valid(tool, args)) return "Couldn't find that clip action or duration.";
-#if !CROSS
                     if (args.Action == "open_folder" || args.Action == "open_last") return OpenClip(args.Action);
-#endif
                     int clipSeconds = 0;
                     if (!string.IsNullOrEmpty(args.Seconds) && (!int.TryParse(args.Seconds, out clipSeconds) || clipSeconds <= 0)) return "How many seconds should I clip?";
                     return SaveClip(clipSeconds);
@@ -2732,7 +2732,7 @@ namespace CapriDesktop
         private static readonly string[] MacPresses = { "screenshot", "task_manager", "discord_mute", "discord_deafen", "show_desktop", "emoji", "narrator", "magnifier", "record", "clipboard" }, LinuxPresses = { "screenshot", "show_desktop", "task_manager" };
         // Her moves still missing outside Windows.
         private static string[] WindowsMoves { get { return new string[0]; } }
-        private static readonly string[] WindowsTools = { "draw", "desktop_icons", "watch_along", "gaming_mode", "clip", "workspace", "listen", "voice_chat" };
+        private static readonly string[] WindowsTools = { "draw", "desktop_icons", "watch_along", "gaming_mode", "workspace", "listen", "voice_chat" };
         // Her window tool's arranging, still missing on Linux.
         private static readonly string[] WindowsArranging = { "maximize", "restore", "snap_left", "snap_right", "snap_top", "snap_bottom", "move_to_screen", "move", "resize", "pin_on_top", "unpin" };
 #endif
@@ -2788,10 +2788,8 @@ namespace CapriDesktop
             return missing;
         }
 
-#if !CROSS
         // Whether Clip my games is on. Her window sets it.
         internal static Func<bool> ClipsOn = delegate { return true; };
-#endif
 
         // Her tools that work once a setting is on, and how to turn it on (F69, Lachy's top ask for 0.8.0: what's off and how to
         // turn it on). The tool still runs and says so itself, so a setting switched on a moment ago works straight away.
@@ -2799,9 +2797,7 @@ namespace CapriDesktop
         {
             List<string[]> off = new List<string[]>();
             if (!WeatherOn()) off.Add(new[] { "weather", "turn on Weather in Mainframe > Settings > WEATHER and type their city" });
-#if !CROSS
             if (!ClipsOn()) off.Add(new[] { "clip", "turn on Clip my games in Mainframe > Settings > CLIPS to save; opening saved clips still works" });
-#endif
             return off;
         }
 
@@ -2863,8 +2859,8 @@ namespace CapriDesktop
 #endif
             { "watch_along", "watching videos together", "Watching videos together is only on Windows for now." },
             { "gaming_mode", "Gaming Mode", "Gaming Mode is only on Windows for now." },
-            { "clip", "game clips", "Game clips are only on Windows for now." },
 #if !CROSS
+            { "clip", "game clips", "Game clips are only on Windows for now." },
             { "mini_game", "mini games", "My mini games are only on Windows for now." },
 #endif
             { "workspace", "Workspace", "Workspace is only on Windows for now." },

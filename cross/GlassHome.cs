@@ -36,6 +36,7 @@ namespace CapriDesktop
             new GlassTool("doomscroll", "DOOMSCROLL", 0, "hourglass", "She cuts your doomscrolling short. Say 5 more minutes and she gives you five."),
             new GlassTool("games", "GAMES", 1, "games", "Chess, Connect four, Tic-tac-toe and RPS with her."),
             new GlassTool("music", "MUSIC", 1, "music", "She plays your music."),
+            new GlassTool("clips", "CLIPS", 1, "clips", "Keeps the last two minutes of your game. Say clip that to save it."),
             new GlassTool("editor", "FILE EDITOR", 2, "files", "Edit who she is and what she knows about you."),
             new GlassTool("memories", "MEMORIES", 3, "brain", "What she remembers about you."),
             new GlassTool("resources", "RESOURCES", 0, "wave", "What Capri and everything else is using on your PC."),
@@ -338,6 +339,7 @@ namespace CapriDesktop
                 case "doomscroll": GoSettings(window, "doomscroll"); break;
                 case "games": window.OpenMenu(capri.GlassGamesMenu()); break;
                 case "music": capri.PlayMyMusic(); break;
+                case "clips": GoSettings(window, "clips"); break;
                 case "rules": capri.OpenSys(); break;
                 case "commands": capri.OpenCommands(); break;
                 case "setup": GoSettings(window, "setup"); break;

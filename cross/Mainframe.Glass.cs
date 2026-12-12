@@ -35,6 +35,7 @@ namespace CapriDesktop
             "WEATHER|weather|weather|cy",
             "DOOMSCROLL|doomscroll|hourglass|rs",
             "HER COMPUTER|hercomp|computer|cy",
+            "CLIPS|clips|clips|gd",
             "SHARD|shard|shard|pk",
             "UNINSTALL|uninstall|trash|rs"
         };
@@ -590,6 +591,25 @@ namespace CapriDesktop
             open.Press = delegate { if (pet.HerComputerOn) pet.OpenHerComputer(); };
             computer.Rows.Add(open);
             made.Add(computer);
+            GlassSection clipping = GlassGroup("CLIPS", false);
+            clipping.Hint = "FPS can drop under load or for longer clips. Folder changes apply to future clips.";
+            GlassRow clipGames = new GlassRow { Id = GlassId("clip_games"), Label = "Clip my games", Kind = "pick", Hint = "Keeps recent game video and PC sound while the game is in front. Needs ffmpeg, and wf-recorder on Wayland." };
+            GlassSwitchLogic(clipGames, delegate { return pet.ClipsOn; }, delegate { return true; }, delegate { pet.ToggleClips(); });
+            clipping.Rows.Add(clipGames);
+            GlassRow clipFolder = new GlassRow { Id = GlassId("clip_folder"), Label = "Save folder", Kind = "act", Hint = "Choose the folder for future clips." };
+            clipFolder.Value = delegate { return pet.ClipOptions.Folder; };
+            clipFolder.Button = delegate { return "Save folder"; };
+            clipFolder.Press = delegate { pet.ChooseClipFolder(); };
+            clipping.Rows.Add(clipFolder);
+            GlassRow clipOpen = new GlassRow { Id = GlassId("clip_open"), Label = "Open clips folder", Kind = "act", Hint = "Open your selected clips folder." };
+            clipOpen.Button = delegate { return "Open"; };
+            clipOpen.Press = delegate { pet.OpenClipsFolder(); };
+            clipping.Rows.Add(clipOpen);
+            GlassChoice(clipping, "clip_length", "Default length", "How long a saved clip is.", Pet.ClipLengthNames, delegate { return pet.ClipLengthStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(ClipSettings.Lengths[at], now.Fps, now.Resolution, now.Mbps); });
+            GlassChoice(clipping, "clip_rate", "Frame rate", "FPS can drop under load or for longer clips.", Pet.ClipRateNames, delegate { return pet.ClipRateStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(now.Seconds, ClipSettings.Rates[at], now.Resolution, now.Mbps); });
+            GlassChoice(clipping, "clip_size", "Resolution", "The most her clips record at.", Pet.ClipSizeNames, delegate { return pet.ClipSizeStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(now.Seconds, now.Fps, ClipSettings.Sizes[at], now.Mbps); });
+            GlassChoice(clipping, "clip_bits", "Video bitrate", "Higher looks sharper and makes bigger files.", Pet.ClipBitNames, delegate { return pet.ClipBitStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(now.Seconds, now.Fps, now.Resolution, ClipSettings.Bitrates[at]); });
+            made.Add(clipping);
             if (face != null)
             {
                 GlassAct(face, "x_hide", "Show or hide her", "act", showHide, GlassMain(showHide));
@@ -608,6 +628,18 @@ namespace CapriDesktop
             NeonButton help = GlassKeyed(0, "Help");
             if (help != null) GlassAct(habits, "x_help", "Help", "act", help, GlassMain(help), null, "Open");
             GlassAct(habits, "x_support", "Support Capri", "act", support, GlassMain(support), null, "Open");
+        }
+
+        private void GlassChoice(GlassSection section, string id, string label, string hint, string[] names, Func<int> index, Action<int> pick)
+        {
+            GlassRow row = new GlassRow { Id = GlassId(id), Label = label, Kind = "pick", Hint = hint };
+            row.Options = delegate { return names; };
+            row.Index = index;
+            row.Value = delegate { int at = index(); return at >= 0 && at < names.Length ? names[at] : ""; };
+            row.OptionEnabled = delegate(int at) { return at >= 0 && at < names.Length; };
+            row.Pick = delegate(int at) { if (row.OptionEnabled(at) && at != index()) pick(at); };
+            row.Step = delegate(int by) { int at = Math.Max(0, Math.Min(names.Length - 1, index() + by)); if (at != index()) pick(at); };
+            section.Rows.Add(row);
         }
 
         internal static int GlassRank(Mainframe owner, string label, string section, string hint, string asked)

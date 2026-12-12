@@ -36,6 +36,7 @@ namespace CapriDesktop
                 && string.Equals(Folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), other.Folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
         }
 
+#if !CROSS
         internal static ClipSettings Read(Preferences saved)
         {
             try { return new ClipSettings(saved.ClipFolder, saved.ClipSeconds, saved.ClipFps, saved.ClipResolution, saved.ClipMbps); }
@@ -43,6 +44,7 @@ namespace CapriDesktop
             catch (NotSupportedException) { return new ClipSettings(null, saved.ClipSeconds, saved.ClipFps, saved.ClipResolution, saved.ClipMbps); }
             catch (PathTooLongException) { return new ClipSettings(null, saved.ClipSeconds, saved.ClipFps, saved.ClipResolution, saved.ClipMbps); }
         }
+#endif
 
         internal Size Fit(int width, int height)
         {
@@ -54,6 +56,7 @@ namespace CapriDesktop
         internal int Bits(int width, int height) { return Mbps == 0 ? Math.Max(250000, Math.Min(12000000, width * height * 4)) : Mbps * 1000000; }
     }
 
+#if !CROSS
     internal partial class Companion
     {
         internal ClipSettings ClipOptions { get { return ClipSettings.Read(preferences); } }
@@ -86,4 +89,5 @@ namespace CapriDesktop
             catch (Exception) { return "Couldn't save clips in that folder. Pick a folder you can write to."; }
         }
     }
+#endif
 }
