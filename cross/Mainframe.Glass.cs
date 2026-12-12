@@ -24,6 +24,7 @@ namespace CapriDesktop
             "CAPRI|capri|face|pk",
             "YOU|you|you|pk",
             "VOICE|voice|wave|cy",
+            "SOUNDS|sounds|speaker|cy",
             "INPUT|input|mic|cy",
             "WATCH|watch|eye|cy",
             "HABITS|habits|habits|bl",
@@ -554,6 +555,18 @@ namespace CapriDesktop
         {
             GlassSection face = made.Find(delegate(GlassSection one) { return one.Id == "capri"; });
             GlassSection habits = made.Find(delegate(GlassSection one) { return one.Id == "habits"; });
+            GlassSection voice = made.Find(delegate(GlassSection one) { return one.Id == "voice"; });
+            if (voice != null)
+            {
+                string[] heard = { "Sounds", "Typing sound", "Sound set", "Chime volume", "Message sent", "Heard you", "Listening" };
+                List<GlassRow> moved = voice.Rows.FindAll(delegate(GlassRow row) { return Array.IndexOf(heard, row.Label) >= 0; });
+                if (moved.Count > 0)
+                {
+                    GlassSection sounds = GlassGroup("SOUNDS", false);
+                    foreach (GlassRow row in moved) { voice.Rows.Remove(row); sounds.Rows.Add(row); }
+                    made.Add(sounds);
+                }
+            }
             if (face != null)
             {
                 GlassAct(face, "x_hide", "Show or hide her", "act", showHide, GlassMain(showHide));
