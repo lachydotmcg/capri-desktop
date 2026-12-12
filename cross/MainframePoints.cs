@@ -114,18 +114,21 @@ namespace CapriDesktop
                 AutomationProperties.SetName(check, "Check " + PointsShop.Follows[i].Name);
                 Text(OneTime, "Follow state " + i, "", 28, y + 22, 264, 16, MainframeTheme.Faint, 34.0 / 3);
             }
-            Wrapped(OneTime, "Follow note", "CHECK: open the profile, then she takes one photo of your screen and her AI looks for the follow.", 28, 494, 328, 34);
-            Head(OneTime, "MILESTONES >", "for good", 536);
+            int noteY = 144 + 50 * PointsShop.Follows.Length;
+            Wrapped(OneTime, "Follow note", "CHECK: open the profile, then she takes one photo of your screen and her AI looks for the follow.", 28, noteY, 328, 34);
+            Head(OneTime, "MILESTONES >", "for good", noteY + 42);
             var reachable = new List<int>();
             foreach (int id in PointsShop.MileOrder) if (id != PointsShop.BoardWins) reachable.Add(id);
             miles = reachable.ToArray();
             for (int i = 0; i < miles.Length; i++)
             {
-                int id = miles[i], y = 566 + 28 * i;
+                int id = miles[i], y = noteY + 72 + 28 * i;
                 Text(OneTime, "Milestone " + id, PointsShop.Milestones[id], 28, y, 168, 18, MainframeTheme.White);
                 Text(OneTime, "Milestone progress " + id, "", 200, y, 90, 18, MainframeTheme.Faint, 34.0 / 3, false, TextAlignment.Right);
                 Text(OneTime, "Milestone pay " + id, "+" + PointsShop.MilePay[id], 296, y, 60, 18, MainframeTheme.Cyan, 34.0 / 3, true, TextAlignment.Right);
             }
+
+            tall[OneTime] = noteY + 72 + 28 * miles.Length + 14;
 
             Head(Rewards, "LOOKS >", "on her Mainframe");
             for (int i = 0; i < Looks.Length; i++)
