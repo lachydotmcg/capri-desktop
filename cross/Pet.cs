@@ -1019,6 +1019,7 @@ namespace CapriDesktop
             Hands.NativeLook = args => RequestedVision.Run(Brain, args);
             Hands.Nap = NapTool;
             SetUpMinis();
+            SetUpHerComputer();
             Hands.MoveSelf = MoveTool;
             Hands.Mainframe = MainframeTool;
             Hands.ImportMod = ImportModTool;
@@ -6715,6 +6716,13 @@ namespace CapriDesktop
                 return;
             }
             if (TimingTool(ticket, text, tool, args)) return;
+            string herLine = phone == null && handed == null ? HerComputerAsk(input) : null;
+            if (herLine != null)
+            {
+                Brain.Remember(text, herLine, typed);
+                Reply(ticket, text, herLine, null, false, phone);
+                return;
+            }
             if (tool == "mini_game" && phone == null && Hands.Unable(tool, args) == null)
             {
                 string done = Hands.Do(tool, args);

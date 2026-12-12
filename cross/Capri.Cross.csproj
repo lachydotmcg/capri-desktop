@@ -92,6 +92,12 @@
     <Compile Include="../app/Minis.cs" Link="Shared/Minis.cs" />
     <Compile Include="../app/ChessBoard.cs" Link="Shared/ChessBoard.cs" />
     <Compile Include="../app/Chess.cs" Link="Shared/Chess.cs" />
+    <Compile Include="../app/HerComputer.cs" Link="Shared/HerComputer.cs" />
+    <Compile Include="../app/HerErrand.cs" Link="Shared/HerErrand.cs" />
+    <Compile Include="../app/HerJobs.cs" Link="Shared/HerJobs.cs" />
+    <Compile Include="../app/HerSchedule.cs" Link="Shared/HerSchedule.cs" />
+    <Compile Include="../app/HerVault.cs" Link="Shared/HerVault.cs" />
+    <Compile Include="../app/HerBrowser.cs" Link="Shared/HerBrowser.cs" />
     <Compile Include="../app/PointsShop.cs" Link="Shared/PointsShop.cs" />
     <Compile Include="../app/GlassCanvas.cs" Link="Shared/GlassCanvas.cs" />
     <Compile Include="../app/GlassMotion.cs" Link="Shared/GlassMotion.cs" />
@@ -128,6 +134,7 @@
     <AvaloniaResource Include="../assets/fonts/Oxanium-*.ttf" Link="Assets/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/sfx/*.wav" LogicalName="Capri.Sfx.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/pad/*.png;../assets/pad/*.jpg" LogicalName="Capri.Pad.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/her-computer/*.png" LogicalName="Capri.Her.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/fonts/Barlow-OFL.txt" LogicalName="Capri.Font.Barlow-OFL.txt" />
   </ItemGroup>
   <PropertyGroup>

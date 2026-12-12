@@ -3238,6 +3238,7 @@ namespace CapriDesktop
             }
             checks.Add("PASS mini games on Mac and Linux open her chess, tic-tac-toe, connect four and rock paper scissors boards without Spotify, with or without a brain or uinput, while Chess by an artist stays music and online chess opens a site");
             pet.MiniBoardChecks(checks);
+            pet.HerComputerChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

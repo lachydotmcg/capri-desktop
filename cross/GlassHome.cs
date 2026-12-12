@@ -31,7 +31,10 @@ namespace CapriDesktop
 
         internal static readonly GlassTool[] All =
         {
+            new GlassTool("computer", "HER COMPUTER", 0, "computer", "Her own little PC. She looks things up there first."),
             new GlassTool("weather", "WEATHER", 0, "weather", "Weather for your city from Open-Meteo. No key needed."),
+            new GlassTool("doomscroll", "DOOMSCROLL", 0, "hourglass", "She cuts your doomscrolling short. Say 5 more minutes and she gives you five."),
+            new GlassTool("games", "GAMES", 1, "games", "Chess, Connect four, Tic-tac-toe and RPS with her."),
             new GlassTool("editor", "FILE EDITOR", 2, "files", "Edit who she is and what she knows about you."),
             new GlassTool("memories", "MEMORIES", 3, "brain", "What she remembers about you."),
             new GlassTool("resources", "RESOURCES", 0, "wave", "What Capri and everything else is using on your PC."),
@@ -324,7 +327,13 @@ namespace CapriDesktop
             Pet capri = window.Capri;
             switch (verb)
             {
+                case "computer":
+                    if (!capri.HerComputerOn) capri.ToggleHerComputer();
+                    capri.OpenHerComputer();
+                    break;
                 case "weather": GoSettings(window, "weather"); break;
+                case "doomscroll": GoSettings(window, "doomscroll"); break;
+                case "games": window.OpenMenu(capri.GlassGamesMenu()); break;
                 case "setup": GoSettings(window, "setup"); break;
                 case "motion": window.ToggleMotion(); break;
                 case "editor": capri.OpenFiles(0); break;

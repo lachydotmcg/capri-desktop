@@ -46,9 +46,13 @@ namespace CapriDesktop
 
     internal sealed class HerComputer
     {
+#if CROSS
+        internal static readonly string[] Apps = { "browser", "jobs", "notes", "files", "stickers" };
+#else
         internal static readonly string[] Apps = DiscordCompanion.Included
             ? new[] { "browser", "jobs", "notes", "files", "stickers", "capricord" }
             : new[] { "browser", "jobs", "notes", "files", "stickers" };
+#endif
         internal static readonly string[] AppNames = { "Browser", "Jobs", "Notes", "Files", "Stickers", "Capricord" };
         internal static readonly string[] StickerKinds = { "heart", "star", "moon", "mushroom", "sparkles", "ribbon", "blossom", "strawberry" };
         internal static readonly string[] Sites = { "youtube", "spotify", "discord", "roblox", "pinterest", "twitch", "netflix", "reddit", "tiktok", "instagram", "wikipedia", "google" };
@@ -452,7 +456,11 @@ namespace CapriDesktop
             for (int i = 0; i < MostStickers + 5; i++) again.AddSticker("heart", new Point(400, 400), 0);
             if (new HerComputer(folder).Stickers().Count != MostStickers) return "Her stickers piled up past the limit.";
             string jobsResult = HerJobs.Check(Path.Combine(folder, "jobs-check"));
+#if CROSS
+            return jobsResult ?? HerSchedule.Check() ?? HerErrand.Check(Path.Combine(folder, "errand-check"));
+#else
             return jobsResult ?? HerSchedule.Check() ?? HerErrand.Check(Path.Combine(folder, "errand-check")) ?? HerRecorder.Check(Path.Combine(folder, "replay-check"));
+#endif
         }
 
         private sealed class QuietHands : HerHands

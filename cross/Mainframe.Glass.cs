@@ -34,6 +34,7 @@ namespace CapriDesktop
             "BRAIN|brainx|brain|pk",
             "WEATHER|weather|weather|cy",
             "DOOMSCROLL|doomscroll|hourglass|rs",
+            "HER COMPUTER|hercomp|computer|cy",
             "SHARD|shard|shard|pk",
             "UNINSTALL|uninstall|trash|rs"
         };
@@ -578,6 +579,17 @@ namespace CapriDesktop
                 Dimmed = delegate { return false; }
             });
             made.Add(games);
+            GlassSection computer = GlassGroup("HER COMPUTER", false);
+            computer.Hint = "Say \"find me a recipe on your computer\" and she does it there. Beta.";
+            GlassRow own = new GlassRow { Id = GlassId("her_computer"), Label = "Her own computer", Kind = "pick", Hint = "Off by default. She gets a little computer of her own in a separate window, with a real browser on her own profile, notes and a diary. Watch her use it or give her jobs to do on it." };
+            GlassSwitchLogic(own, delegate { return pet.HerComputerOn; }, delegate { return true; }, delegate { pet.ToggleHerComputer(); });
+            computer.Rows.Add(own);
+            GlassRow open = new GlassRow { Id = GlassId("her_computer_open"), Label = "Open her computer", Kind = "act", Hint = "Open her computer's window." };
+            open.Button = delegate { return "Open"; };
+            open.Dimmed = delegate { return !pet.HerComputerOn; };
+            open.Press = delegate { if (pet.HerComputerOn) pet.OpenHerComputer(); };
+            computer.Rows.Add(open);
+            made.Add(computer);
             if (face != null)
             {
                 GlassAct(face, "x_hide", "Show or hide her", "act", showHide, GlassMain(showHide));

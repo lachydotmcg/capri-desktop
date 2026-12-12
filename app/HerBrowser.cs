@@ -91,6 +91,9 @@ namespace CapriDesktop
 
         internal static HerPipe Start(string exe, string arguments)
         {
+#if CROSS
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return StartUnix(exe, arguments);
+#endif
             if (Environment.OSVersion.Platform != PlatformID.Win32NT) return null;
             IntPtr childReads = IntPtr.Zero, weWrite = IntPtr.Zero, weRead = IntPtr.Zero, childWrites = IntPtr.Zero;
             IntPtr fds = IntPtr.Zero, handles = IntPtr.Zero, list = IntPtr.Zero;
@@ -165,8 +168,38 @@ namespace CapriDesktop
             }
         }
 
+#if CROSS
+        private static HerPipe StartUnix(string exe, string arguments)
+        {
+            HerPipe pipe = new HerPipe();
+            try
+            {
+                ProcessStartInfo start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, CreateNoWindow = true };
+                start.ArgumentList.Add("-c");
+                start.ArgumentList.Add("exec \"$0\" " + arguments + " 3<&0 4>&1 0</dev/null 1>/dev/null 2>/dev/null");
+                start.ArgumentList.Add(exe);
+                pipe.Process = Process.Start(start);
+                if (pipe.Process == null) return null;
+                pipe.ToBrowser = pipe.Process.StandardInput.BaseStream;
+                pipe.FromBrowser = pipe.Process.StandardOutput.BaseStream;
+                HerPipe done = pipe;
+                pipe = null;
+                return done;
+            }
+            catch (Exception) { return null; }
+            finally { if (pipe != null) pipe.Dispose(); }
+        }
+
+#endif
         internal static string CommandLine(int id)
         {
+#if CROSS
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+            {
+                try { return File.ReadAllText("/proc/" + id + "/cmdline").Replace('\0', ' '); }
+                catch (Exception) { return null; }
+            }
+#endif
             if (Environment.OSVersion.Platform != PlatformID.Win32NT) return null;
             IntPtr handle = OpenProcess(0x1000, false, id);
             if (handle == IntPtr.Zero) return null;
@@ -192,8 +225,13 @@ namespace CapriDesktop
 
         internal static int EndLeftovers(string exe, string profile)
         {
+#if CROSS
+            if (string.IsNullOrEmpty(exe)) return 0;
+            string flag = "--user-data-dir=" + profile.TrimEnd('\\', '/') + " ";
+#else
             if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(exe)) return 0;
             string flag = "--user-data-dir=\"" + profile.TrimEnd('\\', '/') + "\"";
+#endif
             int ended = 0;
             Process[] found;
             try { found = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)); }
@@ -311,6 +349,22 @@ namespace CapriDesktop
 
         private static string DefaultFindBrowser()
         {
+#if CROSS
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+            {
+                string[] macs = { "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/Applications/Chromium.app/Contents/MacOS/Chromium" };
+                foreach (string mac in macs) if (File.Exists(mac)) return mac;
+                string[] names = { "chromium", "chromium-browser", "google-chrome-stable", "google-chrome", "brave-browser", "brave", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable" };
+                foreach (string name in names)
+                    foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':'))
+                    {
+                        if (folder.Length == 0) continue;
+                        string path = Path.Combine(folder, name);
+                        if (File.Exists(path)) return path;
+                    }
+                return null;
+            }
+#endif
             if (Environment.OSVersion.Platform != PlatformID.Win32NT) return null;
             List<string> roots = new List<string>();
             roots.Add(Environment.GetEnvironmentVariable("ProgramFiles"));
