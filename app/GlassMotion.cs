@@ -112,9 +112,13 @@ namespace CapriDesktop
 
         public static void Refresh()
         {
+#if CROSS
+            systemMode = GlassMotionMode.Full;
+#else
             int enabled;
             bool read = SystemParametersInfo(0x1042, 0, out enabled, 0);
             systemMode = WindowsMode(read, enabled);
+#endif
         }
 
         private static GlassMotionMode WindowsMode(bool read, int enabled) { return read && enabled == 0 ? GlassMotionMode.Reduced : GlassMotionMode.Full; }

@@ -5,6 +5,9 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
+#if CROSS
+using Bitmap = CapriDesktop.GlassBitmap;
+#endif
 
 namespace CapriDesktop
 {
@@ -934,6 +937,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed class GlassPad : GlassWindow
     {
         private static GlassPad open;
@@ -1116,4 +1120,5 @@ namespace CapriDesktop
             checks.Add("PASS GlassPad: 7-room blueprint, mini Capri sprite, shared cat, named hens, speech bubble, interactive clicks, quick care, and upgrades verified");
         }
     }
+#endif
 }

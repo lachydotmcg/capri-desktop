@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 
+#if CROSS
+using Bitmap = CapriDesktop.GlassBitmap;
+#endif
 namespace CapriDesktop
 {
     // The drawing calls the new Mainframe's pages make. Everything is in DIPs, the boards' CSS pixels, and colours are straight

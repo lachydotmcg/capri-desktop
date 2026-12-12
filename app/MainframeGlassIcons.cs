@@ -7,6 +7,9 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
+#if CROSS
+using Bitmap = CapriDesktop.GlassBitmap;
+#endif
 namespace CapriDesktop
 {
     internal enum GlassHue { Cyan, Gold, Blue, Pink, Rose }

@@ -312,7 +312,7 @@ namespace CapriDesktop
             using (CancellationTokenSource done = new CancellationTokenSource())
             {
                 box.Closed += delegate { done.Cancel(); };
-                box.ShowDialog(PluginSheet != null && PluginSheet.IsActive ? PluginSheet : ModsBrowser != null && ModsBrowser.IsActive ? ModsBrowser : (Window)this);
+                box.ShowDialog(PluginSheet != null && PluginSheet.IsActive ? PluginSheet : ModsBrowser != null && ModsBrowser.IsActive ? ModsBrowser : GlassDialogOwner);
                 no.Focus();
                 Dispatcher.UIThread.MainLoop(done.Token);
             }

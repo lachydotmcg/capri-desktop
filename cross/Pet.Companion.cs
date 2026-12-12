@@ -100,7 +100,7 @@ namespace CapriDesktop
             if (kind == "show")
             {
                 string target = HuskJson.Text(request, "target");
-                if (target != "mainframe" && target != "pet") return HuskJson.Map("ok", false, "error", "bad_target");
+                if (target != "mainframe" && target != "pet" && target != "glass" && !target.StartsWith("glass:", StringComparison.Ordinal)) return HuskJson.Map("ok", false, "error", "bad_target");
                 Dispatcher.UIThread.Post(delegate { ShowCompanion(target); });
                 return HuskJson.Map("ok", true);
             }
@@ -185,7 +185,9 @@ namespace CapriDesktop
         private void ShowCompanion(string target)
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(delegate { ShowCompanion(target); }); return; }
-            if (target == "mainframe") OpenMainframe();
+            if (target == "mainframe") OpenGlassFirst();
+            else if (target == "glass") OpenGlass("points");
+            else if (target.StartsWith("glass:", StringComparison.Ordinal)) GlassPage(target.Substring(6));
             else { Show(); Activate(); }
         }
     }

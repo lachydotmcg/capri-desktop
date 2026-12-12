@@ -5494,6 +5494,7 @@ namespace CapriDesktop
         private void PointsSheetChecks(Mainframe frame)
         {
             PointsChecks.Missions(checks);
+            pet.GlassChecks(checks);
             PointsChecks.Double(checks);
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             bool pagedWas = frame.SettingsShown;

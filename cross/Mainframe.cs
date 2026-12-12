@@ -1124,7 +1124,7 @@ namespace CapriDesktop
         }
         private void ShowSheet(MainframeWindow sheet)
         {
-            sheets.Add(sheet); sheet.Closed += (_, _) => sheets.Remove(sheet); sheet.Show(this);
+            sheets.Add(sheet); sheet.Closed += (_, _) => sheets.Remove(sheet); GlassPresent(sheet);
         }
         internal MainframeSheet BrainSheetWindow { get; private set; }
         internal void OpenServer() { ShowSheet(new MainframeSheet(pet, "CUSTOM LOCAL", "server")); }

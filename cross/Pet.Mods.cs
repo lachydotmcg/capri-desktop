@@ -778,8 +778,8 @@ namespace CapriDesktop
             bool ICapriMainframe.Open { get { return capri.FromWindow(() => capri.MainframeOpen); } }
             void ICapriMainframe.Show() { capri.OnWindow(capri.OpenMainframe); }
             void ICapriMainframe.Hide() { capri.OnWindow(delegate { if (capri.mainframe != null) capri.mainframe.WindowState = WindowState.Minimized; }); }
-            void ICapriMainframe.ShowSettings() { capri.OnWindow(delegate { capri.OpenMainframe(); capri.mainframe.OpenPage("settings"); }); }
-            void ICapriMainframe.ShowMods() { capri.OnWindow(delegate { capri.OpenMainframe(); capri.mainframe.OpenPage("mods"); }); }
+            void ICapriMainframe.ShowSettings() { capri.OnWindow(delegate { if (capri.GlassPage("settings")) return; capri.OpenMainframe(); capri.mainframe.OpenPage("settings"); }); }
+            void ICapriMainframe.ShowMods() { capri.OnWindow(delegate { if (capri.GlassPage("mods")) return; capri.OpenMainframe(); capri.mainframe.OpenPage("mods"); }); }
             // Pages of a mod's own are made of Windows controls, so there's never one open here to close.
             void ICapriMainframe.ClosePage() { }
 

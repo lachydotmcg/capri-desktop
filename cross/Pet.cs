@@ -3140,7 +3140,7 @@ namespace CapriDesktop
             move.Items.Add(wander);
             MenuItem title = new MenuItem { Header = "CAPRI / v" + System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(), IsEnabled = false, Foreground = MainframeTheme.Rose };
             MenuItem frame = Tipped(new MenuItem { Header = "Open Mainframe" }, "Her settings and controls");
-            frame.Click += Guarded(delegate { OpenMainframe(); });
+            frame.Click += Guarded(delegate { OpenGlassFirst(); });
             MenuItem nativeFilesMenu = Tipped(new MenuItem { Header = "File editor" }, "Edit her personality and her notes on you");
             nativeFilesMenu.Click += Guarded(delegate { OpenFiles(0); });
             MenuItem things = Tipped(new MenuItem { Header = "Her things" }, "Her files");

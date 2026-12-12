@@ -90,6 +90,11 @@
     <Compile Include="../app/ServiceLogos.cs" Link="Shared/ServiceLogos.cs" />
     <Compile Include="../app/CapriCare.cs" Link="Shared/CapriCare.cs" />
     <Compile Include="../app/PointsShop.cs" Link="Shared/PointsShop.cs" />
+    <Compile Include="../app/GlassCanvas.cs" Link="Shared/GlassCanvas.cs" />
+    <Compile Include="../app/GlassMotion.cs" Link="Shared/GlassMotion.cs" />
+    <Compile Include="../app/MainframeGlassUi.cs" Link="Shared/MainframeGlassUi.cs" />
+    <Compile Include="../app/MainframeGlassIcons.cs" Link="Shared/MainframeGlassIcons.cs" />
+    <Compile Include="../app/MainframeGlassPad.cs" Link="Shared/MainframeGlassPad.cs" />
     <Compile Include="../app/PointsChecks.cs" Link="Shared/PointsChecks.cs" />
     <Compile Include="../app/MaxPass.cs" Link="Shared/MaxPass.cs" />
     <Compile Include="../app/ToolMods.cs" Link="Shared/ToolMods.cs" />
@@ -116,6 +121,10 @@
     <AvaloniaResource Include="../assets/fonts/CapriMainframe-Bold.ttf" Link="Assets/CapriMainframe-Bold.ttf" />
     <AvaloniaResource Include="../assets/fonts/ShareTechMono-Regular.ttf" Link="Assets/ShareTechMono-Regular.ttf" />
     <AvaloniaResource Include="../assets/fonts/Barlow*.ttf" Link="Assets/%(Filename)%(Extension)" />
+    <AvaloniaResource Include="../assets/fonts/Rajdhani-*.ttf" Link="Assets/%(Filename)%(Extension)" />
+    <AvaloniaResource Include="../assets/fonts/Oxanium-*.ttf" Link="Assets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/sfx/*.wav" LogicalName="Capri.Sfx.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/pad/*.png;../assets/pad/*.jpg" LogicalName="Capri.Pad.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/fonts/Barlow-OFL.txt" LogicalName="Capri.Font.Barlow-OFL.txt" />
   </ItemGroup>
   <PropertyGroup>

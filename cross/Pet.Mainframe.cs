@@ -353,6 +353,7 @@ namespace CapriDesktop
                 OpenFiles(page == "notes" ? 1 : 0);
                 return "Opened Capri file editor.";
             }
+            if (GlassPage(page)) return "Opened the Mainframe.";
             OpenMainframe();
             mainframe.OpenPage(page);
             return "Opened the Mainframe.";
@@ -361,6 +362,7 @@ namespace CapriDesktop
         {
             if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.Invoke(() => ImportModTool(path));
             if (!File.Exists(path)) return "Couldn't import " + Mods.FileName(path) + ": it isn't there any more.";
+            if (GlassPage("mods")) { GlassModel.ImportMod(path); return GlassModel.ModStatusText; }
             OpenMainframe();
             mainframe.OpenPage("mods");
             mainframe.ImportMod(path);
@@ -368,14 +370,15 @@ namespace CapriDesktop
         }
         private string MoveMainframe(string which)
         {
-            OpenMainframe();
+            Window frame = GlassFrame(null);
+            if (frame == null) { OpenMainframe(); frame = mainframe; }
             var all = Screens.All;
-            var from = mainframe.Screens.ScreenFromWindow(mainframe) ?? ScreenHere();
+            var from = frame.Screens.ScreenFromWindow(frame) ?? ScreenHere();
             int at = PickScreen(all, from, which);
             if (at < 0) return all.Count < 2 ? "There's no other screen to go to." : "There's no screen like that to go to.";
             var area = all[at].WorkingArea;
             double scale = all[at].Scaling;
-            mainframe.Position = new PixelPoint(area.X + Math.Max(0, (area.Width - (int)(mainframe.Width * scale)) / 2), area.Y + Math.Max(0, (area.Height - (int)(mainframe.Height * scale)) / 2));
+            frame.Position = new PixelPoint(area.X + Math.Max(0, (area.Width - (int)(frame.Width * scale)) / 2), area.Y + Math.Max(0, (area.Height - (int)(frame.Height * scale)) / 2));
             return "Moved the Mainframe.";
         }
         internal void MainframeRefresh()

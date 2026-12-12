@@ -132,7 +132,7 @@ namespace CapriDesktop
                 using (Stream chip = typeof(CapriApp).Assembly.GetManifestResourceStream("Capri.Icon.png")) tray.Icon = new WindowIcon(new Bitmap(chip));
                 tray.ToolTipText = "Capri";
                 tray.Menu = menu;
-                tray.Clicked += delegate { pet.OpenMainframe(); };
+                tray.Clicked += delegate { pet.OpenGlassFirst(); };
                 TrayIcons icons = new TrayIcons();
                 icons.Add(tray);
                 TrayIcon.SetIcons(this, icons);
