@@ -229,6 +229,7 @@ namespace CapriDesktop
                 string doomWrong = Doomscroll.Check();
                 if (doomWrong != null) throw new Exception(doomWrong);
                 checks.Add("PASS doomscroll guard's shared rules: window titles alone, the sys.md sites and never watch lists, nudge, perch, sulk, five more minutes and the cheer");
+                pet.DoomscrollChecks(checks);
                 string weatherWrong = Weather.Check();
                 if (weatherWrong != null) throw new Exception(weatherWrong);
                 Func<bool> weatherWas = Hands.WeatherOn;

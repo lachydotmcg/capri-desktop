@@ -1485,6 +1485,7 @@ namespace CapriDesktop
                 if (Program.Smoke == null) CheckLag(now);
                 if (Program.Smoke == null) CheckNudge(now);
                 if (Program.Smoke == null) CheckGlance(now);
+                if (Program.Smoke == null) CheckDoomscroll(now);
                 if (Program.Smoke == null) CheckSleep(now);
             }
             Face();
@@ -6624,6 +6625,14 @@ namespace CapriDesktop
                 if (RemoteEarly(phone, text)) return;
             }
             StopListening();
+            string doomLine = phone == null && handed == null ? DoomSnooze(input) : null;
+            if (doomLine != null)
+            {
+                Typed();
+                ++asking;
+                Talk.Answer(text, doomLine);
+                return;
+            }
             if (handed != null)
             {
                 Typed();

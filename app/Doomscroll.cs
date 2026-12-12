@@ -24,8 +24,8 @@ namespace CapriDesktop
         internal const int FreeAfter = 20;
         internal const int MostPouts = 2;
 
-        private static readonly Regex BrowserEnd = new Regex(@"\s[-–—]\s(?:Google Chrome(?: \(Incognito\))?|Microsoft Edge(?: InPrivate)?|Mozilla Firefox(?: Private Browsing)?|Brave(?: \(Private\))?|Opera(?: GX)?|Vivaldi|Arc)$", RegexOptions.IgnoreCase);
-        private static readonly Regex Browsers = new Regex(@"^(chrome|msedge|firefox|brave|opera|vivaldi|arc|MicrosoftEdge|MicrosoftEdgeCP)$", RegexOptions.IgnoreCase);
+        private static readonly Regex BrowserEnd = new Regex(@"\s[-–—]\s(?:Google Chrome(?: \(Incognito\))?|Microsoft Edge(?: InPrivate)?|Mozilla Firefox(?: Private Browsing)?|Brave(?: \(Private\))?|Opera(?: GX)?|Vivaldi|Arc|Chromium|LibreWolf|Zen Browser)$", RegexOptions.IgnoreCase);
+        private static readonly Regex Browsers = new Regex(@"^(chrome|msedge|firefox|brave|opera|vivaldi|arc|MicrosoftEdge|MicrosoftEdgeCP|chromium|google-chrome|brave-browser|vivaldi-stable|librewolf|zen)$", RegexOptions.IgnoreCase);
         private static readonly Regex Own = new Regex(@"^capri(?:[\s._-].*)?$", RegexOptions.IgnoreCase);
         private static readonly Regex Snoozing = new Regex(@"^(?:(?:ok(?:ay)?|fine|pls|please|just|capri|choom|bro|bestie|come on|cmon|no|nah|wait|like|uh+|um+|chill)[\s,.!]+)*(?:5|five|a few|few|one|1|two|2|ten|10)\s+more\s+min(?:ute)?s?(?:[\s,.!]+(?:pls|please|capri|choom|bro|i promise|promise|lol|ok(?:ay)?))*[\s.!?]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

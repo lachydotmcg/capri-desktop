@@ -31,6 +31,7 @@ namespace CapriDesktop
             "KEYS|keys|keys|bl",
             "BRAIN|brainx|brain|pk",
             "WEATHER|weather|weather|cy",
+            "DOOMSCROLL|doomscroll|hourglass|rs",
             "SHARD|shard|shard|pk",
             "UNINSTALL|uninstall|trash|rs"
         };
