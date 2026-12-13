@@ -57,8 +57,16 @@ final class WebFiles {
         return path != null && (path.equals("/remote") || path.startsWith("/remote/"));
     }
 
+    static boolean document(Uri link) {
+        if (!ourOrigin(link)) {
+            return false;
+        }
+        String path = link.getPath();
+        return "/remote".equals(path) || "/remote/".equals(path) || "/remote/index.html".equals(path);
+    }
+
     static String assetFor(Uri link) {
-        if (link == null || !"https".equals(link.getScheme()) || !HOST.equals(link.getHost())) {
+        if (!ourOrigin(link)) {
             return null;
         }
         String path = link.getPath();
@@ -75,15 +83,19 @@ final class WebFiles {
         if (!served) {
             return null;
         }
-        for (String part : path.split("/")) {
-            if (part.equals("..") || part.equals(".") || part.contains("\\")) {
-                return null;
-            }
-        }
         if (path.endsWith("/")) {
             path += "index.html";
         }
-        return "web" + path;
+        String name = "web" + path;
+        if (name.indexOf('%') >= 0) {
+            return null;
+        }
+        for (String part : name.split("/")) {
+            if (part.isEmpty() || part.equals(".") || part.equals("..") || part.indexOf('\\') >= 0 || part.indexOf('\0') >= 0) {
+                return null;
+            }
+        }
+        return name;
     }
 
     static String typeOf(String name) {

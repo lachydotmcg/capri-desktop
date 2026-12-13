@@ -22,13 +22,56 @@ final class Notify {
     static final String ID = "capri_id";
     static final String YES = "capri_yes";
     static final String NID = "capri_nid";
+    // MainActivity is exported for the launcher and the /remote link, so any app can build an Intent with the action and
+    // extras below. Only PendingIntents we made carry the app's private nonce; anything else is a forgery and is dropped.
+    static final String TOKEN = "capri_token";
+    private static final int LAST_ID = (Integer.MAX_VALUE - 2) / 4;
 
     private static final String TAG = "CapriNotify";
     private static final String MESSAGES = "messages";
     private static final String ASKS = "asks";
     private static final String WISH = "notify";
+    private static boolean tokenPending;
 
     private Notify() {
+    }
+
+    private static SharedPreferences taps(Context context) {
+        return context.getSharedPreferences("notification-taps", Context.MODE_PRIVATE);
+    }
+
+    private static synchronized String token(Context context) {
+        SharedPreferences prefs = taps(context);
+        String token = prefs.getString(TOKEN, null);
+        if (token != null && !tokenPending) {
+            return token;
+        }
+        if (token == null) {
+            byte[] bytes = new byte[16];
+            new java.security.SecureRandom().nextBytes(bytes);
+            token = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP);
+        }
+        tokenPending = !prefs.edit().putString(TOKEN, token).commit();
+        return tokenPending ? null : token;
+    }
+
+    static boolean isOurs(Context context, Intent intent) {
+        String token = taps(context).getString(TOKEN, null);
+        return token != null && intent != null && token.equals(intent.getStringExtra(TOKEN));
+    }
+
+    private static synchronized int nidFor(Context context, String key) {
+        SharedPreferences prefs = taps(context);
+        String id = "nid:" + key;
+        int remembered = prefs.getInt(id, 0);
+        if (remembered != 0) {
+            return remembered;
+        }
+        int next = prefs.getInt("nid-next", 1000);
+        if (next < 1000 || next > LAST_ID) {
+            return 0;
+        }
+        return prefs.edit().putInt(id, next).putInt("nid-next", next + 1).commit() ? next : 0;
     }
 
     static boolean wished(Context context) {
@@ -112,7 +155,14 @@ final class Notify {
             boolean asking = kind.equals("ask");
             boolean jobbed = (asking || kind.equals("done")) && !job.isEmpty();
             String key = jobbed ? "job-" + job : "msg-" + (id.isEmpty() ? kind + at : id);
-            int nid = (key.hashCode() & 0x3fffffff) + 100;
+            String token = token(context);
+            if (token == null) {
+                return false;
+            }
+            int nid = nidFor(context, key);
+            if (nid == 0) {
+                return false;
+            }
 
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             channels(manager);
@@ -121,7 +171,7 @@ final class Notify {
                     .setContentTitle(title.isEmpty() ? "Capri" : title)
                     .setAutoCancel(true)
                     .setContentIntent(PendingIntent.getActivity(context, nid * 4,
-                            base(context, Notify.ACTION_OPEN, kind, job, id, nid),
+                            base(context, token, Notify.ACTION_OPEN, kind, job, id, nid),
                             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             if (!body.isEmpty()) {
                 builder.setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body));
@@ -130,8 +180,8 @@ final class Notify {
                 builder.setWhen(at).setShowWhen(true);
             }
             if (asking && !job.isEmpty()) {
-                builder.addAction(answer(context, "Allow", true, nid, nid * 4 + 1, job, askId, id));
-                builder.addAction(answer(context, "Deny", false, nid, nid * 4 + 2, job, askId, id));
+                builder.addAction(answer(context, token, "Allow", true, nid, nid * 4 + 1, job, askId, id));
+                builder.addAction(answer(context, token, "Deny", false, nid, nid * 4 + 2, job, askId, id));
             }
             manager.notify(nid, builder.build());
             return true;
@@ -156,19 +206,20 @@ final class Notify {
         }
     }
 
-    private static Intent base(Context context, String action, String kind, String job, String id, int nid) {
+    private static Intent base(Context context, String token, String action, String kind, String job, String id, int nid) {
         return new Intent(context, MainActivity.class)
                 .setAction(action)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(TOKEN, token)
                 .putExtra(KIND, kind)
                 .putExtra(JOB, job)
                 .putExtra(ID, id)
                 .putExtra(NID, nid);
     }
 
-    private static Notification.Action answer(Context context, String label, boolean yes, int nid, int code,
+    private static Notification.Action answer(Context context, String token, String label, boolean yes, int nid, int code,
             String job, String askId, String id) {
-        Intent intent = base(context, Notify.ACTION_ANSWER, "ask", job, id, nid)
+        Intent intent = base(context, token, Notify.ACTION_ANSWER, "ask", job, id, nid)
                 .putExtra(ASK, askId)
                 .putExtra(YES, yes);
         PendingIntent pending = PendingIntent.getActivity(context, code, intent,
