@@ -308,7 +308,7 @@ namespace CapriDesktop
             string span = timer.Success ? timer.Groups[1].Value.Trim() : sized.Success ? sized.Groups[1].Value + " " + sized.Groups[2].Value : null;
             DateTime timerDue;
             if (span != null && Parse("in " + span, now, out timerDue))
-                return Call("remind", new ToolArguments { Text = "your " + TimerSize(span) + " timer is done", When = "in " + span });
+                return Call("remind", new ToolArguments { Text = "your " + TimerSize(span) + " timer is done", When = "in " + span, TimerRequest = said });
             foreach (string starter in starters)
             {
                 Match ask = Regex.Match(text, starter, RegexOptions.IgnoreCase);

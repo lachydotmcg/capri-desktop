@@ -20,6 +20,11 @@ namespace CapriEverydayJobs
                 new OpenWindow(new IntPtr(4), "File Explorer", "File Explorer") };
         }
 
+        internal static List<InstalledApp> Catalog()
+        {
+            return Windows().ConvertAll(window => new InstalledApp(window.Program, "fixture-" + window.Program));
+        }
+
         internal string Act(string tool, ToolArguments args)
         {
             Call call = new Call { Tool = tool, Args = args ?? new ToolArguments() };
