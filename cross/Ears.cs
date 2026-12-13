@@ -27,6 +27,7 @@ namespace CapriDesktop
         private static readonly string[] SenseVoice = { "zh", "en", "ja", "ko", "yue" };
         private readonly string folder;
         private readonly Func<string> chosen, spoken;
+        internal static Func<string> Device = delegate { return null; };
 
         internal Ears(string data, Func<string> chosen, Func<string> spoken = null) { folder = Path.Combine(data, "ears"); this.chosen = chosen; this.spoken = spoken; }
 
@@ -101,6 +102,7 @@ namespace CapriDesktop
                     catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { }
             }
         }
+
 
         // Her 15 seconds start at the first audio, so a slow click on Allow in the Mac mic prompt doesn't cut the line short. Until
         // then she waits up to two minutes for the prompt, or for parec to connect, and if that runs out she says she was still
@@ -286,6 +288,7 @@ namespace CapriDesktop
         {
             var start = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (string arg in args) start.ArgumentList.Add(arg);
+            string device = args.Length > 0 && args[0] == "--raw" ? Device() : null;
             return Process.Start(start);
         }
 

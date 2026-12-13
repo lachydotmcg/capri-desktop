@@ -1039,6 +1039,7 @@ namespace CapriDesktop
             SetUpPlaylist();
             SetUpClips();
             SetUpGifs();
+            SetUpCalls();
             Hands.MoveSelf = MoveTool;
             Hands.Mainframe = MainframeTool;
             Hands.ImportMod = ImportModTool;
@@ -8699,6 +8700,7 @@ namespace CapriDesktop
                     if (!frames.IsEnabled) { leave(); return; }
                     quitting = true;
                     ClonesOff();
+                    StopCalls();
                     voice.Stop();
                     Talk.Dismiss();
                     GlitchOut(leave);
@@ -8708,6 +8710,7 @@ namespace CapriDesktop
             quitting = true;
             StopHearing();
             ClonesOff();
+            StopCalls();
             StopOwnBrain();
             // Her click guard writes down a bug in any of these, so she still goes after it instead of being left unable to quit.
             try

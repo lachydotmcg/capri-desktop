@@ -3269,11 +3269,13 @@ namespace CapriDesktop
             pet.ClipChecks(checks);
             pet.GifChecks(checks);
             HyprlandDesktop.ArrangeChecks(checks);
+            PulseMix.Checks(checks);
             GlassCapri.ArtChecks(checks);
             Mainframe.BandChecks(pet, checks);
             pet.GlassHomeChecks(checks);
             pet.PlaylistRouteChecks(checks);
             pet.RulesChecks(checks);
+            pet.CallChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

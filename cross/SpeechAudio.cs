@@ -79,6 +79,7 @@ namespace CapriDesktop
                     ticket = generation;
                     try { process = Process.Start(info); playing = process; preparing = -1; }
                     catch (Exception error) { Failed?.Invoke(Installed(command.Tool) ? "Audio playback failed: " + error.Message : "She can't speak without pacat or pw-cat. Install pulseaudio-utils or pipewire-bin."); return; }
+                    PulseMix.Echo(bytes, rate);
                 }
                 Task.Run(async () =>
                 {
@@ -103,6 +104,7 @@ namespace CapriDesktop
             lock (gate)
             {
                 generation++;
+                PulseMix.Hush();
                 if (preparing >= 0 || playing != null) HoldTail();
                 preparing = -1;
                 if (playing == null) return;
