@@ -17,7 +17,11 @@ namespace CapriDesktop
 
         internal static WrittenNote OpenNote() { return new WrittenNote(Kept, "", writing); }
 
+#if CROSS
+        private static readonly string[] Kinds = { ".mp3", ".wav", ".wma", ".m4a", ".aac", ".mid", ".midi", ".flac", ".ogg", ".opus" };
+#else
         private static readonly string[] Kinds = { ".mp3", ".wav", ".wma", ".m4a", ".aac", ".mid", ".midi" };
+#endif
 
         private readonly List<string> folders = new List<string>();
         private readonly List<string> added = new List<string>();

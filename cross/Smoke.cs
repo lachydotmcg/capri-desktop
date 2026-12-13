@@ -3272,6 +3272,7 @@ namespace CapriDesktop
             GlassCapri.ArtChecks(checks);
             Mainframe.BandChecks(pet, checks);
             pet.GlassHomeChecks(checks);
+            pet.PlaylistRouteChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

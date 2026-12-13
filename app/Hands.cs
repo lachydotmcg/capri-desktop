@@ -1595,6 +1595,10 @@ namespace CapriDesktop
             { "playlist", "Her own playlist of music folders on this PC. action play starts or resumes it, skip goes to the next song, stop ends it, and remove takes the song that is playing off the playlist without ever deleting the file. add_folder takes a folder path in path and add_song takes one file. Use it when they talk about her playlist, their music folders, skipping a song or taking a song off; play_music is for Spotify and YouTube instead.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do with her playlist\",\"enum\":[\"play\",\"skip\",\"stop\",\"remove\",\"add_folder\",\"add_song\"]},\"path\":{\"type\":\"string\",\"description\":\"The folder or file, for add_folder and add_song only\"}},\"required\":[\"action\"]}", "play, skip and manage her folder playlist", "play, skip and manage your folder playlist" },
 #endif
+#if CROSS
+            { "playlist", "Her own playlist of music folders on this PC. action play starts or resumes it, skip goes to the next song, stop ends it, and remove takes the song that is playing off the playlist without ever deleting the file. add_folder takes a folder path in path and add_song takes one file. Use it when they talk about her playlist, their music folders, skipping a song or taking a song off; play_music is for Spotify and YouTube instead.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do with her playlist\",\"enum\":[\"play\",\"skip\",\"stop\",\"remove\",\"add_folder\",\"add_song\"]},\"path\":{\"type\":\"string\",\"description\":\"The folder or file, for add_folder and add_song only\"}},\"required\":[\"action\"]}", "play, skip and manage her folder playlist", "play, skip and manage your folder playlist" },
+#endif
 #if !CROSS
             { "listen", "Capture PC dialogue and return or translate the words when they ask, suggest or hint at it. start listens from now for 15 seconds by default, after your voice finishes. stop ends a running capture; its original call returns the words so far. It cannot replay earlier sound or identify songs by ear.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"start by default, or stop a running capture\",\"enum\":[\"start\",\"stop\"]},\"seconds\":{\"type\":\"string\",\"description\":\"How many seconds to listen from now; defaults to 15\"},\"focus\":{\"type\":\"string\",\"description\":\"What they want to know or translate, if they said\"}}}", "listen to PC dialogue or stop listening", "hear PC dialogue, translate it or stop listening" },
@@ -2314,6 +2318,9 @@ namespace CapriDesktop
 #endif
                 if (tool == "mini_player") return Valid(tool, args) ? MiniPlayer(args.Action) : "Couldn't find that mini player action.";
 #if !CROSS
+                if (tool == "playlist") { Func<string, string, string> run = Playlist; return run == null ? "No playlist on this PC." : run(args.Action, args.Path ?? args.Name ?? args.Song); }
+#endif
+#if CROSS
                 if (tool == "playlist") { Func<string, string, string> run = Playlist; return run == null ? "No playlist on this PC." : run(args.Action, args.Path ?? args.Name ?? args.Song); }
 #endif
                 if (tool == "website_nickname") return Websites == null ? "Couldn't open your website nicknames just now." : Websites.Do(args);

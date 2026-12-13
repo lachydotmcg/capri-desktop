@@ -55,6 +55,7 @@ namespace CapriDesktop
             if (Program.Smoke == null && Commands.Kept != null) Browse(Commands.Kept);
         }
 
+
         private Playlist Tracks()
         {
             if (playlist == null && playlistPath != null) playlist = new Playlist(playlistPath);
@@ -272,6 +273,12 @@ namespace CapriDesktop
             return true;
         }
 
+        internal void PlaylistRouteChecks(List<string> checks)
+        {
+            string said = Hands.Do("playlist", new ToolArguments { Action = "play" });
+            if (said == null || said.StartsWith("There's no tool", StringComparison.Ordinal)) throw new Exception("Her playlist tool doesn't reach her playlist on Mac and Linux: " + said);
+            checks.Add("PASS her playlist tool reaches her playlist on Mac and Linux, instead of saying there's no tool");
+        }
         internal void PlaylistChecks(List<string> checks)
         {
             string music = Path.Combine(Path.GetTempPath(), "capri-playlist-" + Guid.NewGuid().ToString("N"));
