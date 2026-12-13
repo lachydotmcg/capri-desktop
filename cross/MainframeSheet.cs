@@ -1142,6 +1142,7 @@ namespace CapriDesktop
             ("deepseek", "DeepSeek", "Paid", "DeepSeek API key with paid credits."),
             ("xai", "xAI", "Paid", "xAI Grok API key with paid credits."),
             ("opencode", "OpenCode Go", "Paid", "Experimental: OpenCode Go plan key (oc_sk_...)."),
+            (ClaudePlanBrain.ProviderId, "Claude plan", "Plan", "Use your Claude Code sign-in. Sends chats and shared pictures to Claude."),
             ("chatgpt-plan", "ChatGPT plan", "Plan", "Use your retained ChatGPT plan sign-in.")
         };
 
@@ -1243,12 +1244,13 @@ namespace CapriDesktop
                     pet.SelectPlanBrain();
                 else pet.UsePlan();
             }); planUse.Accent = MainframeTheme.Cyan;
+            var claudeUse = Button("Use Claude plan", 396, 154, 164, 28, () => pet.UseClaudePlan()); claudeUse.Accent = MainframeTheme.Cyan;
             var planStop = Button("Stop", 568, 154, 164, 28, () => pet.StopNativeWork());
             var planModelLabel = Put(Page, new NeonCaption { Text = "Model", Ink = MainframeTheme.Rose }, 396, 194, 336, 18);
             var planModelPicker = Put(Page, new NeonPicker { Ellipsis = true }, 396, 214, 336, 28, "Plan model"); Rows["Plan model"] = planModelPicker;
             planModelPicker.Changed += i =>
             {
-                if (!syncing && pet.MainframeBrainProviderId == "chatgpt-plan" && i >= 0 && i < planModelChoices.Length)
+                if (!syncing && pet.MainframeBrainProviderId == selectedId && i >= 0 && i < planModelChoices.Length)
                     pet.MainframePickListedModel(planModelChoices[i]);
             };
 
@@ -1356,7 +1358,7 @@ namespace CapriDesktop
 
             foreach (var spec in BrainProviders)
             {
-                if (spec.Id == "chatgpt-plan" && !TerminalJobs.Supported) continue;
+                if ((spec.Id == "chatgpt-plan" || spec.Id == ClaudePlanBrain.ProviderId) && !TerminalJobs.Supported) continue;
                 string id = spec.Id;
                 var row = Put(Page, new NeonRung { Text = spec.Label, Hint = spec.Hint }, 28, 82, 312, 24, spec.Label);
                 row.Click += (_, _) => pickRow(id);
@@ -1418,7 +1420,7 @@ namespace CapriDesktop
 
             Control[] cloudControls = { modeFree, modePaid, cloudKeyLabel, cloudKeyBox, cloudConnect, cloudForget, cloudGetKey, cloudModelLabel, cloudModelPicker, cloudRefresh };
             Control[] localControls = { localUse, localSetup, localModelLabel, localModelPicker, localRefresh };
-            Control[] planControls = { planUse, planStop, planModelLabel, planModelPicker };
+            Control[] planControls = { planUse, claudeUse, planStop, planModelLabel, planModelPicker };
             Control[] customControls = { customNameLabel, customNameBox, customAddrLabel, customAddrBox, customKeyLabel, customKeyBox, customHint, customAdd, customSave, customConnect, customForget, customModelLabel, customModelPicker, customRefresh };
 
             Action<Control[], bool> showGroup = (controls, visible) => { foreach (Control c in controls) c.IsVisible = visible; };
@@ -1465,7 +1467,8 @@ namespace CapriDesktop
 
                 bool isCloud = Pet.ValidCloudKind(selectedId);
                 bool isLocal = selectedId == "local";
-                bool isPlan = selectedId == "chatgpt-plan";
+                bool isClaude = selectedId == ClaudePlanBrain.ProviderId;
+                bool isPlan = isClaude || selectedId == "chatgpt-plan";
                 bool isCustom = selectedId == "new-custom" || Pet.EndpointIdOf(selectedId) != null;
                 bool isNoAi = selectedId == "no-ai";
 
@@ -1552,14 +1555,17 @@ namespace CapriDesktop
                 }
                 else if (isPlan)
                 {
-                    bool active = activeId == "chatgpt-plan";
-                    detailTitle.Text = "ChatGPT plan";
+                    var spec = Array.Find(BrainProviders, row => row.Id == selectedId);
+                    bool active = activeId == selectedId;
+                    detailTitle.Text = spec.Label;
                     detailBadge.Text = "Plan";
-                    detailSummary.Text = "Use your retained ChatGPT plan sign-in.";
-                    planUse.IsEnabled = !active;
-                    planStop.IsEnabled = active;
+                    detailSummary.Text = spec.Summary;
+                    claudeUse.IsVisible = isClaude;
+                    planUse.IsVisible = !isClaude;
+                    claudeUse.IsEnabled = planUse.IsEnabled = !active && !pet.MainframePlanConnecting;
+                    planStop.IsEnabled = active || pet.MainframePlanConnecting;
                     planModelChoices = active ? pet.MainframeModels : Array.Empty<string>();
-                    planModelPicker.Options(planModelChoices);
+                    planModelPicker.Options(isClaude ? Array.ConvertAll(planModelChoices, model => Plans.Shown(ClaudePlanBrain.Kind, model)) : planModelChoices);
                     planModelPicker.IsEnabled = active && planModelChoices.Length > 0;
                     if (active)
                     {
@@ -1570,7 +1576,7 @@ namespace CapriDesktop
                     else
                     {
                         planModelPicker.Selected = -1;
-                        planModelPicker.Text = pet.Saved.PlanModel ?? "Not connected";
+                        planModelPicker.Text = isClaude ? "Not connected" : pet.Saved.PlanModel ?? "Not connected";
                         if (!string.IsNullOrEmpty(pet.MainframeProblem)) say(pet.MainframeProblem);
                     }
                 }
