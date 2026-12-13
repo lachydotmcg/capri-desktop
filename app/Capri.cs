@@ -3973,6 +3973,9 @@ namespace CapriDesktop
             sitItem = Tip(new ToolStripMenuItem("Sit on windows", null, delegate { ToggleSitting(); }), "Let her sit on the tops of windows");
             sitItem.Checked = !preferences.NoSitting;
             moves.DropDownItems.Add(sitItem);
+            windowNudgeItem = Tip(new ToolStripMenuItem("Nudge in hide-and-seek", null, delegate { ToggleHideAndSeekNudge(); }), "When you ask for a hint, she can briefly slide the window aside");
+            windowNudgeItem.Checked = preferences.HideAndSeekNudge;
+            moves.DropDownItems.Add(windowNudgeItem);
             sitHereItem = Tip(new ToolStripMenuItem("Sit here", null, delegate { WakeRest(true); if (seat != null && seat.Free) StandUp(); else SitHere(); }), "Sit on the window under her, or stand up");
             moves.DropDownItems.Add(sitHereItem);
             hangHereItem = Tip(new ToolStripMenuItem("Hang here", null, delegate { WakeRest(true); if (hanging) LetGo(); else HangHere(); }), "Hang from the edge she's on, or let go");
@@ -4535,7 +4538,7 @@ namespace CapriDesktop
             if (!quitting && !testing && !shutdown) Brain.Log("quit", -1, "Her window was closed from outside Capri (" + e.CloseReason + ").");
             // Windows asks before it shuts down, and the shutdown can still be called off, so that doesn't start her quit clock
             // or clear her running marker: WM_ENDSESSION clears it once the shutdown is certain.
-            if (!e.Cancel) { quitting = true; LeaveHolo(); CloseCameraOutput(); if (!shutdown) ClearMarks(); if (heartbeat != null && !shutdown) heartbeat.Closing(); ClonesOff(); SquadOff(); CheckKeepAwake(); Computer.Close(); CloseHerComputer(); callEars.Stop(); if (fileEditor != null) fileEditor.KeepDrafts(); }
+            if (!e.Cancel) { StopWindowPlay(); quitting = true; LeaveHolo(); CloseCameraOutput(); if (!shutdown) ClearMarks(); if (heartbeat != null && !shutdown) heartbeat.Closing(); ClonesOff(); SquadOff(); CheckKeepAwake(); Computer.Close(); CloseHerComputer(); callEars.Stop(); if (fileEditor != null) fileEditor.KeepDrafts(); }
         }
 
         private void Tick()
@@ -4545,6 +4548,7 @@ namespace CapriDesktop
             FeelTick(now);
             RampageTick(now);
             MoveExplorePointer(now);
+            if (WindowPlayTick(now)) { RenderFrame(); return; }
             int interval = FrameInterval(now);
             if (frames.Interval != interval) frames.Interval = interval;
             if (outro != null && now >= outroAt) { Action next = outro; outro = null; next(); }
@@ -5745,6 +5749,8 @@ namespace CapriDesktop
         {
             base.OnMouseDown(e);
             if (preferences.Hologram || gameAim || e.Button != MouseButtons.Left || outro != null) return;
+            if (windowRound != null && !windowRound.Moving) { WindowPlayFound(); return; }
+            if (windowCloseShow != null) StopWindowPlay();
             if (Asleep || ownRest) { WakeRest(!SleepBusy); RenderFrame(); }
             double now = clock.Elapsed.TotalSeconds;
             if ((ModifierKeys & Keys.Control) == Keys.Control && !Sulking && !Flying && !onPanel && working == null && job == null) { HighFive(now); return; }
@@ -7789,6 +7795,7 @@ namespace CapriDesktop
             if (tool == "open_website") Hands.WebsiteArgs(args);
             string asked = Security.Gate(tool, args);
             if (asked != null) return asked;
+            if (tool == "app_window" && args != null) args.CloseShow = WindowCloseAfterApproval(args, ticket);
             bool joining = tool == "use_computer" && args != null && CallSession.Joining(args.Task);
             if (joining)
             {
@@ -8222,6 +8229,7 @@ namespace CapriDesktop
         internal void Quit()
         {
             if (fileEditor != null && !fileEditor.Clear(Quit)) return;
+            StopWindowPlay();
             quitting = true;
             GlassQuick.Stop();
             bool fromHolo = HoloShowing;
@@ -11531,6 +11539,7 @@ namespace CapriDesktop
 
         private void SetHidden(bool value)
         {
+            if (value) StopWindowPlay();
             manualHidden = value;
             if (docked && !value) return;
             if (value && !hidden) { GlitchOut(delegate { ShowHidden(true); }); return; }
@@ -11784,6 +11793,7 @@ namespace CapriDesktop
 
         private void ApplyHidden(bool value)
         {
+            if (value) StopWindowPlay();
             if (quitting) return;
             if (value) { StopExplore(); if (iconRampage != null) ClearIcons(); DropGif(); }
             if (docked && !value) { dockHid = true; gaming.Off(); }
@@ -18157,6 +18167,8 @@ namespace CapriDesktop
             followUp.Drop();
             if (StopWatchAlong(text, typed)) return;
             if (StopListening(input)) return;
+            if (callReply == null && prompt == "> you: " && switches == 0 && !callInput && !CallModeOn && modSendDepth == 0 && !Security.FromMod(input) && WindowPlayHeard(input)) return;
+            if (windowRound != null || windowCloseShow != null) StopWindowPlay();
             if (callReply == null && prompt == "> you: " && switches == 0 && !Security.FromMod(input) && JoinLinkedDiscord(input)) return;
             if (callReply == null && prompt == "> you: " && WorkspaceAsked(input)) { OpenWorkspace(); return; }
             // Sorry, typed or said while she sulks over being thrown, makes up with her, and a plain sorry gets her forgiving line
@@ -18915,6 +18927,7 @@ namespace CapriDesktop
                     }
                 }
                 if (bodyTiming) { long end = Stopwatch.GetTimestamp(); bodyMods += end - phase; phase = end; }
+                MaskWindowPlay(frame);
                 if (preferences.Hologram) TintHologram(frame);
                 if (bodyTiming) { long end = Stopwatch.GetTimestamp(); bodyTint += end - phase; phase = end; }
                 drawnBounds = BodyBounds(shown, now, under >= 0 ? UnderReach() : 0);
@@ -34509,6 +34522,7 @@ namespace CapriDesktop
         {
             SmokeChess(checks);
             ChessReviewChecks.Run(checks);
+            WindowPlayChecks.Run(checks);
             SmokeChessBoard(checks);
             Action<bool, string> must = delegate(bool okay, string why) { if (!okay) throw new Exception(why); };
             int[,] lines = { { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7, 8 }, { 0, 3, 6 }, { 1, 4, 7 }, { 2, 5, 8 }, { 0, 4, 8 }, { 2, 4, 6 } };

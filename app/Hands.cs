@@ -104,6 +104,7 @@ namespace CapriDesktop
         // The job a tool beside it came in for, so one that lands after that job ended never changes the next.
         internal Job Job;
         internal Picture Drawing;
+        internal Func<OpenWindow, bool> CloseShow;
         internal bool DrawingGrid;
         internal List<InkShape> DrawingShapes;
 #endif
@@ -7279,6 +7280,10 @@ namespace CapriDesktop
                 return Steer(top[0], "close_tab") ? "Closed the " + wanted + " tab." : "Couldn't reach the " + wanted + " tab to close it.";
             if (action == "minimize" || action == "close")
             {
+#if !CROSS
+                if (action == "close" && top.Count == 1 && args.CloseShow != null && !args.CloseShow(top[0]))
+                    return "Stopped before closing " + wanted + ".";
+#endif
                 bool all = true;
                 foreach (OpenWindow window in top) all &= Steer(window, action);
                 if (action == "minimize") return all ? "Minimized " + wanted + "." : "Couldn't minimize " + wanted + ": its window is still up.";
