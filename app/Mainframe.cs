@@ -1132,8 +1132,12 @@ namespace CapriDesktop
             ContextMenuStrip games = Dropdown();
             games.Items.Add(Choice("Music", false, delegate { capri.PlayMyMusic(); }));
             games.Items.Add(new ToolStripSeparator());
-            var hideAndSeek = new ToolStripMenuItem("Hide-and-seek") { DropDown = Dropdown() };
-            hideAndSeek.DropDown.ShowItemToolTips = false;
+            ContextMenuStrip rounds = Dropdown();
+            rounds.ShowItemToolTips = false;
+            rounds.Font = games.Font;
+            games.FontChanged += delegate { if (!rounds.IsDisposed) rounds.Font = games.Font; };
+            games.Disposed += delegate { if (!rounds.IsDisposed) rounds.Dispose(); };
+            var hideAndSeek = new ToolStripMenuItem("Hide-and-seek") { DropDown = rounds };
             hideAndSeek.DropDownItems.Add(Choice("Start a round", false, delegate { capri.PlayWindowHideAndSeek(); }));
             ToolStripMenuItem hint = Choice("Get a hint", false, delegate { capri.HideAndSeekHint(); });
             ToolStripMenuItem end = Choice("End this round", false, delegate { capri.EndHideAndSeek(); });
