@@ -76,6 +76,19 @@ namespace CapriDesktop
                 if (read.Count != 1 || read[0].Key != "open_app" || read[0].Value == null || read[0].Value.Name != "Steam") throw new Exception("A call written as text wasn't read as the real call: " + Voice.Quote(written) + " read " + read.Count);
             }
             if (Leaks.Calls("<think>open_app{\"name\": \"Steam\"}</think>Hi.").Count != 0) throw new Exception("A call in its thinking was read as one to run.");
+            // DeepSeek's DSML calls run and never show (Nathan, 9 Dec: her make_tool call showed as markup and never ran). make_tool's
+            // fields written as parameters go in text together, so make_tool runs and says what's missing.
+            string dsmlTool = "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"make_tool\">\n<｜｜DSML｜｜ parameter name=\"name\" string=\"true\">chess_review</｜｜DSML｜｜ parameter>\n<｜｜DSML｜｜ parameter name=\"description\" string=\"true\">Chess match reviewer.\nTags every move.</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>";
+            List<KeyValuePair<string, ToolArguments>> dsmlMade = Leaks.Calls(dsmlTool);
+            if (dsmlMade.Count != 1 || dsmlMade[0].Key != "make_tool" || dsmlMade[0].Value == null || string.IsNullOrEmpty(dsmlMade[0].Value.Text) || dsmlMade[0].Value.Text.IndexOf("chess_review", StringComparison.Ordinal) < 0)
+                throw new Exception("DeepSeek's DSML make_tool call wasn't read as the real call: read " + dsmlMade.Count);
+            if (Brain.Clean(dsmlTool) != "" || Leaks.Taken(dsmlTool).Count != 1) throw new Exception("DeepSeek's DSML make_tool call showed in her chat: " + Voice.Quote(Brain.Clean(dsmlTool)));
+            string dsmlTwo = "Opening both.\n<｜DSML｜function_calls>\n<｜DSML｜invoke name=\"open_app\">\n<｜DSML｜parameter name=\"name\" string=\"true\">Steam</｜DSML｜parameter>\n</｜DSML｜invoke>\n<｜DSML｜invoke name=\"read_file\">\n<｜DSML｜parameter name=\"path\" string=\"true\">notes.txt</｜DSML｜parameter>\n<｜DSML｜parameter name=\"page\" string=\"false\">2</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>";
+            List<KeyValuePair<string, ToolArguments>> dsmlRead = Leaks.Calls(dsmlTwo);
+            if (dsmlRead.Count != 2 || dsmlRead[0].Key != "open_app" || dsmlRead[0].Value == null || dsmlRead[0].Value.Name != "Steam"
+                || dsmlRead[1].Key != "read_file" || dsmlRead[1].Value == null || dsmlRead[1].Value.Path != "notes.txt" || dsmlRead[1].Value.Page != 2)
+                throw new Exception("DeepSeek's two DSML calls weren't read as open_app then read_file with page 2: read " + dsmlRead.Count);
+            if (Brain.Clean(dsmlTwo) != "Opening both.") throw new Exception("DeepSeek's DSML calls showed in her chat: " + Voice.Quote(Brain.Clean(dsmlTwo)));
             // Her honest replies keep every word: code, JSON, XML, a <think> tag she's explaining, a plain < and words like "remember:".
             string[] honest =
             {
@@ -145,6 +158,8 @@ namespace CapriDesktop
                 string.Concat(System.Linq.Enumerable.Repeat("[TOOL_CALLS][ ", 1300)),
                 string.Concat(System.Linq.Enumerable.Repeat("<function=open_app> ", 1000)),
                 string.Concat(System.Linq.Enumerable.Repeat("<invoke name=\"open_app\"> ", 800)),
+                "<｜DSML｜invoke name=\"open_app\"><｜DSML｜parameter name=\"a\">" + new string(' ', 20000) + "x</｜DSML｜invoke>",
+                string.Concat(System.Linq.Enumerable.Repeat("<｜DSML｜invoke name=\"open_app\"> ", 800)),
                 string.Concat(System.Linq.Enumerable.Repeat("```\nx\n", 3000)),
                 string.Concat(System.Linq.Enumerable.Repeat("The user is asking me to do it. \n\n", 1000)),
                 string.Concat(System.Linq.Enumerable.Repeat("{\"name\": \"open_app\", \"x\": ", 800)),

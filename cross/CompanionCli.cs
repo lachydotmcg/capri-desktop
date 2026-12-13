@@ -57,12 +57,13 @@ namespace CapriDesktop
             }
             try
             {
-                using (HttpClient client = new HttpClient(new HttpClientHandler { UseProxy = false }))
+                using (HttpClient client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }))
                 {
                     client.Timeout = TimeSpan.FromSeconds(2);
                     HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:" + port + "/event");
                     request.Headers.TryAddWithoutValidation("X-Capri-Token", token);
                     request.Content = new StringContent(HuskJson.Write(payload), Encoding.UTF8, "application/json");
+                    NetGate.Demand(request.RequestUri);
                     using (HttpResponseMessage response = client.SendAsync(request).GetAwaiter().GetResult())
                     {
                         Console.WriteLine(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());

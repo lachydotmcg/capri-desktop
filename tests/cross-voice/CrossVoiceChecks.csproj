@@ -10,6 +10,7 @@
     <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CA1416;SYSLIB0014</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../app/Network.cs" Link="Network.cs" />
     <Compile Include="../../app/Voice.cs" Link="Voice.cs" />
     <Compile Include="../../cross/Speakers.cs" Link="Speakers.cs" />
     <Compile Include="../../cross/VoiceSpeakers.cs" Link="VoiceSpeakers.cs" />

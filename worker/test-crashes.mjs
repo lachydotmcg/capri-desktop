@@ -72,7 +72,7 @@ sqlite.exec(`INSERT INTO crash_taps (key, day, count) VALUES ('old-tap', ${crash
 let answer = await send(report);
 assert.equal(answer.status, 200);
 assert.deepEqual(answer.body, { ok: true });
-assert.equal(answer.headers.get('Access-Control-Allow-Origin'), '*');
+assert.equal(answer.headers.get('Access-Control-Allow-Origin'), 'https://capriai.app');
 assert.equal(answer.headers.get('Cache-Control'), 'no-store');
 assert.deepEqual(rows(), [{ day: today, version: '0.9.4', platform: 'windows', os: 'Windows 10.0.26100', store: 0, sig, lines: report.lines.join('\n') }]);
 await Promise.all(waits.splice(0));
@@ -101,7 +101,7 @@ for (const body of bad) {
   const sent = await send(body);
   assert.equal(sent.status, 400, 'bad input: ' + body.slice(0, 60));
   assert.deepEqual(sent.body, { error: 'Bad request' });
-  assert.equal(sent.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.equal(sent.headers.get('Access-Control-Allow-Origin'), 'https://capriai.app');
 }
 assert.equal(rows().length, 1);
 
@@ -124,7 +124,7 @@ broken = true;
 answer = await send(report, '203.0.113.11');
 assert.equal(answer.status, 503);
 assert.deepEqual(answer.body, { error: "Couldn't save that." });
-assert.equal(answer.headers.get('Access-Control-Allow-Origin'), '*');
+assert.equal(answer.headers.get('Access-Control-Allow-Origin'), 'https://capriai.app');
 broken = false;
 assert.equal(rows().length, 6);
 

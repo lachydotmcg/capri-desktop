@@ -180,7 +180,7 @@ namespace CapriDesktop
             if (!string.IsNullOrEmpty(speaker)) body.Append(",\"voice\":").Append(Voice.Quote(speaker));
             body.Append(",\"response_format\":").Append(Voice.Quote(format)).Append('}');
             byte[] payload = Encoding.UTF8.GetBytes(body.ToString());
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(endpoint);
+            HttpWebRequest request = NetGate.Open(endpoint, "voice");
             request.Method = "POST";
             if (endpoint.IsLoopback) request.Proxy = null;
             request.UserAgent = "Capri-Desktop";
@@ -194,13 +194,14 @@ namespace CapriDesktop
             System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                using (Stream upload = request.GetRequestStream()) upload.Write(payload, 0, payload.Length);
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (Stream upload = NetGate.Stream(request)) upload.Write(payload, 0, payload.Length);
+                using (HttpWebResponse response = NetGate.Response(request))
                 using (Stream stream = response.GetResponseStream())
                     return Sound(Read(stream, where), response.ContentType, format);
             }
             catch (WebException error)
             {
+                if (NetGate.Problem(error) != null) throw new VoiceException(error.Message);
                 HttpWebResponse response = error.Response as HttpWebResponse;
                 if (response == null)
                 {

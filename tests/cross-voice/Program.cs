@@ -264,8 +264,23 @@ internal static class Program
         }
     }
 
+    private static void PrivacyChecks()
+    {
+        var preferences = new Settings();
+        NetGate.Bind(() => preferences, null, null);
+        NetGate.Set("voice", false);
+        try
+        {
+            var cloud = new Uri("https://voice.example.invalid/tts");
+            Check("Voice off blocks cloud speech before sending", NetGate.Check(cloud, "voice") != null, "privacy");
+            Check("Voice off allows the local speaker", NetGate.Check(new Uri("http://127.0.0.1:7777/tts"), "voice") == null, "loopback");
+        }
+        finally { NetGate.Set("voice", true); }
+    }
+
     private static int Main()
     {
+        PrivacyChecks();
         ProviderChecks();
         CueChecks();
         AddressChecks();

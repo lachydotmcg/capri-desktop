@@ -14,6 +14,7 @@ namespace CapriDesktop
 
         internal void OpenPoints(int tab = -1)
         {
+            if (!pet.PointsOn) return;
             if (PointsWindow == null)
             {
                 PointsSheet sheet = new PointsSheet(pet);
@@ -36,7 +37,7 @@ namespace CapriDesktop
         private readonly Pet pet;
         private readonly NeonButton[] tabs = new NeonButton[Tabs.Length];
         private readonly List<Control>[] parts = { new List<Control>(), new List<Control>(), new List<Control>(), new List<Control>() };
-        private readonly double[] tall = { 380, 0, 664, 380 };
+        private readonly double[] tall = { 380, 0, 0, 380 };
         private readonly DispatcherTimer clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private readonly NeonCaption balance, note;
         private readonly NeonSwitch doubling;
@@ -102,9 +103,10 @@ namespace CapriDesktop
             tall[Daily] = 218 + 46 * missions.Length + 14;
 
             Head(OneTime, "FOLLOW >", "once each");
+            const int firstFollow = 142, followHeight = 50, milestoneHeight = 28;
             for (int i = 0; i < PointsShop.Follows.Length; i++)
             {
-                int at = i, y = 142 + 50 * i;
+                int at = i, y = firstFollow + followHeight * i;
                 Text(OneTime, "Follow " + i, PointsShop.Follows[i].Name, 28, y, 224, 18, MainframeTheme.White, 12).Ellipsis = false;
                 Text(OneTime, "Follow pay " + i, "+" + PointsShop.Follows[i].Pay, 296, y + 22, 60, 16, MainframeTheme.Cyan, 34.0 / 3, true, TextAlignment.Right);
                 NeonButton open = Key(OneTime, "Open " + i, "OPEN", 256, y - 2, 44, 22, delegate { pet.OpenPointsFollow(at); });
@@ -114,21 +116,22 @@ namespace CapriDesktop
                 AutomationProperties.SetName(check, "Check " + PointsShop.Follows[i].Name);
                 Text(OneTime, "Follow state " + i, "", 28, y + 22, 264, 16, MainframeTheme.Faint, 34.0 / 3);
             }
-            int noteY = 144 + 50 * PointsShop.Follows.Length;
-            Wrapped(OneTime, "Follow note", "CHECK: open the profile, then she takes one photo of your screen and her AI looks for the follow.", 28, noteY, 328, 34);
-            Head(OneTime, "MILESTONES >", "for good", noteY + 42);
+            int followNote = firstFollow + followHeight * PointsShop.Follows.Length + 2;
+            Wrapped(OneTime, "Follow note", "CHECK: open the profile, then she takes one photo of your screen and her AI looks for the follow.", 28, followNote, 328, 34);
+            Head(OneTime, "MILESTONES >", "for good", followNote + 42);
             var reachable = new List<int>();
             foreach (int id in PointsShop.MileOrder) if (id != PointsShop.BoardWins) reachable.Add(id);
             miles = reachable.ToArray();
+            int firstMilestone = followNote + 72;
+            tall[OneTime] = firstMilestone + milestoneHeight * miles.Length + 14;
             for (int i = 0; i < miles.Length; i++)
             {
-                int id = miles[i], y = noteY + 72 + 28 * i;
+                int id = miles[i], y = firstMilestone + milestoneHeight * i;
                 Text(OneTime, "Milestone " + id, PointsShop.Milestones[id], 28, y, 168, 18, MainframeTheme.White);
                 Text(OneTime, "Milestone progress " + id, "", 200, y, 90, 18, MainframeTheme.Faint, 34.0 / 3, false, TextAlignment.Right);
                 Text(OneTime, "Milestone pay " + id, "+" + PointsShop.MilePay[id], 296, y, 60, 18, MainframeTheme.Cyan, 34.0 / 3, true, TextAlignment.Right);
             }
 
-            tall[OneTime] = noteY + 72 + 28 * miles.Length + 14;
 
             Head(Rewards, "LOOKS >", "on her Mainframe");
             for (int i = 0; i < Looks.Length; i++)
@@ -150,7 +153,7 @@ namespace CapriDesktop
             Sync();
         }
 
-        private void Changed() { if (!closed) Sync(); }
+        private void Changed() { if (!closed) { if (!pet.PointsOn) Close(); else Sync(); } }
 
         private NeonCaption Text(int part, string name, string text, double x, double y, double width, double height, IBrush ink, double size = MainframeTheme.Size, bool bold = false, TextAlignment align = TextAlignment.Left)
         {
@@ -222,9 +225,10 @@ namespace CapriDesktop
 
         internal static string PassWhy(PointsShop shop, int i)
         {
+            if (!shop.Enabled) return MaxPass.OffMessage;
             if (!PointsShop.FundedMax) return PointsShop.PassLock;
             if (shop.Redeeming) return "Redeeming...";
-            if (shop.MaxActive) return "One pass at a time";
+            if (shop.HasPass) return "One pass at a time";
             int need = PointsShop.PassPrices[i] - shop.Balance;
             return need > 0 ? "Need " + need + " more points" : null;
         }
@@ -261,7 +265,8 @@ namespace CapriDesktop
                 note.Text = shop.Note ?? "Earn them with her. Spend them on Max passes and looks.";
                 note.Ink = shop.Note == null ? MainframeTheme.Faint : Gold;
 
-                ((NeonCaption)Rows["Max state"]).Text = shop.MaxActive ? "Ends in " + (shop.MaxEnds - now).ToString(@"hh\:mm\:ss") : "Smarter replies · reads your screen · longer jobs";
+                ((NeonCaption)Rows["Max line"]).Text = shop.MaxActive ? shop.PassName + " pass: " + shop.PassModel : "Her Claude brain, not her free one";
+                ((NeonCaption)Rows["Max state"]).Text = shop.MaxActive ? shop.PassNote : "Smarter replies · reads your screen · longer jobs";
                 for (int i = 0; i < PointsShop.Passes.Length; i++)
                 {
                     string why = PassWhy(shop, i);
@@ -269,7 +274,8 @@ namespace CapriDesktop
                     ((NeonCaption)Rows["Pass why " + i]).Text = why ?? "";
                 }
                 var pool = (NeonCaption)Rows["Pool"];
-                pool.Text = !string.IsNullOrEmpty(shop.MaxNote) ? shop.MaxNote.ToUpperInvariant() : "MAX PASSES OPEN";
+                pool.Text = shop.MaxActive ? shop.PassPill : shop.MaxNote == null ? "MAX PASSES OPEN" : shop.Redeeming ? "SWITCHING TO YOUR PASS" : "PASS NOT ACTIVE";
+                ((NeonCaption)Rows["Max note"]).Text = shop.MaxNote ?? "Max passes come from a shared daily pool, and her Claude brain stays on until yours ends.";
                 pool.Ink = !string.IsNullOrEmpty(shop.MaxNote) && !shop.MaxActive && !shop.Redeeming ? Gold : MainframeTheme.Cyan;
 
                 ((NeonCaption)Rows["Today"]).Text = "+" + shop.TodayTotal(now) + " today · resets at midnight";

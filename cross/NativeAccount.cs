@@ -209,8 +209,15 @@ namespace CapriDesktop
             return directory;
         }
 
+        internal static void CheckPlan()
+        {
+            NetGate.Demand(new Uri("https://auth.openai.com"), "brain");
+            NetGate.Demand(new Uri("https://api.openai.com"), "brain");
+        }
+
         internal static string[] Run(string python, string directory, bool connect, string model, Action<string> status, Action<Process> started, Func<bool> current)
         {
+            CheckPlan();
             using Process worker = Bridge.Start(python, "account_bridge.py", "account", directory);
             started?.Invoke(worker);
             using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(connect ? 650 : 60));
@@ -234,6 +241,7 @@ namespace CapriDesktop
                             string url = value.GetProperty("url").GetString();
                             if (url.Length > 16000 || !Uri.TryCreate(url, UriKind.Absolute, out Uri uri) || uri.Scheme != "https" || uri.Host != "auth.openai.com" || uri.Port != 443 || uri.AbsolutePath != "/api/accounts/authorize" || uri.UserInfo.Length != 0)
                                 throw new InvalidOperationException("Invalid sign-in destination.");
+                            NetGate.Demand(uri, "brain");
                             status?.Invoke("Opening official ChatGPT sign-in in your browser…");
                             OpenBrowser(url, current);
                             worker.StandardInput.WriteLine("{\"opened\":true}"); worker.StandardInput.Flush();

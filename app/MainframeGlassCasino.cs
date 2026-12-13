@@ -294,7 +294,7 @@ namespace CapriDesktop
 
         internal bool CanFlip()
         {
-            return State != GlassCasinoState.Spinning && CurrentStake() > 0;
+            return shop != null && shop.Enabled && State != GlassCasinoState.Spinning && CurrentStake() > 0;
         }
 
         internal void SetCoins(int count)
@@ -345,6 +345,7 @@ namespace CapriDesktop
                 string dir = shop.SyncDir;
                 System.Threading.ThreadPool.QueueUserWorkItem(delegate
                 {
+                    if (!shop.Enabled) return;
                     PointsServerResult res = MaxPass.PointsFlip(dir, stake, coins);
                     lock (serverGate)
                     {
@@ -1069,7 +1070,7 @@ namespace CapriDesktop
 
         internal static void Open(PointsShop shop, Action onChanged)
         {
-            if (shop == null) return;
+            if (shop == null || !shop.Enabled) return;
             shop.SyncFromServer();
             if (open != null && !open.IsDisposed)
             {
@@ -1092,6 +1093,11 @@ namespace CapriDesktop
             win.Activate();
             win.pulse.Start();
             win.Redraw();
+        }
+
+        internal static void ClosePoints()
+        {
+            if (open != null && !open.IsDisposed) open.Close();
         }
 
         internal static IGlassScene Shot(string name)

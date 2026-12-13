@@ -32,6 +32,11 @@ namespace CapriDesktop
         [DataMember(EmitDefaultValue = false)] public int PointsStreakDay;
         [DataMember(EmitDefaultValue = false)] public int PointsSkin;
         [DataMember(EmitDefaultValue = false)] public int PointsSigil;
+        [DataMember(EmitDefaultValue = false)] public bool PointsOff;
+        [DataMember(EmitDefaultValue = false)] public long MaxUntil;
+        [DataMember(EmitDefaultValue = false)] public string MaxKind;
+        [DataMember(EmitDefaultValue = false)] public string MaxCode;
+        [DataMember(EmitDefaultValue = false)] public PassBrain MaxBrain;
         [DataMember(EmitDefaultValue = false)] public int PointsAboveMode;
         [DataMember(EmitDefaultValue = false)] public string PointsSeal;
         [DataMember(EmitDefaultValue = false)] public bool PeekOff;
@@ -411,6 +416,8 @@ namespace CapriDesktop
         private static readonly GlassPath kofiHeart = GlassPath.Svg("M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z");
 
         private const string In = "home.in", Deal = "home.deal", Type = "home.type", Pop = "home.pop", Count = "home.count", UseKey = "home.use";
+        private const int GlideFps = 12;
+        private readonly GlassAnim glide = new GlassAnim();
 
         private static int chip, sort;
         private static string picked = "computer";
@@ -607,15 +614,19 @@ namespace CapriDesktop
         public override bool Moving(double now)
         {
             if (pending.Count > 0) return true;
-            if (anim != null && anim.Moving(now)) return true;
-            GlassCapri face = host == null ? null : host.Portrait;
-            return face != null && face.Moving(now);
+            return anim != null && anim.Moving(now);
         }
 
         public override float AmbientFps(double now)
         {
             GlassCapri face = host == null ? null : host.Portrait;
-            return face == null ? 0 : face.AmbientFps(now);
+            return Math.Max(face == null ? 0 : face.AmbientFps(now), glide.Moving(now) ? GlideFps : 0);
+        }
+
+        public override double WakeAt(double now)
+        {
+            GlassCapri face = host == null ? null : host.Portrait;
+            return face == null ? double.PositiveInfinity : face.WakeAt(now);
         }
 
         public override bool Key(Keys key)
@@ -765,8 +776,11 @@ namespace CapriDesktop
             RectangleF points = new RectangleF(291, 9, 137, 25);
             bool active = shop != null && shop.MaxActive, ready = shop != null && shop.MaxReady, unseen = Window != null && Window.MaxUnseen;
             homeCoinX = points.Right - GlassPoints.PillWidth(g, balance, true, false) - 12 - 15;
-            if (GlassPoints.Pill(ui, PointsKey, points, balance, true, ready, moment, active) && Window != null) Window.ShowPoints();
-            GlassPoints.NoteRow(ui, "home.bar", shop, 124, 428, 42, !unseen, Window == null ? 0 : Window.MaxPulse(now), Window == null ? (shop == null ? 0 : shop.Balance) : Window.PointsShown(shop, now));
+            if (shop != null && shop.Enabled)
+            {
+                if (GlassPoints.Pill(ui, PointsKey, points, balance, true, ready, moment, active) && Window != null) Window.ShowPoints();
+                GlassPoints.NoteRow(ui, "home.bar", shop, 124, 428, 42, !unseen, Window == null ? 0 : Window.MaxPulse(now), Window == null ? shop.Balance : Window.PointsShown(shop, now));
+            }
             Cell(g, "BRAIN", h.Brain, 124, 48, true);
             Cell(g, "VOICE", h.Voice, 282, 48, true);
             Cell(g, "HEARING", h.Hearing, 124, 79, false);
@@ -794,7 +808,7 @@ namespace CapriDesktop
         {
             PointsShop shop = host == null ? null : host.Points;
             PointsMoment moment = Window == null ? null : Window.PointsLand;
-            if (moment == null || !moment.Tosses || shop == null) return;
+            if (moment == null || !moment.Tosses || shop == null || !shop.Enabled) return;
             GlassCoin.Toss(g, homeCoinX, 24, 30, 44, moment.Age(now), moment.Pay.Flip == 2, moment.Reduced, shop.Skin, shop.Sigil);
         }
 
@@ -831,8 +845,8 @@ namespace CapriDesktop
                     float r = anim.Run(UseKey, GlassMoves.MeterDelay(i, ui.Booting), GlassMoves.RollMs, now);
                     roll = r < 0 ? 1 : r;
                 }
-                float herShown = Full ? ui.Anim.Value("home.use.h." + i, useHer[i], 280, GlassEase.Out, GlassKind.Move, now) : useHer[i];
-                float restShown = Full ? ui.Anim.Value("home.use.r." + i, useRest[i], 280, GlassEase.Out, GlassKind.Move, now) : useRest[i];
+                float herShown = Full ? glide.Value("home.use.h." + i, useHer[i], 280, GlassEase.Out, GlassKind.Move, now) : useHer[i];
+                float restShown = Full ? glide.Value("home.use.r." + i, useRest[i], 280, GlassEase.Out, GlassKind.Move, now) : useRest[i];
                 g.PushClip(new RectangleF(meter.X, meter.Y, meter.Width * wipe, meter.Height));
                 ui.Mini(meter, herShown, restShown, meterRed);
                 g.Pop();
@@ -1466,6 +1480,7 @@ namespace CapriDesktop
         }
 
         private void Clear() { Active = null; Linked = false; }
+        internal void Reset() { Clear(); waiting.Clear(); }
 
         internal void Choose(Action open)
         {
@@ -1484,10 +1499,12 @@ namespace CapriDesktop
         private int skin, sigil;
         private bool chip, steady, coin;
         private readonly Action open;
+        private readonly bool max;
 
-        internal GlassPointsAbove(Action open) : base("Capri points")
+        internal GlassPointsAbove(Action open, bool max = false) : base(max ? "Capri Max" : "Capri points")
         {
             this.open = open;
+            this.max = max;
             ClickThrough = true;
             Look.UsePointer(this);
         }
@@ -1509,8 +1526,21 @@ namespace CapriDesktop
 
         private string Gain { get { return last.Pay.Flip < 0 ? "+" + last.Pay.Gain : last.Pay.Flip == 0 ? "×0" : "×2 · +" + last.Pay.Gain; } }
 
-        SizeF IGlassScene.Size { get { return coin ? new SizeF(Math.Max(122, ChipWidth), 94) : new SizeF(ChipWidth, 30); } }
+        SizeF IGlassScene.Size { get { return max ? new SizeF(72, 30) : coin ? new SizeF(Math.Max(122, ChipWidth), 94) : new SizeF(ChipWidth, 30); } }
         bool IGlassScene.Moving(double now) { return false; }
+
+        internal void PlaceMax(double now, Point head, Rectangle area, float k)
+        {
+            SizeF size = ((IGlassScene)this).Size;
+            int w = (int)Math.Ceiling(size.Width * k), h = (int)Math.Ceiling(size.Height * k);
+            Point at = new Point(Math.Max(area.Left, Math.Min(head.X - w / 2, area.Right - w)), Math.Max(area.Top, Math.Min(head.Y - h - (int)(10 * k), area.Bottom - h)));
+            bool paint = !Visible || scale != k;
+            scale = k;
+            if (!paint && at == Location) return;
+            Bitmap bitmap = paint ? GlassGpu.FrameBitmap(this, now, k) : Image;
+            try { Present(bitmap, at); }
+            catch { if (paint) bitmap.Dispose(); throw; }
+        }
 
         internal void Place(PointsMoment moment, double now, Point head, Rectangle area, float k, PointsShop shop)
         {
@@ -1550,7 +1580,7 @@ namespace CapriDesktop
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button == MouseButtons.Left && chip && Visible && ClientRectangle.Contains(e.Location)) open();
+            if (open != null && e.Button == MouseButtons.Left && chip && Visible && ClientRectangle.Contains(e.Location)) open();
         }
 
         protected override void WndProc(ref Message message)
@@ -1562,6 +1592,15 @@ namespace CapriDesktop
         void IGlassScene.Draw(GlassCanvas g, double now)
         {
             SizeF size = ((IGlassScene)this).Size;
+            if (max)
+            {
+                RectangleF maxBody = new RectangleF(.6f, .6f, size.Width - 1.2f, 28.8f);
+                GlassPath maxShape = GlassPath.Poly(maxBody.Left + 8, maxBody.Top, maxBody.Right, maxBody.Top, maxBody.Right, maxBody.Bottom, maxBody.Left, maxBody.Bottom, maxBody.Left, maxBody.Top + 8);
+                g.Fill(maxShape, chipFill, maxBody);
+                g.Stroke(maxShape, Color.FromArgb(179, GlassUi.Cyan), 1);
+                g.Text("MAX", gainFont, GlassUi.Cyan, new RectangleF(maxBody.X, maxBody.Y + 7.4f, maxBody.Width, 14), GlassAlign.Center, 1, false);
+                return;
+            }
             RectangleF box = new RectangleF(0, 0, size.Width, size.Height);
             double age = last.Age(now);
             if (coin && !last.Off)
@@ -1727,7 +1766,8 @@ namespace CapriDesktop
         {
             int n = shop.Balance;
             lit = false;
-            if (shop.MaxActive) { lit = true; return "MAX ON"; }
+            if (!shop.Enabled) return "";
+            if (shop.MaxActive) { lit = true; return shop.PassPill; }
             if (!PointsShop.FundedMax) return n < PointsShop.PassPrices[0] ? (PointsShop.PassPrices[0] - n) + " TO MAX 1H" : "MAX OPENS SOON";
             if (shop.MaxReady)
             {
@@ -1881,6 +1921,7 @@ namespace CapriDesktop
         internal void DrawOver(GlassCanvas g, double now)
         {
             PointsMoment moment = Window == null ? null : Window.PointsLand;
+            if (!shop.Enabled) return;
             bool shot = ShotToss >= 0;
             if (!shot && (moment == null || !moment.Tosses)) return;
             double age = shot ? ShotToss : moment.Age(now);
@@ -1889,6 +1930,7 @@ namespace CapriDesktop
 
         public override void Draw(GlassUi ui, double now)
         {
+            if (!shop.Enabled) return;
             GlassCanvas g = ui.G;
             Header(ui, now);
             ui.BeginRise(In, 1, dir, GlassMoves.RiseX);
@@ -2014,6 +2056,7 @@ namespace CapriDesktop
 
         private void DrawMax(GlassUi ui)
         {
+            if (!shop.Enabled) return;
             GlassCanvas g = ui.G;
             DateTimeOffset now = shop.Now;
             bool active = shop.MaxActive;
@@ -2025,8 +2068,8 @@ namespace CapriDesktop
             g.Fill(icon, hatch, icon);
             g.Inset(icon, Color.FromArgb(140, cyan), 1);
             GlassIcons.Rich(g, "brain", new RectangleF(22, 20, 26, 26), GlassHue.Cyan, 0);
-            Put(g, "MAX INTELLIGENCE", heroFont, cyan, 68, 25, edge - 84);
-            g.Text("HER CLAUDE BRAIN, NOT HER FREE ONE", subLabel, red, new RectangleF(68, 40, edge - 84, 11.4f), GlassAlign.Left, 1, false);
+            Put(g, active && shop.Ember ? "EMBER 1.1" : "MAX INTELLIGENCE", heroFont, cyan, 68, 25, edge - 84);
+            g.Text(active ? shop.PassModel.ToUpperInvariant() : "HER CLAUDE BRAIN, NOT HER FREE ONE", subLabel, red, new RectangleF(68, 40, edge - 84, 11.4f), GlassAlign.Left, 1, false);
             if (active)
             {
                 Put(g, "ENDS IN", mono115, dim, 14, 70, 95);

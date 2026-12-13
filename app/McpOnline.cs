@@ -79,7 +79,7 @@ namespace CapriDesktop
             if (!Allowed(url, out uri)) throw new McpException("Capri only connects to https addresses, and " + Shown(url) + " isn't one.");
             try
             {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(uri);
+                HttpWebRequest request = (HttpWebRequest)NetGate.Open(uri, "plugins");
                 request.Method = method;
                 request.AllowAutoRedirect = false;
                 request.Timeout = timeout;
@@ -98,9 +98,9 @@ namespace CapriDesktop
                 {
                     request.ContentType = contentType;
                     request.ContentLength = body.Length;
-                    using (Stream to = request.GetRequestStream()) to.Write(body, 0, body.Length);
+                    using (Stream to = NetGate.Stream(request)) to.Write(body, 0, body.Length);
                 }
-                return (HttpWebResponse)request.GetResponse();
+                return (HttpWebResponse)NetGate.Response(request, redirects: false);
             }
             catch (WebException error)
             {

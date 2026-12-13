@@ -437,12 +437,12 @@ namespace CapriSetup
                 long before = have;
                 try
                 {
-                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create(VoicePack.Url);
+                    HttpWebRequest request = (HttpWebRequest)NetGate.Open(VoicePack.Url, "packs");
                     request.UserAgent = "Capri-Setup";
                     request.Timeout = 30000;
                     request.ReadWriteTimeout = 60000;
                     if (have > 0) request.AddRange(have);
-                    using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                    using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request))
                     {
                         if (have > 0 && response.StatusCode != HttpStatusCode.PartialContent) have = 0;
                         using (Stream body = response.GetResponseStream())

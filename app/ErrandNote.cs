@@ -10,7 +10,13 @@ namespace CapriDesktop
 {
     internal sealed class ErrandNote : Form
     {
-        private static readonly Color Paper = Color.FromArgb(255, 250, 252), PaperHead = Color.FromArgb(255, 233, 240), Ink = Color.FromArgb(42, 20, 32), SoftInk = Color.FromArgb(160, 132, 143), Hot = Color.FromArgb(192, 23, 79);
+        // Light paper in every look; Black, White and Grey take the pink out and keep how light each colour is.
+        private static Color Paper { get { return Plain(255, 250, 252); } }
+        private static Color PaperHead { get { return Plain(255, 233, 240); } }
+        private static Color Ink { get { return Plain(42, 20, 32); } }
+        private static Color SoftInk { get { return Plain(160, 132, 143); } }
+        private static Color Hot { get { return Plain(192, 23, 79); } }
+        private static Color HotOver { get { return Plain(215, 40, 100); } }
         private const int MaxLines = 4;
         private const int HeadingLetters = 34;
         private const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.SingleLine;
@@ -27,6 +33,15 @@ namespace CapriDesktop
         private readonly Rectangle headBox, closeBox, openBox, watchBox, bodyBox;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         private int hover;
+
+        internal void Restyle() { BackColor = Paper; Invalidate(); }
+
+        private static Color Plain(int r, int g, int b)
+        {
+            if (!Neon.Mono) return Color.FromArgb(r, g, b);
+            int grey = (299 * r + 587 * g + 114 * b) / 1000;
+            return Color.FromArgb(grey, grey, grey);
+        }
 
         internal ErrandNote(string task, string answer, bool canOpen, bool canWatch) : this(task, answer, canOpen, canWatch, 0) { }
 
@@ -281,7 +296,7 @@ namespace CapriDesktop
         {
             using (GraphicsPath pill = Round(box, box.Height / 2))
             {
-                if (solid) using (SolidBrush fill = new SolidBrush(over ? Color.FromArgb(215, 40, 100) : Hot)) g.FillPath(fill, pill);
+                if (solid) using (SolidBrush fill = new SolidBrush(over ? HotOver : Hot)) g.FillPath(fill, pill);
                 else
                 {
                     if (over) using (SolidBrush fill = new SolidBrush(PaperHead)) g.FillPath(fill, pill);

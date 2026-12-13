@@ -79,6 +79,15 @@ jobs:
           else { throw 'Runtime smoke test wrote no results.' }
           if ($check.ExitCode -ne 0) {
               if (Test-Path -LiteralPath (Join-Path $runtime 'failure.txt')) { Get-Content -LiteralPath (Join-Path $runtime 'failure.txt') }
+              # A worker can finish its last check and still fault in a native library at shutdown.
+              # Print just the faulting module, its version, exception code and offset, never a crash dump.
+              $events = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$check.StartTime} -ErrorAction SilentlyContinue
+              foreach ($event in $events) {
+                  $details = $event.Properties
+                  if ($details.Count -ge 8 -and $details[0].Value -eq 'Capri.exe') {
+                      Write-Output ('Capri.exe crashed in {0} {1}, exception {2}, offset {3}' -f $details[3].Value, $details[4].Value, $details[6].Value, $details[7].Value)
+                  }
+              }
               throw 'Runtime smoke test failed.'
           }
       - name: Installer check
@@ -210,6 +219,8 @@ jobs:
         run: bash ci/check-linux.sh
       - name: Smoke sections and shards
         run: dotnet run --project ci/smoke-timings/SmokeTimingsTest.csproj -c Release -- "$RUNNER_TEMP/smoke-timings"
+      - name: Every connection goes through NetGate
+        run: pwsh -NoProfile -File ci/check-net-gate.ps1
       - name: Build
         run: dotnet build cross/Capri.Cross.csproj -c Release -o out/linux
       - name: Install a test desktop

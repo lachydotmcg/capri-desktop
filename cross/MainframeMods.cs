@@ -284,9 +284,7 @@ namespace CapriDesktop
         // Her approve box, the same words as on Windows, waited on here so the mod list stays as it was until they answer.
         private bool AskToRun(ModFile mod, string hash)
         {
-            if (mod.Plugin) return RunBox("Turn on this plug-in?", Mods.Consent(mod, hash));
-            if (!RunBox(mod.Recipe != null ? "Use this tool mod?" : "Run this code mod?", Mods.Consent(mod, hash))) return false;
-            return !mod.AskTwice || RunBox("Run code you can't read?", Mods.Unclear(mod));
+            return Mods.ApproveRun(mod, hash, delegate(string title, string text) { return RunBox(title, text); });
         }
 
         // Her yes-or-no box, Run it and Don't run unless it's asking something else. With no yes it's just a notice.
