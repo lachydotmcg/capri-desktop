@@ -117,7 +117,7 @@ namespace CapriDesktop
             return "Help me interpret these tentative local object detections: " + string.Join(", ", guesses.ToArray()) + ". The labels and scores are model estimates and could be wrong.";
         }
 
-        internal static Bitmap Read(string file)
+        internal static Bitmap Read(string file, bool keepAlpha = false)
         {
             try
             {
@@ -134,7 +134,7 @@ namespace CapriDesktop
                             throw new FormatException("Choose a PNG or JPEG image.");
                         if (original.Width < 2 || original.Height < 2 || original.Width > ImageMost || original.Height > ImageMost || (long)original.Width * original.Height > PixelsMost)
                             throw new FormatException("Choose an image from 2 pixels per side up to 8,000 pixels per side and 24 megapixels.");
-                        return Sample(original);
+                        return Sample(original, keepAlpha);
                     }
                 }
             }
@@ -143,20 +143,23 @@ namespace CapriDesktop
             catch (OutOfMemoryException) { throw new FormatException("That PNG or JPEG could not be read."); }
         }
 
-        private static string LocalFile(string file)
+        internal static string LocalFile(string file, bool newFile = false)
         {
             string full = Path.GetFullPath(file), root = Path.GetPathRoot(full);
-            if (root == null || root.Length != 3 || new DriveInfo(root).DriveType == DriveType.Network) throw new FormatException("Choose an image stored on this PC.");
+            if (root == null || root.Length != 3 || new DriveInfo(root).DriveType == DriveType.Network) throw new FormatException(newFile ? "Choose a folder on this PC." : "Choose an image stored on this PC.");
             string part = root;
             foreach (string name in full.Substring(root.Length).Split(Path.DirectorySeparatorChar))
             {
                 part = Path.Combine(part, name);
-                if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0) throw new FormatException("Choose a local copy of that image.");
+                FileAttributes flags;
+                try { flags = File.GetAttributes(part); }
+                catch (FileNotFoundException) { if (newFile && part == full) break; throw; }
+                if ((flags & FileAttributes.ReparsePoint) != 0) throw new FormatException(newFile ? "Choose a regular folder on this PC." : "Choose a local copy of that image.");
             }
             return full;
         }
 
-        internal static Bitmap Sample(Image original)
+        internal static Bitmap Sample(Image original, bool keepAlpha = false)
         {
             double factor = Math.Min(1, (double)Wide / Math.Max(original.Width, original.Height));
             Bitmap copy = new Bitmap(Math.Max(2, (int)Math.Round(original.Width * factor)), Math.Max(2, (int)Math.Round(original.Height * factor)), PixelFormat.Format32bppArgb);
@@ -164,7 +167,8 @@ namespace CapriDesktop
             {
                 using (Graphics draw = Graphics.FromImage(copy))
                 {
-                    draw.Clear(Color.FromArgb(114, 114, 114));
+                    draw.Clear(keepAlpha ? Color.Transparent : Color.FromArgb(114, 114, 114));
+                    if (keepAlpha) draw.CompositingMode = CompositingMode.SourceCopy;
                     draw.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     draw.PixelOffsetMode = PixelOffsetMode.Half;
                     draw.DrawImage(original, new Rectangle(0, 0, copy.Width, copy.Height), 0, 0, original.Width, original.Height, GraphicsUnit.Pixel);

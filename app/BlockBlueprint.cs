@@ -195,6 +195,11 @@ namespace CapriDesktop
 
         internal BlockPoint TurnedSize(int turn) { return (turn & 1) == 0 ? Size : new BlockPoint(Size.Z, Size.Y, Size.X); }
 
+        internal BlockBlueprint Turn(int turn)
+        {
+            return turn == 0 ? this : new BlockBlueprint(Name, Kind, Icon, TurnedSize(turn), At(new BlockPoint(0, 0, 0), turn));
+        }
+
         internal List<BlockCell> At(BlockPoint origin, int turn)
         {
             List<BlockCell> placed = new List<BlockCell>(Cells.Count);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CapriDesktop
@@ -35,12 +36,21 @@ namespace CapriDesktop
         private readonly Plate material;
         private readonly ContextMenuStrip materials;
         private readonly NumericUpDown floor;
-        private readonly Plate record, save, saveRecording, turnButton, place, cancel, add, remove;
+        private readonly Plate record, save, saveRecording, savePreview, picture, turnButton, place, cancel, add, remove;
         private BlockBlueprint staged;
         private BlockPoint at, eye;
         private bool eyeSet, dirty, recordingSaved;
         private int turn, materialIndex;
+        private int previewTicket;
+        private PreviewState beforePicture;
         private string refusal;
+
+        private sealed class PreviewState
+        {
+            internal BlockBlueprint Blueprint;
+            internal BlockPoint At;
+            internal int Turn;
+        }
 
         internal BlockPlacerWindow()
         {
@@ -77,7 +87,8 @@ namespace CapriDesktop
             MaterialChanged(0);
             add = Button("Add", 58, Put, true);
             remove = Button("Remove", 78, Remove, false);
-            tools.Controls.AddRange(new Control[] { FieldLabel("Layer"), floor, material, add, remove, Button("Set viewpoint", 106, SetEye, false) });
+            picture = Button("Picture to blueprint…", 151, Picture, false);
+            tools.Controls.AddRange(new Control[] { FieldLabel("Layer"), floor, material, add, remove, Button("Set viewpoint", 106, SetEye, false), picture });
             layout.Controls.Add(tools, 0, 1);
             layout.SetColumnSpan(tools, 2);
 
@@ -103,11 +114,12 @@ namespace CapriDesktop
             save = Button("Save plot…", 96, delegate { Save(false); }, false);
             saveRecording = Button("Save recording…", 129, delegate { Save(true); }, false);
             Plate open = Button("Open blueprint…", 125, Import, false);
+            savePreview = Button("Save preview…", 110, SavePreview, false);
             turnButton = Button("Rotate", 68, Rotate, false);
             place = Button("Place", 63, Place, true);
             cancel = Button("Cancel preview", 106, Cancel, false);
             Plate inspect = Button("Inspect image…", 115, Inspect, false);
-            actions.Controls.AddRange(new Control[] { record, FieldLabel("Name"), name, saveRecording, save, open, turnButton, place, cancel, inspect });
+            actions.Controls.AddRange(new Control[] { record, FieldLabel("Name"), name, saveRecording, save, open, savePreview, turnButton, place, cancel, inspect });
             actions.SetFlowBreak(save, true);
             layout.Controls.Add(actions, 0, 3);
             layout.SetColumnSpan(actions, 2);
@@ -189,6 +201,7 @@ namespace CapriDesktop
             turnButton.Enabled = staged != null;
             place.Enabled = staged != null && refusal == null;
             cancel.Enabled = staged != null;
+            savePreview.Enabled = staged != null;
         }
 
         private void Put()
@@ -242,28 +255,44 @@ namespace CapriDesktop
             BlockBlueprint blueprint;
             try { blueprint = plot.Capture(name.Text, recorded); }
             catch (FormatException error) { Say(error.Message); return; }
+            if (SaveToFile(blueprint, recorded ? "Save recorded blueprint" : "Save plot as blueprint"))
+            {
+                if (!recorded || plot.MatchesRecording()) dirty = false;
+                if (recorded) recordingSaved = true;
+            }
+        }
+
+        private void SavePreview()
+        {
+            if (staged != null) SaveToFile(staged.Turn(turn), "Save blueprint preview", true);
+        }
+
+        private bool SaveToFile(BlockBlueprint blueprint, string title, bool localOnly = false)
+        {
             using (SaveFileDialog file = new SaveFileDialog())
             {
-                file.Title = recorded ? "Save recorded blueprint" : "Save plot as blueprint";
+                file.Title = title;
                 file.FileName = SafeFileName(blueprint.Name);
                 file.Filter = "Block placer blueprint (*.json)|*.json";
                 file.DefaultExt = "json";
                 file.OverwritePrompt = false;
                 file.RestoreDirectory = true;
-                if (file.ShowDialog(this) != DialogResult.OK) return;
-                bool replace = File.Exists(file.FileName);
-                if (replace && !Confirm("Replace the existing blueprint file?", "Save blueprint")) return;
+                if (file.ShowDialog(this) != DialogResult.OK) return false;
                 try
                 {
-                    blueprint.Save(file.FileName, replace);
-                    if (!recorded || plot.MatchesRecording()) dirty = false;
-                    if (recorded) recordingSaved = true;
+                    string path = localOnly ? PlacerEyes.LocalFile(file.FileName, true) : file.FileName;
+                    bool replace = File.Exists(path);
+                    if (replace && !Confirm("Replace the existing blueprint file?", "Save blueprint")) return false;
+                    blueprint.Save(path, replace);
                     Say("Saved " + blueprint.Name + ".");
+                    return true;
                 }
+                catch (FormatException error) { Say(error.Message); }
                 catch (IOException) { Say("Couldn't save the blueprint. Check the folder, or choose a different filename."); }
                 catch (UnauthorizedAccessException) { Say("Couldn't write to that folder."); }
                 catch (ArgumentException) { Say("Choose a different filename."); }
             }
+            return false;
         }
 
         private static string SafeFileName(string title)
@@ -290,11 +319,48 @@ namespace CapriDesktop
 
         private void Stage(BlockBlueprint blueprint)
         {
+            previewTicket++;
             staged = blueprint;
             turn = 0;
             RefreshPlot();
             Say("Blueprint opened. Choose a square, rotate if needed, then place it.");
             grid.Focus();
+        }
+
+        private async void Picture()
+        {
+            string path;
+            using (OpenFileDialog file = new OpenFileDialog())
+            {
+                file.Title = "Choose a picture for the mosaic";
+                file.Filter = "PNG and JPEG images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg";
+                file.RestoreDirectory = true;
+                if (file.ShowDialog(this) != DialogResult.OK) return;
+                path = file.FileName;
+            }
+            int ticket = ++previewTicket;
+            picture.Enabled = false;
+            Say("Making your mosaic…");
+            try
+            {
+                BlockBlueprint ready = await Task.Run(delegate
+                {
+                    using (Bitmap source = PlacerEyes.Read(path, true)) return BlockMosaic.Make(source);
+                });
+                if (!IsDisposed && ticket == previewTicket) StagePicture(ready);
+            }
+            catch (FormatException error) { if (!IsDisposed && ticket == previewTicket) Say(error.Message); }
+            catch (IOException) { if (!IsDisposed && ticket == previewTicket) Say("Couldn't read the picture file."); }
+            catch (UnauthorizedAccessException) { if (!IsDisposed && ticket == previewTicket) Say("Couldn't open that picture file."); }
+            catch (System.Runtime.InteropServices.ExternalException) { if (!IsDisposed && ticket == previewTicket) Say("Couldn't turn that picture into a mosaic."); }
+            finally { if (!IsDisposed) picture.Enabled = true; }
+        }
+
+        private void StagePicture(BlockBlueprint blueprint)
+        {
+            if (beforePicture == null) beforePicture = new PreviewState { Blueprint = staged, At = at, Turn = turn };
+            Stage(blueprint);
+            Say("Mosaic ready. Choose a square to place it, or save the preview as a blueprint." + (beforePicture.Blueprint == null ? "" : " Cancel restores your previous preview."));
         }
 
         private void Rotate() { turn = (turn + 1) % 4; RefreshPlot(); }
@@ -307,16 +373,26 @@ namespace CapriDesktop
             string why = plot.Place(staged, at, turn);
             if (why != null) { Say(why); return; }
             dirty = true;
-            staged = null;
-            RefreshPlot();
+            EndPreview();
             Say("Placed " + title + ".");
         }
 
         private void Cancel()
         {
-            staged = null;
+            bool restore = beforePicture != null && beforePicture.Blueprint != null;
+            EndPreview();
+            Say(restore ? "Previous blueprint preview restored." : "Blueprint preview closed.");
+        }
+
+        private void EndPreview()
+        {
+            previewTicket++;
+            PreviewState previous = beforePicture;
+            beforePicture = null;
+            staged = previous == null ? null : previous.Blueprint;
+            turn = previous == null ? 0 : previous.Turn;
+            if (previous != null) Select(previous.At);
             RefreshPlot();
-            Say("Blueprint preview closed.");
         }
 
         private void Inspect()
@@ -327,6 +403,7 @@ namespace CapriDesktop
 
         protected override bool ProcessCmdKey(ref Message message, Keys keys)
         {
+            if (keys == Keys.Escape && !picture.Enabled) { previewTicket++; Say("Picture preview canceled."); return true; }
             if (keys == Keys.Escape && staged != null) { Cancel(); return true; }
             return base.ProcessCmdKey(ref message, keys);
         }
@@ -350,6 +427,22 @@ namespace CapriDesktop
             plot.Put(new BlockPoint(3, 0, 1), "glass");
             Stage(plot.Capture("Glass wall", false));
             Rotate();
+        }
+
+        internal void SampleMosaic(BlockBlueprint mosaic)
+        {
+            Sample();
+            Select(new BlockPoint(4, 1, 2));
+            BlockBlueprint original = staged;
+            BlockPoint originalAt = at;
+            int originalTurn = turn, count = plot.Count;
+            StagePicture(mosaic);
+            Select(new BlockPoint(6, 0, 2));
+            Rotate();
+            Cancel();
+            if (staged != original || !at.Equals(originalAt) || turn != originalTurn || plot.Count != count)
+                throw new InvalidOperationException("Canceling a mosaic changed the underlying blueprint preview or plot.");
+            StagePicture(mosaic);
         }
     }
 }

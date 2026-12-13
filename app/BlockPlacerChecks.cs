@@ -17,6 +17,7 @@ namespace CapriDesktop
             Geometry(checks, folder);
             Eyes(checks, folder);
             LocalUse(checks, folder);
+            Mosaic(checks, folder);
             using (BlockPlacerWindow window = new BlockPlacerWindow())
             {
                 window.Sample();
@@ -169,6 +170,42 @@ namespace CapriDesktop
                 Draw(window, Path.Combine(folder, "local-vision-chat.png"), new Size(640, 460), Color.White);
             }
             checks.Add("PASS local vision shows model scores and only offers an editable draft of tentative object guesses");
+        }
+
+        private static void Mosaic(List<string> checks, string folder)
+        {
+            string input = Path.Combine(folder, "mosaic-input.png");
+            using (Bitmap sample = new Bitmap(96, 48, PixelFormat.Format32bppArgb))
+            using (Graphics draw = Graphics.FromImage(sample))
+            using (Brush red = new SolidBrush(BlockPreview.ColorOf("brick")))
+            using (Brush blue = new SolidBrush(BlockPreview.ColorOf("glass")))
+            {
+                draw.Clear(Color.Transparent);
+                draw.FillRectangle(red, 0, 0, 48, 48);
+                draw.FillRectangle(blue, 48, 0, 48, 24);
+                sample.Save(input, ImageFormat.Png);
+            }
+            BlockBlueprint mosaic;
+            using (Bitmap source = PlacerEyes.Read(input, true)) mosaic = BlockMosaic.Make(source);
+            Require(mosaic.Size.Equals(new BlockPoint(16, 8, 1)) && mosaic.Cells.Count == 96, "the picture did not keep its aspect, wall orientation or transparent corner");
+            Require(mosaic.Cells.Any(c => c.At.Equals(new BlockPoint(0, 0, 0)) && c.Material == "brick") && mosaic.Cells.Any(c => c.At.Equals(new BlockPoint(15, 7, 0)) && c.Material == "glass") && !mosaic.Cells.Any(c => c.At.Equals(new BlockPoint(15, 0, 0))), "the picture's colours or vertical direction did not match its blocks");
+            using (Bitmap empty = new Bitmap(8, 8, PixelFormat.Format32bppArgb))
+            {
+                bool rejected = false;
+                try { BlockMosaic.Make(empty); }
+                catch (FormatException) { rejected = true; }
+                Require(rejected, "a fully transparent picture became an empty blueprint");
+            }
+            BlockBlueprint turned = mosaic.Turn(1);
+            string saved = Path.Combine(folder, "mosaic-blueprint.json");
+            turned.Save(saved, File.Exists(saved));
+            Require(BlockBlueprint.Read(saved).Json() == turned.Json() && turned.Size.Equals(new BlockPoint(1, 8, 16)), "saving a rotated picture preview lost its placement geometry");
+            using (BlockPlacerWindow window = new BlockPlacerWindow())
+            {
+                window.SampleMosaic(mosaic);
+                Draw(window, Path.Combine(folder, "mosaic-preview.png"), new Size(740, 575), Color.FromArgb(136, 64, 54));
+            }
+            checks.Add("PASS picture to blueprint bounds the wall mosaic, keeps transparent space and palette colours, restores the previous draft, and saves the turned preview as version 1 geometry");
         }
 
         private static void Draw(Form window, string path, Size size, Color expected)

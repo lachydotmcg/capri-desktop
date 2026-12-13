@@ -2,10 +2,59 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 namespace CapriDesktop
 {
+    internal static class BlockMosaic
+    {
+        internal const int Side = 16;
+
+        internal static BlockBlueprint Make(Bitmap source)
+        {
+            double scale = Math.Min(1, (double)Side / Math.Max(source.Width, source.Height));
+            int width = Math.Max(1, (int)Math.Round(source.Width * scale));
+            int height = Math.Max(1, (int)Math.Round(source.Height * scale));
+            List<BlockCell> cells = new List<BlockCell>(width * height);
+            using (Bitmap mini = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+            {
+                using (Graphics draw = Graphics.FromImage(mini))
+                using (ImageAttributes edges = new ImageAttributes())
+                {
+                    edges.SetWrapMode(WrapMode.TileFlipXY);
+                    draw.CompositingMode = CompositingMode.SourceCopy;
+                    draw.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    draw.PixelOffsetMode = PixelOffsetMode.Half;
+                    draw.DrawImage(source, new Rectangle(0, 0, width, height), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, edges);
+                }
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                    {
+                        Color pixel = mini.GetPixel(x, y);
+                        if (pixel.A < 128) continue;
+                        cells.Add(new BlockCell(new BlockPoint(x, height - 1 - y, 0), Nearest(pixel), 0));
+                    }
+            }
+            if (cells.Count == 0) throw new FormatException("This image is fully transparent at the mosaic size.");
+            return BlockBlueprint.Capture("Picture mosaic", cells);
+        }
+
+        private static string Nearest(Color pixel)
+        {
+            string chosen = null;
+            int best = int.MaxValue;
+            foreach (string material in BlockPlacerWindow.Materials)
+            {
+                Color block = BlockPreview.ColorOf(material);
+                int r = pixel.R - block.R, g = pixel.G - block.G, b = pixel.B - block.B;
+                int distance = 30 * r * r + 59 * g * g + 11 * b * b;
+                if (distance < best) { chosen = material; best = distance; }
+            }
+            return chosen;
+        }
+    }
+
     internal sealed class BlockGrid : Control
     {
         private const int Shown = 16;
