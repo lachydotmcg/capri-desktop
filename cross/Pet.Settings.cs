@@ -20,6 +20,7 @@ namespace CapriDesktop
         {
             if (!OperatingSystem.IsLinux()) return;
             SetUpShortcuts();
+            SetUpFullScreen();
             Hands.CrossSettings = delegate(string name) { return !Hands.OnMac && crossSettings.Contains(name); };
             Hands.LinuxClones = delegate { return !Hands.OnMac && X11Through.Ready; };
             if (X11Through.Ready) crossSettings.Add("hologram");

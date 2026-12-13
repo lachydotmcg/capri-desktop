@@ -3743,6 +3743,8 @@ namespace CapriDesktop
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) return CareOn((CareKind)careKind);
             if (Unoffered(name)) return null;
+            bool? more = MoreSettingOn(name);
+            if (more != null) return more;
             switch (name)
             {
                 case "hologram": return Hands.OnMac || X11Through.Ready ? (bool?)Saved.Hologram : null;
@@ -3788,6 +3790,7 @@ namespace CapriDesktop
             if (SettingOn(name) == on) return null;
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) { SetCare((CareKind)careKind, on); return null; }
+            if (MoreSettingOn(name) != null) { string said = SetMoreSetting(name, on); Sync(); return said; }
             switch (name)
             {
                 case "hologram": return OperatingSystem.IsMacOS() || X11Through.Ready ? Hologram(on ? "on" : "off") : "Hologram mode is on Windows and Mac, not Linux yet.";
@@ -3837,6 +3840,8 @@ namespace CapriDesktop
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) return Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), CareTime((CareKind)careKind)));
             if (Unoffered(name)) return -1;
+            int moreLevel = MoreLevelOf(name);
+            if (moreLevel >= 0) return moreLevel;
             switch (name)
             {
                 case "size": return Math.Max(0, Array.IndexOf(Sizes, Saved.Size));
@@ -3890,6 +3895,7 @@ namespace CapriDesktop
             if (step < 0) return null;
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) { SetCareTime((CareKind)careKind, Hands.ValuesFor(name)[step]); return null; }
+            if (MoreLevelOf(name) >= 0) { string said = SetMoreLevel(name, step); Sync(); return said; }
             VoiceFx.Layering layers = VoiceFx.Layers;
             if (name.StartsWith("layer_", StringComparison.Ordinal)) SetLayers(new VoiceFx.Layering(layers.On, name == "layer_1_pitch" ? LayerPitches[step] : layers.Pitch1, name == "layer_1_delay" ? LayerDelays[step] : layers.Delay1, name == "layer_2_pitch" ? LayerPitches[step] : layers.Pitch2, name == "layer_2_delay" ? LayerDelays[step] : layers.Delay2));
             else switch (name)
