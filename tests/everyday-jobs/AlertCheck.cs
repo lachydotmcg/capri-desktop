@@ -22,7 +22,15 @@ namespace CapriEverydayJobs
             var agent = new WebsiteAlerts(() => true, (system, user, token) =>
             {
                 calls++;
-                return brain.AssessAlert(system, user, token);
+                var reply = brain.AssessAlert(system, user, token);
+                if (calls == 2)
+                {
+                    var verdict = System.Text.RegularExpressions.Regex.Match(reply, @"^(MATCH|SAME|WAIT|UNKNOWN)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    Console.WriteLine("Live watch: decision = {0}, contains a reference = {1}",
+                        verdict.Success ? verdict.Value.ToUpperInvariant() : "unrecognized",
+                        System.Text.RegularExpressions.Regex.IsMatch(reply, @"\b[Rr]\d+\b"));
+                }
+                return reply;
             }, null);
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
             try

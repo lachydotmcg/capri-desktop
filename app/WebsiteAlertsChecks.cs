@@ -41,7 +41,7 @@ namespace CapriDesktop
                 if (uri.Host == "html.duckduckgo.com")
                     return new WebsiteResponse { Status = 200, Html = true, Text = searchEmpty ? "<html></html>"
                         : "<a class=\"result__a\" href=\"//duckduckgo.com/l/?uddg=" + Uri.EscapeDataString(Shop) + "&amp;v=1\">shop</a>" };
-                if (uri.Host == "news.google.com") return new WebsiteResponse { Status = 200, Text = "<rss><channel><item><title>Blue headphones recalled</title><link>" + Shop + "</link></item></channel></rss>" };
+                if (uri.Host == "news.google.com") return new WebsiteResponse { Status = 200, Text = "<rss><channel><item><title>Other headline</title><link>https://other.example/news</link></item><item><title>Blue headphones recalled</title><link>" + Shop + "</link></item></channel></rss>" };
                 Need(uri.AbsoluteUri == Shop, "a source from the model or an unexpected host was opened");
                 return new WebsiteResponse { Status = 200, Text = page };
             }, _ => false);
@@ -91,14 +91,17 @@ namespace CapriDesktop
                 Need(requests == count && service.List()[0].Result.Contains("brain"), "brain off still used the network");
                 on = true;
                 searchEmpty = true;
-                verdict = "WAIT|Blue headphones recalled";
+                verdict = "MATCH|R305";
                 step();
-                Need(service.List()[0].Evidence == "Blue headphones recalled", "the news fallback missed its headline");
+                Need(service.List()[0].Result.Contains("verify") && notices == 1, "a nonexistent citation was accepted");
+                verdict = "WAIT|R2";
+                step();
+                Need(service.List()[0].Evidence == "Blue headphones recalled" && service.List()[0].EvidenceSource == Shop, "the news fallback missed its headline or attributed the wrong URL");
                 searchEmpty = false;
                 page = "Blue headphones are back in stock. Free delivery available.";
-                verdict = "MATCH|Blue headphones are back in stock";
+                verdict = "MATCH|R1";
                 step();
-                Need(SpinWait.SpinUntil(() => notices == 2, 3000), "an identical restock after a confirmed change was lost");
+                Need(SpinWait.SpinUntil(() => notices == 2, 3000) && service.List()[0].After == "Blue headphones are back in stock.", "an identical restock after a confirmed change was lost");
                 service.Remove(topic.Id);
                 notices = 0;
                 page = "Blue headphones sold out.";
