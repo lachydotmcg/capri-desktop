@@ -103,6 +103,66 @@ namespace CapriDesktop
             }
         }
 
+        internal async Task<string> Text(short[] samples, CancellationToken stop)
+        {
+            if (samples == null || samples.Length == 0) return "";
+            bool mac = OperatingSystem.IsMacOS();
+            string engine = Find(Recognizer, folder);
+            if (engine == null) throw new IOException("Extract sherpa-onnx into Capri/ears under your config folder, or put sherpa-onnx-offline on PATH, so I can hear words.");
+            string speaks = (spoken == null ? Brain.Language : spoken()) ?? "English";
+            string language = Brain.LanguageCode(speaks);
+            Hearing model = Pick(Models(folder), language, chosen == null ? null : chosen());
+            if (model == null) throw new IOException("Put my English Parakeet model in Capri/ears/" + English + " under your config folder.");
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            limit.CancelAfter(TimeSpan.FromSeconds(30));
+            string spare = null;
+            try
+            {
+                FileStream wave;
+                string audio;
+                if (mac)
+                {
+                    spare = audio = Path.Combine(Path.GetTempPath(), "capri-voice-" + Guid.NewGuid().ToString("N") + ".wav");
+                    wave = new FileStream(spare, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite });
+                }
+                else
+                {
+                    int fd = memfd_create("capri-voice", CloseOnExec);
+                    if (fd < 0) throw new IOException();
+                    wave = new FileStream(new SafeFileHandle(new IntPtr(fd), true), FileAccess.Write);
+                    audio = "/proc/" + Environment.ProcessId + "/fd/" + fd;
+                }
+                using var held = wave;
+                wave.Write(Voice.Wave(samples, Rate));
+                wave.Flush();
+                using Process run = Start(engine, Arguments(model, Brain.Matching ? "auto" : language, audio));
+                using var kill = limit.Token.Register(() => Stop(run));
+                Task<string> reply = run.StandardOutput.ReadToEndAsync(limit.Token);
+                Task errors = run.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
+                try
+                {
+                    await run.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+                    await errors.ConfigureAwait(false);
+                    string json = await reply.ConfigureAwait(false);
+                    if (run.ExitCode != 0) throw new IOException();
+                    using JsonDocument result = JsonDocument.Parse(json);
+                    return result.RootElement.GetProperty("text").GetString();
+                }
+                finally { Stop(run); }
+            }
+            catch (Exception error) when (error is IOException || error is InvalidOperationException || error is Win32Exception
+                || error is JsonException || error is System.Collections.Generic.KeyNotFoundException || error is OperationCanceledException)
+            {
+                stop.ThrowIfCancellationRequested();
+                throw new IOException(limit.IsCancellationRequested ? "My offline ears took too long to answer." : "My offline ears couldn't read that.");
+            }
+            finally
+            {
+                if (spare != null)
+                    try { File.Delete(spare); }
+                    catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { }
+            }
+        }
 
         // Her 15 seconds start at the first audio, so a slow click on Allow in the Mac mic prompt doesn't cut the line short. Until
         // then she waits up to two minutes for the prompt, or for parec to connect, and if that runs out she says she was still
@@ -289,6 +349,7 @@ namespace CapriDesktop
             var start = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (string arg in args) start.ArgumentList.Add(arg);
             string device = args.Length > 0 && args[0] == "--raw" ? Device() : null;
+            if (device != null) start.ArgumentList.Add("--device=" + device);
             return Process.Start(start);
         }
 

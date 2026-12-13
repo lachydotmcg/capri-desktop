@@ -85,6 +85,7 @@ namespace CapriDesktop
                 case "pat_stroke": return PatStroke;
                 case "explore_after": return !Saved.ExploreAway ? 0 : Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), ExploreAfter));
                 case "game_comments": return CommentPace;
+                case "watch_memory": return Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), WatchMemoryLines));
                 default: return -1;
             }
         }
@@ -99,6 +100,7 @@ namespace CapriDesktop
                 case "pat_stroke": SetPatStroke(step); break;
                 case "explore_after": SetExploreAfter(Hands.ValuesFor(name)[step]); break;
                 case "game_comments": SetCommentPace(step); break;
+                case "watch_memory": SetWatchMemory(Hands.ValuesFor(name)[step]); break;
             }
             return null;
         }

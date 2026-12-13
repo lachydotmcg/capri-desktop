@@ -1416,6 +1416,7 @@ namespace CapriDesktop
         internal static Func<bool> LinuxClones = delegate { return false; };
         internal static Func<string, bool> LinuxPressReady = delegate { return false; };
         internal static Func<string, bool> LinuxToolReady = delegate { return false; };
+        internal static Func<string, string> WatchAlong = delegate { return "Couldn't start watching together just now."; };
 
 #endif
         internal static bool CrossSetting(string name)
@@ -1570,6 +1571,8 @@ namespace CapriDesktop
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"start\",\"scroll\",\"stop\"]}},\"required\":[\"action\"]}", "watch videos with you and react", "watch videos with them" },
             { "gaming_mode", "Turn Gaming Mode on or off: you watch their game and react when something happens, until it closes. Use it only when they ask for Gaming Mode or your game reactions, however they word it; chat about their game isn't asking. It stays off while their game comments are Off; don't turn those on for it. Playing the game yourself uses use_computer.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"on\",\"off\",\"up\",\"down\",\"left\",\"right\",\"reset\"]}},\"required\":[\"action\"]}", "react to your games in Gaming Mode", "turn Gaming Mode on or off" },
+            { "watch_along", "Watch a video, stream or film together on any window. Start when they ask watch this with me, let's watch this or react to this. Hear the PC's words, look at the screen and react now and then until they ask to stop or it ends. Use action scroll when they ask you to scroll TikTok or Shorts for them or doomscroll for them: you press the down arrow on their feed for the next video and react to each one. Use action stop to finish watching or scrolling; watch_for is for a particular event.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"start\",\"scroll\",\"stop\"]}},\"required\":[\"action\"]}", "watch videos with you and react", "watch videos with them" },
             { "gaming_mode", "Turn Gaming Mode on or off: you watch their game and react when something happens, until it closes. Use it only when they ask for Gaming Mode or your game reactions, however they word it; chat about their game isn't asking. It stays off while their game comments are Off; don't turn those on for it. Playing the game yourself uses use_computer.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"on\",\"off\",\"up\",\"down\",\"left\",\"right\",\"reset\"]}},\"required\":[\"action\"]}", "react to your games in Gaming Mode", "turn Gaming Mode on or off" },
 #endif
@@ -2327,6 +2330,9 @@ namespace CapriDesktop
                 if (tool == "workspace") return Valid(tool, args) ? Workspace(args) : "Couldn't find that Workspace action or task.";
 #endif
                 if (tool == "mini_player") return Valid(tool, args) ? MiniPlayer(args.Action) : "Couldn't find that mini player action.";
+#if CROSS
+                if (tool == "watch_along") return WatchAlong(args.Action);
+#endif
 #if !CROSS
                 if (tool == "playlist") { Func<string, string, string> run = Playlist; return run == null ? "No playlist on this PC." : run(args.Action, args.Path ?? args.Name ?? args.Song); }
 #endif
@@ -4505,6 +4511,10 @@ namespace CapriDesktop
 #endif
             ToolArguments controls = GameNotes.Request(text);
             if (controls != null) { tool = "game_notes"; args = controls; return true; }
+#if CROSS
+            string watchedWith = LinuxWatchAlong.Request(text);
+            if (watchedWith != null) { tool = "watch_along"; args.Action = watchedWith; return true; }
+#endif
 #if !CROSS
             ToolArguments drawing = Ink.Request(text);
             if (drawing != null) { tool = drawing.Task == null ? "draw" : "use_computer"; args = drawing; if (drawing.Task != null) args.Task = said; return true; }

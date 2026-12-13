@@ -3288,6 +3288,7 @@ namespace CapriDesktop
             pet.ExploreChecks(checks);
             pet.JealousChecks(checks);
             pet.GamingChecks(checks);
+            pet.WatchAlongChecks(checks);
         }
 
         private sealed class NewsDesk : Desk
