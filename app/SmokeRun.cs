@@ -90,7 +90,7 @@ namespace CapriDesktop
             new KeyValuePair<string, string[]>("UI", new[]
             {
                 "SmokeBrainLayout", "HologramChecks", "SmokeVault", "SmokeResources", "SmokeSpend", "SmokeSheetScale",
-                "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeMainframeWheel", "SmokeMainframeFit",
+                "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeBlockPlacer", "SmokeMainframeWheel", "SmokeMainframeFit",
                 "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
                 "SmokeMainframeColours", "SmokeGlassPalette", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeSwitcherPerch", "SmokeNoteEditor",
                 "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
