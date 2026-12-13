@@ -50536,11 +50536,11 @@ namespace CapriDesktop
             Section(checks, "SmokeShardLive", delegate { SmokeShardLive(checks, Path.Combine(output, "shard-live")); });
             Section(checks, "SmokeCompanionMaker", delegate { string makerOut = Path.Combine(output, "companion-maker"); Directory.CreateDirectory(makerOut); mainframe.CheckCompanionMaker(checks, makerOut); });
             Section(checks, "SmokeCompanionLeftovers", delegate { CheckCompanionLeftovers(checks, Path.Combine(output, "companion-leftovers")); });
-#if EXPERIMENTAL_MINI_APPS
             Section(checks, "SmokeMiniApps", delegate
             {
                 string appsOut = Path.Combine(output, "mini-apps-test");
                 Directory.CreateDirectory(appsOut);
+#if EXPERIMENTAL_MINI_APPS
                 ModList.CheckApps(checks, appsOut, delegate(Func<bool> done, int most)
                 {
                     Stopwatch waited = Stopwatch.StartNew();
@@ -50552,8 +50552,10 @@ namespace CapriDesktop
                     }
                     return true;
                 });
-            });
+#else
+                checks.AddRange(MiniAppGatingChecks.Run(appsOut));
 #endif
+            });
             Section(checks, "SmokeModsFit", delegate { string fitOut = Path.Combine(output, "mods-fit-test"); Directory.CreateDirectory(fitOut); mainframe.CheckModsFit(checks, fitOut); });
             Section(checks, "SmokeModAsk", delegate { SmokeModAsk(checks, output); });
             Section(checks, "SmokeStartFailure", delegate { SmokeStartFailure(checks, output); });
