@@ -37,7 +37,7 @@ namespace CapriDesktop
         private readonly Pet pet;
         private readonly NeonButton[] tabs = new NeonButton[Tabs.Length];
         private readonly List<Control>[] parts = { new List<Control>(), new List<Control>(), new List<Control>(), new List<Control>() };
-        private readonly double[] tall = { 380, 0, 664, 380 };
+        private readonly double[] tall = { 380, 0, 0, 380 };
         private readonly DispatcherTimer clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private readonly NeonCaption balance, note;
         private readonly NeonSwitch doubling;
@@ -103,9 +103,10 @@ namespace CapriDesktop
             tall[Daily] = 218 + 46 * missions.Length + 14;
 
             Head(OneTime, "FOLLOW >", "once each");
+            const int firstFollow = 142, followHeight = 50, milestoneHeight = 28;
             for (int i = 0; i < PointsShop.Follows.Length; i++)
             {
-                int at = i, y = 142 + 50 * i;
+                int at = i, y = firstFollow + followHeight * i;
                 Text(OneTime, "Follow " + i, PointsShop.Follows[i].Name, 28, y, 224, 18, MainframeTheme.White, 12).Ellipsis = false;
                 Text(OneTime, "Follow pay " + i, "+" + PointsShop.Follows[i].Pay, 296, y + 22, 60, 16, MainframeTheme.Cyan, 34.0 / 3, true, TextAlignment.Right);
                 NeonButton open = Key(OneTime, "Open " + i, "OPEN", 256, y - 2, 44, 22, delegate { pet.OpenPointsFollow(at); });
@@ -115,14 +116,17 @@ namespace CapriDesktop
                 AutomationProperties.SetName(check, "Check " + PointsShop.Follows[i].Name);
                 Text(OneTime, "Follow state " + i, "", 28, y + 22, 264, 16, MainframeTheme.Faint, 34.0 / 3);
             }
-            Wrapped(OneTime, "Follow note", "CHECK: open the profile, then she takes one photo of your screen and her AI looks for the follow.", 28, 494, 328, 34);
-            Head(OneTime, "MILESTONES >", "for good", 536);
+            int followNote = firstFollow + followHeight * PointsShop.Follows.Length + 2;
+            Wrapped(OneTime, "Follow note", "CHECK: open the profile, then she takes one photo of your screen and her AI looks for the follow.", 28, followNote, 328, 34);
+            Head(OneTime, "MILESTONES >", "for good", followNote + 42);
             var reachable = new List<int>();
             foreach (int id in PointsShop.MileOrder) if (id != PointsShop.BoardWins) reachable.Add(id);
             miles = reachable.ToArray();
+            int firstMilestone = followNote + 72;
+            tall[OneTime] = firstMilestone + milestoneHeight * miles.Length + 14;
             for (int i = 0; i < miles.Length; i++)
             {
-                int id = miles[i], y = 566 + 28 * i;
+                int id = miles[i], y = firstMilestone + milestoneHeight * i;
                 Text(OneTime, "Milestone " + id, PointsShop.Milestones[id], 28, y, 168, 18, MainframeTheme.White);
                 Text(OneTime, "Milestone progress " + id, "", 200, y, 90, 18, MainframeTheme.Faint, 34.0 / 3, false, TextAlignment.Right);
                 Text(OneTime, "Milestone pay " + id, "+" + PointsShop.MilePay[id], 296, y, 60, 18, MainframeTheme.Cyan, 34.0 / 3, true, TextAlignment.Right);
