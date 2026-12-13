@@ -394,7 +394,7 @@ namespace CapriDesktop
         private readonly NeonCaption hearingNote;
         private readonly NeonButton[] hearingFixes = new NeonButton[2];
         private readonly NeonSwitch nameToggle;
-        private readonly NeonButton more, advanced, minimize, close, changeBrain, setup, refresh, voiceConnect, customVoice, showHide;
+        private readonly NeonButton more, advanced, minimize, close, brainPower, changeBrain, setup, refresh, voiceConnect, customVoice, showHide;
         private readonly NeonCaption build;
         private readonly Dictionary<NeonEntry, string> entries = new Dictionary<NeonEntry, string>();
         private readonly NeonRung[] voices = new NeonRung[4];
@@ -454,8 +454,9 @@ namespace CapriDesktop
             modsKey = Key("Mods", 234, 20, 56, 22, () => ShowMods(!modded));
             foreach (Item item in items) item.Page = -1;
             Section("BRAIN", 0, 58);
-            brainKind = Caption("", 80, 58, 192, 18, MainframeTheme.Cyan, 34.0 / 3, true); brainKind.Ellipsis = true;
+            brainKind = Caption("", 80, 58, 112, 18, MainframeTheme.Cyan, 34.0 / 3, true); brainKind.Ellipsis = true;
             AutomationProperties.SetName(brainKind, "Brain capability");
+            brainPower = Key("Turn off", 198, 56, 76, 20, () => pet.SetNoAi(!pet.MainframeNoAi));
             changeBrain = Key("Change", 280, 56, 76, 20, OpenBrain); changeBrain.Accent = MainframeTheme.Cyan;
             AutomationProperties.SetName(changeBrain, "Change her brain");
             brainName = Caption("", 28, 82, 328, 20, MainframeTheme.White, 44.0 / 3, true); brainName.Ellipsis = true;
@@ -552,6 +553,12 @@ namespace CapriDesktop
             items[items.Count - 1].When = delegate { return pet.PointsOn; };
             AutomationProperties.SetName(pointsLine, "Points balance");
             readers.Add(() => { pointsLine.Text = pet.PointsLine; GoldFrame = pet.Points.GoldFrame; });
+            if (pet.WebsiteMonitor != null)
+            {
+                var websiteKey = Key("Website checks", 28, 764, 158, 20, OpenWebsiteChecks);
+                websiteKey.Chevron = true;
+                AutomationProperties.SetName(websiteKey, "Website checks: schedule public pages to check for text changes");
+            }
             building = 1;
             advanced = Key("Advanced Settings", 238, 20, 136, 22, () => { pet.SetAdvancedSettings(!pet.Saved.AdvancedSettings); ShowSettings(true); }); advanced.Accent = MainframeTheme.Cyan; advanced.Loud = true;
             BuildSearch();
@@ -715,9 +722,10 @@ namespace CapriDesktop
             Named("Music app", 380, 876);
             var musicApp = Picker("Music app", 564, 879, 172, () => OperatingSystem.IsLinux() ? Pet.LinuxMusicPick(pet.MusicApp) : pet.MusicApp, pick => pet.SetMusicApp(OperatingSystem.IsLinux() ? Pet.LinuxMusicApp(pick) : pick)); musicApp.Height = 22; musicApp.Options(OperatingSystem.IsLinux() ? Pet.LinuxMusicSteps : Hands.MusicSteps());
             Toggle("Remember our chats", 380, 904, () => !pet.Saved.NoMemories, pet.SetRemembering);
-            var lite = Toggle("Lite mode", 380, 932, () => pet.LiteOn, pet.SetLite);
-            lite.Width = 224; lite.Switch = 68;
-            Key("Why slow?", 640, 935, 96, 22, pet.CheckWhySlow);
+            var lite = Toggle("Lite mode", 380, 932, () => pet.LiteOn, pet.SetLiteSwitch);
+            lite.Width = 150; lite.Switch = 68;
+            Key("Lite features", 562, 935, 90, 22, OpenLiteFeatures);
+            Key("Why slow?", 656, 935, 80, 22, pet.CheckWhySlow);
             var security = Key("Security: " + Security.PresetName, 408, 963, 328, 22, OpenSecurity);
             var securityNote = Caption(Security.Short, 408, 987, 328, 18, MainframeTheme.Faint, 34.0 / 3); securityNote.Align = TextAlignment.Right; securityNote.Ellipsis = true;
             readers.Add(() => { security.Text = "Security: " + Security.PresetName; securityNote.Text = Security.Short; securityNote.InvalidateVisual(); });
@@ -860,6 +868,9 @@ namespace CapriDesktop
                 if (Array.IndexOf(pet.MainframeVoiceIds, pet.Saved.VoiceId) < 0) voicePicker.Text = "Voices";
                 for (int i = 0; i < voices.Length; i++) if (voices[i] != null) { voices[i].Checked = i == pet.MainframeVoiceMode; voices[i].InvalidateVisual(); }
                 brainKind.Text = pet.MainframeBrainKindLabel;
+                brainPower.Accent = pet.MainframeNoAi ? MainframeTheme.Cyan : MainframeTheme.Rose;
+                brainPower.Text = pet.MainframeNoAi ? "Turn on" : "Turn off";
+                AutomationProperties.SetName(brainPower, pet.MainframeNoAi ? "Turn her brain back on" : "Turn her brain off");
                 brainName.Text = pet.MainframeBrainName;
                 brainNote.Text = pet.MainframeBrainNote;
                 voiceKey.Cue = pet.MainframeVoiceKey == null ? "ElevenLabs key" : "Key saved, ends " + Voice.Tail(pet.MainframeVoiceKey);
@@ -1129,6 +1140,15 @@ namespace CapriDesktop
         {
             sheets.Add(sheet); sheet.Closed += (_, _) => sheets.Remove(sheet); sheet.Show(this);
         }
+        internal LiteSheet LiteFeatures { get; private set; }
+        internal void OpenLiteFeatures()
+        {
+            if (LiteFeatures != null) { LiteFeatures.WindowState = WindowState.Normal; LiteFeatures.Activate(); return; }
+            LiteFeatures = new LiteSheet(pet);
+            LiteFeatures.Closed += delegate { LiteFeatures = null; };
+            ShowSheet(LiteFeatures);
+        }
+
         private PrivacySheet privacy;
         private void OpenPrivacy()
         {

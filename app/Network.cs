@@ -58,6 +58,7 @@ namespace CapriDesktop
             new NetPlace("email", "Email", "Your chosen mail servers", "Reads and sends mail through your accounts."),
             new NetPlace("plugins", "Plug-ins", "Your chosen plug-in servers", "Sends tool requests and sign-in details to your plug-ins."),
             new NetPlace("mod-hosts", "Mods' own hosts", "Addresses chosen by your mods", "Sends requests made by your installed mods.")
+            , new NetPlace("website-checks", "Website checks", "Your chosen public websites", "Checks readable page text at the times you set.")
         };
 
         private sealed class Sent

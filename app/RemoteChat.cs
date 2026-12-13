@@ -115,6 +115,8 @@ namespace CapriDesktop
             RemoteBrainsOn(link);
             link.Offer("jobs");
             link.Offer(RemotePush.Feature);
+            link.Offer(WebsiteChecks.Feature);
+            link.LiveHeard += WebsiteChecksHeard;
             link.LiveHeard += RemoteJobHeard;
             link.Happened += RemoteHappened;
             link.Said += RemoteHeard;
@@ -143,6 +145,7 @@ namespace CapriDesktop
             if (link == null) return;
             RemoteBrainsOff(link);
             link.LiveHeard -= RemoteJobHeard;
+            link.LiveHeard -= WebsiteChecksHeard;
             link.Happened -= RemoteHappened;
             link.Said -= RemoteHeard;
 #if !CROSS

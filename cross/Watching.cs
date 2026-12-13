@@ -569,7 +569,7 @@ namespace CapriDesktop
         {
             watching.Automatic = Program.Smoke == null;
             watching.Unseeing = delegate { return Brain.Blind ? Hands.BlindWatch : Unseeing(); };
-            watching.Done = delegate { return watchingClosed || quitting; };
+            watching.Done = delegate { return watchingClosed || quitting || Saved.Lite; };
             watching.Shot = delegate { return Eyes.Peek(); };
             watching.See = delegate(string system, string instruction, byte[] jpeg) { return Brain.Quick(system, instruction, 120, jpeg); };
             watching.Free = delegate { return !Asleep && !napAsked && !napping && !quitting && !away && !dragging && !pressed && outro == null && !Listening && !Talk.Typing && !Talk.Aloud && (Talk.Quiet || Volatile.Read(ref workCount) > 0 && Talk.Thinks) && !ContextMenu.IsOpen; };

@@ -225,12 +225,18 @@ namespace CapriDesktop
         private void SmokeLite(List<string> checks, string output)
         {
             Directory.CreateDirectory(output);
+            mainframe.CheckLiteSheet(output);
+            checks.Add("PASS Capri Lite previews 128 feature combinations, PNG only and My setup without changing live settings");
             if (preferences.NoAi) { checks.Add("LIMIT Lite mode: No AI is on in this run, so her brain's side of Lite mode wasn't checked"); return; }
             bool liteWas = preferences.Lite, silentWas = preferences.Silent, watchWas = preferences.Watch, clipsWas = preferences.ClipGames, momentsWas = preferences.ClipMoments, noCommentsWas = preferences.NoComments;
             bool advancedWas = preferences.AdvancedSettings, simpleWas = simpleTest, pageWas = mainframe.SettingsShown, shownWas = mainframe.Visible;
             FormWindowState stateWas = mainframe.WindowState;
             int paceWas = preferences.CommentPace, paceBackWas = preferences.CommentPaceWas, saverWas = preferences.PowerSaver, limitWas = Brain.GpuLimit;
             string[] keptWas = preferences.LiteKept;
+            LiteChoices beforeWas = preferences.LiteBefore;
+            bool stillWas = preferences.StillArt, offlineWas = NetGate.Offline, nameWas = preferences.ListenCapri;
+            bool wanderWas = preferences.Wander;
+            int wanderPaceWas = preferences.WanderPace;
             string ollamaWas = Brain.Ollama, modelWas = brain.Model, heardWas = heard, statusWas = mainframe.Status, addressWas, keyWas;
             brain.GetServer(out addressWas, out keyWas);
             Cloud remoteWas = brain.Remote;
@@ -453,6 +459,23 @@ namespace CapriDesktop
                 if (toolOn != "Turned Lite mode on." || !toolSet || listed != "How my settings are right now: Lite mode on." || toolOff != "Turned Lite mode off." || preferences.Lite || !Hands.Valid("capri_settings", new ToolArguments { Action = "on", Name = "lite_mode" }))
                     throw new Exception("Her settings tool didn't turn Lite mode on and off: " + toolOn + " / " + listed + " / " + toolOff);
                 checks.Add("PASS Lite mode in her settings tool: lite_mode turns on and off and lists, the same as HABITS' switch");
+
+                preferences.LiteBefore = null;
+                preferences.Wander = true;
+                preferences.WanderPace = 3;
+                preferences.ListenCapri = true;
+                preferences.Watch = false;
+                LiteChoices current = LiteNow(), stalePlan = current.Copy();
+                stalePlan.Set(LitePart.Watch, true);
+                if (ApplyLiteChoices(stalePlan, new LiteChoices()) || !current.Same(LiteNow())) throw new Exception("A stale checklist changed a newer setting.");
+                if (!ApplyLiteChoices(current, new LiteChoices()) || LiteNow().Bits != 0 || !NetGate.Offline || LiteListening || preferences.Motion || !Brain.Off)
+                    throw new Exception("PNG only left a selected feature or input running.");
+                Preferences stored = LoadPreferences();
+                if (stored.LiteBefore == null || !stored.LiteBefore.Same(current) || !stored.StillArt || !stored.Offline || stored.ListenCapri)
+                    throw new Exception("The still image or original setup was lost on save.");
+                if (!ApplyLiteChoices(LiteNow(), stored.LiteBefore) || !LiteNow().Same(current) || preferences.LiteBefore != null || preferences.ListenCapri || Watching)
+                    throw new Exception("Restore changed a feature or silently resumed listening or watching.");
+                checks.Add("PASS PNG only applies and saves, rejects stale input and restores a custom pace without turning Watch or listening on");
             }
             finally
             {
@@ -475,6 +498,13 @@ namespace CapriDesktop
                 brain.SetServer(addressWas, keyWas);
                 preferences.Lite = Brain.Lite = liteWas;
                 preferences.LiteKept = keptWas;
+                preferences.StillArt = stillWas;
+                preferences.LiteBefore = beforeWas;
+                preferences.ListenCapri = nameWas;
+                preferences.Wander = wanderWas;
+                preferences.WanderPace = wanderPaceWas;
+                preferences.NoAi = Brain.Off = false;
+                if (NetGate.Offline != offlineWas) NetGate.Offline = offlineWas;
                 preferences.Watch = watchWas;
                 preferences.ClipGames = clipsWas;
                 preferences.ClipMoments = momentsWas;

@@ -188,6 +188,8 @@ namespace CapriDesktop
             Also(index, "Start at login", 0, "startup", "start up", "start with windows", "login");
             Also(index, "Change", 0, "change brain", "provider", "api key", "key", "no ai", "plan");
             Also(index, "Lite mode", 0, "lite mode", "slow", "lag", "laggy");
+            Also(index, "Lite features", 0, "png", "png only", "still image");
+            Also(index, "Website checks", 0, "website", "website changes", "page alerts", "schedule");
             index.Sort((one, other) => one.Page != other.Page ? one.Page.CompareTo(other.Page) : one.Y != other.Y ? one.Y.CompareTo(other.Y) : one.X.CompareTo(other.X));
             searchIndex = index;
             return index;

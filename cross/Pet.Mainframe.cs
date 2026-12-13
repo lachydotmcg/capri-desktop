@@ -342,7 +342,7 @@ namespace CapriDesktop
                 mainframe = new Mainframe(this);
                 mainframe.Closed += (_, _) => mainframe = null;
                 mainframe.Show();
-                if (Program.Smoke == null) { RefreshBrains(); if (voices == null) ListVoices(); }
+                if (Program.Smoke == null && !QuietPng) { RefreshBrains(); if (voices == null) ListVoices(); }
             }
             else { mainframe.Show(); mainframe.WindowState = WindowState.Normal; mainframe.Activate(); }
         }

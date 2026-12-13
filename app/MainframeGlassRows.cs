@@ -193,6 +193,14 @@ namespace CapriDesktop
             row.Step = delegate(int by) { if (by % 2 != 0) row.Flip(); };
         }
 
+        internal static GlassRow WindowNudgeRow(Func<bool> on, Action flip)
+        {
+            GlassRow row = new GlassRow { Id = "seeknudge", Label = "Nudge in hide-and-seek", Kind = "pick",
+                Hint = "A hint can briefly slide an ordinary window aside. Input ends the nudge." };
+            GlassSwitchLogic(row, on, delegate { return true; }, flip);
+            return row;
+        }
+
         private GlassRow GlassSlide(GlassSection section, string id, string name, string kind, bool advanced, string hint, Slider slider, string alias = null)
         {
             slider = GlassFind(section, name, slider, alias);
@@ -607,6 +615,7 @@ namespace CapriDesktop
             GlassSlide(section, "wam", "Watch-along memory", "pick", true, "Lines of PC dialogue held in memory while watching together.", watchMemory);
 
             section = GlassGroup("games", "GAMES", "games", "gd");
+            section.Rows.Add(WindowNudgeRow(delegate { return capri.HideAndSeekNudge; }, capri.ToggleHideAndSeekNudge));
             GlassBand(section, "PLAY...", miniGames, "Mini-games");
             GlassBand(section, "CONTROLS", gameNotes, "Game controls");
             GlassSlide(section, "comments", "Comments", "pick", false, "Game audio and supported game logs can still trigger reactions with Watch off. Chatty adds occasional screen looks when Watch is on.", comments);
@@ -658,6 +667,12 @@ namespace CapriDesktop
             section.Rows.Add(ptsAbove);
             GlassSlide(section, "musicapp", "Music app", "pick", false, "Where she plays music when you don't name an app.", musicApp);
             GlassSwitch(section, "lite", "Lite mode", false, "For weak PCs: her brain on this PC stays off, she draws lighter and uses her free voice.", liteMode);
+            GlassRow choices = new GlassRow { Id = "litechoices", Label = "Capri Lite presets", Kind = "act", Hint = "Choose individual features, switch to a still image or restore your setup." };
+            choices.Value = delegate { return capri.LiteNow().Bits == 0 ? "PNG only" : ""; };
+            choices.Button = delegate { return "Choose"; };
+            choices.Dimmed = delegate { return !Enabled; };
+            choices.Press = delegate { if (Enabled) OpenLiteChoices(); };
+            section.Rows.Add(choices);
             GlassAction(section, "whyslow", "Why slow?", "act", false, "She checks what's slowing her down on this PC and tells you what would help.", whySlow);
             GlassSlide(section, "fullscr", "In full screen", "pick", true, "Whether she stays or hides, and whether her mini player stays over borderless full screen.", fullScreen);
             GlassSlide(section, "explore", "Explore after", "pick", true, "She scrolls a browser or reader page without moving your mouse, and your input stops her.", exploreAfter);

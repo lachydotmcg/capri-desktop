@@ -55,9 +55,10 @@ namespace CapriDesktop
             Interlocked.Increment(ref liteVersion);
             if (on)
             {
-                Saved.LiteWatch = Saved.Watch;
+                Saved.LiteWatch = false;
                 Saved.Lite = Brain.Lite = true;
                 if (Saved.Watch) ApplyWatch(false, false);
+                watching.Run(new ToolArguments { Action = "stop" });
                 RestForLite();
             }
             else
@@ -70,9 +71,8 @@ namespace CapriDesktop
                     liteRestGaveUp = false;
                     liteRestAt = -1;
                 }
-                if (Saved.LiteWatch && !Saved.Watch) SetWatch(true, false);
                 Saved.LiteWatch = false;
-                RestoreOwnBrain();
+                if (!Saved.NoAi) RestoreOwnBrain();
             }
             Save();
             Sync();

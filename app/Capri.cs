@@ -1025,7 +1025,8 @@ namespace CapriDesktop
         [DataMember] public int Y;
         [DataMember] public bool HasPosition;
         [DataMember] public int Size = 240;
-        public bool Motion = true;
+        private bool motion = true;
+        public bool Motion { get { return motion && !StillArt; } set { motion = value; } }
         [DataMember(EmitDefaultValue = false)] public bool LegacyMainframe;
         [DataMember(EmitDefaultValue = false)] public int MainframeScale;
         [DataMember] public bool OnTop = true;
@@ -1201,6 +1202,8 @@ namespace CapriDesktop
         [DataMember] public int PowerSaver = 1;
         [DataMember] public int MusicApp;
         [DataMember] public bool Lite;
+        [DataMember(EmitDefaultValue = false)] public bool StillArt;
+        [DataMember(EmitDefaultValue = false)] internal LiteChoices LiteBefore;
         [DataMember] public string[] LiteKept;
         // Her Mainframe's size: 0 for Auto, which grows it on a screen whose desktop is bigger than its panel (Virtual Super
         // Resolution, DSR), or 100 to 200 for that percent of the screen's own scale.
@@ -3980,6 +3983,9 @@ namespace CapriDesktop
             sitItem = Tip(new ToolStripMenuItem("Sit on windows", null, delegate { ToggleSitting(); }), "Let her sit on the tops of windows");
             sitItem.Checked = !preferences.NoSitting;
             moves.DropDownItems.Add(sitItem);
+            windowNudgeItem = Tip(new ToolStripMenuItem("Nudge in hide-and-seek", null, delegate { ToggleHideAndSeekNudge(); }), "When you ask for a hint, she can briefly slide the window aside");
+            windowNudgeItem.Checked = preferences.HideAndSeekNudge;
+            moves.DropDownItems.Add(windowNudgeItem);
             sitHereItem = Tip(new ToolStripMenuItem("Sit here", null, delegate { WakeRest(true); if (seat != null && seat.Free) StandUp(); else SitHere(); }), "Sit on the window under her, or stand up");
             moves.DropDownItems.Add(sitHereItem);
             hangHereItem = Tip(new ToolStripMenuItem("Hang here", null, delegate { WakeRest(true); if (hanging) LetGo(); else HangHere(); }), "Hang from the edge she's on, or let go");
@@ -4051,6 +4057,10 @@ namespace CapriDesktop
             helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Help page", null, delegate { OpenHelp(); }), "Open her help page"));
             helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Commands", null, delegate { Commands.Write(); OpenFiles(2); }), "Things you can ask her"));
             helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Join the Discord", null, delegate { OpenPage(DiscordPage); }), "Talk with other people who use Capri"));
+            ToolStripMenuItem privacyMenu = Tip(new ToolStripMenuItem("Privacy settings"), "Choose where Capri can connect");
+            privacyMenu.DropDownItems.Add("Offline");
+            privacyMenu.DropDownOpening += delegate { FillPrivacyMenu(privacyMenu); };
+            helpItem.DropDownItems.Add(privacyMenu);
             helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Privacy and safety", null, delegate { OpenPage(PrivacyPage); }), "What she keeps, and what leaves your PC"));
             if (Packaged.Is) helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Mod rules", null, delegate { OpenPage(ModRulesPage); }), "What mods may and may not do"));
             helpItem.DropDownItems.Add(Tip(CrashMenuItem(), "Send what broke when she crashes, or stop"));
@@ -4059,7 +4069,7 @@ namespace CapriDesktop
             updateItem = Tip(new ToolStripMenuItem("Restart to update", null, delegate { InstallUpdate(); }), "Restart her now with the new version");
             menu.Items.Add(helpItem);
             menu.ShowItemToolTips = false;
-            foreach (ToolStripMenuItem parent in new[] { sizes, moves, things, helpItem })
+            foreach (ToolStripMenuItem parent in new[] { sizes, moves, things, helpItem, privacyMenu })
             {
                 ToolStripDropDownMenu drop = (ToolStripDropDownMenu)parent.DropDown;
                 drop.Renderer = menu.Renderer;
@@ -4126,7 +4136,7 @@ namespace CapriDesktop
             Takeover.Face = CompanionArt.Face();
             Shown += delegate { ModList.StartCode(Post); };
             mainframe = new Mainframe(this, tray.Icon, ShownVersion(Packaged.Is, false));
-            Shown += delegate { StartRemote(); };
+            Shown += delegate { StartWebsiteChecks(); StartRemote(); };
             playItem.DropDown = mainframe.MiniChoices();
             if (callLook != null) playItem.DropDown.Renderer = callLook;
             playItem.DropDown.Font = menu.Font;
@@ -4251,6 +4261,7 @@ namespace CapriDesktop
             box.Dismissed += delegate { if (box.Leaving < 0) box.Leaving = clock.Elapsed.TotalSeconds; };
             typer.Submitted += SentChime;
             typer.Submitted += Hear;
+            typer.TypedCommand = LocalVisionTyped;
             callSession.Change(preferences.CallMode);
             mainframe.ShowCallApp();
             if (micMix != null) micMix.Call = CallModeOn;
@@ -4407,9 +4418,9 @@ namespace CapriDesktop
             Action arrival = delegate
             {
                 if (spawn) SpawnInMiddle();
-                Play(instant || !preferences.Motion || preferences.NoIntro ? grin : arrive);
+                Play(preferences.StillArt ? idle : instant || !preferences.Motion || preferences.NoIntro ? grin : arrive);
                 RenderFrame();
-                if (!preferences.NoIntro) Static(true, Cue.Arrive, spawn);
+                if (!preferences.NoIntro && !preferences.StillArt) Static(true, Cue.Arrive, spawn);
             };
             if (!HoldForIntro(arrival, spawn)) arrival();
             UpdateAnimation();
@@ -4542,7 +4553,7 @@ namespace CapriDesktop
             if (!quitting && !testing && !shutdown) Brain.Log("quit", -1, "Her window was closed from outside Capri (" + e.CloseReason + ").");
             // Windows asks before it shuts down, and the shutdown can still be called off, so that doesn't start her quit clock
             // or clear her running marker: WM_ENDSESSION clears it once the shutdown is certain.
-            if (!e.Cancel) { quitting = true; LeaveHolo(); CloseCameraOutput(); if (!shutdown) ClearMarks(); if (heartbeat != null && !shutdown) heartbeat.Closing(); ClonesOff(); SquadOff(); CheckKeepAwake(); Computer.Close(); CloseHerComputer(); callEars.Stop(); if (fileEditor != null) fileEditor.KeepDrafts(); }
+            if (!e.Cancel) { StopWindowPlay(); quitting = true; LeaveHolo(); CloseCameraOutput(); if (!shutdown) ClearMarks(); if (heartbeat != null && !shutdown) heartbeat.Closing(); ClonesOff(); SquadOff(); CheckKeepAwake(); Computer.Close(); CloseHerComputer(); StopWebsiteChecks(); callEars.Stop(); if (fileEditor != null) fileEditor.KeepDrafts(); }
         }
 
         private void Tick()
@@ -4552,6 +4563,7 @@ namespace CapriDesktop
             FeelTick(now);
             RampageTick(now);
             MoveExplorePointer(now);
+            if (WindowPlayTick(now)) { RenderFrame(); return; }
             int interval = FrameInterval(now);
             if (frames.Interval != interval) frames.Interval = interval;
             if (outro != null && now >= outroAt) { Action next = outro; outro = null; next(); }
@@ -4981,6 +4993,7 @@ namespace CapriDesktop
             if (balloonUpdate) InstallUpdate();
             else if (balloonPage != null) OpenPage(balloonPage);
             else if (balloonMainframe) mainframe.Restore();
+            else WebsiteChecksBalloon();
         }
 
         private void ForgetUpdate()
@@ -5766,6 +5779,8 @@ namespace CapriDesktop
         {
             base.OnMouseDown(e);
             if (preferences.Hologram || gameAim || e.Button != MouseButtons.Left || outro != null) return;
+            if (windowRound != null && !windowRound.Moving) { WindowPlayFound(); return; }
+            if (windowCloseShow != null) StopWindowPlay();
             if (Asleep || ownRest) { WakeRest(!SleepBusy); RenderFrame(); }
             double now = clock.Elapsed.TotalSeconds;
             if ((ModifierKeys & Keys.Control) == Keys.Control && !Sulking && !Flying && !onPanel && working == null && job == null) { HighFive(now); return; }
@@ -7838,6 +7853,7 @@ namespace CapriDesktop
             if (tool == "open_website") Hands.WebsiteArgs(args);
             string asked = Security.Gate(tool, args);
             if (asked != null) return asked;
+            if (tool == "app_window" && args != null) args.CloseShow = WindowCloseAfterApproval(args, ticket);
             bool joining = tool == "use_computer" && args != null && CallSession.Joining(args.Task);
             if (joining)
             {
@@ -8271,6 +8287,7 @@ namespace CapriDesktop
         internal void Quit()
         {
             if (fileEditor != null && !fileEditor.Clear(Quit)) return;
+            StopWindowPlay();
             quitting = true;
             GlassQuick.Stop();
             bool fromHolo = HoloShowing;
@@ -11612,6 +11629,7 @@ namespace CapriDesktop
 
         private void SetHidden(bool value)
         {
+            if (value) StopWindowPlay();
             manualHidden = value;
             if (docked && !value) return;
             if (value && !hidden) { GlitchOut(delegate { ShowHidden(true); }); return; }
@@ -11865,6 +11883,7 @@ namespace CapriDesktop
 
         private void ApplyHidden(bool value)
         {
+            if (value) StopWindowPlay();
             if (quitting) return;
             if (value) { StopExplore(); if (iconRampage != null) ClearIcons(); DropGif(); }
             if (docked && !value) { dockHid = true; gaming.Off(); }
@@ -16473,8 +16492,17 @@ namespace CapriDesktop
             followUp.Drop();
             StopExplore();
             if (typer.Visible) { typer.Hide(); return; }
-            WakeRest(!SleepBusy);
-            if (!testing) brain.Preconnect();
+            ShowTyper(true);
+        }
+
+        private void ShowTyper(bool preconnect)
+        {
+            typedWindow = Native.GetForegroundWindow();
+            if (preconnect)
+            {
+                WakeRest(!SleepBusy);
+                if (!testing) brain.Preconnect();
+            }
             float s = TalkScale();
             if (HoloShowing)
             {
@@ -18238,6 +18266,8 @@ namespace CapriDesktop
             followUp.Drop();
             if (StopWatchAlong(text, typed)) return;
             if (StopListening(input)) return;
+            if (callReply == null && prompt == "> you: " && switches == 0 && !callInput && !CallModeOn && modSendDepth == 0 && !Security.FromMod(input) && WindowPlayHeard(input)) return;
+            if (windowRound != null || windowCloseShow != null) StopWindowPlay();
             if (callReply == null && prompt == "> you: " && switches == 0 && !Security.FromMod(input) && JoinLinkedDiscord(input)) return;
             if (callReply == null && prompt == "> you: " && WorkspaceAsked(input)) { OpenWorkspace(); return; }
             // Sorry, typed or said while she sulks over being thrown, makes up with her, and a plain sorry gets her forgiving line
@@ -18470,7 +18500,7 @@ namespace CapriDesktop
 
         internal static bool WithoutBrain(string tool)
         {
-            return tool == "media" || tool == "play_music" || tool == "open_app" || tool == "open_website" || tool == "website_nickname" || tool == "find_file" || tool == "nap" || tool == "move_yourself" || tool == "animate" || tool == "clone" || tool == "hologram" || tool == "desktop_icons" || tool == "gaming_mode" || tool == "watch_along";
+            return tool == "media" || tool == "play_music" || tool == "playlist" || tool == "open_app" || tool == "open_website" || tool == "website_nickname" || tool == "find_file" || tool == "nap" || tool == "move_yourself" || tool == "animate" || tool == "clone" || tool == "hologram" || tool == "desktop_icons" || tool == "gaming_mode" || tool == "watch_along";
         }
 
         private bool SwitchModel(Cloud remote)
@@ -18962,6 +18992,15 @@ namespace CapriDesktop
             int under = -1, stoodCell = cell;
             Clip stoodIn = null;
             if (StandsIn(shown)) { stoodIn = shown; under = UnderLevel(shown, cell) > 0 ? cell : -1; shown = idle; cell = UnderCell(now); }
+            if (preferences.StillArt)
+            {
+                // Keep action timing, hit testing, dragging and speech intact. Render only one body cell.
+                shown = lying ? laydown : seat != null || onPanel ? perch : idle;
+                cell = 0;
+                talk = under = -1;
+                stoodIn = null;
+                perchMix = 0;
+            }
             underOf = stoodIn;
             cell = Along(cell, shown, shown);
             UpdateTalk(now);
@@ -18996,6 +19035,7 @@ namespace CapriDesktop
                     }
                 }
                 if (bodyTiming) { long end = Stopwatch.GetTimestamp(); bodyMods += end - phase; phase = end; }
+                MaskWindowPlay(frame);
                 if (preferences.Hologram) TintHologram(frame);
                 if (bodyTiming) { long end = Stopwatch.GetTimestamp(); bodyTint += end - phase; phase = end; }
                 drawnBounds = BodyBounds(shown, now, under >= 0 ? UnderReach() : 0);
@@ -24538,6 +24578,17 @@ namespace CapriDesktop
             finally { Computer.ExploreMedia = mediaWas; Computer.SendMouse = mouseWas; }
         }
 
+        private static ToolStripMenuItem CheckPlayMenu(ToolStripItemCollection items)
+        {
+            if (items.Count != 7 || items[0].Text != "Music" || !(items[1] is ToolStripSeparator))
+                throw new Exception("Play needs Music, Hide-and-seek and all four boards.");
+            ToolStripMenuItem hide = items[2] as ToolStripMenuItem;
+            if (hide == null || hide.Text != "Hide-and-seek" || hide.DropDownItems.Count != 3 ||
+                hide.DropDownItems[0].Text != "Start a round" || hide.DropDownItems[1].Text != "Get a hint" ||
+                hide.DropDownItems[2].Text != "End this round") throw new Exception("Play is missing a Hide-and-seek action.");
+            return hide;
+        }
+
         private void SmokeMiniChoices(List<string> checks)
         {
             Func<ToolArguments, string> miniWas = Hands.Mini;
@@ -24547,11 +24598,11 @@ namespace CapriDesktop
                 Hands.Mini = delegate(ToolArguments args) { opened.Add(args.Name + ":" + args.Action); return "Opened."; };
                 using (ContextMenuStrip games = mainframe.MiniChoices())
                 {
-                    if (games.Items.Count != 6 || games.Items[0].Text != "Music" || !(games.Items[1] is ToolStripSeparator)) throw new Exception("Mainframe's mini-game menu lost a board.");
+                    CheckPlayMenu(games.Items);
                     foreach (ToolStripItem item in games.Items)
                     {
                         ToolStripMenuItem game = item as ToolStripMenuItem;
-                        if (game == null || game.Text == "Music") continue;
+                        if (game == null || game.Text == "Music" || game.HasDropDownItems) continue;
                         game.PerformClick();
                     }
                 }
@@ -24567,17 +24618,18 @@ namespace CapriDesktop
                 checks.Add("PASS Mainframe's mini-game menu opens all four existing boards through their tool, survives a click elsewhere closing it, and the new controls have hover help and fit the existing rows");
                 ToolStripMenuItem rightClickPlay = null;
                 foreach (ToolStripItem top in menu.Items) if (top.Text == "Play") rightClickPlay = top as ToolStripMenuItem;
-                if (rightClickPlay == null || rightClickPlay.DropDownItems.Count != 6 || rightClickPlay.DropDown == play) throw new Exception("Her right-click Play menu is missing a board or shares the Mainframe's open menu.");
+                if (rightClickPlay == null || rightClickPlay.DropDown == play) throw new Exception("Her right-click Play menu is missing or shares the Mainframe's open menu.");
+                CheckPlayMenu(rightClickPlay.DropDownItems);
                 if (Array.IndexOf(mainframe.Dropdowns, (ContextMenuStrip)rightClickPlay.DropDown) < 0) throw new Exception("Her right-click Play menu won't follow a new look.");
                 opened.Clear();
                 foreach (ToolStripItem item in rightClickPlay.DropDownItems)
                 {
                     ToolStripMenuItem game = item as ToolStripMenuItem;
-                    if (game == null || game.Text == "Music") continue;
+                    if (game == null || game.Text == "Music" || game.HasDropDownItems) continue;
                     game.PerformClick();
                 }
                 if (string.Join(",", opened.ToArray()) != "chess:open,connect_four:open,tic_tac_toe:open,rock_paper_scissors:open") throw new Exception("A right-click Play choice did not use its existing board tool.");
-                checks.Add("PASS her right-click Play menu is the Mainframe's game choice, opens all four boards through their tool, and follows a new look");
+                checks.Add("PASS both Play menus offer Hide-and-seek with a hint and end action, open all four boards through their tool and follow a new look");
             }
             finally { Hands.Mini = miniWas; }
         }
@@ -34294,7 +34346,12 @@ namespace CapriDesktop
                 RectangleF knight = ChessBoard.Button(143);
                 opened.ClickAt(new Point((int)((knight.X + knight.Width / 2) * opened.ScaleShown), (int)((knight.Y + knight.Height / 2) * opened.ScaleShown)));
                 must(opened.Game.Board.Cells[ChessPosition.At("a8")] == 2 && opened.Game.Result == 3, "The mouse promotion picker lost its knight or insufficient-material draw.");
+                RectangleF reviewAction = ChessBoard.Button(132);
+                opened.ClickAt(new Point((int)((reviewAction.X + 15) * opened.ScaleShown), (int)((reviewAction.Y + 15) * opened.ScaleShown)));
+                ChessReviewWindow review = Array.Find(opened.OwnedForms, delegate(Form window) { return window is ChessReviewWindow; }) as ChessReviewWindow;
+                must(review != null && review.Visible && opened.Game.Board.Cells[ChessPosition.At("a8")] == 2, "Chess review did not open from the finished game.");
                 opened.Command("again", "normal", "white");
+                must(review.IsDisposed, "Starting a new game left the old chess review open.");
                 must(VoiceMini("hint") && opened.Busy, "Spoken hint did not start its own worker.");
                 ChessWork beforeResign = opened.Pending;
                 must(HearMini("i resign") && beforeResign.Cancelled && opened.Game.Result == 2, "Resign did not finish the game and cancel its hint.");
@@ -34706,6 +34763,8 @@ namespace CapriDesktop
         private void SmokeMinis(System.Collections.Generic.List<string> checks)
         {
             SmokeChess(checks);
+            ChessReviewChecks.Run(checks);
+            WindowPlayChecks.Run(checks);
             SmokeChessBoard(checks);
             Action<bool, string> must = delegate(bool okay, string why) { if (!okay) throw new Exception(why); };
             int[,] lines = { { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7, 8 }, { 0, 3, 6 }, { 1, 4, 7 }, { 2, 5, 8 }, { 0, 4, 8 }, { 2, 4, 6 } };
@@ -43786,8 +43845,14 @@ namespace CapriDesktop
             if (menu.Items[2].Text != "Edit current job instructions" || !menu.Items[3].Text.EndsWith("Capri's mic", StringComparison.Ordinal)) throw new Exception("Her job's rows aren't at the top of her menu.");
             ToolStripMenuItem things = MenuRow("Her things"), help = MenuRow("Help");
             if (rows(things.DropDownItems) != "File editor,Her folder,Her computer,Room camera,Her rules (sys.md)") throw new Exception("Her things is not in its agreed order: " + rows(things.DropDownItems));
+            ToolStripMenuItem privacy = MenuRow("Privacy settings");
+            FillPrivacyMenu(privacy);
+            if (((ToolStripMenuItem)privacy.DropDownItems[0]).Checked != NetGate.Offline ||
+                ((ToolStripMenuItem)privacy.DropDownItems[2]).Checked != NetGate.On(NetGate.Places[0].Id) ||
+                privacy.DropDownItems.Count < 3 + NetGate.Places.Length + NetGate.Groups.Length)
+                throw new Exception("Her Privacy menu lost the offline switch or a connection.");
             string helps = rows(help.DropDownItems);
-            string helpWanted = "Report a problem,Copy error details,Help page,Commands,Join the Discord,Privacy and safety," + (Packaged.Is ? "Mod rules," : "") + crashItem.Text + ",Check for updates";
+            string helpWanted = "Report a problem,Copy error details,Help page,Commands,Join the Discord,Privacy settings,Privacy and safety," + (Packaged.Is ? "Mod rules," : "") + crashItem.Text + ",Check for updates";
             if (helps != helpWanted && helps != helpWanted + "," + updateItem.Text) throw new Exception("Help is not in its agreed order: " + helps);
             if (MenuRow("Her system settings (sys.md)") != null || MenuRow("Open Capri Mainframe") != null) throw new Exception("Her menu kept an old name.");
             System.Collections.Generic.List<ToolStripDropDown> drops = new System.Collections.Generic.List<ToolStripDropDown> { menu };
@@ -43950,6 +44015,7 @@ namespace CapriDesktop
                 if (item.Text == "Play") play = item as ToolStripMenuItem;
             }
             if (moves == null || play == null || MenuRow("Open Mainframe") == null) throw new Exception("Her right-click menu isn't laid out as this check expects.");
+            ToolStripMenuItem trayRounds = CheckPlayMenu(play.DropDownItems);
             int type, title;
             using (Font built = Neon.Type(10f)) type = built.Height;
             using (Font built = Neon.Display(12f)) title = built.Height;
@@ -43964,6 +44030,7 @@ namespace CapriDesktop
                     menu.Show(at);
                     moves.ShowDropDown();
                     int[] seen = { menu.Font.Height, menu.Items[0].Font.Height, MenuRow("Open Mainframe").Height, moves.DropDown.Font.Height, 0 };
+                    if (trayRounds.DropDownItems[0].Font.Height != seen[0]) throw new Exception("Hide-and-seek didn't follow the screen where Play opened.");
                     moves.HideDropDown();
                     menu.Close();
                     playerMenu.Show(at);
@@ -44015,6 +44082,9 @@ namespace CapriDesktop
 
             System.Collections.Generic.List<string> stale = new System.Collections.Generic.List<string>();
             int[] frameHeights = new int[2];
+            ContextMenuStrip games = mainframe.ShowMiniGames();
+            games.Close();
+            ToolStripMenuItem frameRounds = CheckPlayMenu(games.Items);
             try
             {
                 for (int i = 0; i < 2; i++)
@@ -44022,7 +44092,13 @@ namespace CapriDesktop
                     mainframe.LayoutScale(i == 0 ? other : own, 100);
                     frameHeights[i] = mainframe.Font.Height;
                     foreach (ContextMenuStrip drop in mainframe.Dropdowns)
-                        if (drop != play.DropDown && drop.Font.Height != mainframe.Font.Height) stale.Add((drop.Items.Count > 0 ? drop.Items[0].Text : "an empty menu") + " " + drop.Font.Height + " px at " + (i == 0 ? other : own) * 100 / 96 + "%");
+                    {
+                        bool tray = drop == play.DropDown || drop == trayRounds.DropDown;
+                        int expected = tray ? menu.Font.Height : mainframe.Font.Height;
+                        if (drop.Font.Height != expected) stale.Add((drop.Items.Count > 0 ? drop.Items[0].Text : "an empty menu") + " " + drop.Font.Height + " px, expected " + expected + " px at " + (i == 0 ? other : own) * 100 / 96 + "%");
+                    }
+                    if (frameRounds.DropDownItems[0].Font.Height != mainframe.Font.Height)
+                        throw new Exception("The Mainframe's Hide-and-seek actions didn't follow its zoom.");
                 }
             }
             finally { mainframe.LayoutScale(0, 0); }
@@ -46646,12 +46722,9 @@ namespace CapriDesktop
                 }
                 if (SelfKnow.Matching("what's new in the latest update notes?") == null || !SelfKnow.Matching("what did this update add to call mode?").Contains(News.Facts)) throw new Exception("Update help missed a question that names the update.");
                 foreach (string fact in new[] {
-                    "Glass Mainframe:",
-                    "Points:",
-                    "Quick tools:",
-                    "Call sigil:",
-                    "Help:",
-                    "Startup:"
+                    "Turn my brain off", "Privacy", "Offline", "Points", "Capri Lite", "PNG only",
+                    "Characters", "Block Placer", "Website checks", "chess", "missed wins",
+                    "Nudge in hide-and-seek", "close a window", "Glass Mainframe", "Quick Tools"
                 })
                     if (!News.Facts.Contains(fact)) throw new Exception("Windows update help missed " + fact);
                 CloseTalk(); Think = null;
@@ -50405,6 +50478,7 @@ namespace CapriDesktop
             Section(checks, "SmokeCacheUsage", delegate { SmokeCacheUsage(checks, Path.Combine(output, "cache-usage")); });
             Section(checks, "SmokeRemotePictures", delegate { SmokeRemotePictures(checks); });
             Section(checks, "SmokeRemoteJobs", delegate { SmokeRemoteJobs(checks); });
+            Section(checks, "SmokeWebsiteChecks", delegate { WebsiteChecksSmoke.Run(checks, Path.Combine(output, "website-checks")); });
             Section(checks, "SmokeRemoteCall", delegate { SmokeRemoteCall(checks); });
             Section(checks, "SmokeRoomHost", delegate { SmokeRoomHost(checks); });
             Section(checks, "SmokeSound", delegate { SmokeSound(checks, output); });
@@ -50430,6 +50504,7 @@ namespace CapriDesktop
             Section(checks, "SmokeFirstRun", delegate { SmokeFirstRun(checks, Path.Combine(output, "firstrun")); });
             Section(checks, "SmokePersonal", delegate { SmokePersonal(checks, Path.Combine(output, "personal")); });
             Section(checks, "SmokeTreeEyes", delegate { SmokeTreeEyes(checks, Path.Combine(output, "tree-eyes")); });
+            Section(checks, "SmokeBlockPlacer", delegate { BlockPlacerChecks.Run(checks, Path.Combine(output, "block-placer")); });
             Section(checks, "SmokeMainframeWheel", delegate { mainframe.CheckWheelStaysHere(checks); });
             Section(checks, "SmokeMainframeFit", delegate { mainframe.CheckFit(checks); });
             Section(checks, "SmokeMainframeSlide", delegate { mainframe.CheckPageSlide(checks); });
@@ -50680,6 +50755,7 @@ namespace CapriDesktop
             Section(checks, "SmokeWhySlow", delegate { SmokeWhySlow(checks); });
             Section(checks, "SmokeWeakPc", delegate { SmokeWeakPc(checks); });
             Section(checks, "SmokeMusicApp", delegate { SmokeMusicApp(checks); });
+            Section(checks, "SmokePlaylistFolders", delegate { Playlist.CheckFolders(checks, output); });
             Section(checks, "SmokeHonestMusic", delegate { SmokeHonestMusic(checks); });
             Section(checks, "SmokePerf", delegate { SmokePerf(checks); });
             Section(checks, "SmokePerformance", delegate { SmokePerformance(checks); });
