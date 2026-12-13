@@ -1346,15 +1346,32 @@ namespace CapriDesktop
                 Rectangle over = Rectangle.Intersect(spot, whole);
                 if (!over.IsEmpty) covered.Add(over);
             }
-            if (covered.Count == 0 || Interlocked.CompareExchange(ref copying, 1, 0) != 0) return false;
+            if (covered.Count == 0) return false;
+            using (Bitmap own = CopyWindow(window, wide, tall))
+            {
+                if (own == null || !Alike(own, corner, shot, area, whole, covered)) return false;
+                using (Graphics graphics = Graphics.FromImage(shot))
+                    foreach (Rectangle spot in covered)
+                    {
+                        graphics.SetClip(new Rectangle(spot.X - area.X, spot.Y - area.Y, spot.Width, spot.Height));
+                        graphics.DrawImageUnscaled(own, corner.X - area.X, corner.Y - area.Y);
+                    }
+                return true;
+            }
+        }
+
+        private static Bitmap CopyWindow(IntPtr window, int wide, int tall)
+        {
+            if (Interlocked.CompareExchange(ref copying, 1, 0) != 0) return null;
             object handing = new object();
             Bitmap own = null;
             bool late = false;
             Thread copier = new Thread(delegate()
             {
+                Bitmap copy = null;
                 try
                 {
-                    Bitmap copy = new Bitmap(wide, tall, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+                    copy = new Bitmap(wide, tall, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
                     bool copied = false;
                     using (Graphics graphics = Graphics.FromImage(copy))
                     {
@@ -1364,12 +1381,15 @@ namespace CapriDesktop
                     }
                     lock (handing)
                     {
-                        if (copied && !late) own = copy;
-                        else copy.Dispose();
+                        if (copied && !late) { own = copy; copy = null; }
                     }
                 }
                 catch (Exception) { }
-                finally { Interlocked.Exchange(ref copying, 0); }
+                finally
+                {
+                    if (copy != null) copy.Dispose();
+                    Interlocked.Exchange(ref copying, 0);
+                }
             });
             copier.IsBackground = true;
             copier.Start();
@@ -1380,18 +1400,7 @@ namespace CapriDesktop
                     if (own != null) own.Dispose();
                     own = null;
                 }
-            if (own == null) return false;
-            using (own)
-            {
-                if (!Alike(own, corner, shot, area, whole, covered)) return false;
-                using (Graphics graphics = Graphics.FromImage(shot))
-                    foreach (Rectangle spot in covered)
-                    {
-                        graphics.SetClip(new Rectangle(spot.X - area.X, spot.Y - area.Y, spot.Width, spot.Height));
-                        graphics.DrawImageUnscaled(own, corner.X - area.X, corner.Y - area.Y);
-                    }
-                return true;
-            }
+            return own;
         }
 
         // At least half of a coarse grid of points on the screen, outside her spots, matches the copy, and the copy isn't black.
@@ -3129,10 +3138,11 @@ namespace CapriDesktop
         internal string Run()
         {
             InControl.Begin();
+            hasJobControl = true;
             Timeline.Hush(true);
             try { return Running(); }
             catch { Computer.Finish(); Show(null); throw; }
-            finally { FinishEdit(null); demonstration = null; Timeline.Hush(false); Timeline.Ended(this, Outcome); InControl.End(); }
+            finally { FinishEdit(null); demonstration = null; Timeline.Hush(false); Timeline.Ended(this, Outcome); if (hasJobControl) InControl.End(); }
         }
 
         private string Running()

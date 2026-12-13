@@ -350,13 +350,13 @@ namespace CapriDesktop
             string tool;
             ToolArguments args;
             AsideKind? plain = Asides.Plain(input, out tool, out args, brain.Model != null);
+            if (plain == AsideKind.Stop) { Brain.Transcribe(local ? "You (voice)" : "You", text); StopJob(Lines.Pick(Lines.Stopped)); return; }
+            if (plain == AsideKind.Status) { AsideStatus(text, running, typed); return; }
             if (running.TeachingStatus != null && teachingTurn != 0 && plain != AsideKind.Tool)
             {
                 AsideHead(text, running, typed, teachingTurn, fromTyper);
                 return;
             }
-            if (plain == AsideKind.Stop) { Brain.Transcribe(local ? "You (voice)" : "You", text); StopJob(Lines.Pick(Lines.Stopped)); return; }
-            if (plain == AsideKind.Status) { AsideStatus(text, running, typed); return; }
             if (plain == AsideKind.Screen && typed == null) { AsideScreen(text, args, running, typed); return; }
             if (plain == AsideKind.Tool) { AsideTool(text, tool, args, running, typed); return; }
             AsideHead(text, running, typed, teachingTurn, fromTyper);
@@ -474,7 +474,7 @@ namespace CapriDesktop
         {
             if (ticket != asking || quitting || CallModeOn && !CallHands(ticket)) return "That turn has ended.";
             if (!Hands.Valid(tool, args)) return "Couldn't read that tool call. Try again.";
-            if (running.TeachingStatus != null && (tool == "look_at_screen" || Security.Needs(tool, args) == Security.Mouse && tool != "use_computer" && tool != "job_control"
+            if (running.TeachingStatus != null && (Demonstration.HoldsTool(tool, args.Action) || Security.Needs(tool, args) == Security.Mouse && tool != "job_control"
                 || Array.IndexOf(Fronting, tool) >= 0 || tool == "routine" && args.Action == "run"))
                 return "The job is paused for your demonstration. I'll leave the screen and controls with you.";
             if (MidJob(running) && job == running && (tool == "use_computer" || tool == "stream" && args.Action != "stop"))

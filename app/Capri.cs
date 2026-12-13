@@ -7946,6 +7946,7 @@ namespace CapriDesktop
             if (!MidJob(running)) return "I'm not on a job right now.";
             if (args.Action == "status") return Asides.Status(running.Report(), "status");
             if (args.Action == "stop") { StopJob("You asked me to stop."); return JobStopped; }
+            if (running.TeachingStatus != null) return "Hand back the controls before changing this job.";
             if (args.Sequence.HasValue) running.Change(args.Task, args.Sequence.Value);
             else running.Change(args.Task);
             return JobChanged;
@@ -13054,12 +13055,13 @@ namespace CapriDesktop
             // Anything else that can see plays from pictures.
             running.Seer = running.Drive == null && Unseeing() == null ? new Func<byte[], string, string, string>(delegate(byte[] jpeg, string system, string user) { return brain.See(jpeg, system, user, 700, true); }) : null;
             running.Aside = delegate(string system, string user) { return brain.Aside(system, user, 320, true); };
-            running.ExplainTeaching = delegate(string system, string user, byte[][] images) { return brain.Quick(system, user, 320, images); };
-            running.KeepTeaching = delegate(Sight window, string method)
+            running.ExplainTeaching = brain.ReviewTeaching;
+            running.KeepTeaching = delegate(Sight window, Sight foreground, string method)
             {
                 Post(delegate
                 {
-                    if (job != running || quitting || Computer.Interrupted) return;
+                    if (job != running || quitting || Computer.Interrupted || Computer.Streaming
+                        || !Demonstration.SameView(foreground, running.TeachingFront())) return;
                     if (ModList.KeepDemonstration(window.Program, window.Title, method)) SkillsChanged();
                 });
             };
@@ -18215,20 +18217,20 @@ namespace CapriDesktop
             }
             // Asked for partway through a job or further into a long message than her brain reads, it still counts. A brain that
             // holds her tools starts a stream with its stream tool, so this is only for her hands.
-            if (!brain.WorksOut() && Hands.StreamAsked(input)) Computer.Streaming = true;
+            Job running = job;
+            if ((running == null || running.TeachingStatus == null) && !brain.WorksOut() && Hands.StreamAsked(input)) Computer.Streaming = true;
             bool fileMessage = brain.Attachments.Waiting || Files.PathIn(input) != null;
             System.Collections.Generic.KeyValuePair<string, ToolArguments> planned = Hands.Plan(input);
             if (callReply == null && prompt == "> you: " && HearMini(text, typed, shown)) return;
             // Mid-job, what they say goes to the job instead of cancelling it: she says she's got it, does it, then carries on
             // (Lachy, 29 Oct: "she needs to actually listen to me mid way through").
             // Now it's two heads: the job runs on while her fast brain sorts what they said and answers (Asides.cs).
-            Job running = job;
             if (callReply == null && MidJob(running) && prompt == "> you: ")
             {
                 if (SquadCalledBack(input)) { AsideSay("Called my squad back.", running, text, typed: typed); return; }
                 if (Hands.Insulted(input)) Upset(0, "job");
-                bool canTeach = (fromTyper || spoken) && switches == 0 && !callInput && !CallModeOn && remoteHearing == null && photo == null
-                    && !Security.FromMod(input) && !OwnCallQuestion();
+                bool canTeach = Demonstration.OwnerTurn(fromTyper, spoken, switches != 0 || callInput || CallModeOn || OwnCallQuestion(),
+                    remoteHearing != null, photo != null, Security.FromMod(input) || modSendDepth != 0);
                 long teachingTurn = canTeach ? running.TeachingTurn(input) : 0;
                 if (planned.Key != null) AsideTool(text, planned.Key, planned.Value, running, typed);
                 else HeardMidJob(text, running, typed, teachingTurn, fromTyper);

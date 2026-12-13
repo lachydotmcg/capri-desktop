@@ -3878,6 +3878,23 @@ namespace CapriDesktop
 
         private string Quick(string system, string instruction, int limit, bool fallback, params byte[][] frames)
         {
+            return Quick(system, instruction, limit, fallback, -1, frames);
+        }
+
+#if !CROSS
+        internal string ReviewTeaching(string system, string instruction, byte[][] frames, System.Threading.CancellationToken stop)
+        {
+            stop.ThrowIfCancellationRequested();
+            Brain review = new Brain { Model = Model, Remote = Remote, Local = Local, LocalPick = LocalPick };
+            CopyServer(review);
+            using (stop.Register(review.Cancel))
+                return review.Quick(system, instruction, 320, false, 0, frames);
+        }
+#endif
+
+        private string Quick(string system, string instruction, int limit, bool fallback, int ticket, byte[][] frames)
+        {
+            Check(ticket);
             string model = Model;
             if (model == null) throw new BrainException(Offline);
             Cloud remote = Remote;
@@ -3905,7 +3922,8 @@ namespace CapriDesktop
             string raw;
             try
             {
-                if (remote == null || !remote.Claude || noFastest) raw = Thrifted(delegate(Brain brain) { return brain.Think(brain == this ? model : brain.Model, messages, false, calls, parts, limit, -1, false, null, null, true, true); }, pictures.Count > 0, false);
+                if (ticket >= 0) raw = Think(model, messages, false, calls, parts, limit, ticket, false, null, null, true, true);
+                else if (remote == null || !remote.Claude || noFastest) raw = Thrifted(delegate(Brain brain) { return brain.Think(brain == this ? model : brain.Model, messages, false, calls, parts, limit, -1, false, null, null, true, true); }, pictures.Count > 0, false);
                 else
                 {
                     try { raw = AskClaude(new Cloud(remote.Key, Fastest), messages, false, calls, parts, -1, null, false, limit, true); }
@@ -3924,6 +3942,7 @@ namespace CapriDesktop
                 Unsighted = remote.Sight;
                 throw new BrainException(Sightless(remote));
             }
+            Check(ticket);
             return Visible(raw);
         }
 
