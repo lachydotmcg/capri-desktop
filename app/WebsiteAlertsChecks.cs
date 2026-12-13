@@ -32,7 +32,7 @@ namespace CapriDesktop
                 "unsafe search links were kept");
             string file = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".dat");
             string page = "Blue headphones sold out. More colours are available.";
-            string verdict = "WAIT|Blue headphones sold out";
+            string verdict = "WAIT|Blue headphones sold out", review = null;
             bool searchEmpty = false, on = true;
             int plans = 0, judgments = 0, requests = 0, notices = 0;
             WebsiteFetch fetch = new WebsiteFetch(_ => Task.FromResult(new[] { IPAddress.Parse("1.1.1.1") }), delegate(Uri uri, IPAddress ip, int timeout, CancellationToken stop)
@@ -49,6 +49,8 @@ namespace CapriDesktop
             {
                 if (system.StartsWith("Turn the user", StringComparison.Ordinal)) { plans++; return "blue headphones availability"; }
                 judgments++;
+                if (system.StartsWith("Does the CURRENT", StringComparison.Ordinal))
+                    return review ?? (verdict.StartsWith("MATCH", StringComparison.Ordinal) ? "YES" : "NO");
                 return verdict;
             }, null);
             long ticks = Start.Ticks;
@@ -71,8 +73,14 @@ namespace CapriDesktop
                 step();
                 Need(service.List()[0].Evidence == "Blue headphones sold out" && !service.List()[0].Matched && notices == 0, "a changed verdict over old evidence created a match");
                 page = "Blue headphones are back in stock. Free delivery available.";
-                verdict = "MATCH Blue headphones are back in stock";
+                verdict = "WAIT Blue headphones are back in stock";
+                review = "UNKNOWN";
                 step();
+                Need(service.List()[0].Result.Contains("verify") && notices == 0 && service.List()[0].Evidence == "Blue headphones sold out", "an unclear review advanced the reading");
+                review = "YES";
+                step();
+                review = null;
+                verdict = "MATCH Blue headphones are back in stock";
                 Need(SpinWait.SpinUntil(() => notices == 1, 3000) && service.List()[0].Source == Shop
                     && service.List()[0].Before == "Blue headphones sold out", "the topic did not show one sourced change");
                 shot(service, topic.Id, "topic-alert.png");
