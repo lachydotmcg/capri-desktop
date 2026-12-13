@@ -14,6 +14,7 @@ namespace CapriEverydayJobs
         private const string Usage = "Usage: Capri.EverydayJobs --brain \"<label>=<spec>\" [--jobs id,id] [--repeat n] [--out results.json] [--md table.md] [--floor percent]\n"
             + "       Capri.EverydayJobs --merge a.json b.json ... --md table.md\n"
             + "       Capri.EverydayJobs --list\n"
+            + "       Capri.EverydayJobs --alert-check | --alert-live (runner brain, controlled examples or one live public query)\n"
             + "--warmup runs the first job once, unscored, so a local server has its prompt cached\n"
             + "--wait seconds is how long one answer may take (180, as in the app), longer for a slow CPU\n"
             + "Specs: scripted | server:<address>|<model> | key:<ENV_VAR>|<model or default> | claude-plan:<model>";
@@ -23,6 +24,7 @@ namespace CapriEverydayJobs
             CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
             if (args.Length == 1 && args[0] == "--alert-check") return AlertCheck.Run();
+            if (args.Length == 1 && args[0] == "--alert-live") return AlertCheck.Live();
             string brain = null, only = null, output = null, table = null, claude = "claude";
             int repeat = 1, floor = -1;
             bool warmup = false;

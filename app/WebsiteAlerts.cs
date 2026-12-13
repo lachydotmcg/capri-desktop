@@ -163,10 +163,14 @@ namespace CapriDesktop
                 + "When tracking ongoing news, report a new matching development only when it differs materially from the previous evidence. For the same event return SAME|a current quotation. Do not infer a current share price from a news headline.";
             string reply = Ask(instructions, "Alert: " + check.Condition + "\nChecked (UTC): " + now().ToString("u", CultureInfo.InvariantCulture)
                 + "\nPrevious evidence: " + (check.Evidence ?? "(none)") + "\nCURRENT readings:\n" + current, stop);
-            int pipe = reply.IndexOf('|');
-            if (pipe < 1 || pipe > 5 || reply.Length > 180) throw new WebsiteProblem(Unclear);
-            string verdict = reply.Substring(0, pipe).Trim().ToUpperInvariant();
-            string evidence = WebsiteText.Clean(reply.Substring(pipe + 1), WebsiteText.NoticeMost + 1).Trim('"', '“', '”');
+            // Small models sometimes use a space or colon instead of a pipe.
+            // Only the separator is flexible. Still require a single verdict
+            // and a verbatim, bounded excerpt from one of this visit's sources.
+            Match answer = Regex.Match(reply, @"\A(?<decision>MATCH|WAIT|SAME)(?:[ \t]*[|:][ \t]*|[ \t]+)(?<quote>[^\r\n]{1,160})\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!answer.Success) throw new WebsiteProblem(Unclear);
+            string verdict = answer.Groups["decision"].Value.ToUpperInvariant();
+            string evidence = answer.Groups["quote"].Value.Trim().Trim('"', '“', '”');
             bool same = verdict == "SAME", matched = verdict == "MATCH";
             if ((!same && !matched && verdict != "WAIT") || same && check.Baseline == null || evidence.Length < 2 || evidence.Length > WebsiteText.NoticeMost)
                 throw new WebsiteProblem(Unclear);

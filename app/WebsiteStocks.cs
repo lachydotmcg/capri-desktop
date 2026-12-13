@@ -39,7 +39,8 @@ namespace CapriDesktop
             if (row.Topic || row.Hours != 0 || row.Focus != "" || row.Url != QuoteBase + row.Symbol) return false;
             WebsiteCheck clean = Stock("", row.Symbol, row.QuoteKey, row.MinimumDrop.ToString(Invariant), row.Condition);
             UseKey(clean, null);
-            return clean.Symbol == row.Symbol && clean.QuoteKey == row.QuoteKey && row.Price >= 0 && row.Price <= 100000000 && row.QuoteTime >= 0;
+            return clean.Symbol == row.Symbol && clean.QuoteKey == row.QuoteKey && row.Price >= 0 && row.Price <= 100000000 && row.QuoteTime >= 0
+                && row.ConsecutiveDrops >= 0 && row.ConsecutiveDrops < int.MaxValue;
         }
 
         private static string ReadQuote(Uri endpoint, string key, CancellationToken stop)
@@ -87,6 +88,21 @@ namespace CapriDesktop
             return Dollars(price) + " · " + Epoch.AddSeconds(time).ToString("dd MMM HH:mm:ss 'UTC'", Invariant);
         }
 
+        // A model can misunderstand a numerical condition even with the facts
+        // in context. An explicit streak is also a hard minimum on real quotes.
+        private static int RequiredDrops(string condition)
+        {
+            Match count = Regex.Match(condition ?? "",
+                @"(?ix)\b(?:(?<n>\d{1,4}|two|three|four|five|six|seven|eight|nine|ten)\s+(?:(?:consecutive|successive|straight)\s+(?:falls|drops|dips|declines|decreases|down\s+(?:ticks|moves|readings))|(?:falls|drops|dips|declines|decreases)\s+in\s+a\s+row)|(?:falls?|drops?|dips?|declines?|decreases?)\s+(?:(?<n>twice)|(?<n>\d{1,4}|two|three|four|five|six|seven|eight|nine|ten)\s+times)\s+(?:in\s+a\s+row|consecutively))\b",
+                RegexOptions.CultureInvariant);
+            if (!count.Success) return 1;
+            string value = count.Groups["n"].Value.ToLowerInvariant();
+            int number;
+            if (int.TryParse(value, out number)) return Math.Max(1, number);
+            if (value == "twice") return 2;
+            return Array.IndexOf(new[] { "", "", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten" }, value);
+        }
+
         private bool CheckStock(WebsiteCheck watch, Action<Uri> allow, Func<DateTime> now, bool preview, CancellationToken stop, out string read)
         {
             if (!ValidStock(watch)) throw new WebsiteProblem("Check your ticker and Finnhub key.");
@@ -111,27 +127,30 @@ namespace CapriDesktop
             // Never compare across a long gap (suspend, overnight, unavailable quotes).
             bool first = watch.Price <= 0 || watch.QuoteTime == 0 || stamp - watch.QuoteTime > 35 * 60;
             decimal fall = first ? 0 : (watch.Price - price) * 100 / watch.Price;
+            int drops = fall > 0 ? Math.Min(1000000, watch.ConsecutiveDrops + 1) : 0;
             bool signal = false;
             if (first || price > watch.Price) watch.Matched = false;
             watch.Result = first ? "First fresh quote saved" : watch.Matched ? "Already alerted · waiting for a rise" : "Waiting for a drop";
             if (!watch.Matched && fall > 0 && fall >= watch.MinimumDrop)
             {
                 string history = (watch.PreviousPrice > 0 ? Dollars(watch.PreviousPrice) + " then " : "") + Dollars(watch.Price) + " then " + Dollars(price);
-                string answer = Ask("Review consecutive US quotes, oldest to newest. The last price fell. Decide whether the additional condition is met. "
-                    + "Use only these observations. With no additional condition, a decline qualifies. Reply WAIT if not met, UNKNOWN if it cannot be evaluated. "
-                    + "If it qualifies, reply TURN for a drop after a rise, STREAK for a second consecutive drop, or DROP for any other drop. One word only. Never give advice.",
-                    watch.Symbol + " · " + history + "\nLast decline (%): " + fall.ToString("0.######", Invariant)
-                    + "\nAdditional condition: " + (string.IsNullOrEmpty(watch.Condition) ? "(none)" : watch.Condition), stop).ToUpperInvariant();
-                if ((now() - Epoch).TotalSeconds - stamp > 20 * 60) throw new WebsiteProblem("The quote expired during review.");
                 bool turn = watch.PreviousPrice > 0 && watch.PreviousPrice < watch.Price;
-                bool streak = watch.PreviousPrice > watch.Price;
-                if (!string.IsNullOrEmpty(watch.Condition) && (answer == "WAIT" || answer == "TURN" && !turn || answer == "STREAK" && !streak))
+                string answer = Ask("Check the user's condition against the verified facts below. Use the supplied consecutive drop count, not the number of prices. "
+                    + "Only the last transition is new. Reply MATCH if satisfied or if no extra condition was given, WAIT if not yet met, UNKNOWN if the facts are insufficient. "
+                    + "For example, one drop is not two consecutive drops. Return one word only. Never give advice.",
+                    "Condition: " + (string.IsNullOrEmpty(watch.Condition) ? "(none)" : watch.Condition)
+                    + "\nUS ticker: " + watch.Symbol + "\nRecent prices, oldest first: " + history
+                    + "\nLatest drop (%): " + fall.ToString("0.######", Invariant)
+                    + "\nImmediately after a rise: " + (turn ? "yes" : "no")
+                    + "\nVerified consecutive drops: " + drops.ToString(Invariant), stop).ToUpperInvariant();
+                if ((now() - Epoch).TotalSeconds - stamp > 20 * 60) throw new WebsiteProblem("The quote expired during review.");
+                if (answer != "MATCH" && answer != "WAIT") throw new WebsiteProblem(Unclear);
+                if (answer == "WAIT" || drops < RequiredDrops(watch.Condition))
                     watch.Result = "Drop outside your condition";
                 else
                 {
-                    if (answer != "DROP" && answer != "TURN" && answer != "STREAK" && !string.IsNullOrEmpty(watch.Condition)) throw new WebsiteProblem(Unclear);
-                    string description = answer == "TURN" && turn ? "Down after a rise"
-                        : answer == "STREAK" && streak ? "Second consecutive drop" : "Price fell";
+                    string description = turn ? "Down after a rise" : drops == 2 ? "Second consecutive drop"
+                        : drops > 2 ? "Drop " + drops.ToString(Invariant) + " in a row" : "Price fell";
                     string amount = fall < 0.01m ? "under 0.01%" : fall.ToString("0.##", Invariant) + "%";
                     watch.Before = Reading(watch.Price, watch.QuoteTime);
                     watch.After = sample + " · " + description + " by " + amount;
@@ -140,6 +159,7 @@ namespace CapriDesktop
                     watch.Matched = signal = true;
                 }
             }
+            watch.ConsecutiveDrops = drops;
             watch.PreviousPrice = first ? 0 : watch.Price;
             watch.Price = price;
             watch.QuoteTime = stamp;

@@ -25,6 +25,7 @@ namespace CapriDesktop
         [DataMember(EmitDefaultValue = false)] internal string Condition, Evidence, Symbol, QuoteKey, Query, Source, EvidenceSource, Seen;
         [DataMember(EmitDefaultValue = false)] internal bool Matched, Topic;
         [DataMember(EmitDefaultValue = false)] internal decimal Price, PreviousPrice, MinimumDrop;
+        [DataMember(EmitDefaultValue = false)] internal int ConsecutiveDrops;
         [DataMember(EmitDefaultValue = false)] internal long QuoteTime;
 
         internal bool Stock { get { return !string.IsNullOrEmpty(Symbol); } }

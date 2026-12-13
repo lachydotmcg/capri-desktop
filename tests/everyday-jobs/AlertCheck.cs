@@ -10,6 +10,42 @@ namespace CapriEverydayJobs
     // the ground truth is identical across models and no accounts are needed.
     internal static class AlertCheck
     {
+        // Manual diagnostic only. Never emit fetched text, URLs or model output
+        // in the public log. This isn't a deterministic release check.
+        internal static int Live()
+        {
+            var brain = new Brain { Model = "capri" };
+            brain.SetServer("http://127.0.0.1:8080", null);
+            var watch = WebsiteAlerts.Topic("", "Keep an eye on space exploration news and tell me about NASA missions.", 4);
+            int calls = 0;
+            bool web = false, news = false;
+            var agent = new WebsiteAlerts(() => true, (system, user, token) =>
+            {
+                calls++;
+                return brain.AssessAlert(system, user, token);
+            }, null);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            try
+            {
+                bool sent = agent.Check(watch, new WebsiteFetch(), uri =>
+                {
+                    NetGate.Demand(uri);
+                    if (uri.Host == "html.duckduckgo.com") web = true;
+                    if (uri.Host == "news.google.com") news = true;
+                }, () => DateTime.UtcNow, false, deadline.Token, out _);
+                bool sourced = !string.IsNullOrEmpty(watch.Evidence) && watch.Baseline.Contains(watch.Evidence)
+                    && Uri.TryCreate(watch.EvidenceSource, UriKind.Absolute, out var resolved) && resolved.Scheme == "https";
+                Console.WriteLine("Live watch: exact source excerpt = {0}, model calls = {1}, first reading quiet = {2}", sourced, calls, !sent);
+                return web && calls == 2 && sourced && !sent ? 0 : 1;
+            }
+            catch (Exception error)
+            {
+                Console.WriteLine("Live watch: no verified reading ({0}, {1} model calls)", error.GetType().Name, calls);
+                return 1;
+            }
+            finally { Console.WriteLine("Live watch: public search attempted = {0}, news fallback attempted = {1}", web, news); }
+        }
+
         internal static int Run()
         {
             var brain = new Brain { Model = "capri" };
@@ -63,6 +99,14 @@ namespace CapriEverydayJobs
             Read("two drops", stock, true);
             price = "90";
             Read("no repeated alert", stock, false);
+            var gigs = WebsiteAlerts.Topic("", "Keep an eye on live music in Sydney. Tell me when a new concert is confirmed there.", 24);
+            page = "No Sydney concert dates are confirmed yet. Melbourne dates are on sale.";
+            Read("quiet first topic", gigs, false);
+            page += " New concert announced in Perth.";
+            Read("different city", gigs, false);
+            page = "A new concert is confirmed in Sydney on January 20 at the City Theatre. Tickets go on sale tomorrow.";
+            Read("new concert in requested city", gigs, true);
+            Read("same announcement", gigs, false);
             Console.WriteLine("Alert examples: {0}/{1} · {2} model calls. Public sources and prices simulated.", passed, total, calls);
             // Like the other scored jobs, report model variation separately from
             // regressions in the protocol. The deterministic checks run in CI.
