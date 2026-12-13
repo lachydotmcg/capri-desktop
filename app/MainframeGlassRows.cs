@@ -667,6 +667,12 @@ namespace CapriDesktop
             section.Rows.Add(ptsAbove);
             GlassSlide(section, "musicapp", "Music app", "pick", false, "Where she plays music when you don't name an app.", musicApp);
             GlassSwitch(section, "lite", "Lite mode", false, "For weak PCs: her brain on this PC stays off, she draws lighter and uses her free voice.", liteMode);
+            GlassRow choices = new GlassRow { Id = "litechoices", Label = "Capri Lite presets", Kind = "act", Hint = "Choose individual features, switch to a still image or restore your setup." };
+            choices.Value = delegate { return capri.LiteNow().Bits == 0 ? "PNG only" : ""; };
+            choices.Button = delegate { return "Choose"; };
+            choices.Dimmed = delegate { return !Enabled; };
+            choices.Press = delegate { if (Enabled) OpenLiteChoices(); };
+            section.Rows.Add(choices);
             GlassAction(section, "whyslow", "Why slow?", "act", false, "She checks what's slowing her down on this PC and tells you what would help.", whySlow);
             GlassSlide(section, "fullscr", "In full screen", "pick", true, "Whether she stays or hides, and whether her mini player stays over borderless full screen.", fullScreen);
             GlassSlide(section, "explore", "Explore after", "pick", true, "She scrolls a browser or reader page without moving your mouse, and your input stops her.", exploreAfter);

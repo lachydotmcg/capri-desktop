@@ -181,7 +181,7 @@ namespace CapriDesktop
             "computer", "scanner", "weather", "doomscroll", "games", "music", "clips", "workspace", "editor", "maker", "memories", "gifs",
             "room", "folder", "rules", "commands", "resources", "spend", "remote", "callmode", "security", "discord", "layers", "mixer", "extras",
             "move", "size", "report", "errors", "privacy", "join", "modrules", "pad",
-            "blocks", "websites", "brain-off", "brain-on", "setup", "motion", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
+            "blocks", "websites", "litechoices", "brain-off", "brain-on", "setup", "motion", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
         };
 
         private readonly MainframeGlass window;
@@ -277,6 +277,7 @@ namespace CapriDesktop
                 case "maker": old.GlassMakeCompanion(); break;
                 case "blocks": capri.OpenBlockPlacer(); break;
                 case "websites": capri.OpenWebsiteChecks(); break;
+                case "litechoices": old.OpenLiteChoices(); break;
                 case "memories": old.ShowMemory(); break;
                 case "gifs": old.ShowGifs(); break;
                 case "room": capri.OpenRoomWindow(); break;
@@ -372,6 +373,7 @@ namespace CapriDesktop
             new GlassTool("gifs", "HER GIFS", 3, "gifs", "Her reaction GIFs."),
             new GlassTool("blocks", "BLOCK PLACER", 2, "apps", "Build and place a blueprint, or inspect a picture on this PC."),
             new GlassTool("websites", "WEBSITE CHECKS", 0, "eye", "Check a public page on a schedule and see exactly what changed."),
+            new GlassTool("litechoices", "CAPRI LITE", 0, "wave", "Choose the features you want, use a still PNG or restore your setup."),
             new GlassTool("room", "ROOM CAMERA", 0, "room", "She comes into your room through your webcam."),
             new GlassTool("resources", "RESOURCES", 0, "wave", "What Capri and everything else is using on your PC."),
             new GlassTool("spend", "SPEND", 0, "spark", "What her brain cost on your API keys."),

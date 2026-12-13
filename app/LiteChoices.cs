@@ -16,7 +16,7 @@ namespace CapriDesktop
             "Off pauses local models and screen watching.",
             "Off keeps a still image of your character.",
             "Off ends an active Max pass and stops replies.",
-            "Off silences her and ends an active voice call.",
+            "Off silences replies. Listening has its own switch.",
             "Let her look at your screen in the background.",
             "Let her walk around on her own.",
             "Uses Privacy rules. Off keeps local connections."

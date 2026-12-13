@@ -1025,7 +1025,8 @@ namespace CapriDesktop
         [DataMember] public int Y;
         [DataMember] public bool HasPosition;
         [DataMember] public int Size = 240;
-        public bool Motion = true;
+        private bool motion = true;
+        public bool Motion { get { return motion && !StillArt; } set { motion = value; } }
         [DataMember(EmitDefaultValue = false)] public bool LegacyMainframe;
         [DataMember(EmitDefaultValue = false)] public int MainframeScale;
         [DataMember] public bool OnTop = true;
@@ -1201,6 +1202,8 @@ namespace CapriDesktop
         [DataMember] public int PowerSaver = 1;
         [DataMember] public int MusicApp;
         [DataMember] public bool Lite;
+        [DataMember(EmitDefaultValue = false)] public bool StillArt;
+        [DataMember(EmitDefaultValue = false)] internal LiteChoices LiteBefore;
         [DataMember] public string[] LiteKept;
         // Her Mainframe's size: 0 for Auto, which grows it on a screen whose desktop is bigger than its panel (Virtual Super
         // Resolution, DSR), or 100 to 200 for that percent of the screen's own scale.
@@ -4410,9 +4413,9 @@ namespace CapriDesktop
             Action arrival = delegate
             {
                 if (spawn) SpawnInMiddle();
-                Play(instant || !preferences.Motion || preferences.NoIntro ? grin : arrive);
+                Play(preferences.StillArt ? idle : instant || !preferences.Motion || preferences.NoIntro ? grin : arrive);
                 RenderFrame();
-                if (!preferences.NoIntro) Static(true, Cue.Arrive, spawn);
+                if (!preferences.NoIntro && !preferences.StillArt) Static(true, Cue.Arrive, spawn);
             };
             if (!HoldForIntro(arrival, spawn)) arrival();
             UpdateAnimation();
@@ -18975,6 +18978,15 @@ namespace CapriDesktop
             int under = -1, stoodCell = cell;
             Clip stoodIn = null;
             if (StandsIn(shown)) { stoodIn = shown; under = UnderLevel(shown, cell) > 0 ? cell : -1; shown = idle; cell = UnderCell(now); }
+            if (preferences.StillArt)
+            {
+                // Keep action timing, hit testing, dragging and speech intact. Render only one body cell.
+                shown = lying ? laydown : seat != null || onPanel ? perch : idle;
+                cell = 0;
+                talk = under = -1;
+                stoodIn = null;
+                perchMix = 0;
+            }
             underOf = stoodIn;
             cell = Along(cell, shown, shown);
             UpdateTalk(now);
