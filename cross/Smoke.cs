@@ -4096,57 +4096,79 @@ namespace CapriDesktop
                     pet.LiteRestQueue = restQueueWas;
                 }
 
-                // Watch my screen pauses during Lite mode and comes back exactly as it was; a new Every interval must
-                // not wake it while Lite mode is on.
-                pet.SetWatch(false, false);
-                pet.SetLite(true);
-                pet.SetWatchEvery(Pet.GlanceGaps[0]);
-                if (pet.Saved.Watch) throw new Exception("Watch resumed during Lite mode.");
-                pet.SetLite(false);
-                if (pet.Saved.Watch) throw new Exception("Watch did not restore its prior off state.");
+                LiteChoices.Check();
+                LiteChoices baseline = pet.LiteNow();
+                LiteChoices savedBefore = pet.Saved.LiteBefore;
+                bool checklistWas = pet.Saved.LiteChecklist;
+                try
+                {
+                    pet.SetWatch(true, false);
+                    LiteChoices before = pet.LiteNow();
+                    pet.Saved.LiteBefore = null;
+                    if (frame.Button("Lite features") == null) throw new Exception("Lite features isn't reachable beside Lite mode.");
+                    frame.OpenLiteFeatures();
+                    LiteSheet page = frame.LiteFeatures;
+                    if (page == null || page.TextProblems() != null || page.ApplyReady)
+                        throw new Exception("The Lite features checklist starts with a clipped label or staged changes.");
+                    page.Stage(2);
+                    if (page.Staged.Bits != 0 || !before.Same(pet.LiteNow()) || pet.Saved.LiteBefore != null)
+                        throw new Exception("Previewing PNG only changed the live settings.");
+                    page.Stage(1);
+                    if (!page.Staged.Same(before.Light()) || !before.Same(pet.LiteNow()))
+                        throw new Exception("Previewing Lite changed unrelated settings.");
+                    pet.SetWander(before.WalkLevel == 0 ? 2 : 0);
+                    page.Apply();
+                    if (page.ApplyReady || !page.Status.Contains("Settings changed") || pet.LiteNow().Has(LitePart.Power) != before.Has(LitePart.Power))
+                        throw new Exception("The checklist applied stale preview settings.");
+                    page.Close();
+                    pet.SetWander(before.WalkLevel);
 
-                pet.SetWatch(true, false);
-                Settings oldCopy = SettingsCopy();
-                frame.Change("Lite mode", 1);
-                string on = SettingsJson(pet.Saved);
-                if (!on.Contains("\"Lite\":true") || !on.Contains("\"LiteWatch\":true") || !on.Contains("\"Watch\":false") || !Brain.Lite || frame.Value("Lite mode") != "On")
-                    throw new Exception("Lite mode didn't save on, remember Watch my screen, pause it or stop her brain: " + on + " / brain " + Brain.Lite);
-                string newer = SettingsJson(Pet.Newest(SettingsCopy()));
-                if (!newer.Contains("\"Lite\":true") || !newer.Contains("\"LiteWatch\":true"))
-                    throw new Exception("Her newer settings copy lost Lite mode: " + newer);
-                oldCopy.VoiceProvider = null;
-                string kept = SettingsJson(Pet.Kept(oldCopy, Pet.Newest(SettingsCopy())));
-                if (!kept.Contains("\"Lite\":true") || !kept.Contains("\"LiteWatch\":true"))
-                    throw new Exception("An older copy coming back lost Lite mode: " + kept);
-                string liteFolder = Path.Combine(folder, "lite-settings");
-                Directory.CreateDirectory(liteFolder);
-                string path = Path.Combine(liteFolder, "cross.json");
-                File.WriteAllText(path, on);
-                string notice;
-                string back = SettingsJson(Pet.ReadSettings(path, out notice));
-                if (notice != null || !back.Contains("\"Lite\":true") || !back.Contains("\"LiteWatch\":true"))
-                    throw new Exception("A saved Lite mode didn't read back: " + notice + " / " + back);
+                    frame.Change("Lite mode", 1);
+                    Settings on = SettingsCopy();
+                    if (!on.Lite || on.Watch || on.LiteWatch || !Brain.Lite || !before.Same(on.LiteBefore) || frame.Value("Lite mode") != "On")
+                        throw new Exception("Lite didn't keep the prior setup or stop Watch and the local brain.");
+                    var newer = Pet.Newest(on);
+                    var kept = Pet.Kept(new Settings(), newer);
+                    if (!newer.LiteChecklist || !before.Same(newer.LiteBefore) || !before.Same(kept.LiteBefore))
+                        throw new Exception("The sidecar did not preserve the prior setup.");
+                    frame.Change("Lite mode", 0);
+                    if (pet.Saved.Watch || Brain.Lite) throw new Exception("Leaving Lite automatically resumed screen watching.");
+                    pet.SetLite(true);
+                    string startWatch = Hands.Do("capri_settings", new ToolArguments { Action = "on", Name = "watch_my_screen" });
+                    if (!startWatch.Contains("Lite features") || pet.Saved.Watch || pet.Saved.LiteWatch)
+                        throw new Exception("Lite queued a future Watch request: " + startWatch);
+                    pet.SetWatchEvery(Pet.GlanceGaps[0]);
+                    pet.SetLite(false);
+                    if (pet.Saved.Watch) throw new Exception("A glance interval queued a future Watch request.");
 
-                frame.Change("Lite mode", 0);
-                string off = SettingsJson(pet.Saved);
-                if (!off.Contains("\"Lite\":false") || !off.Contains("\"LiteWatch\":false") || !off.Contains("\"Watch\":true") || Brain.Lite || frame.Value("Lite mode") != "Off")
-                    throw new Exception("Turning Lite mode off didn't wake her brain or put Watch my screen back: " + off + " / brain " + Brain.Lite);
-
-                pet.SetLite(true);
-                string stopWatch = Hands.Do("capri_settings", new ToolArguments { Action = "off", Name = "watch_my_screen" });
-                if (!stopWatch.Contains("stay off") || SettingsCopy().LiteWatch) throw new Exception("An explicit Watch off did not clear the saved restart: " + stopWatch);
-                pet.SetLite(false);
-                if (pet.Saved.Watch) throw new Exception("Watch resumed after an explicit off while paused.");
-                pet.SetLite(true);
-                string startWatch = Hands.Do("capri_settings", new ToolArguments { Action = "on", Name = "watch_my_screen" });
-                if (!startWatch.Contains("when Lite mode ends") || pet.Saved.Watch || !SettingsCopy().LiteWatch) throw new Exception("An explicit Watch on did not wait for Lite to end: " + startWatch);
-                pet.SetLite(false);
-                if (!pet.Saved.Watch) throw new Exception("Watch did not resume after an explicit on while paused.");
-                pet.SetLite(true);
-                pet.SetWatchEvery(0);
-                pet.SetLite(false);
-                if (pet.Saved.Watch || SettingsCopy().LiteWatch) throw new Exception("Watch Every Off did not clear the saved restart.");
-                checks.Add("PASS Watch requests while paused wait for Lite mode to end, and an explicit Off clears the saved restart");
+                    frame.OpenLiteFeatures();
+                    frame.LiteFeatures.Stage(2);
+                    frame.LiteFeatures.Apply();
+                    string liteFolder = Path.Combine(folder, "lite-settings");
+                    Directory.CreateDirectory(liteFolder);
+                    string path = Path.Combine(liteFolder, "cross.json");
+                    File.WriteAllText(path, SettingsJson(pet.Saved));
+                    Settings decoded = Pet.ReadSettings(path, out string notice);
+                    if (notice != null || !decoded.PngOnly || !decoded.Lite || !decoded.NoAi || !decoded.Silent ||
+                        !decoded.Offline || decoded.Watch || decoded.Wander != 0 || !before.Same(decoded.LiteBefore))
+                        throw new Exception("PNG only did not save a still, local and silent setup.");
+                    pet.CheckLiteStill();
+                    frame.OpenLiteFeatures();
+                    frame.LiteFeatures.Stage(0);
+                    if (!frame.LiteFeatures.Staged.Same(before) || !frame.LiteFeatures.Status.Contains("screen watching"))
+                        throw new Exception("My setup did not preview restored features.");
+                    frame.LiteFeatures.Apply();
+                    if (!pet.LiteNow().Same(before) || pet.Saved.LiteBefore != null)
+                        throw new Exception("Explicit restore did not clear the original setup.");
+                    checks.Add("PASS Lite features: preview, stale changes, quiet PNG across settings copies, fixed frame and explicit restore without queued Watch");
+                }
+                finally
+                {
+                    frame.LiteFeatures?.Close();
+                    pet.ApplyLiteFeatures(baseline, false);
+                    pet.Saved.LiteBefore = savedBefore;
+                    pet.Saved.LiteChecklist = checklistWas;
+                }
 
                 SlowSigns healthy = new SlowSigns { Kind = "built-in", Read = true, Running = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
                 SlowSigns cpuOnly = new SlowSigns { Kind = "built-in", Read = true, Running = true, CpuOnly = true, Threads = 16, Processor = "AMD Ryzen 7 5800X", RamFree = 9L << 30, RamTotal = 32L << 30, Busy = 12 };
@@ -4240,7 +4262,7 @@ namespace CapriDesktop
                     || slowHelp.IndexOf("chat", StringComparison.Ordinal) >= 0 || slowHelp.IndexOf("settings tool", StringComparison.Ordinal) >= 0 || slowHelp.IndexOf("Windows only", StringComparison.Ordinal) >= 0 || slowHelp.IndexOf("graphics card", StringComparison.Ordinal) >= 0)
                     throw new Exception("Her help on Mac and Linux doesn't explain Lite mode and Why slow? truthfully: " + liteHelp + " / " + slowHelp);
                 checks.Add("PASS her help on Mac and Linux explains Lite mode and Why slow? without Windows-only claims");
-                checks.Add("PASS Lite mode and Why slow? on Mac and Linux: the switch saves both copies, pauses Watch my screen and restores it exactly as it was, an Every interval doesn't wake it while Lite mode is on, answers lite mode, slow, lag and laggy in search, and the Why slow? key says what it found: " + reply);
+                checks.Add("PASS Lite mode and Why slow? on Mac and Linux: the switch saves both copies, turns off Watch my screen without automatically resuming it, an Every interval does not wake it while Lite mode is on, answers lite mode, slow, lag and laggy in search, and the Why slow? key says what it found: " + reply);
             }
             finally
             {

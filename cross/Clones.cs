@@ -413,6 +413,7 @@ namespace CapriDesktop
         private string Hologram(string action)
         {
             if (action != "on" && action != "off") return "Should hologram mode be on or off, choom?";
+            if (action == "on" && Saved.PngOnly) return "Turn Animation on in Lite features to use hologram mode.";
             try { SetHologram(action == "on"); }
             catch (Exception error) { Brain.Log("hologram", -1, error.Message); return "Couldn't change hologram mode just now."; }
             return Saved.Hologram ? "Hologram mode on. Clicks go through me; turn it off from my tray icon or say hologram off." : "Hologram mode off. You can click me again.";
@@ -420,6 +421,7 @@ namespace CapriDesktop
 
         private void SetHologram(bool on)
         {
+            if (on && Saved.PngOnly) return;
             bool was = Saved.Hologram;
             try
             {

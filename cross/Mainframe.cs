@@ -716,8 +716,9 @@ namespace CapriDesktop
             Named("Music app", 380, 876);
             var musicApp = Picker("Music app", 564, 879, 172, () => OperatingSystem.IsLinux() ? Pet.LinuxMusicPick(pet.MusicApp) : pet.MusicApp, pick => pet.SetMusicApp(OperatingSystem.IsLinux() ? Pet.LinuxMusicApp(pick) : pick)); musicApp.Height = 22; musicApp.Options(OperatingSystem.IsLinux() ? Pet.LinuxMusicSteps : Hands.MusicSteps());
             Toggle("Remember our chats", 380, 904, () => !pet.Saved.NoMemories, pet.SetRemembering);
-            var lite = Toggle("Lite mode", 380, 932, () => pet.LiteOn, pet.SetLite);
-            lite.Width = 224; lite.Switch = 68;
+            var lite = Toggle("Lite mode", 380, 932, () => pet.LiteOn, pet.SetLiteSwitch);
+            lite.Width = 150; lite.Switch = 68;
+            Key("Lite features", 534, 935, 102, 22, OpenLiteFeatures);
             Key("Why slow?", 640, 935, 96, 22, pet.CheckWhySlow);
             var security = Key("Security: " + Security.PresetName, 408, 963, 328, 22, OpenSecurity);
             var securityNote = Caption(Security.Short, 408, 987, 328, 18, MainframeTheme.Faint, 34.0 / 3); securityNote.Align = TextAlignment.Right; securityNote.Ellipsis = true;
@@ -1133,6 +1134,15 @@ namespace CapriDesktop
         {
             sheets.Add(sheet); sheet.Closed += (_, _) => sheets.Remove(sheet); sheet.Show(this);
         }
+        internal LiteSheet LiteFeatures { get; private set; }
+        internal void OpenLiteFeatures()
+        {
+            if (LiteFeatures != null) { LiteFeatures.WindowState = WindowState.Normal; LiteFeatures.Activate(); return; }
+            LiteFeatures = new LiteSheet(pet);
+            LiteFeatures.Closed += delegate { LiteFeatures = null; };
+            ShowSheet(LiteFeatures);
+        }
+
         private PrivacySheet privacy;
         private void OpenPrivacy()
         {
