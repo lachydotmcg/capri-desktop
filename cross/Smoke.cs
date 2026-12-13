@@ -3242,6 +3242,7 @@ namespace CapriDesktop
             pet.PlaylistChecks(checks);
             pet.ClipChecks(checks);
             pet.GifChecks(checks);
+            HyprlandDesktop.ArrangeChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

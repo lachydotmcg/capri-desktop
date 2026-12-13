@@ -26,7 +26,7 @@ namespace CapriDesktop
             internal string Key { get { return Pid + "\t" + (Title.Length == 0 ? "index:" + Index : "title:" + Title); } }
         }
 
-        private sealed class Saved
+        internal sealed class Saved
         {
             internal PixelRect Before, Last;
         }
@@ -204,7 +204,7 @@ namespace CapriDesktop
             }
         }
 
-        private static string Target(PixelRect before, List<Display> screens, ToolArguments args, Saved remembered, out PixelRect to)
+        internal static string Target(PixelRect before, List<Display> screens, ToolArguments args, Saved remembered, out PixelRect to)
         {
             to = before;
             string action = args.Action;

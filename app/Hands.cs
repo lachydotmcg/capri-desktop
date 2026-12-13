@@ -2772,7 +2772,7 @@ namespace CapriDesktop
                 if (Array.IndexOf(OnMac ? MacPresses : LinuxPresses, Shortcuts[i, 0]) < 0) missing.Add(new[] { "shortcut:" + Shortcuts[i, 0], OnlyWindows });
             foreach (string move in WindowsMoves) missing.Add(new[] { "move_yourself:" + move, OnlyWindows });
             foreach (string arrange in WindowsArranging)
-                if (!OnMac || arrange == "pin_on_top" || arrange == "unpin") missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : OnlyWindows });
+                if (OnMac ? arrange == "pin_on_top" || arrange == "unpin" : !ArrangeReady()) missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : OnlyWindows });
             foreach (string tool in WindowsTools) if (tool != "draw" || !OnMac) missing.Add(new[] { tool, OnlyWindows });
             if (!OnMac)
             {
@@ -7281,13 +7281,17 @@ namespace CapriDesktop
                 return all ? "Closed " + wanted + "." : "Asked " + wanted + " to close, but it's still open. It might be asking you to save.";
             }
 #if CROSS
-            return ArrangeLine;
+            return NativeArrange == null || !ArrangeReady() ? ArrangeLine : NativeArrange(top[0], wanted, args);
 #else
             return Arrange.Do(top[0], wanted, args);
 #endif
         }
 
         internal const string ArrangeLine = "Moving, resizing and snapping windows is only on Windows so far.";
+#if CROSS
+        internal static Func<OpenWindow, string, ToolArguments, string> NativeArrange;
+        internal static Func<bool> ArrangeReady = delegate { return false; };
+#endif
 
         // No window of it is open. An app still running with no window, like Discord in the tray, says so instead of "isn't open",
         // so closing it isn't taken as done and switching to it knows to open it again.
