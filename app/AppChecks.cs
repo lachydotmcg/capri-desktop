@@ -266,7 +266,7 @@ capri.onMessage(async function (text) {
                 throw new Exception("The demo mini-app broke or never spoke over the bridge: " + string.Join(" | ", lines));
             openApps[id].Shut();
             wait(delegate { return !openApps.ContainsKey(id); }, 5000);
-            checks.Add("PASS mini-apps live: the " + demo.File.Name + " demo goes in off, turns on, opens in a real box with no hosts, asks for its notes over the bridge, takes a message and runs without breaking");
+            checks.Add("PASS mini-apps live: the shipped demo, " + demo.File.Name + ", goes in off, turns on, opens in a real box with no hosts, asks for its notes over the bridge, takes a message and runs without breaking");
         }
     }
 }
