@@ -1411,9 +1411,14 @@ namespace CapriDesktop
             return names;
         }
         // Her settings Mac and Linux have.
+#if CROSS
+        internal static Func<string, bool> CrossSettings;
+
+#endif
         internal static bool CrossSetting(string name)
         {
 #if CROSS
+            if (CrossSettings != null && CrossSettings(name)) return true;
             if (name == "mini_player" || name == "clip_my_games") return true;
             if (name == "hologram") return OnMac;
 #endif

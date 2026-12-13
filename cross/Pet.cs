@@ -1053,6 +1053,7 @@ namespace CapriDesktop
             Hands.SetSetting = SetSetting;
             Hands.LevelOf = LevelOf;
             Hands.SetLevel = SetLevel;
+            SetUpSettings();
             Hands.SettingAction = delegate(ToolArguments args) { return SettingAction(args.Action); };
             if (Program.Smoke == null)
             {
@@ -3741,6 +3742,7 @@ namespace CapriDesktop
             if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.InvokeAsync(delegate { return SettingOn(name); }).GetAwaiter().GetResult();
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) return CareOn((CareKind)careKind);
+            if (Unoffered(name)) return null;
             switch (name)
             {
                 case "hologram": return Hands.OnMac ? (bool?)Saved.Hologram : null;
@@ -3762,6 +3764,13 @@ namespace CapriDesktop
                 case "discord_presence": return !Saved.NoDiscord;
                 case "voice_layers": return VoiceFx.Layers.On;
                 case "show_advanced": return Saved.AdvancedSettings;
+                case "chimes": return ChimesOn;
+                case "chime_sent": return ChimeOn(Chime.Sent);
+                case "chime_heard": return ChimeOn(Chime.Heard);
+                case "chime_listening": return ChimeOn(Chime.Listening);
+                case "listen_for_capri": return Saved.ListenCapri;
+                case "lite_mode": return Saved.Lite;
+                case "voice_in_mic": return GlassVoiceInMic;
                 default: return null;
             }
         }
@@ -3800,6 +3809,13 @@ namespace CapriDesktop
                 case "discord_presence": SetDiscord(on); break;
                 case "voice_layers": SetLayers(VoiceFx.Layers.Turned(on)); break;
                 case "show_advanced": SetAdvancedSettings(on); break;
+                case "chimes": foreach (Chime chime in new[] { Chime.Sent, Chime.Heard, Chime.Listening }) SetChime(chime, on); break;
+                case "chime_sent": SetChime(Chime.Sent, on); break;
+                case "chime_heard": SetChime(Chime.Heard, on); break;
+                case "chime_listening": SetChime(Chime.Listening, on); break;
+                case "listen_for_capri": SetNameListening(on); break;
+                case "lite_mode": SetLite(on); break;
+                case "voice_in_mic": GlassToggleVoiceInMic(); return on && !GlassVoiceInMic ? "Her voice in your mic needs PipeWire or PulseAudio with pactl." : null;
             }
             Sync();
             return name == "voice" && on && !Speaks ? "Set up a voice under Mainframe > VOICE first." : null;
@@ -3820,6 +3836,7 @@ namespace CapriDesktop
             if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.InvokeAsync(delegate { return LevelOf(name); }).GetAwaiter().GetResult();
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) return Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), CareTime((CareKind)careKind)));
+            if (Unoffered(name)) return -1;
             switch (name)
             {
                 case "size": return Math.Max(0, Array.IndexOf(Sizes, Saved.Size));
@@ -3846,6 +3863,12 @@ namespace CapriDesktop
                 case "language": return Math.Max(0, Array.IndexOf(Hands.StepsOf(name), TheirLanguage));
                 case "reply_language": return Saved.ReplyLanguage == null ? 0 : Math.Max(0, Array.IndexOf(Hands.StepsOf(name), Saved.ReplyLanguage));
                 case "typing_sound": return Math.Max(0, Math.Min(2, Saved.Typing));
+                case "clip_length": return ClipLengthStep;
+                case "clip_fps": return ClipRateStep;
+                case "clip_resolution": return ClipSizeStep;
+                case "clip_bitrate": return ClipBitStep;
+                case "chime_volume": return ChimeVolumeStep;
+                case "chime_set": return ChimeSetStep;
                 default: return -1;
             }
         }
@@ -3891,6 +3914,12 @@ namespace CapriDesktop
                 case "language": SetLanguage(Hands.StepsOf(name)[step]); break;
                 case "reply_language": SetReplyLanguage(Hands.StepsOf(name)[step]); break;
                 case "typing_sound": SetTypingMode(step); break;
+                case "clip_length": SetClipOptions(ClipSettings.Lengths[step], ClipOptions.Fps, ClipOptions.Resolution, ClipOptions.Mbps); break;
+                case "clip_fps": SetClipOptions(ClipOptions.Seconds, ClipSettings.Rates[step], ClipOptions.Resolution, ClipOptions.Mbps); break;
+                case "clip_resolution": SetClipOptions(ClipOptions.Seconds, ClipOptions.Fps, ClipSettings.Sizes[step], ClipOptions.Mbps); break;
+                case "clip_bitrate": SetClipOptions(ClipOptions.Seconds, ClipOptions.Fps, ClipOptions.Resolution, ClipSettings.Bitrates[step]); break;
+                case "chime_volume": SetChimeVolume((step + 1) * 10); break;
+                case "chime_set": SetChimeSet(Chimes.Picked[step]); break;
             }
             Sync();
             return null;
