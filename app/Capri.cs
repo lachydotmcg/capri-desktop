@@ -24578,7 +24578,7 @@ namespace CapriDesktop
             finally { Computer.ExploreMedia = mediaWas; Computer.SendMouse = mouseWas; }
         }
 
-        private static void CheckPlayMenu(ToolStripItemCollection items)
+        private static ToolStripMenuItem CheckPlayMenu(ToolStripItemCollection items)
         {
             if (items.Count != 7 || items[0].Text != "Music" || !(items[1] is ToolStripSeparator))
                 throw new Exception("Play needs Music, Hide-and-seek and all four boards.");
@@ -24586,6 +24586,7 @@ namespace CapriDesktop
             if (hide == null || hide.Text != "Hide-and-seek" || hide.DropDownItems.Count != 3 ||
                 hide.DropDownItems[0].Text != "Start a round" || hide.DropDownItems[1].Text != "Get a hint" ||
                 hide.DropDownItems[2].Text != "End this round") throw new Exception("Play is missing a Hide-and-seek action.");
+            return hide;
         }
 
         private void SmokeMiniChoices(List<string> checks)
@@ -44014,6 +44015,7 @@ namespace CapriDesktop
                 if (item.Text == "Play") play = item as ToolStripMenuItem;
             }
             if (moves == null || play == null || MenuRow("Open Mainframe") == null) throw new Exception("Her right-click menu isn't laid out as this check expects.");
+            ToolStripMenuItem trayRounds = CheckPlayMenu(play.DropDownItems);
             int type, title;
             using (Font built = Neon.Type(10f)) type = built.Height;
             using (Font built = Neon.Display(12f)) title = built.Height;
@@ -44028,6 +44030,7 @@ namespace CapriDesktop
                     menu.Show(at);
                     moves.ShowDropDown();
                     int[] seen = { menu.Font.Height, menu.Items[0].Font.Height, MenuRow("Open Mainframe").Height, moves.DropDown.Font.Height, 0 };
+                    if (trayRounds.DropDownItems[0].Font.Height != seen[0]) throw new Exception("Hide-and-seek didn't follow the screen where Play opened.");
                     moves.HideDropDown();
                     menu.Close();
                     playerMenu.Show(at);
@@ -44079,6 +44082,9 @@ namespace CapriDesktop
 
             System.Collections.Generic.List<string> stale = new System.Collections.Generic.List<string>();
             int[] frameHeights = new int[2];
+            ContextMenuStrip games = mainframe.ShowMiniGames();
+            games.Close();
+            ToolStripMenuItem frameRounds = CheckPlayMenu(games.Items);
             try
             {
                 for (int i = 0; i < 2; i++)
@@ -44086,7 +44092,13 @@ namespace CapriDesktop
                     mainframe.LayoutScale(i == 0 ? other : own, 100);
                     frameHeights[i] = mainframe.Font.Height;
                     foreach (ContextMenuStrip drop in mainframe.Dropdowns)
-                        if (drop != play.DropDown && drop.Font.Height != mainframe.Font.Height) stale.Add((drop.Items.Count > 0 ? drop.Items[0].Text : "an empty menu") + " " + drop.Font.Height + " px at " + (i == 0 ? other : own) * 100 / 96 + "%");
+                    {
+                        bool tray = drop == play.DropDown || drop == trayRounds.DropDown;
+                        int expected = tray ? menu.Font.Height : mainframe.Font.Height;
+                        if (drop.Font.Height != expected) stale.Add((drop.Items.Count > 0 ? drop.Items[0].Text : "an empty menu") + " " + drop.Font.Height + " px, expected " + expected + " px at " + (i == 0 ? other : own) * 100 / 96 + "%");
+                    }
+                    if (frameRounds.DropDownItems[0].Font.Height != mainframe.Font.Height)
+                        throw new Exception("The Mainframe's Hide-and-seek actions didn't follow its zoom.");
                 }
             }
             finally { mainframe.LayoutScale(0, 0); }
