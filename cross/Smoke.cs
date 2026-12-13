@@ -803,7 +803,7 @@ namespace CapriDesktop
                     string linuxSong = Limbs.Song(false);
                     string log = string.Join(" / ", did);
                     if ((opened != "Opened Spotify." && opened != "Opened Spotify, but its window hasn't appeared yet.") || !log.Contains("launch gio launch " + Path.GetFullPath(Path.Combine(tempApps, "spotify.desktop"))) || searched != "Searched youtube.com for lofi beats." || !log.Contains((OperatingSystem.IsMacOS() ? "launch open " : "launch xdg-open ") + "https://www.youtube.com/results?search_query=lofi%20beats") || !eachOpened) throw new Exception("Opening apps or sites went wrong: " + opened + " / " + searched + " / each " + eachOpened + " / " + log);
-                    if (skipped != "Skipped to the next track." || !log.Contains(OperatingSystem.IsMacOS() ? "osascript -e tell application \"Spotify\" to next track" : "--dest=org.mpris.MediaPlayer2.spotify /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.Next") || !snipped.StartsWith("Opened the screenshot picker.", StringComparison.Ordinal) || !clipped.EndsWith(" on Windows for now.", StringComparison.Ordinal)) throw new Exception("Media keys or shortcuts went wrong: " + skipped + " / " + snipped + " / " + clipped + " / " + log);
+                    if (skipped != "Skipped to the next track." || !log.Contains(OperatingSystem.IsMacOS() ? "osascript -e tell application \"Spotify\" to next track" : "--dest=org.mpris.MediaPlayer2.spotify /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.Next") || !snipped.StartsWith("Opened the screenshot picker.", StringComparison.Ordinal) || !(clipped.EndsWith(" on Windows for now.", StringComparison.Ordinal) || Hands.LinuxPressReady("clip_that") && clipped.StartsWith("Turn on Clip my games", StringComparison.Ordinal))) throw new Exception("Media keys or shortcuts went wrong: " + skipped + " / " + snipped + " / " + clipped + " / " + log);
                     if (!log.Contains("osascript -e tell application \"Spotify\" to next track") || !log.Contains("+ 2)") || !log.Contains("pactl set-sink-mute @DEFAULT_SINK@ toggle / amixer -q sset Master toggle")) throw new Exception("Mac or Linux media keys went wrong: " + log);
                     if (!log.Contains("play track \"spotify:track:2iyaHQlYrR8Eyr4wOmOT5D\"") || !log.Contains("OpenUri string:spotify:track:2iyaHQlYrR8Eyr4wOmOT5D") || log.Contains("launch open spotify:") || log.Contains("launch xdg-open spotify:")) throw new Exception("Spotify tracks didn't play directly: " + log);
                     if (macSong != "Petite Meller - In Love With Myself" || linuxSong != "Chase Atlantic - Consume") throw new Exception("Now playing was read wrong: " + macSong + " / " + linuxSong);
@@ -836,7 +836,7 @@ namespace CapriDesktop
                     string macShot = Limbs.Shortcut("screenshot", true), macMonitor = Limbs.Shortcut("task_manager", true);
                     string shortcutLog = string.Join(" / ", did);
                     if (linuxShot != "Opened the screenshot picker. Drag over what to grab." || linuxMonitor != "Opened the system monitor." || linuxDesktop != "Showed the desktop." || macMonitor != "Opened Activity Monitor."
-                        || !macShot.EndsWith("it goes to your clipboard.", StringComparison.Ordinal) || !MacFingers.Shortcuts.ContainsKey("show_desktop") || Limbs.Shortcut("clip_that", false) != null
+                        || !macShot.EndsWith("it goes to your clipboard.", StringComparison.Ordinal) || !MacFingers.Shortcuts.ContainsKey("show_desktop") || (Limbs.Shortcut("clip_that", false) != null) != Hands.LinuxPressReady("clip_that")
                         || !shortcutLog.Contains("launch spectacle -r") || !shortcutLog.Contains("launch plasma-systemmonitor") || !shortcutLog.Contains("wmctrl -k on") || !shortcutLog.Contains("launch screencapture -i -c") || !shortcutLog.Contains("launch open -a Activity Monitor") || shortcutLog.Contains("launch flameshot"))
                         throw new Exception("Mac or Linux shortcuts went wrong: " + shortcutLog);
                     // An exact volume and the mute state: osascript on Mac, pactl on Linux, and amixer when pactl is missing.
@@ -3281,6 +3281,7 @@ namespace CapriDesktop
             pet.CallChecks(checks);
             pet.SettingsToolChecks(checks);
             X11Through.Checks(pet, checks);
+            LinuxShortcuts.Checks(checks);
         }
 
         private sealed class NewsDesk : Desk

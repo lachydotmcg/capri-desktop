@@ -827,7 +827,7 @@ namespace CapriDesktop
                 if (Hands.Unable("shortcut", new ToolArguments { Name = "clipboard" }) != "Clipboard history needs macOS Tahoe 26 or later.") throw new Exception("Mac clipboard version gap");
                 Hands.OnMac = false; Hands.HandsReady = null; Hands.HandsProblem = null; Hands.OwnHands = false;
                 Hands.Kit linux = Hands.KitFor();
-                if (!linux.Keys.OrderBy(value => value).SequenceEqual(new[] { "screenshot", "show_desktop", "task_manager" }.OrderBy(value => value)) || !linux.Missing.ContainsKey("use_computer") || !linux.Missing.ContainsKey("stream")) throw new Exception("Linux hands gaps changed");
+                if (!linux.Keys.OrderBy(value => value).SequenceEqual(new[] { "screenshot", "show_desktop", "task_manager" }.Concat(LinuxShortcuts.Names.Where(Hands.LinuxPressReady)).OrderBy(value => value)) || !linux.Missing.ContainsKey("use_computer") || !linux.Missing.ContainsKey("stream")) throw new Exception("Linux hands gaps changed");
                 Hands.OwnHands = true;
                 if (Hands.KitFor().Missing.ContainsKey("use_computer") || Hands.KitFor().Missing.ContainsKey("stream")) throw new Exception("Linux available hands changed");
                 foreach (string keys in ComputerAction.AllowedKeys)

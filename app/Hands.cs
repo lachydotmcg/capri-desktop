@@ -1414,6 +1414,7 @@ namespace CapriDesktop
 #if CROSS
         internal static Func<string, bool> CrossSettings;
         internal static Func<bool> LinuxClones = delegate { return false; };
+        internal static Func<string, bool> LinuxPressReady = delegate { return false; };
 
 #endif
         internal static bool CrossSetting(string name)
@@ -2782,7 +2783,7 @@ namespace CapriDesktop
             else if (OnMac) missing.Add(new[] { "stream", MacStream });
             if (OnMac && !MacClipboard) missing.Add(new[] { "shortcut:clipboard", "Clipboard history needs macOS Tahoe 26 or later." });
             for (int i = 0; i < Shortcuts.GetLength(0); i++)
-                if (Array.IndexOf(OnMac ? MacPresses : LinuxPresses, Shortcuts[i, 0]) < 0) missing.Add(new[] { "shortcut:" + Shortcuts[i, 0], OnlyWindows });
+                if (Array.IndexOf(OnMac ? MacPresses : LinuxPresses, Shortcuts[i, 0]) < 0 && (OnMac || !LinuxPressReady(Shortcuts[i, 0]))) missing.Add(new[] { "shortcut:" + Shortcuts[i, 0], OnlyWindows });
             foreach (string move in WindowsMoves) missing.Add(new[] { "move_yourself:" + move, OnlyWindows });
             foreach (string arrange in WindowsArranging)
                 if (OnMac ? arrange == "pin_on_top" || arrange == "unpin" : !ArrangeReady()) missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : OnlyWindows });

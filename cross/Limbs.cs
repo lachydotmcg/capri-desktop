@@ -688,6 +688,7 @@ namespace CapriDesktop
                 return "Couldn't find a system monitor. Install " + ((Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").ToLowerInvariant().Contains("kde") ? "plasma-systemmonitor" : "a system monitor") + ", then ask again.";
             }
             if (name == "show_desktop" && !mac && Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") == null && Music.Run("wmctrl", new[] { "-k", "on" }) != null) return "Showed the desktop.";
+            if (!mac && Array.IndexOf(LinuxShortcuts.Names, name) >= 0) return LinuxShortcuts.Press(name);
             return null;
         }
 
