@@ -153,7 +153,7 @@ namespace CapriDesktop
                 "SmokeGameSense", "SmokeAsideTools", "SmokeAsideGame", "SmokeStores", "SmokeLauncherGames",
                 "SmokeBlockedEngine", "SmokeClips", "SmokeClipOptions", "SmokeClipPanel", "SmokeClipPopup",
                 "SmokeClipToggle", "SmokeGameEars", "SmokePlayJobs", "SmokeInk", "SmokeJobTeleport",
-                "SmokeJobProblems", "SmokeSteering", "SmokeControlSign", "SmokeCamera", "CheckOcr"
+                "SmokeJobProblems", "SmokeSteering", "SmokeTeaching", "SmokeControlSign", "SmokeCamera", "CheckOcr"
             }),
             new KeyValuePair<string, string[]>("Remote", new[]
             {
