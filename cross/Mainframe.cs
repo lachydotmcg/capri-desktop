@@ -724,8 +724,8 @@ namespace CapriDesktop
             Toggle("Remember our chats", 380, 904, () => !pet.Saved.NoMemories, pet.SetRemembering);
             var lite = Toggle("Lite mode", 380, 932, () => pet.LiteOn, pet.SetLiteSwitch);
             lite.Width = 150; lite.Switch = 68;
-            Key("Lite features", 534, 935, 102, 22, OpenLiteFeatures);
-            Key("Why slow?", 640, 935, 96, 22, pet.CheckWhySlow);
+            Key("Lite features", 562, 935, 90, 22, OpenLiteFeatures);
+            Key("Why slow?", 656, 935, 80, 22, pet.CheckWhySlow);
             var security = Key("Security: " + Security.PresetName, 408, 963, 328, 22, OpenSecurity);
             var securityNote = Caption(Security.Short, 408, 987, 328, 18, MainframeTheme.Faint, 34.0 / 3); securityNote.Align = TextAlignment.Right; securityNote.Ellipsis = true;
             readers.Add(() => { security.Text = "Security: " + Security.PresetName; securityNote.Text = Security.Short; securityNote.InvalidateVisual(); });
