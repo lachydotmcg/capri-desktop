@@ -3745,7 +3745,7 @@ namespace CapriDesktop
             if (Unoffered(name)) return null;
             switch (name)
             {
-                case "hologram": return Hands.OnMac ? (bool?)Saved.Hologram : null;
+                case "hologram": return Hands.OnMac || X11Through.Ready ? (bool?)Saved.Hologram : null;
                 case "head_pats": return HeadPats;
                 case "legacy_stand": return LegacyStand;
                 case "follow_ups": return FollowUps;
@@ -3790,7 +3790,7 @@ namespace CapriDesktop
             if (careKind >= 0) { SetCare((CareKind)careKind, on); return null; }
             switch (name)
             {
-                case "hologram": return OperatingSystem.IsMacOS() ? Hologram(on ? "on" : "off") : "Hologram mode is on Windows and Mac, not Linux yet.";
+                case "hologram": return OperatingSystem.IsMacOS() || X11Through.Ready ? Hologram(on ? "on" : "off") : "Hologram mode is on Windows and Mac, not Linux yet.";
                 case "head_pats": SetHeadPats(on); break;
                 case "legacy_stand": SetLegacyStand(on); break;
                 case "follow_ups": SetFollowUps(on); break;
@@ -6838,7 +6838,7 @@ namespace CapriDesktop
                 return;
             }
             // Her nap, her own moves and her animations work before she has a brain, like on Windows.
-            if ((Hands.OnMac && (tool == "clone" || tool == "hologram")) || tool == "mainframe" || (OperatingSystem.IsMacOS() && tool == "draw" && string.IsNullOrEmpty(args.Description)) || (Brainless && (tool == "nap" || tool == "move_yourself" || tool == "animate"))) { Reply(ticket, text, RemoteDirect(phone, tool, args), null, false, phone); return; }
+            if (((Hands.OnMac || X11Through.Ready) && (tool == "clone" || tool == "hologram")) || tool == "mainframe" || (OperatingSystem.IsMacOS() && tool == "draw" && string.IsNullOrEmpty(args.Description)) || (Brainless && (tool == "nap" || tool == "move_yourself" || tool == "animate"))) { Reply(ticket, text, RemoteDirect(phone, tool, args), null, false, phone); return; }
             bool fileRequest = tool == "find_file" || tool == "read_file" && !Saved.NoAi || tool == "website_nickname" || tool == "open_website" && Hands.Websites != null && Hands.Websites.Nickname(args.Site) != null;
             bool websiteHeld = phone == null ? Security.Holding == "open_website" : phone.Hold != null && phone.Hold.Calls.Count == 1 && phone.Hold.Calls[0].Key == "open_website";
             bool modHeld = phone == null && Security.Holding == "import_mod";

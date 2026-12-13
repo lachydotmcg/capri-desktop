@@ -20,6 +20,8 @@ namespace CapriDesktop
         {
             if (!OperatingSystem.IsLinux()) return;
             Hands.CrossSettings = delegate(string name) { return !Hands.OnMac && crossSettings.Contains(name); };
+            Hands.LinuxClones = delegate { return !Hands.OnMac && X11Through.Ready; };
+            if (X11Through.Ready) crossSettings.Add("hologram");
             Hands.SettingText = delegate(string name) { return name == "clip_folder" ? ClipOptions.Folder : null; };
             Hands.SetSettingText = delegate(string name, string text) { return name == "clip_folder" ? SetClipFolder(text) : "Couldn't change that setting."; };
         }

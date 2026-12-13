@@ -1422,8 +1422,10 @@ namespace CapriDesktop
                     && toolsNote.IndexOf("Windows PC", StringComparison.Ordinal) < 0 && toolsNote.IndexOf("Windows settings", StringComparison.Ordinal) < 0
                     && (toolsNote.IndexOf("You can change their " + computer + "'s settings too", StringComparison.Ordinal) > 0) == handsHere;
                 Func<string, string> nearWindows = delegate(string text) { int at = text.IndexOf("Windows", StringComparison.Ordinal); return at < 0 ? "-" : text.Substring(Math.Max(0, at - 60), Math.Min(140, text.Length - Math.Max(0, at - 60))); };
-                if (cloneLine != Hands.NoClones || chaosLine != Hands.NoClones || clearLine != Hands.NoClones || cloneAsked || !notWindows) throw new Exception("The Linux clone gaps went wrong on Mac or Linux: " + cloneLine + " | " + chaosLine + " | " + clearLine + " | brain asked " + cloneAsked + " | prompts " + notWindows + " (hands " + handsHere + ") | " + nearWindows(handsPrompt) + " | " + nearWindows(toolsNote));
+                if (!Hands.LinuxClones() && (cloneLine != Hands.NoClones || chaosLine != Hands.NoClones || clearLine != Hands.NoClones || cloneAsked) || !notWindows) throw new Exception("The Linux clone gaps went wrong on Mac or Linux: " + cloneLine + " | " + chaosLine + " | " + clearLine + " | brain asked " + cloneAsked + " | prompts " + notWindows + " (hands " + handsHere + ") | " + nearWindows(handsPrompt) + " | " + nearWindows(toolsNote));
                 checks.Add("PASS Linux gaps: asking for clones or chaos mode, or to get rid of clones, gets \"" + Hands.NoClones + "\" straight away, with or without a brain, and her hands' prompts call this computer their " + computer + ", not a Windows PC");
+                if (!Hands.LinuxClones())
+                {
                 foreach (bool withBrain in new[] { false, true })
                 {
                     bool hologramAsked = false;
@@ -1438,6 +1440,7 @@ namespace CapriDesktop
                 if (Hands.KitFor().Has("hologram")) throw new Exception("Hologram tool was exposed on Linux.");
                 if (Hands.Do("hologram", new ToolArguments { Action = "on" }) != Hands.NoHologram || Hands.Do("hologram", new ToolArguments { Action = "off" }) != Hands.NoHologram || Hands.Pulled(Hands.NoHologram) != Hands.NoHologram) throw new Exception("Hologram tool failed its Windows-only guard.");
                 checks.Add("PASS hologram on and off explain Windows-only immediately with or without a brain, and the tool stays Windows-only");
+                }
                 }
                 finally { Hands.OnMac = cloneMac; }
                 MiniChecks();
@@ -3277,6 +3280,7 @@ namespace CapriDesktop
             pet.RulesChecks(checks);
             pet.CallChecks(checks);
             pet.SettingsToolChecks(checks);
+            X11Through.Checks(pet, checks);
         }
 
         private sealed class NewsDesk : Desk

@@ -1413,6 +1413,7 @@ namespace CapriDesktop
         // Her settings Mac and Linux have.
 #if CROSS
         internal static Func<string, bool> CrossSettings;
+        internal static Func<bool> LinuxClones = delegate { return false; };
 
 #endif
         internal static bool CrossSetting(string name)
@@ -2785,13 +2786,12 @@ namespace CapriDesktop
             foreach (string move in WindowsMoves) missing.Add(new[] { "move_yourself:" + move, OnlyWindows });
             foreach (string arrange in WindowsArranging)
                 if (OnMac ? arrange == "pin_on_top" || arrange == "unpin" : !ArrangeReady()) missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : OnlyWindows });
-            foreach (string tool in WindowsTools) if (tool != "draw" || !OnMac) missing.Add(new[] { tool, OnlyWindows });
-            if (!OnMac)
+            if (!OnMac && !LinuxClones())
             {
                 missing.Add(new[] { "clone", OnlyWindows });
                 missing.Add(new[] { "hologram", OnlyWindows });
             }
-            else missing.Add(new[] { "clone:chaos", OnlyWindows });
+            else if (OnMac || !LinuxClones()) missing.Add(new[] { "clone:chaos", OnlyWindows });
             foreach (string name in SettingNames()) if (!CrossSetting(name)) missing.Add(new[] { "capri_settings:" + name, OnlyWindows });
 
 #endif
