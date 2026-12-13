@@ -578,7 +578,7 @@ A PC lists `memory` in `hello-ok.features` when she keeps notes on it. Every pai
 
 ### 8.9 Website checks (feature `website-checks`)
 
-The Windows PC schedules these checks while Capri is running. It requests public HTTPS text, keeps a local reading, and reports changes after that first reading. The PC applies its Offline and Privacy settings before it resolves or visits a destination. Each redirect gets a fresh address check. The relay carries the usual encrypted messages and never fetches the website.
+The desktop schedules these checks while Capri is running. It requests public HTTPS text, keeps a local reading, and reports changes after that first reading. The PC applies its Offline and Privacy settings before it resolves or visits a destination. Each redirect gets a fresh address check. The relay carries the usual encrypted messages and never fetches the website.
 
 The phone supplies an `id` on each request. A reply carries the matching `re`. A `check` refers to a saved check ID.
 
@@ -592,6 +592,8 @@ The phone supplies an `id` on each request. A reply carries the matching `re`. A
 | `website.remove` | `check` | `website.result` |
 
 `website.state` includes `disabled`, `busy`, and up to eight items in `list`. Each item carries the ID, name, address, focus text, interval in hours, pause state, next and last check times, last result, and the latest change time and excerpts. All times use UTC milliseconds. A `website.result` carries `ok` and an `error` when the command fails. The PC sends `website.updated` after a state change so an open panel can refresh.
+
+An item with `agent: true` uses the selected desktop brain. Phones can view and pause these alerts. Creating, editing, running, resuming and removing them requires the desktop. The desktop enforces these restrictions even for older clients. The optional `source` is plain text for the latest match. Topic watches use a label in `url`. US price checks have `stock: true`, a Finnhub label and `hours: 0` for a fixed 15-minute interval. A phone cannot set this interval. The protocol excludes model instructions, generated search queries, full readings and Finnhub API keys.
 
 With notifications enabled for the phone, a changed check uses the existing `notify` envelope with `kind: "website-change"` and the check ID in `job`. Tapping it opens Website checks. The notification carries a generic message. The paired management view shows the saved address and excerpts.
 

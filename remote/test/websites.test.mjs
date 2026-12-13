@@ -43,7 +43,7 @@ const board = () => {
     onState(fn) { states.add(fn); fn(state, info); return () => states.delete(fn); },
   };
   Object.defineProperty(window, 'CapriRemote', { get: () => fixture, set() {} });
-  window.WebsiteFixture = { asked, calls, disabled: value => { disabled = value; send({ type: 'website.updated' }); }, change: kind => { state = kind; states.forEach(fn => fn(state, info)); } };
+  window.WebsiteFixture = { asked, calls, setRows: value => { rows = value; send({ type: 'website.updated' }); }, disabled: value => { disabled = value; send({ type: 'website.updated' }); }, change: kind => { state = kind; states.forEach(fn => fn(state, info)); } };
   Object.defineProperty(Notification, 'permission', { get: () => 'default' });
   Notification.requestPermission = async () => { calls.push(navigator.userActivation.isActive); return 'denied'; };
 };
@@ -110,6 +110,24 @@ test('Website checks manages schedules, leaves preview inert, opens notification
     await button('.web-check', 'Remove check');
     await status('Check removed.');
     await page.until(`document.querySelectorAll('.web-check-list li').length === 0`, 'removed check to leave the list');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true });
+    await page.run(`WebsiteFixture.setRows([
+      { id: 'topic-one', agent: true, name: 'Blue headphones', url: 'Topic watch', hours: 4, changed: Date.now(), before: 'Sold out', after: 'Back in stock', source: 'https://example.com/products/headphones' },
+      { id: 'stock-one', agent: true, stock: true, name: 'MSFT', hours: 0, url: 'Finnhub · MSFT', changed: Date.now(), before: '$102.00', after: '$99.00', source: 'Finnhub · MSFT' }
+    ])`);
+    await status('Every 15 minutes');
+    await page.until(`document.querySelectorAll('.web-check').length === 2 && !document.querySelector('.web-check button').disabled`, 'topic and price alerts');
+    assert.deepEqual(await page.run(`Array.from(document.querySelectorAll('.web-check button'), el => el.textContent)`), ['Pause', 'Pause']);
+    await click('.web-check-change summary');
+    assert.equal(await page.run(`document.querySelector('.web-check-comparison dd:last-child').textContent`), 'https://example.com/products/headphones');
+    assert.ok(await page.run(`document.querySelector('.web-checks-body').scrollWidth <= document.querySelector('.web-checks-body').clientWidth`));
+    await shot('background-alerts-phone');
+    await button('.web-check', 'Pause');
+    await status('Resume on your computer');
+    assert.equal(await page.run(`document.querySelectorAll('.web-check:first-child button').length`), 0);
+    await page.run(`WebsiteFixture.setRows([])`);
+    await page.until(`document.querySelectorAll('.web-check').length === 0`, 'empty after alerts');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1220, height: 880, deviceScaleFactor: 1, mobile: false });
     assert.equal(await page.run(`WebsiteFixture.calls.length`), 0);
     await button('.web-checks-body > .web-checks-actions', 'Notification settings');
     assert.equal(await page.run(`WebsiteFixture.calls.length`), 0);

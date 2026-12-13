@@ -16,7 +16,7 @@
 .web-checks-top, .web-checks-body { width: 100%; max-width: 720px; margin: 0 auto; }
 .web-checks-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; border-bottom: 1px solid var(--hot); }
 .web-checks-top h2 { margin: 0; color: var(--rose); font: 600 21px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
-.web-checks-body { flex: 1; min-height: 0; padding: 16px 0 26px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--dash) transparent; }
+.web-checks-body { flex: 1; min-height: 0; box-sizing: border-box; padding: 16px 8px 26px 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--dash) transparent; }
 .web-checks-intro { margin: 0 0 14px; max-width: 52ch; }
 .web-checks-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .web-checks-actions .nbtn, .web-checks-top .nbtn { min-height: max(36px, var(--target-size)); }
@@ -29,7 +29,7 @@
 .web-check-editor h3 { margin: 0; font: 600 19px/1.2 var(--ui); }
 .web-check-field { display: grid; gap: 5px; min-width: 0; align-content: start; }
 .web-check-field input, .web-check-field select { min-width: 0; min-height: 42px; width: 100%; padding: 9px 10px; border: 1px solid var(--rule); color: var(--white); background: var(--field); font: 16px/1.2 var(--ui); }
-.web-check-list { display: grid; gap: 14px; padding: 0; margin: 18px 0 0; list-style: none; }
+.web-check-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 0; margin: 18px 0 0; list-style: none; }
 .web-check { padding: 14px; border: 1px solid var(--rule); background: var(--field); }
 .web-check-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .web-check-head h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font: 600 19px/1.2 var(--ui); }

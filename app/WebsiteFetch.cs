@@ -179,7 +179,7 @@ namespace CapriDesktop
                     string path = uri.GetComponents(UriComponents.PathAndQuery, UriFormat.UriEscaped);
                     if (!path.StartsWith("/", StringComparison.Ordinal)) path = "/" + path;
                     string headerHost = uri.HostNameType == UriHostNameType.IPv6 ? "[" + host + "]" : host;
-                    byte[] get = Encoding.ASCII.GetBytes("GET " + path + " HTTP/1.1\r\nHost: " + headerHost + "\r\nUser-Agent: Capri Website Checks\r\nAccept: text/html, application/xhtml+xml, text/plain, application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n");
+                    byte[] get = Encoding.ASCII.GetBytes("GET " + path + " HTTP/1.1\r\nHost: " + headerHost + "\r\nUser-Agent: Capri Website Checks\r\nAccept: text/html, application/xhtml+xml, text/plain, application/json, application/rss+xml\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n");
                     stream.Write(get, 0, get.Length);
                     return Response(stream);
                 }
@@ -213,7 +213,7 @@ namespace CapriDesktop
                 headers.TryGetValue("Content-Type", out type);
                 string media = (type ?? "").Split(';')[0].Trim().ToLowerInvariant();
                 bool html = media == "text/html" || media == "application/xhtml+xml";
-                if (!html && media != "text/plain" && media != "application/json") throw new WebsiteProblem("Choose a page with readable text.");
+                if (!html && media != "text/plain" && media != "application/json" && media != "application/rss+xml" && media != "application/xml" && media != "text/xml") throw new WebsiteProblem("Choose a page with readable text.");
                 headers.TryGetValue("Transfer-Encoding", out transfer);
                 headers.TryGetValue("Content-Length", out length);
                 byte[] bytes = Body(stream, transfer, length);

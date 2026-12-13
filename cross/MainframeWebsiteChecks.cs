@@ -11,6 +11,12 @@ namespace CapriDesktop
     {
         private WebsiteChecksSheet websiteWindow;
 
+        internal string BeginAlert(string task, string ticker)
+        {
+            OpenWebsiteChecks();
+            return websiteWindow?.BeginAlert(task, ticker) ?? "Couldn't open Website checks.";
+        }
+
         private void OpenWebsiteChecks()
         {
             if (pet.WebsiteMonitor == null) return;
@@ -35,7 +41,12 @@ namespace CapriDesktop
         private readonly WebsiteChecks service;
         private readonly NeonButton[] rows = new NeonButton[WebsiteChecks.Most];
         private readonly string[] rowIds = new string[WebsiteChecks.Most];
-        private readonly NeonEntry name, address, focus, reading;
+        private readonly NeonEntry name, address, focus, reading, topicBox, secret, condition, minimum;
+        private readonly NeonCaption intro, addressLabel, focusLabel, conditionLabel, topicLabel, topicNote, minimumLabel;
+        private readonly NeonButton newTopic, newPage, newStock;
+        private bool topic, stock, dirty;
+        private long shown;
+        private int savedFrequency;
         private readonly NeonPicker interval;
         private readonly NeonButton run, pause, remove, preview, save;
         private readonly NeonCaption status, privacy, detail;
@@ -51,21 +62,36 @@ namespace CapriDesktop
             FitsScreen = true;
             Put(Page, new NeonCaption { Text = "WEBSITE CHECKS >", Display = true, Bold = true, Size = 20 }, 28, 14, 360, 28);
             Button("Close", 550, 16, 72, Close);
-            Caption("Capri checks public pages while this computer is available.", 28, 50, 594, 20);
-            Button("New check", 28, 86, 168, () => Select(null)).Accent = MainframeTheme.Cyan;
+            intro = Caption("", 28, 45, 594, 38);
+            intro.Wrap = true;
+            newTopic = Button("Watch a topic", 28, 86, 168, () => Select(null, true));
+            newPage = Button("Watch a page", 28, 121, 168, () => Select(null));
+            newStock = Button("Stock alert", 28, 156, 168, () => Select(null, false, true));
+            Caption("Saved checks", 28, 197, 168, 18);
             for (int i = 0; i < rows.Length; i++)
             {
                 int row = i;
-                rows[i] = Button("", 28, 125 + i * 36, 168, () => SelectRow(row));
+                rows[i] = Button("", 28, 220 + i * 35, 168, () => SelectRow(row));
             }
-            name = Field("Name", 86, 66);
-            address = Field("Page address", 139, WebsiteFetch.UrlMost);
-            focus = Field("Focus text (optional)", 192, WebsiteText.FocusMost);
-            Caption("Interval", Editor, 245, Room, 17);
-            interval = Put(Page, new NeonPicker(), Editor, 263, 181, 26, "Check interval");
+            name = Field("Name (optional)", 86, 66, out _);
+            address = Field("Page address", 139, WebsiteFetch.UrlMost, out addressLabel);
+            focus = Field("Focus text (optional)", 192, WebsiteText.FocusMost, out focusLabel);
+            secret = Put(Page, new NeonEntry("Finnhub API key", true), Editor, 210, Room, 28, "Finnhub API key");
+            secret.Box.MaxLength = 128;
+            condition = Field("Alert when (optional)", 245, WebsiteAlerts.RuleMost, out conditionLabel);
+            topicLabel = Caption("Watch for", Editor, 139, Room, 17);
+            topicBox = Put(Page, new NeonEntry(WebsiteAlerts.TopicExample), Editor, 157, Room, 96, "What to watch for");
+            topicBox.Box.TextWrapping = TextWrapping.Wrap;
+            topicBox.Box.AcceptsReturn = true;
+            topicBox.Box.MaxLength = WebsiteAlerts.RuleMost;
+            topicNote = Caption("No URL needed. Describe the change you care about.", Editor, 264, Room, 27);
+            interval = Put(Page, new NeonPicker(), Editor, 302, 158, 28, "Check interval");
             interval.Options(Intervals);
-            preview = Button("Preview", Editor, 302, 92, Preview);
-            save = Button("Save & start", 318, 302, 122, Save);
+            minimumLabel = Caption("Min. drop %", Editor, 309, 85, 20);
+            minimum = Put(Page, new NeonEntry("Any"), Editor + 84, 302, 74, 28, "Minimum drop in percent");
+            minimum.Box.MaxLength = 12;
+            preview = Button("Preview", 385, 302, 90, Preview);
+            save = Button("Save & start", 484, 302, 138, Save);
             save.Accent = MainframeTheme.Cyan;
             detail = Caption("", Editor, 337, Room, 31);
             detail.Wrap = true;
@@ -82,13 +108,15 @@ namespace CapriDesktop
             privacy.Wrap = true;
             service.Changed += Changed;
             Closed += (_, _) => { closed = true; service.Changed -= Changed; };
-            Select(null);
+            foreach (NeonEntry entry in new[] { name, address, focus, secret, condition, topicBox, minimum })
+                entry.Box.PropertyChanged += (_, change) => { if (change.Property == TextBox.TextProperty) dirty = true; };
+            Select(null, true);
             Fit(Wide, 636, 1);
         }
 
-        private NeonEntry Field(string label, int top, int limit)
+        private NeonEntry Field(string label, int top, int limit, out NeonCaption caption)
         {
-            Caption(label, Editor, top, Room, 17);
+            caption = Caption(label, Editor, top, Room, 17);
             NeonEntry field = Put(Page, new NeonEntry(label == "Page address" ? "https://example.com" : ""), Editor, top + 18, Room, 28, label);
             field.Box.MaxLength = limit;
             return field;
@@ -106,21 +134,64 @@ namespace CapriDesktop
             return button;
         }
 
+        internal void SelectCheck(string id) => Select(service.List().Find(check => check.Id == id));
+
         private void SelectRow(int index)
         {
             Select(service.List().Find(check => check.Id == rowIds[index]));
         }
 
-        private void Select(WebsiteCheck check)
+        internal string BeginAlert(string task, string ticker)
+        {
+            if (dirty || interval.Selected != savedFrequency) return "Finish the draft in Website checks first. Nothing new has started.";
+            if ((task ?? "").Length > WebsiteAlerts.RuleMost) return "Shorten the alert to " + WebsiteAlerts.RuleMost + " characters.";
+            if (ticker != null)
+            {
+                Select(null, false, true);
+                address.Box.Text = ticker;
+                condition.Box.Text = task ?? "";
+                secret.Box.Focus();
+                return WebsiteAlerts.ReviewPrice;
+            }
+            Select(null, true, false, task);
+            topicBox.Box.Focus();
+            return WebsiteAlerts.Review;
+        }
+
+        private void Select(WebsiteCheck check, bool forTopic = false, bool forStock = false, string task = null)
         {
             draft++;
             selected = check?.Id;
             armed = previewText = null;
+            topic = check?.Topic ?? forTopic;
+            stock = check?.Stock ?? forStock;
+            newTopic.Accent = topic ? MainframeTheme.Cyan : MainframeTheme.Rose;
+            newPage.Accent = !topic && !stock ? MainframeTheme.Cyan : MainframeTheme.Rose;
+            newStock.Accent = stock ? MainframeTheme.Cyan : MainframeTheme.Rose;
+            intro.Text = topic ? WebsiteAlerts.TopicHint : stock ? WebsiteAlerts.StockHint : WebsiteAlerts.PageHint;
+            address.IsVisible = addressLabel.IsVisible = focusLabel.IsVisible = condition.IsVisible = conditionLabel.IsVisible = !topic;
+            focus.IsVisible = !topic && !stock;
+            minimum.IsVisible = minimumLabel.IsVisible = secret.IsVisible = stock;
+            interval.IsVisible = !stock;
+            topicBox.IsVisible = topicLabel.IsVisible = topicNote.IsVisible = topic;
+            addressLabel.Text = stock ? "US ticker" : "Page address";
+            AutomationProperties.SetName(address, addressLabel.Text);
+            address.Cue = stock ? "MSFT" : "https://example.com";
+            focusLabel.Text = stock ? "Finnhub key" : "Focus text (optional)";
+            secret.Cue = check?.Stock == true ? "Saved. Leave blank to keep it." : "Paste your Finnhub API key";
+            secret.Box.Text = "";
             name.Box.Text = check?.Name ?? "";
-            address.Box.Text = check?.Url ?? "";
+            address.Box.Text = stock ? check?.Symbol ?? "" : check?.Url ?? "";
             focus.Box.Text = check?.Focus ?? "";
-            interval.Selected = check == null ? 1 : Math.Max(0, Array.IndexOf(WebsiteChecks.Hours, check.Hours));
-            status.Text = "";
+            condition.Box.Text = topic ? "" : check?.Condition ?? "";
+            condition.Cue = stock ? WebsiteAlerts.StockExample : WebsiteAlerts.PageExample;
+            minimum.Box.Text = check?.MinimumDrop > 0 ? check.MinimumDrop.ToString() : "";
+            topicBox.Box.Text = topic ? (check?.Condition ?? task ?? "") : "";
+            savedFrequency = Math.Max(0, Array.IndexOf(WebsiteChecks.Hours, check?.Hours ?? WebsiteAlerts.SuggestedHours(task)));
+            interval.Selected = savedFrequency;
+            shown = 0;
+            dirty = !string.IsNullOrWhiteSpace(task);
+            status.Text = "Runs while Capri is open. The first reading is quiet. Pause or remove a check at any time.";
             Refresh();
         }
 
@@ -150,22 +221,31 @@ namespace CapriDesktop
             remove.Text = armed == selected && armed != null ? "Remove?" : "Remove";
             save.Text = selected == null ? "Save & start" : "Save changes";
             foreach (NeonButton action in new[] { pause, remove, save }) AutomationProperties.SetName(action, action.Text);
-            privacy.Text = service.Disabled ?? (service.Busy == null ? "" : "Reading a page…");
-            detail.Text = current == null ? "The first reading sets a baseline." : current.Paused ? "Paused" : "Next check " + When(current.Next);
+            privacy.Text = service.Disabled ?? (service.Busy == null ? "" : "Checking…");
+            detail.Text = current == null ? (stock ? "Minimum drop since the last quote (%)" : "The first reading sets a baseline.") : current.Paused ? "Paused" : "Next check " + When(current.Next);
             if (current?.Checked > 0) detail.Text += " · Last checked " + When(current.Checked);
-            reading.Box.Text = previewText ?? (current == null ? "" :
-                (current.Result ?? "") + (current.Changed > 0 ? "\n\nBefore\n" + current.Before + "\n\nAfter\n" + current.After : ""));
+            if (current != null && current.Checked != shown) { shown = current.Checked; previewText = null; }
+            reading.Box.Text = previewText ?? (current == null ? "" : (current.Result ?? "") + "\n" + WebsiteAlerts.Details(current, "\n"));
         }
 
         private static string When(long ticks) => ticks == 0 ? "pending" : new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
 
         private void Save() => Try(() =>
         {
-            Select(service.Save(selected, name.Box.Text, address.Box.Text, focus.Box.Text, WebsiteChecks.Hours[Math.Max(0, interval.Selected)]));
+            int hours = WebsiteChecks.Hours[Math.Max(0, interval.Selected)];
+            Select(topic ? service.SaveTopic(selected, name.Box.Text, topicBox.Box.Text, hours)
+                : stock ? service.SaveStock(selected, name.Box.Text, address.Box.Text, secret.Box.Text, minimum.Box.Text, condition.Box.Text)
+                : service.Save(selected, name.Box.Text, address.Box.Text, focus.Box.Text, hours, condition.Box.Text));
             status.Text = "Saved.";
         });
 
-        private void Preview() => Try(() => service.Preview(address.Box.Text, focus.Box.Text, Answer(draft, true)));
+        private void Preview() => Try(() =>
+        {
+            var reply = Answer(draft, true);
+            if (topic) service.PreviewTopic(topicBox.Box.Text, reply);
+            else if (stock) service.PreviewStock(selected, address.Box.Text, secret.Box.Text, reply);
+            else service.Preview(address.Box.Text, focus.Box.Text, reply, condition.Box.Text);
+        });
 
         private void Run() => Try(() => service.Run(selected, Answer(draft, false)));
 

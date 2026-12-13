@@ -6,6 +6,10 @@ name: Everyday jobs
 on:
   workflow_dispatch:
     inputs:
+      live_watch:
+        description: Check one real public topic with the on-runner brain only (skip the benchmark)
+        type: boolean
+        default: false
       local_model:
         description: Her NORMAL brain to run
         type: choice
@@ -21,13 +25,16 @@ on:
       - "tests/everyday-jobs/**"
       - "app/Brain.cs"
       - "app/Hands.cs"
+      - "app/WebsiteAlerts.cs"
+      - "app/WebsiteTopics.cs"
+      - "app/WebsiteStocks.cs"
       - ".github/workflows/everyday-jobs.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: everyday-jobs-${{ github.ref }}
+  group: everyday-jobs-${{ github.ref }}${{ inputs.live_watch && '-watch' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -68,7 +75,30 @@ jobs:
             -t "$(nproc)" -tb "$(nproc)" -b 256 -ub 128 --device none -ngl 0 > server.log 2>&1 &
           for i in $(seq 1 120); do curl -sf http://127.0.0.1:8080/health > /dev/null && break; sleep 2; done
           curl -sf http://127.0.0.1:8080/health
+      - name: Check one public topic with no supplied URL
+        if: inputs.live_watch
+        shell: bash
+        run: |
+          dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --alert-live | tee live-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.live_watch
+        with:
+          name: watch-observation
+          path: live-results.txt
+          if-no-files-found: error
+      - name: Check a natural-language watch against controlled public readings
+        if: ${{ !inputs.live_watch }}
+        shell: bash
+        run: |
+          dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --alert-check | tee alert-results.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.live_watch }}
+        with:
+          name: watch-examples
+          path: alert-results.txt
+          if-no-files-found: error
       - name: Everyday jobs
+        if: ${{ !inputs.live_watch }}
         run: |
           dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --brain "$LABEL=server:http://127.0.0.1:8080|capri" \
             --warmup --wait 480 --repeat "$REPEAT" --out results/local.json --md results/local.md
@@ -76,12 +106,13 @@ jobs:
         if: failure()
         run: tail -100 ~/capri-brain/server.log
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && !inputs.live_watch
         with:
           name: everyday-jobs-local
           path: results
 
   cloud:
+    if: ${{ !inputs.live_watch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -119,7 +150,7 @@ jobs:
 
   table:
     needs: [local, cloud]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.live_watch }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5

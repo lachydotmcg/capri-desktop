@@ -20,7 +20,7 @@ namespace CapriDesktop
             + "Turn my brain off or back on directly in Mainframe. Your saved provider stays in place.\n"
             + "Open Lite features in Settings to choose what stays running. PNG only keeps a still character. My setup brings back your choices.\n"
             + "Privacy has an Offline switch and individual controls for Points, updates, voice and other services.\n"
-            + "Website checks can tell you when the text on a public page changes while Capri is open.\n"
+            + "Ask me to keep an eye on a topic. Under Website checks, review it and press Save & start for background alerts while I’m running.\n"
             + "Use your signed-in Claude Code installation as a brain. The Claude plan option needs the local CLI.";
         internal static readonly string Line = "I'm on " + Version + ". Try Lite features for a still version of me, or set me a website to check.";
 #else
@@ -29,7 +29,7 @@ namespace CapriDesktop
             + "Open Capri Lite to choose what runs. PNG only keeps a still character. My setup brings back your choices.\n"
             + "Open Characters to preview, switch or make a companion from a drawing. Share prepares a public pull request for your approval.\n"
             + "Block Placer turns a picture into a mosaic. Build, rotate and save blueprints, or inspect an image locally for text and possible objects.\n"
-            + "Website checks can show what changed on a public page while Capri is running.\n"
+            + "Ask me to keep an eye on a topic. Under Website checks, review it and press Save & start for background alerts while I’m running.\n"
             + "After chess, review each move and see missed wins and suggested lines.\n"
             + "Try Nudge in hide-and-seek under Games. I can also climb up to close a window you asked me to close.\n"
             + "Glass Mainframe respects more theme colours, rests when idle and lets you undo a resize. Quick Tools releases the mouse when dismissed.";
@@ -3657,6 +3657,30 @@ namespace CapriDesktop
         }
 #endif
 
+        // A scheduled check gets only its task and bounded public evidence. Never share a
+        // chat, tools, alternate brain, streamed reply or cancellation ticket with it.
+        internal string AssessAlert(string system, string user, System.Threading.CancellationToken stop)
+        {
+            string model = Model;
+            if (Off || string.IsNullOrWhiteSpace(model)) throw new BrainException(Offline);
+            Brain judge = new Brain { Model = model, Remote = Remote, Local = Local, LocalPick = LocalPick };
+#if CROSS
+            judge.Provider = Provider;
+#endif
+            string address, key;
+            GetServer(out address, out key);
+            judge.SetServer(address, key);
+            using (stop.Register(delegate { judge.CancelRequests(); }))
+            {
+                stop.ThrowIfCancellationRequested();
+                string result = judge.Think(model, new List<ChatMessage> { new ChatMessage("system", system), new ChatMessage("user", user) },
+                    false, new List<KeyValuePair<string, ToolArguments>>(), limit: 120, ticket: 0, job: true, plain: true);
+                stop.ThrowIfCancellationRequested();
+                if (Off || model != Model) throw new BrainException(Offline);
+                return Visible(result);
+            }
+        }
+
         // One small call on a brain of its own, so talking to her doesn't cancel it.
         internal string Aside(string system, string user, int limit, bool job = false)
         {
@@ -4918,11 +4942,16 @@ namespace CapriDesktop
             }
         }
 
-        internal void Cancel()
+        private void CancelRequests()
         {
             HttpWebRequest[] open;
             lock (gate) { cancelled++; open = active.ToArray(); }
             foreach (HttpWebRequest request in open) request.Abort();
+        }
+
+        internal void Cancel()
+        {
+            CancelRequests();
 #if CROSS
             if (Provider != null) Provider.Cancel();
 #endif

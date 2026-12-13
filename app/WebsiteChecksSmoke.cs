@@ -26,6 +26,7 @@ namespace CapriDesktop
             Tls(checks);
             Schedule(checks, Path.Combine(folder, Guid.NewGuid().ToString("N") + ".dat"));
             DuringFetch(checks, Path.Combine(folder, Guid.NewGuid().ToString("N") + ".dat"));
+            WebsiteAlertsChecks.Run(checks, folder, delegate(WebsiteChecks service, string id, string name) { Capture(service, id, Path.Combine(folder, name)); });
         }
 
         private static void Tls(List<string> checks)
@@ -276,29 +277,37 @@ namespace CapriDesktop
             {
                 WebsiteCheck reloaded = service.List()[0];
                 Need(reloaded.Paused && reloaded.Baseline == "Stock: 2 left" && !Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains("Stock: 2 left"), "the protected state or choice didn't survive reopening");
-                using (WebsiteChecksWindow window = new WebsiteChecksWindow(service))
-                {
-                    window.SelectCheck(reloaded.Id);
-                    Need(window.Handle != IntPtr.Zero, "the Website checks window could not create a test handle");
-                    window.PerformLayout();
-                    using (Bitmap image = new Bitmap(window.ClientSize.Width, window.ClientSize.Height))
-                    using (Graphics graphics = Graphics.FromImage(image))
-                    {
-                        graphics.Clear(window.BackColor);
-                        foreach (Control child in window.Controls) Paint(child, graphics, Point.Empty);
-                        image.Save(Path.Combine(Path.GetDirectoryName(path), "website-checks-window.png"), ImageFormat.Png);
-                    }
-                }
+                Capture(service, reloaded.Id, Path.Combine(Path.GetDirectoryName(path), "website-checks-window.png"));
                 service.Remove(reloaded.Id);
                 Need(service.List().Count == 0, "the removed check was kept");
             }
             checks.Add("PASS website checks preview without saving, schedule and compare, alert once on content changes, persist pauses, support run now and expose the same state to Remote");
         }
 
+        private static void Capture(WebsiteChecks service, string id, string output)
+        {
+            using (WebsiteChecksWindow window = new WebsiteChecksWindow(service))
+            {
+                window.SelectCheck(id);
+                Need(window.Handle != IntPtr.Zero, "the Website checks window could not create a test handle");
+                window.StartPosition = FormStartPosition.Manual;
+                window.Location = new Point(-3000, -3000);
+                window.Show();
+                window.PerformLayout();
+                using (Bitmap image = new Bitmap(window.ClientSize.Width, window.ClientSize.Height))
+                using (Graphics graphics = Graphics.FromImage(image))
+                {
+                    graphics.Clear(window.BackColor);
+                    foreach (Control child in window.Controls) Paint(child, graphics, Point.Empty);
+                    image.Save(output, ImageFormat.Png);
+                }
+            }
+        }
+
         private static void Paint(Control control, Graphics graphics, Point from)
         {
             Point at = new Point(from.X + control.Left, from.Y + control.Top);
-            if (control.Width < 1 || control.Height < 1) return;
+            if (!control.Visible || control.Width < 1 || control.Height < 1) return;
             using (Bitmap shot = new Bitmap(control.Width, control.Height))
             {
                 control.DrawToBitmap(shot, new Rectangle(Point.Empty, shot.Size));

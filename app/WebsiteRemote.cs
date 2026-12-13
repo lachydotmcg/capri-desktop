@@ -18,7 +18,8 @@ namespace CapriDesktop
         {
             List<RemoteJson.Writer> rows = new List<RemoteJson.Writer>();
             foreach (WebsiteCheck check in service.List())
-                rows.Add(new RemoteJson.Writer().Text("id", check.Id).Text("name", check.Name).Text("url", check.Url).Text("focus", check.Focus).Number("hours", check.Hours)
+                rows.Add(new RemoteJson.Writer().Text("id", check.Id).Text("name", check.SharedName).Text("url", check.Stock ? "Finnhub · " + check.Symbol : check.Topic ? "Topic watch" : check.Url).Text("focus", check.Focus).Number("hours", check.Hours)
+                    .Flag("agent", check.UsesBrain).Flag("stock", check.Stock).Text("source", check.Source)
                     .Flag("paused", check.Paused).Number("next", When(check.Next)).Number("checked", When(check.Checked)).Number("changed", When(check.Changed))
                     .Text("result", check.Result).Text("before", check.Before).Text("after", check.After));
             return new RemoteJson.Writer().Text("type", "website.state").Text("re", id).Text("disabled", service.Disabled).Text("busy", service.Busy).Objects("list", rows).ToString();
@@ -52,21 +53,21 @@ namespace CapriDesktop
                 {
                     double hours;
                     if (!message.Number("hours", out hours) || hours != Math.Floor(hours) || hours < 1 || hours > 168) throw new WebsiteProblem("Choose one of the available intervals.");
-                    WebsiteCheck saved = service.Save(check, message.Text("name"), message.Text("url"), message.Text("focus"), (int)hours);
+                    WebsiteCheck saved = service.Save(check, message.Text("name"), message.Text("url"), message.Text("focus"), (int)hours, remote: true);
                     send(Result(request, new WebsiteReply(null), saved.Id));
                     return;
                 }
                 if (type == "website.run")
                 {
-                    service.Run(check, reply => send(Result(request, reply, check)));
+                    service.Run(check, reply => send(Result(request, reply, check)), true);
                     return;
                 }
                 if (type == "website.pause")
                 {
                     if (!message.Is("paused", true) && !message.Is("paused", false)) throw new WebsiteProblem("Choose whether to pause or resume this check.");
-                    service.Pause(check, message.Is("paused", true));
+                    service.Pause(check, message.Is("paused", true), true);
                 }
-                else service.Remove(check);
+                else service.Remove(check, true);
                 send(Result(request, new WebsiteReply(null), check));
             }
             catch (WebsiteProblem error) { send(Result(request, new WebsiteReply(error.Message))); }
@@ -84,7 +85,8 @@ namespace CapriDesktop
         private void StartWebsiteChecks()
         {
             if (testing || websiteChecks != null) return;
-            websiteChecks = new WebsiteChecks(Path.Combine(Path.GetDirectoryName(settingsPath), "website-checks.dat"));
+            websiteChecks = new WebsiteChecks(Path.Combine(Path.GetDirectoryName(settingsPath), "website-checks.dat"), brain);
+            Hands.AlertDraft = OpenAlertDraft;
             websiteChecks.Changed += WebsiteChecksChanged;
             websiteChecks.Found += WebsiteChecksFound;
         }
@@ -97,6 +99,14 @@ namespace CapriDesktop
             checks.Changed -= WebsiteChecksChanged;
             checks.Found -= WebsiteChecksFound;
             checks.Dispose();
+        }
+
+        private string OpenAlertDraft(string task, string ticker)
+        {
+            if (InvokeRequired) return (string)Invoke(new Func<string, string, string>(OpenAlertDraft), task, ticker);
+            OpenWebsiteChecks();
+            if (websiteChecksWindow == null) return "Couldn't open Website checks.";
+            return websiteChecksWindow.BeginAlert(task, ticker);
         }
 
         internal void OpenWebsiteChecks()
@@ -123,7 +133,7 @@ namespace CapriDesktop
         {
             Post(delegate
             {
-                if (websiteChecks == null || websiteChecks.Disabled != null) return;
+                if (websiteChecks == null || websiteChecks.Disabled != null || !websiteChecks.CurrentAlert(check)) return;
                 if (!Hushed)
                 {
                     balloonPage = null;
@@ -131,11 +141,12 @@ namespace CapriDesktop
                     balloonMainframe = false;
                     websiteBalloonUntil = DateTime.UtcNow.AddSeconds(20);
                     websiteBalloonCheck = check.Id;
-                    tray.ShowBalloonTip(8000, "Website changed", "Open Website checks to see what changed.", ToolTipIcon.Info);
+                    tray.ShowBalloonTip(8000, check.Notice, check.Stock ? check.Result + ". Open Website checks for the two quotes."
+                        : check.UsesBrain ? "Open Website checks to review the evidence." : "Open Website checks to see what changed.", ToolTipIcon.Info);
                 }
                 RemoteLink link = remoteLink;
                 if (link != null && NetGate.On("remote") && NetGate.On("push"))
-                    link.Notify("website-change", "Website changed", "Open Website checks to see what changed.", check.Id, null, null);
+                    link.Notify("website-change", check.UsesBrain ? "Capri found a match" : "Website changed", "Open Website checks to see what changed.", check.Id, null, null);
             });
         }
 

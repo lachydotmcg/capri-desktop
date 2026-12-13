@@ -22,8 +22,24 @@ namespace CapriDesktop
         [DataMember] internal bool Paused;
         [DataMember] internal long Next, Checked, Changed;
         [DataMember] internal string Baseline, Before, After, Result;
+        [DataMember(EmitDefaultValue = false)] internal string Condition, Evidence, Symbol, QuoteKey, Query, Source, EvidenceSource, Seen;
+        [DataMember(EmitDefaultValue = false)] internal bool Matched, Topic;
+        [DataMember(EmitDefaultValue = false)] internal decimal Price, PreviousPrice, MinimumDrop;
+        [DataMember(EmitDefaultValue = false)] internal int ConsecutiveDrops;
+        [DataMember(EmitDefaultValue = false)] internal long QuoteTime;
+
+        internal bool Stock { get { return !string.IsNullOrEmpty(Symbol); } }
+        internal bool UsesBrain { get { return Topic || Stock || !string.IsNullOrEmpty(Condition); } }
+        internal string SharedName { get { return Topic && Name == WebsiteText.Clean(Condition, 50) ? "Topic watch" : Name; } }
+        internal string Notice { get { return Stock ? Symbol + " fell" : UsesBrain ? "Your condition was met" : "Website changed"; } }
 
         internal WebsiteCheck Copy() { return (WebsiteCheck)MemberwiseClone(); }
+        internal WebsiteCheck Visible()
+        {
+            WebsiteCheck copy = Copy();
+            copy.QuoteKey = null;
+            return copy;
+        }
     }
 
     internal sealed class WebsiteReply
@@ -160,6 +176,7 @@ namespace CapriDesktop
         internal static readonly int[] Hours = { 1, 4, 12, 24, 168 };
         private readonly object gate = new object();
         private readonly WebsiteFetch fetch;
+        private readonly WebsiteAlerts alerts;
         private readonly Func<DateTime> now;
         private readonly Func<string> available;
         private readonly Action<Uri> net;
@@ -183,10 +200,11 @@ namespace CapriDesktop
             internal readonly CancellationTokenSource Stop = new CancellationTokenSource();
         }
 
-        internal WebsiteChecks(string file) : this(file, new WebsiteFetch(), () => DateTime.UtcNow, Access, Demand, true) { }
+        internal WebsiteChecks(string file, Brain brain = null) : this(file, new WebsiteFetch(), () => DateTime.UtcNow, Access, Demand, true, brain == null ? null : new WebsiteAlerts(brain)) { }
 
-        internal WebsiteChecks(string file, WebsiteFetch fetch, Func<DateTime> clock, Func<string> available, Action<Uri> net, bool scheduled)
+        internal WebsiteChecks(string file, WebsiteFetch fetch, Func<DateTime> clock, Func<string> available, Action<Uri> net, bool scheduled, WebsiteAlerts alerts = null)
         {
+            this.alerts = alerts;
             this.file = file; this.fetch = fetch; now = clock; this.available = available; this.net = net;
             rows = Load();
             networkStatus = available();
@@ -222,7 +240,12 @@ namespace CapriDesktop
             }
             if (visit != null)
             {
-                try { if (visit.Target != null) net(visit.Target); else if (available() != null) Cancel(visit); }
+                try
+                {
+                    if (visit.Check.Topic && !NetGate.On("searches")) Cancel(visit);
+                    else if (visit.Target != null) net(visit.Target);
+                    else if (available() != null) Cancel(visit);
+                }
                 catch (WebsiteProblem) { Cancel(visit); }
             }
             if (changed) Notify();
@@ -233,47 +256,70 @@ namespace CapriDesktop
 
         internal List<WebsiteCheck> List()
         {
-            lock (gate) return rows.ConvertAll(check => check.Copy());
+            lock (gate) return rows.ConvertAll(check => check.Visible());
         }
 
-        internal WebsiteCheck Save(string id, string name, string url, string focus, int hours)
+        internal WebsiteCheck Save(string id, string name, string url, string focus, int hours, string condition = null, bool remote = false)
+        {
+            string rule = WebsiteAlerts.Rule(condition);
+            if (remote && rule.Length != 0) throw new WebsiteProblem(WebsiteAlerts.LocalOnly);
+            return SaveCheck(id, new WebsiteCheck { Name = name, Url = WebsiteFetch.Address(url).AbsoluteUri, Hours = hours,
+                Focus = WebsiteText.Clean(focus, WebsiteText.FocusMost), Condition = rule }, remote);
+        }
+
+        internal WebsiteCheck SaveTopic(string id, string name, string task, int hours)
+        {
+            return SaveCheck(id, WebsiteAlerts.Topic(name, task, hours), false);
+        }
+
+        internal WebsiteCheck SaveStock(string id, string name, string symbol, string key, string minimum, string condition)
+        {
+            return SaveCheck(id, WebsiteAlerts.Stock(name, symbol, key, minimum, condition), false);
+        }
+
+        private WebsiteCheck SaveCheck(string id, WebsiteCheck draft, bool remote)
         {
             WebsiteCheck changed;
             Visit cancel = null;
             lock (gate)
             {
                 if (disposed) throw new WebsiteProblem("Website checks are closing.");
-                Uri address = WebsiteFetch.Address(url);
-                if (Array.IndexOf(Hours, hours) < 0) throw new WebsiteProblem("Choose one of the available intervals.");
+                if (!draft.Stock && Array.IndexOf(Hours, draft.Hours) < 0) throw new WebsiteProblem("Choose one of the available intervals.");
                 WebsiteCheck old = id == null ? null : Find(id);
                 if (id != null && old == null) throw new WebsiteProblem("This website check was removed.");
+                if (remote && old != null && old.UsesBrain) throw new WebsiteProblem(WebsiteAlerts.LocalOnly);
                 if (old == null && rows.Count >= Most) throw new WebsiteProblem("Your PC can keep up to " + Most + " website checks.");
-                string chosen = WebsiteText.Clean(focus, WebsiteText.FocusMost);
-                string page = address.AbsoluteUri;
-                bool same = old != null && old.Url == page && old.Focus == chosen;
-                changed = same ? old.Copy() : new WebsiteCheck { Id = old == null ? Guid.NewGuid().ToString("N") : old.Id, Paused = old != null && old.Paused };
-                changed.Name = WebsiteText.Clean(name, 66);
-                if (changed.Name.Length == 0) changed.Name = WebsiteText.Clean(address.IdnHost, 66);
-                changed.Url = page;
-                changed.Focus = chosen;
-                changed.Hours = hours;
+                if (draft.Stock) WebsiteAlerts.UseKey(draft, old);
+                bool same = old != null && old.Url == draft.Url && old.Focus == draft.Focus && old.Symbol == draft.Symbol
+                    && old.Topic == draft.Topic && (old.Condition ?? "") == draft.Condition && old.MinimumDrop == draft.MinimumDrop;
+                changed = same ? old.Copy() : draft;
+                if (!same)
+                {
+                    changed.Id = old == null ? Guid.NewGuid().ToString("N") : old.Id;
+                    changed.Paused = old != null && old.Paused;
+                }
+                changed.Name = WebsiteText.Clean(draft.Name, 66);
+                if (changed.Name.Length == 0) changed.Name = draft.Stock ? draft.Symbol + " · Price drop" : draft.Topic ? WebsiteText.Clean(draft.Condition, 50) : WebsiteText.Clean(new Uri(draft.Url).IdnHost, 66);
+                changed.QuoteKey = draft.QuoteKey;
+                changed.Hours = draft.Hours;
                 if (changed.Paused) changed.Next = 0;
                 else if (!same) changed.Next = now().Ticks;
-                else if (old.Hours != hours) changed.Next = Next(changed, now()).Ticks;
+                else if (old.Hours != draft.Hours) changed.Next = Next(changed, now()).Ticks;
                 Write(Replace(old, changed));
                 if (busy != null && busy.Check == old) cancel = busy;
             }
             Cancel(cancel);
             Notify();
-            return changed.Copy();
+            return changed.Visible();
         }
 
-        internal void Pause(string id, bool paused)
+        internal void Pause(string id, bool paused, bool remote = false)
         {
             Visit cancel = null;
             lock (gate)
             {
                 WebsiteCheck old = Required(id);
+                if (remote && old.UsesBrain && !paused) throw new WebsiteProblem(WebsiteAlerts.LocalOnly);
                 if (old.Paused == paused) return;
                 WebsiteCheck changed = old.Copy();
                 changed.Paused = paused;
@@ -285,12 +331,13 @@ namespace CapriDesktop
             Notify();
         }
 
-        internal void Remove(string id)
+        internal void Remove(string id, bool remote = false)
         {
             Visit cancel = null;
             lock (gate)
             {
                 WebsiteCheck current = Required(id);
+                if (remote && current.UsesBrain) throw new WebsiteProblem(WebsiteAlerts.LocalOnly);
                 Write(Replace(current, null));
                 if (busy != null && busy.Check == current) cancel = busy;
             }
@@ -317,23 +364,54 @@ namespace CapriDesktop
 
         private static DateTime Next(WebsiteCheck check, DateTime after)
         {
-            return after.AddHours(check.Hours);
+            return check.Stock ? after.AddMinutes(WebsiteAlerts.StockMinutes) : after.AddHours(check.Hours);
         }
 
-        internal void Preview(string url, string focus, Action<WebsiteReply> answer)
+        internal void Preview(string url, string focus, Action<WebsiteReply> answer, string condition = null)
         {
             lock (gate)
             {
-                WebsiteCheck check = new WebsiteCheck { Url = WebsiteFetch.Address(url).AbsoluteUri, Focus = WebsiteText.Clean(focus, WebsiteText.FocusMost) };
+                WebsiteCheck check = new WebsiteCheck { Url = WebsiteFetch.Address(url).AbsoluteUri, Focus = WebsiteText.Clean(focus, WebsiteText.FocusMost), Condition = WebsiteAlerts.Rule(condition) };
                 Start(check, true, true, answer);
             }
             Notify();
         }
 
-        internal void Run(string id, Action<WebsiteReply> answer)
+        internal void PreviewTopic(string task, Action<WebsiteReply> answer)
         {
-            lock (gate) Start(Required(id), false, true, answer);
+            lock (gate) Start(WebsiteAlerts.Topic("", task, 1), true, true, answer);
             Notify();
+        }
+
+        internal void PreviewStock(string id, string symbol, string key, Action<WebsiteReply> answer)
+        {
+            lock (gate)
+            {
+                WebsiteCheck check = WebsiteAlerts.Stock("", symbol, key, "", "");
+                WebsiteAlerts.UseKey(check, id == null ? null : Required(id));
+                Start(check, true, true, answer);
+            }
+            Notify();
+        }
+
+        internal void Run(string id, Action<WebsiteReply> answer, bool remote = false)
+        {
+            lock (gate)
+            {
+                WebsiteCheck check = Required(id);
+                if (remote && check.UsesBrain) throw new WebsiteProblem(WebsiteAlerts.LocalOnly);
+                Start(check, false, true, answer);
+            }
+            Notify();
+        }
+
+        internal bool CurrentAlert(WebsiteCheck check)
+        {
+            lock (gate)
+            {
+                WebsiteCheck current = disposed ? null : Find(check.Id);
+                return current != null && !current.Paused && check.Changed == current.Changed && current.After == check.After;
+            }
         }
 
         internal void Tick()
@@ -366,14 +444,26 @@ namespace CapriDesktop
         private void Work(Visit visit)
         {
             string read = null, problem = null;
+            WebsiteCheck trial = visit.Check.Copy();
+            bool notify = false;
             try
             {
-                WebsiteResponse reply = fetch.Read(WebsiteFetch.Address(visit.Check.Url), delegate(Uri address)
+                Action<Uri> allow = delegate(Uri address)
                 {
+                    visit.Stop.Token.ThrowIfCancellationRequested();
                     lock (gate) visit.Target = address;
                     net(address);
-                }, visit.Stop.Token);
-                read = WebsiteText.Extract(reply, visit.Check.Focus);
+                };
+                if (trial.UsesBrain)
+                {
+                    if (alerts == null) throw new WebsiteProblem("Choose a brain for background alerts.");
+                    notify = alerts.Check(trial, fetch, allow, now, visit.Preview, visit.Stop.Token, out read);
+                }
+                else
+                {
+                    WebsiteResponse reply = fetch.Read(WebsiteFetch.Address(trial.Url), allow, visit.Stop.Token);
+                    read = WebsiteText.Extract(reply, trial.Focus);
+                }
             }
             catch (WebsiteProblem error) { problem = error.Message; }
             catch (OperationCanceledException) { problem = "The check stopped or timed out."; }
@@ -390,13 +480,22 @@ namespace CapriDesktop
                     problem = "This check stopped before it finished.";
                 else if (!visit.Preview)
                 {
-                    WebsiteCheck completed = visit.Check.Copy();
+                    WebsiteCheck completed = problem == null ? trial : visit.Check.Copy();
                     DateTime at = now();
                     completed.Checked = at.Ticks;
                     if (!completed.Paused && (!visit.Manual || completed.Next <= at.Ticks)) completed.Next = Next(completed, at).Ticks;
-                    completed.Result = problem ?? (read.Length == 0 ? "Focus text missing" : completed.Baseline == null ? "First reading saved" : "No change");
-                    if (problem == null)
+                    if (problem != null) completed.Result = problem;
+                    else if (completed.UsesBrain)
                     {
+                        if (notify)
+                        {
+                            completed.Changed = completed.Checked;
+                            changed = completed;
+                        }
+                    }
+                    else
+                    {
+                        completed.Result = read.Length == 0 ? "Focus text missing" : completed.Baseline == null ? "First reading saved" : "No change";
                         if (completed.Baseline != null && !string.Equals(completed.Baseline, read, StringComparison.Ordinal))
                         {
                             completed.Changed = completed.Checked;
@@ -414,7 +513,7 @@ namespace CapriDesktop
             if (visit.Answer != null) visit.Answer(new WebsiteReply(problem, problem != null ? null : read.Length == 0 ? "Focus text missing" : WebsiteText.Clean(read, WebsiteText.PreviewMost)));
             Notify();
             Action<WebsiteCheck> found = Found;
-            if (changed != null && found != null) found(changed.Copy());
+            if (changed != null && found != null) found(changed.Visible());
         }
 
         private static DataContractJsonSerializer Serializer() { return new DataContractJsonSerializer(typeof(List<WebsiteCheck>)); }
@@ -442,8 +541,16 @@ namespace CapriDesktop
         private static bool ValidSaved(WebsiteCheck row)
         {
             Guid id;
-            if (row == null || !Guid.TryParseExact(row.Id, "N", out id) || Array.IndexOf(Hours, row.Hours) < 0 || row.Name == null || row.Url == null || row.Focus == null) return false;
-            try { WebsiteFetch.Address(row.Url); return true; }
+            if (row == null || !Guid.TryParseExact(row.Id, "N", out id) || row.Name == null || row.Url == null || row.Focus == null) return false;
+            try
+            {
+                if (WebsiteAlerts.Rule(row.Condition) != (row.Condition ?? "")) return false;
+                if (row.Stock) return WebsiteAlerts.ValidStock(row);
+                if (Array.IndexOf(Hours, row.Hours) < 0 || row.QuoteKey != null) return false;
+                if (row.Topic) return row.Url.Length == 0 && !string.IsNullOrEmpty(row.Condition);
+                WebsiteFetch.Address(row.Url);
+                return true;
+            }
             catch (WebsiteProblem) { return false; }
         }
 
