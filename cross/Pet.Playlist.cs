@@ -19,6 +19,7 @@ namespace CapriDesktop
             playlistPath = Path.Combine(folder, Playlist.FileName);
             Playlist.Kept = playlistPath;
             Commands.Kept = Path.Combine(folder, Commands.FileName);
+            if (PersonalSettings.Folder == null) PersonalSettings.Folder = Path.Combine(folder, PersonalSettings.FolderName);
             if (Program.Smoke == null) Commands.Write();
             Hands.PlaylistBusy = delegate { return FolderTunes.Playing != null; };
             Hands.Playlist = PlaylistTool;
@@ -43,18 +44,37 @@ namespace CapriDesktop
             return "I don't know that playlist action.";
         }
 
+        private NativeFileEditor rulesEditor;
+
         internal void OpenSys()
         {
             string path = PersonalSettings.Make();
-            if (path != null && Program.Smoke == null) Browse(path);
+            if (path != null && Program.Smoke == null) OpenRules(0, path);
         }
 
         internal void OpenCommands()
         {
             Commands.Write();
-            if (Program.Smoke == null && Commands.Kept != null) Browse(Commands.Kept);
+            if (Program.Smoke == null && Commands.Kept != null) OpenRules(1, PersonalSettings.Make());
         }
 
+        private void OpenRules(int which, string sys)
+        {
+            if (rulesEditor == null || rulesEditor.Over)
+            {
+                if (sys == null) { if (which == 1) Browse(Commands.Kept); return; }
+                NativeFileEditor editor = new NativeFileEditor(new[]
+                {
+                    new NativeEditorDocument(PersonalSettings.SysName, delegate { return new WrittenNote(sys, "", rulesWriting); }),
+                    new NativeEditorDocument(Commands.FileName, delegate { Commands.Write(); return Commands.Open(); })
+                });
+                rulesEditor = editor;
+                editor.Closed += (_, _) => { if (ReferenceEquals(rulesEditor, editor)) rulesEditor = null; };
+            }
+            rulesEditor.Open(which);
+        }
+
+        private static readonly object rulesWriting = new object();
 
         private Playlist Tracks()
         {
@@ -279,6 +299,15 @@ namespace CapriDesktop
             if (said == null || said.StartsWith("There's no tool", StringComparison.Ordinal)) throw new Exception("Her playlist tool doesn't reach her playlist on Mac and Linux: " + said);
             checks.Add("PASS her playlist tool reaches her playlist on Mac and Linux, instead of saying there's no tool");
         }
+
+        internal void RulesChecks(List<string> checks)
+        {
+            if (PersonalSettings.Folder == null) throw new Exception("Her rules folder isn't set on Mac and Linux.");
+            string sys = PersonalSettings.Make();
+            if (sys == null || !File.Exists(sys) || !sys.StartsWith(folder, StringComparison.Ordinal)) throw new Exception("Her sys.md wasn't made in her own folder.");
+            checks.Add("PASS her rules file sys.md is made in her folder on Mac and Linux, so HER RULES and COMMANDS open in her editor");
+        }
+
         internal void PlaylistChecks(List<string> checks)
         {
             string music = Path.Combine(Path.GetTempPath(), "capri-playlist-" + Guid.NewGuid().ToString("N"));
