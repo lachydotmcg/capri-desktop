@@ -22,13 +22,14 @@ namespace CapriDesktop
         [DataMember] internal bool Paused;
         [DataMember] internal long Next, Checked, Changed;
         [DataMember] internal string Baseline, Before, After, Result;
-        [DataMember(EmitDefaultValue = false)] internal string Condition, Evidence, Symbol, QuoteKey, Query, Source, Seen;
+        [DataMember(EmitDefaultValue = false)] internal string Condition, Evidence, Symbol, QuoteKey, Query, Source, EvidenceSource, Seen;
         [DataMember(EmitDefaultValue = false)] internal bool Matched, Topic;
         [DataMember(EmitDefaultValue = false)] internal decimal Price, PreviousPrice, MinimumDrop;
         [DataMember(EmitDefaultValue = false)] internal long QuoteTime;
 
         internal bool Stock { get { return !string.IsNullOrEmpty(Symbol); } }
         internal bool UsesBrain { get { return Topic || Stock || !string.IsNullOrEmpty(Condition); } }
+        internal string SharedName { get { return Topic && Name == WebsiteText.Clean(Condition, 50) ? "Topic watch" : Name; } }
         internal string Notice { get { return Stock ? Symbol + " fell" : UsesBrain ? "Your condition was met" : "Website changed"; } }
 
         internal WebsiteCheck Copy() { return (WebsiteCheck)MemberwiseClone(); }
@@ -238,7 +239,12 @@ namespace CapriDesktop
             }
             if (visit != null)
             {
-                try { if (visit.Target != null) net(visit.Target); else if (available() != null) Cancel(visit); }
+                try
+                {
+                    if (visit.Check.Topic && !NetGate.On("searches")) Cancel(visit);
+                    else if (visit.Target != null) net(visit.Target);
+                    else if (available() != null) Cancel(visit);
+                }
                 catch (WebsiteProblem) { Cancel(visit); }
             }
             if (changed) Notify();
@@ -360,11 +366,11 @@ namespace CapriDesktop
             return check.Stock ? after.AddMinutes(WebsiteAlerts.StockMinutes) : after.AddHours(check.Hours);
         }
 
-        internal void Preview(string url, string focus, Action<WebsiteReply> answer)
+        internal void Preview(string url, string focus, Action<WebsiteReply> answer, string condition = null)
         {
             lock (gate)
             {
-                WebsiteCheck check = new WebsiteCheck { Url = WebsiteFetch.Address(url).AbsoluteUri, Focus = WebsiteText.Clean(focus, WebsiteText.FocusMost) };
+                WebsiteCheck check = new WebsiteCheck { Url = WebsiteFetch.Address(url).AbsoluteUri, Focus = WebsiteText.Clean(focus, WebsiteText.FocusMost), Condition = WebsiteAlerts.Rule(condition) };
                 Start(check, true, true, answer);
             }
             Notify();
@@ -396,6 +402,15 @@ namespace CapriDesktop
                 Start(check, false, true, answer);
             }
             Notify();
+        }
+
+        internal bool CurrentAlert(WebsiteCheck check)
+        {
+            lock (gate)
+            {
+                WebsiteCheck current = disposed ? null : Find(check.Id);
+                return current != null && !current.Paused && check.Changed == current.Changed && current.After == check.After;
+            }
         }
 
         internal void Tick()

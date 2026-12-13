@@ -18,7 +18,7 @@ namespace CapriDesktop
         {
             List<RemoteJson.Writer> rows = new List<RemoteJson.Writer>();
             foreach (WebsiteCheck check in service.List())
-                rows.Add(new RemoteJson.Writer().Text("id", check.Id).Text("name", check.Name).Text("url", check.Stock ? "Finnhub · " + check.Symbol : check.Topic ? "Topic watch" : check.Url).Text("focus", check.Focus).Number("hours", check.Hours)
+                rows.Add(new RemoteJson.Writer().Text("id", check.Id).Text("name", check.SharedName).Text("url", check.Stock ? "Finnhub · " + check.Symbol : check.Topic ? "Topic watch" : check.Url).Text("focus", check.Focus).Number("hours", check.Hours)
                     .Flag("agent", check.UsesBrain).Flag("stock", check.Stock).Text("source", check.Source)
                     .Flag("paused", check.Paused).Number("next", When(check.Next)).Number("checked", When(check.Checked)).Number("changed", When(check.Changed))
                     .Text("result", check.Result).Text("before", check.Before).Text("after", check.After));
@@ -101,12 +101,12 @@ namespace CapriDesktop
             checks.Dispose();
         }
 
-        private string OpenAlertDraft(string task)
+        private string OpenAlertDraft(string task, string ticker)
         {
-            if (InvokeRequired) return (string)Invoke(new Func<string, string>(OpenAlertDraft), task);
+            if (InvokeRequired) return (string)Invoke(new Func<string, string, string>(OpenAlertDraft), task, ticker);
             OpenWebsiteChecks();
             if (websiteChecksWindow == null) return "Couldn't open Website checks.";
-            return websiteChecksWindow.BeginTopic(task);
+            return websiteChecksWindow.BeginAlert(task, ticker);
         }
 
         internal void OpenWebsiteChecks()
@@ -133,7 +133,7 @@ namespace CapriDesktop
         {
             Post(delegate
             {
-                if (websiteChecks == null || websiteChecks.Disabled != null) return;
+                if (websiteChecks == null || websiteChecks.Disabled != null || !websiteChecks.CurrentAlert(check)) return;
                 if (!Hushed)
                 {
                     balloonPage = null;

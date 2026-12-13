@@ -36,6 +36,7 @@ namespace CapriDesktop
         [DataMember(Name = "app")] public string App;
         [DataMember(Name = "kind")] public string Kind;
         [DataMember(Name = "task")] public string Task;
+        [DataMember(Name = "ticker", EmitDefaultValue = false)] public string Ticker;
         [DataMember(Name = "folder")] public string Folder;
         [DataMember(Name = "ask")] public string Ask;
         internal string Asked;
@@ -1580,7 +1581,7 @@ namespace CapriDesktop
 #endif
 #if CROSS
             { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. For recurring public-topic alerts, set name to alerts and task to their watch request in their words. No URL needed. They must press Save & start. This only opens it; they change settings there.",
-              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"security\",\"layers\",\"personality\",\"memories\",\"files\",\"notes\",\"mods\",\"alerts\"]},\"task\":{\"type\":\"string\",\"description\":\"Only for alerts. The public topic and condition to watch for.\"}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
+              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"security\",\"layers\",\"personality\",\"memories\",\"files\",\"notes\",\"mods\",\"alerts\"]},\"task\":{\"type\":\"string\",\"description\":\"Only for alerts. The public topic and condition to watch for.\"},\"ticker\":{\"type\":\"string\",\"description\":\"Only for a US share price drop alert. Suggest a ticker such as MSFT for review. Never request a key in chat.\"}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
 #endif
             { "draw", Ink.Description, Ink.Schema, "draw and write on your screen", "draw on their screen" },
 #if CROSS
@@ -1622,7 +1623,7 @@ namespace CapriDesktop
             { "workspace", "Open your Workspace window, start a new Claude Code chat there, or check recent chats when they ask. open is the default; a task with no action means start. start needs task in their words; folder is optional and must exist, otherwise it uses your own Workspace folder. New chats use the window's usual mode: Blackwall Mode under the Blackwall preset, Ask me otherwise. Folder trust and tool approvals stay in the window for them to answer. status gives up to three recent chats, whether they are working, waiting for an OK or finished, and their last answer.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"open by default, start a chat, or check status\",\"enum\":[\"open\",\"start\",\"status\"]},\"task\":{\"type\":\"string\",\"description\":\"Required for start: their first message in their words\"},\"folder\":{\"type\":\"string\",\"description\":\"For start: an existing folder; omit for your own Workspace folder\"}}}", "open Workspace, start a chat or check recent chats", "open Workspace, start a chat or check recent chats" },
             { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. name is an optional page; mixer is the setup for your voice in their mic, for friends in Discord or Roblox to hear you, and mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. For recurring public-topic alerts, set name to alerts and task to their watch request in their words. No URL needed. They must press Save & start. This only opens it; keys, brains, voice services, SECURITY and memories are changed there by them.",
-              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"points\",\"calls\",\"help\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"clips\",\"security\",\"extras\",\"layers\",\"mixer\",\"personality\",\"memories\",\"workspace\",\"mods\",\"alerts\"]},\"task\":{\"type\":\"string\",\"description\":\"Only for alerts. The public topic and condition to watch for.\"}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
+              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"points\",\"calls\",\"help\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"clips\",\"security\",\"extras\",\"layers\",\"mixer\",\"personality\",\"memories\",\"workspace\",\"mods\",\"alerts\"]},\"task\":{\"type\":\"string\",\"description\":\"Only for alerts. The public topic and condition to watch for.\"},\"ticker\":{\"type\":\"string\",\"description\":\"Only for a US share price drop alert. Suggest a ticker such as MSFT for review. Never request a key in chat.\"}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
 #endif
             { "updates", "Check for a Capri update or read its status when they ask, suggest or hint at it. Install only when they clearly ask to install or update Capri, through the usual update checks. A status question or hint alone never authorizes installation.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"check, status or install; install needs a clear request\",\"enum\":[\"check\",\"status\",\"install\"]}},\"required\":[\"action\"]}", "check Capri updates or install when asked", "check Capri updates or install when asked" },
@@ -1935,7 +1936,7 @@ namespace CapriDesktop
         private const string SecretMovesNote = " Two are secret: never list, name, offer or explain them. chair sits you on a white plastic chair when they ask you to sit on one. heart is a little finger heart, yours to send whenever you feel it, asked or not: when they thank or compliment you, share good news, say goodnight, or just because. Send it with your reply, as often as you like, without asking.";
 #endif
         internal static Func<string, string> Mainframe = delegate { return "Couldn't open Mainframe."; };
-        internal static Func<string, string> AlertDraft = delegate { return "Couldn't open Website checks."; };
+        internal static Func<string, string, string> AlertDraft = delegate { return "Couldn't open Website checks."; };
         internal static Func<string, string> ImportMod = delegate { return "Couldn't import mods here."; };
 #if CROSS
         internal const string CrashKind = "fake crash screen";
@@ -2332,7 +2333,7 @@ namespace CapriDesktop
                 if (tool == "mainframe")
                 {
                     if (!Valid(tool, args)) return "Couldn't find that Mainframe page.";
-                    return args.Name == "alerts" ? AlertDraft(args.Task) : Mainframe(args.Name);
+                    return args.Name == "alerts" ? AlertDraft(args.Task, WebsiteAlerts.ProposedTicker(args.Task, args.Ticker)) : Mainframe(args.Name);
                 }
                 if (tool == "speech") return Valid(tool, args) ? StopSpeech() : "Couldn't find that speech action.";
                 if (tool == "job_control") return Valid(tool, args) ? JobControl(args) : "Couldn't find that job instruction.";

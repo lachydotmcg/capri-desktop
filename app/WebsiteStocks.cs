@@ -123,12 +123,15 @@ namespace CapriDesktop
                     watch.Symbol + " · " + history + "\nLast decline (%): " + fall.ToString("0.######", Invariant)
                     + "\nAdditional condition: " + (string.IsNullOrEmpty(watch.Condition) ? "(none)" : watch.Condition), stop).ToUpperInvariant();
                 if ((now() - Epoch).TotalSeconds - stamp > 20 * 60) throw new WebsiteProblem("The quote expired during review.");
-                if (answer == "WAIT" && !string.IsNullOrEmpty(watch.Condition)) watch.Result = "Drop outside your condition";
+                bool turn = watch.PreviousPrice > 0 && watch.PreviousPrice < watch.Price;
+                bool streak = watch.PreviousPrice > watch.Price;
+                if (!string.IsNullOrEmpty(watch.Condition) && (answer == "WAIT" || answer == "TURN" && !turn || answer == "STREAK" && !streak))
+                    watch.Result = "Drop outside your condition";
                 else
                 {
                     if (answer != "DROP" && answer != "TURN" && answer != "STREAK" && !string.IsNullOrEmpty(watch.Condition)) throw new WebsiteProblem(Unclear);
-                    string description = answer == "TURN" && watch.PreviousPrice > 0 && watch.PreviousPrice < watch.Price ? "Down after a rise"
-                        : answer == "STREAK" && watch.PreviousPrice > watch.Price ? "Second consecutive drop" : "Price fell";
+                    string description = answer == "TURN" && turn ? "Down after a rise"
+                        : answer == "STREAK" && streak ? "Second consecutive drop" : "Price fell";
                     string amount = fall < 0.01m ? "under 0.01%" : fall.ToString("0.##", Invariant) + "%";
                     watch.Before = Reading(watch.Price, watch.QuoteTime);
                     watch.After = sample + " · " + description + " by " + amount;

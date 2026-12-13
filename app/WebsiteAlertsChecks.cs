@@ -21,8 +21,13 @@ namespace CapriDesktop
             string tool;
             Need(Hands.Direct(TaskText, out tool, out args) && tool == "mainframe" && args.Name == "alerts" && args.Task == TaskText
                 && Hands.Valid(tool, args), "a request for a topic did not open an editable alert draft");
-            Need(!WebsiteAlerts.Request("Keep an eye on my screen") && !WebsiteAlerts.Request("Don't alert me when something changes")
+            Need(!WebsiteAlerts.Request("Keep an eye on my screen") && !WebsiteAlerts.Request("Don't alert me when the blue one is back in stock")
+                && !WebsiteAlerts.Request("Keep an eye on my health") && !WebsiteAlerts.Request("Tell me when the download finishes")
+                && WebsiteAlerts.Request("Tell me when the blue one is back in stock") && WebsiteAlerts.Request("Alert me when MSFT starts falling")
                 && WebsiteAlerts.SuggestedHours("Check every day") == 24, "the topic shortcut took another action or ignored the schedule");
+            Need(WebsiteAlerts.ProposedTicker("Alert me when MSFT starts falling", null) == "MSFT"
+                && WebsiteAlerts.ProposedTicker("Track electric vehicle news", null) == null
+                && WebsiteAlerts.ProposedTicker(null, "bad&x") == null, "price draft suggested an invalid ticker");
             Need(WebsiteAlerts.Links("<a class='result__a' href='https://127.0.0.1/a'>bad</a><a class='result__a' href='https://fixture.example/?token=x'>bad</a>").Count == 0,
                 "unsafe search links were kept");
             string file = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".dat");
@@ -89,7 +94,13 @@ namespace CapriDesktop
                 verdict = "WAIT|Blue headphones recalled";
                 step();
                 Need(service.List()[0].Evidence == "Blue headphones recalled", "the news fallback missed its headline");
+                searchEmpty = false;
+                page = "Blue headphones are back in stock. Free delivery available.";
+                verdict = "MATCH|Blue headphones are back in stock";
+                step();
+                Need(SpinWait.SpinUntil(() => notices == 2, 3000), "an identical restock after a confirmed change was lost");
                 service.Remove(topic.Id);
+                notices = 0;
                 page = "Blue headphones sold out.";
                 verdict = "WAIT|Blue headphones sold out";
                 WebsiteCheck watch = service.Save(null, "Blue restock", Shop, "Blue", 4, "Blue headphones back in stock");
@@ -97,17 +108,17 @@ namespace CapriDesktop
                 page = "Blue headphones in stock.";
                 verdict = "MATCH|Blue headphones in stock";
                 step();
-                Need(SpinWait.SpinUntil(() => notices == 2, 3000), "a page condition did not alert");
+                Need(SpinWait.SpinUntil(() => notices == 1, 3000), "a page condition did not alert");
                 page += " One more left.";
                 step();
-                Need(notices == 2, "a positive condition alerted twice");
+                Need(notices == 1, "a positive condition alerted twice");
                 page = "Blue headphones sold out.";
                 verdict = "WAIT|Blue headphones sold out";
                 step();
                 page = "Blue headphones in stock.";
                 verdict = "MATCH|Blue headphones in stock";
                 step();
-                Need(SpinWait.SpinUntil(() => notices == 3, 3000), "a page condition didn't re-arm");
+                Need(SpinWait.SpinUntil(() => notices == 2, 3000), "a page condition didn't re-arm");
                 service.Remove(watch.Id);
             }
             checks.Add("PASS topic alerts draft from chat, discover public sources, verify quotes, skip repeated events, use the news fallback and honor pause, brain off and Remote boundaries");

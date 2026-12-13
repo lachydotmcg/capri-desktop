@@ -21,6 +21,9 @@ on:
       - "tests/everyday-jobs/**"
       - "app/Brain.cs"
       - "app/Hands.cs"
+      - "app/WebsiteAlerts.cs"
+      - "app/WebsiteTopics.cs"
+      - "app/WebsiteStocks.cs"
       - ".github/workflows/everyday-jobs.yml"
 
 permissions:
@@ -69,7 +72,14 @@ jobs:
           for i in $(seq 1 120); do curl -sf http://127.0.0.1:8080/health > /dev/null && break; sleep 2; done
           curl -sf http://127.0.0.1:8080/health
       - name: Check a natural-language watch against controlled public readings
-        run: dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --alert-check
+        shell: bash
+        run: |
+          dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --alert-check | tee alert-results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-examples
+          path: alert-results.txt
+          if-no-files-found: error
       - name: Everyday jobs
         run: |
           dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --brain "$LABEL=server:http://127.0.0.1:8080|capri" \

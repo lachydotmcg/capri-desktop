@@ -18,12 +18,12 @@ namespace CapriDesktop
             WebsiteMonitor.Found += WebsiteChecksFound;
         }
 
-        private string OpenAlertDraft(string task)
+        private string OpenAlertDraft(string task, string ticker)
         {
-            if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.Invoke(() => OpenAlertDraft(task));
+            if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.Invoke(() => OpenAlertDraft(task, ticker));
             if (WebsiteMonitor == null) return "Couldn't open Website checks.";
             OpenMainframe();
-            return mainframe.BeginTopic(task);
+            return mainframe.BeginAlert(task, ticker);
         }
 
         private void StopWebsiteChecks()
@@ -53,7 +53,7 @@ namespace CapriDesktop
         {
             Dispatcher.UIThread.Post(() => Program.Guard(() =>
             {
-                if (WebsiteMonitor == null || WebsiteMonitor.Disabled != null || quitting) return;
+                if (WebsiteMonitor == null || WebsiteMonitor.Disabled != null || quitting || !WebsiteMonitor.CurrentAlert(check)) return;
                 websiteNotice = check.Id;
                 lock (remoteGate)
                 {

@@ -11,10 +11,10 @@ namespace CapriDesktop
     {
         private WebsiteChecksSheet websiteWindow;
 
-        internal string BeginTopic(string task)
+        internal string BeginAlert(string task, string ticker)
         {
             OpenWebsiteChecks();
-            return websiteWindow?.BeginTopic(task) ?? "Couldn't open Website checks.";
+            return websiteWindow?.BeginAlert(task, ticker) ?? "Couldn't open Website checks.";
         }
 
         private void OpenWebsiteChecks()
@@ -42,7 +42,7 @@ namespace CapriDesktop
         private readonly NeonButton[] rows = new NeonButton[WebsiteChecks.Most];
         private readonly string[] rowIds = new string[WebsiteChecks.Most];
         private readonly NeonEntry name, address, focus, reading, topicBox, secret, condition, minimum;
-        private readonly NeonCaption intro, addressLabel, focusLabel, conditionLabel, topicLabel, topicNote;
+        private readonly NeonCaption intro, addressLabel, focusLabel, conditionLabel, topicLabel, topicNote, minimumLabel;
         private readonly NeonButton newTopic, newPage, newStock;
         private bool topic, stock, dirty;
         private long shown;
@@ -87,7 +87,8 @@ namespace CapriDesktop
             topicNote = Caption("No URL needed. Describe the change you care about.", Editor, 264, Room, 27);
             interval = Put(Page, new NeonPicker(), Editor, 302, 158, 28, "Check interval");
             interval.Options(Intervals);
-            minimum = Put(Page, new NeonEntry("Min. drop %"), Editor, 302, 158, 28, "Minimum drop in percent");
+            minimumLabel = Caption("Min. drop %", Editor, 309, 85, 20);
+            minimum = Put(Page, new NeonEntry("Any"), Editor + 84, 302, 74, 28, "Minimum drop in percent");
             minimum.Box.MaxLength = 12;
             preview = Button("Preview", 385, 302, 90, Preview);
             save = Button("Save & start", 484, 302, 138, Save);
@@ -140,10 +141,18 @@ namespace CapriDesktop
             Select(service.List().Find(check => check.Id == rowIds[index]));
         }
 
-        internal string BeginTopic(string task)
+        internal string BeginAlert(string task, string ticker)
         {
             if (dirty || interval.Selected != savedFrequency) return "Finish the draft in Website checks first. Nothing new has started.";
             if ((task ?? "").Length > WebsiteAlerts.RuleMost) return "Shorten the alert to " + WebsiteAlerts.RuleMost + " characters.";
+            if (ticker != null)
+            {
+                Select(null, false, true);
+                address.Box.Text = ticker;
+                condition.Box.Text = task ?? "";
+                secret.Box.Focus();
+                return WebsiteAlerts.ReviewPrice;
+            }
             Select(null, true, false, task);
             topicBox.Box.Focus();
             return WebsiteAlerts.Review;
@@ -162,7 +171,7 @@ namespace CapriDesktop
             intro.Text = topic ? WebsiteAlerts.TopicHint : stock ? WebsiteAlerts.StockHint : WebsiteAlerts.PageHint;
             address.IsVisible = addressLabel.IsVisible = focusLabel.IsVisible = condition.IsVisible = conditionLabel.IsVisible = !topic;
             focus.IsVisible = !topic && !stock;
-            minimum.IsVisible = secret.IsVisible = stock;
+            minimum.IsVisible = minimumLabel.IsVisible = secret.IsVisible = stock;
             interval.IsVisible = !stock;
             topicBox.IsVisible = topicLabel.IsVisible = topicNote.IsVisible = topic;
             addressLabel.Text = stock ? "US ticker" : "Page address";
@@ -216,7 +225,7 @@ namespace CapriDesktop
             detail.Text = current == null ? (stock ? "Minimum drop since the last quote (%)" : "The first reading sets a baseline.") : current.Paused ? "Paused" : "Next check " + When(current.Next);
             if (current?.Checked > 0) detail.Text += " · Last checked " + When(current.Checked);
             if (current != null && current.Checked != shown) { shown = current.Checked; previewText = null; }
-            reading.Box.Text = previewText ?? (current == null ? "" : (current.Result ?? "") + "\n\n" + WebsiteAlerts.Details(current, "\n"));
+            reading.Box.Text = previewText ?? (current == null ? "" : (current.Result ?? "") + "\n" + WebsiteAlerts.Details(current, "\n"));
         }
 
         private static string When(long ticks) => ticks == 0 ? "pending" : new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
@@ -235,7 +244,7 @@ namespace CapriDesktop
             var reply = Answer(draft, true);
             if (topic) service.PreviewTopic(topicBox.Box.Text, reply);
             else if (stock) service.PreviewStock(selected, address.Box.Text, secret.Box.Text, reply);
-            else service.Preview(address.Box.Text, focus.Box.Text, reply);
+            else service.Preview(address.Box.Text, focus.Box.Text, reply, condition.Box.Text);
         });
 
         private void Run() => Try(() => service.Run(selected, Answer(draft, false)));

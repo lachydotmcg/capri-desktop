@@ -90,7 +90,7 @@ namespace CapriDesktop
                 int choice = i;
                 intervalMenu.Items.Add(new ToolStripMenuItem(Intervals[i], null, delegate { ChooseInterval(choice); }));
             }
-            editor.Controls.Add(Line("Name"), 0, 0);
+            editor.Controls.Add(Line("Name (optional)"), 0, 0);
             editor.Controls.Add(name, 1, 0);
             Panel modes = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
             editor.Controls.Add(modes, 0, 1);
@@ -171,10 +171,18 @@ namespace CapriDesktop
             return key;
         }
 
-        internal string BeginTopic(string task)
+        internal string BeginAlert(string task, string ticker)
         {
             if (dirty) return "Finish the draft in Website checks first. Nothing new has started.";
             if ((task ?? "").Length > WebsiteAlerts.RuleMost) return "Shorten the alert to " + WebsiteAlerts.RuleMost + " characters.";
+            if (ticker != null)
+            {
+                Draft(null, false, true);
+                address.Text = ticker;
+                condition.Text = task ?? "";
+                focus.Focus();
+                return WebsiteAlerts.ReviewPrice;
+            }
             Draft(null, true, false, task);
             topicBox.Focus();
             return WebsiteAlerts.Review;
@@ -305,7 +313,7 @@ namespace CapriDesktop
                 Action<WebsiteReply> answer = reply => Respond(reply, true, version);
                 if (topic) service.PreviewTopic(topicBox.Text, answer);
                 else if (stock) service.PreviewStock(selected, address.Text, focus.Text, answer);
-                else service.Preview(address.Text, focus.Text, answer);
+                else service.Preview(address.Text, focus.Text, answer, condition.Text);
                 status.Text = "Checking…";
             });
         }

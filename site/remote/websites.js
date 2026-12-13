@@ -29,7 +29,7 @@
   const closeKey = key('Close', () => room.close());
   top.append(title, closeKey);
   const body = make('div', 'web-checks-body');
-  const intro = make('p', 'web-checks-intro', 'Add a page here, or ask Capri on your computer to watch a topic. The first reading is quiet. Checks run while Capri is open.');
+  const intro = make('p', 'web-checks-intro', 'Add a page here or ask Capri on your computer to watch a topic. Checks run while Capri is open.');
   const shelf = make('div', 'web-checks-actions');
   const add = key('New check', () => edit(), 'cyan');
   const notify = key('Notification settings', () => {
@@ -262,7 +262,11 @@
 
   const heard = packet => {
     if (!room.open || !offered()) return;
-    if (packet.type === 'website.updated') { list(); return; }
+    if (packet.type === 'website.updated') {
+      if (!waiting && form.hidden) message = '';
+      list();
+      return;
+    }
     if (packet.type === 'website.state' && listing && packet.re === listing.id && Array.isArray(packet.list)) {
       clear(listing);
       listing = null;

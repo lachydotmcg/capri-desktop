@@ -14,9 +14,9 @@ namespace CapriDesktop
     {
         internal const int RuleMost = 260, StockMinutes = 15;
         internal const string Review = "I've opened a draft. Review the schedule and press Save & start to turn it on.";
-        internal const string TopicHint = "Describe what to watch. Capri searches DuckDuckGo and may check Google News. Your brain reviews public text. Cloud fees may apply.";
+        internal const string TopicHint = "Your brain checks public results from DuckDuckGo or Google News. Cloud fees may apply.";
         internal const string PageHint = "Leave Alert when blank for any text change. A condition sends public text to your brain. Cloud fees may apply.";
-        internal const string StockHint = "US quotes from Finnhub every 15 min. Your brain reviews drops. Cloud fees may apply. Leave the minimum blank for any fall.";
+        internal const string StockHint = "Finnhub quotes every 15 min. Your brain reviews drops. Cloud fees may apply. Blank minimum means any fall.";
         internal const string TopicExample = "Tell me when the blue headphones are back in stock.";
         internal const string StockExample = "Optional, e.g. only after two drops in a row.";
         internal const string PageExample = "Optional, e.g. the blue model is back in stock.";
@@ -41,9 +41,32 @@ namespace CapriDesktop
         internal static bool Request(string said)
         {
             string words = WebsiteText.Clean(said, RuleMost + 1);
-            if (words.Length > RuleMost || Regex.IsMatch(words, @"(?i)\b(?:my|our|your|the) (?:screen|monitor|game|desktop|window|camera|inbox|email|call|discord|files?|pc|computer)\b")) return false;
-            return Regex.IsMatch(words, @"(?i)^(?:hey[, ]+)?(?:capri[, ]+)?(?:(?:can|could|would|will) you |please )?(?:keep (?:an eye|tabs) on |(?:alert|notify) me (?:when|if|about) |watch (?:the web|for news) (?:for|about) |(?:track|monitor) .{2,100} (?:and (?:tell|alert|notify) me|every )).{2,}");
+            if (words.Length > RuleMost || Regex.IsMatch(words, @"(?i)\b(?:stop|cancel|don't|don’t|do not|never|no longer|disable|remove) (?:watching|tracking|alerting|notifying|telling|alert|notify|tell|watch|track|keep)\b")) return false;
+            // Keep personal and on-screen events with the existing Lookout and timer routes.
+            if (Regex.IsMatch(words, @"(?i)\b(?:my|our|your|this|that|these|those) (?:screen|monitor|game|desktop|window|health|hp|camera|inbox|email|call|discord|files?|pc|computer|download|progress|battery|application|app|player|character|match|messages?)\b|\b(?:on screen|on (?:the|my) screen|boss spawns?|low health|someone messages|download finishes)\b")) return false;
+            if (Regex.IsMatch(words, @"(?i)^(?:hey[, ]+)?(?:capri[, ]+)?(?:(?:can|could|would|will) you |please )?(?:let me know|tell me|alert me|notify me|warn me) (?:when|if)\b")
+                && Regex.IsMatch(words, @"(?i)\b(?:back in stock|restocked|on sale|stock price|price (?:drops?|falls?|goes down)|news about|released online|on the web)\b")) return true;
+            return Regex.IsMatch(words, @"(?i)^(?:hey[, ]+)?(?:capri[, ]+)?(?:(?:can|could|would|will) you |please )?(?:keep (?:an eye|tabs) on (?!my |our |this |that )|(?:alert|notify) me about |watch (?:the web|for news) (?:for|about) |(?:track|monitor) .{2,100} (?:and (?:tell|alert|notify) me|every )).{2,}")
+                || (ProposedTicker(words, null) != null && Regex.IsMatch(words, @"(?i)^(?:alert|notify|tell|warn) me (?:when|if) |^let me know (?:when|if) "));
         }
+
+        // A ticker is only a suggestion in an unsaved form. The user can change it.
+        internal static string ProposedTicker(string task, string offered)
+        {
+            if (!string.IsNullOrWhiteSpace(offered))
+            {
+                string symbol = offered.Trim().TrimStart('$').ToUpperInvariant();
+                if (Regex.IsMatch(symbol, @"\A[A-Z]{1,5}([.-][A-Z])?\z")) return symbol;
+            }
+            string words = WebsiteText.Clean(task, RuleMost);
+            if (!Regex.IsMatch(words, @"(?i)\b(?:drops?|dropping|falls?|falling|declines?|declining|dips?|dipping|goes down|going down)\b")) return null;
+            Match ticker = Regex.Match(words, @"(?:\$(?<ticker>[A-Za-z]{1,5})\b|\b(?<ticker>[A-Z]{2,5})\s+(?i:shares?\b|stock\b|(?:starts? )?(?:fall|drop|dip|declin|go(?:es|ing)? down)))");
+            if (!ticker.Success) return null;
+            string candidate = ticker.Groups["ticker"].Value.ToUpperInvariant();
+            return Regex.IsMatch(candidate, @"^(?:GPU|CPU|RAM|SSD|FPS|HP|AI|PC|USD|AUD|EUR|BTC|ETH)$") && !ticker.Value.StartsWith("$", StringComparison.Ordinal) ? null : candidate;
+        }
+
+        internal const string ReviewPrice = "I've opened a stock alert draft. Check the US ticker and enter your Finnhub key there before saving.";
 
         internal static int SuggestedHours(string task)
         {
@@ -60,12 +83,14 @@ namespace CapriDesktop
             string detail = "";
             if (row.Changed > 0 && row.Changed <= DateTime.MaxValue.Ticks)
             {
-                detail = "Last change " + new DateTime(row.Changed, DateTimeKind.Utc).ToLocalTime().ToString("g")
-                    + newline + newline + "Before" + newline + row.Before + newline + newline + "After" + newline + row.After;
-                if (!string.IsNullOrEmpty(row.Source)) detail += newline + newline + "Source" + newline + row.Source;
+                detail = "Before  " + row.Before + newline + "After    " + row.After;
+                if (!string.IsNullOrEmpty(row.Source)) detail += newline + "Source  " + row.Source;
+                detail += newline + "Last change  " + new DateTime(row.Changed, DateTimeKind.Utc).ToLocalTime().ToString("g");
             }
             if (!string.IsNullOrEmpty(row.Evidence) && row.Evidence != row.After && (string.IsNullOrEmpty(row.After) || !row.After.StartsWith(row.Evidence, StringComparison.Ordinal)))
                 detail += (detail.Length > 0 ? newline + newline : "") + "Latest reading" + newline + row.Evidence;
+            if (!string.IsNullOrEmpty(row.EvidenceSource) && row.EvidenceSource != row.Source)
+                detail += newline + "From " + row.EvidenceSource;
             if (!string.IsNullOrEmpty(row.Query)) detail += newline + newline + "Search" + newline + row.Query;
             return detail;
         }
@@ -122,6 +147,7 @@ namespace CapriDesktop
                 if (text.Length == 0) throw new WebsiteProblem("Focus text missing. Keeping the previous reading.");
                 sources = new List<Source> { new Source { Url = check.Url, Text = WebsiteText.Clean(text, 4200) } };
             }
+            if (check.Topic && !NetGate.On("searches")) throw new WebsiteProblem("Searches are blocked in Privacy.");
             string current = string.Join("\n", sources.ConvertAll(item => item.Text).ToArray());
             read = current;
             if (check.Baseline == current)
@@ -149,7 +175,7 @@ namespace CapriDesktop
             evidence = source.Text.Substring(source.Text.IndexOf(evidence, StringComparison.OrdinalIgnoreCase), evidence.Length);
             bool first = check.Baseline == null;
             bool known = !first && check.Baseline.IndexOf(evidence, StringComparison.OrdinalIgnoreCase) >= 0;
-            bool found = !first && matched && (check.Topic ? !known && !Seen(check, evidence) : !check.Matched);
+            bool found = !first && matched && (check.Topic ? !known && (!check.Matched || !Seen(check, evidence)) : !check.Matched);
             if (found)
             {
                 check.Before = check.Evidence;
@@ -160,6 +186,7 @@ namespace CapriDesktop
             if (!same)
             {
                 check.Evidence = evidence;
+                check.EvidenceSource = source.Url;
                 check.Matched = matched;
             }
             if (matched && check.Topic) Remember(check, evidence);
