@@ -40,7 +40,6 @@ namespace CapriDesktop
         internal static ID2D1DeviceContext Context;
         internal static GlassType Type;
         private static GlassD2D canvas;
-        private static IntPtr keptDevice;
         private static int thread;
         private static bool started;
 
@@ -94,6 +93,25 @@ namespace CapriDesktop
             catch (Exception error) { Problem = error.Message; }
         }
 
+        // On Windows Server 2025 a WARP device opened before Windows.Data.Pdf can crash
+        // inside the system PDF renderer on process detach. Establish the same load
+        // order as opening a PDF first. Even the hardware attempt can initialize WARP.
+        // Keep a single process-lifetime system module reference, never a device or file.
+        // If the optional component is missing the mainframe can still start.
+        internal static class GraphicsLifetime
+        {
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+            private static extern IntPtr LoadLibraryEx(string name, IntPtr reserved, uint flags);
+
+            static GraphicsLifetime()
+            {
+                const uint SearchSystem32 = 0x800;
+                LoadLibraryEx(System.IO.Path.Combine(Environment.SystemDirectory, "Windows.Data.Pdf.dll"), IntPtr.Zero, SearchSystem32);
+            }
+
+            internal static void Prepare() { }
+        }
+
         private static void OpenDevice()
         {
             IntPtr native = IntPtr.Zero, dxgi = IntPtr.Zero;
@@ -101,6 +119,7 @@ namespace CapriDesktop
             try
             {
                 int level;
+                GraphicsLifetime.Prepare();
                 int hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
                 if (hr < 0)
                 {
@@ -108,9 +127,6 @@ namespace CapriDesktop
                     hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 5, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
                 }
                 Check(hr, "Start Direct3D");
-                // Windows.Data.Pdf touches Direct3D as the process ends. If every device she made is gone by then,
-                // DXGI throws and she crashes on close after reading a PDF, so her first device is never released, on purpose.
-                if (keptDevice == IntPtr.Zero) { Marshal.AddRef(native); keptDevice = native; }
                 Guid iid = typeof(IDXGIDevice).GUID;
                 Check(Marshal.QueryInterface(native, ref iid, out dxgi), "Get the DXGI device");
                 Dxgi = (IDXGIDevice)Marshal.GetObjectForIUnknown(dxgi);
