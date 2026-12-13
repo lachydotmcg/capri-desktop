@@ -6,6 +6,9 @@ using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+#if CROSS
+using Preferences = CapriDesktop.Settings;
+#endif
 
 namespace CapriDesktop
 {
