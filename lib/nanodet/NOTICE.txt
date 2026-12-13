@@ -1,0 +1,17 @@
+NanoDet-Plus-m-1.5x 416, re-exported for the Windows ML built into Windows
+
+Model and source: NanoDet by RangiLyu, https://github.com/RangiLyu/nanodet
+Copyright 2020-2021 RangiLyu. Licensed under the Apache License, Version 2.0 (LICENSE beside this file).
+
+Source commit: be9b4a9001d7f9b6fc89c2df31ae8d428e35b4f0
+Weights: nanodet-plus-m-1.5x_416_checkpoint.ckpt from the release v1.0.0-alpha-1
+  sha256 98ee1275414c4628db0a0b1905c18a7f28c778cbf16e966ee4a4d68bffd9eef7
+
+Changed from the original: the model was exported again from the source above with the released weights, at ONNX
+opset 9 and IR version 4 (the released file is opset 11, IR 7), so the Windows ML built into Windows 10 can load it.
+The weights and the network are not changed. On the card its outputs match the released file within 2e-5.
+
+File: nanodet-plus-m-1.5x_416-op9.onnx
+  sha256 daa8f7f00771a1883a38273d772a907a94ba601c5f5464adc60b7c1ebb69c33a
+
+NanoDet's authors do not endorse DesktopNeon.
