@@ -902,31 +902,45 @@ namespace CapriDesktop
             return sb.ToString();
         }
 
+        internal static string SubmissionKind(Mod mod)
+        {
+            return mod.Pack != null ? "companion" : mod.Code ? "code" : mod.Skin ? "skin" : mod.Skill ? "skill" : mod.Plugin ? "plugin" : "settings";
+        }
+
         internal static ModSubmitResult SubmitDirect(Mod mod, string username, string about, string previewPath)
         {
             if (mod == null || string.IsNullOrEmpty(mod.Path) || !File.Exists(mod.Path))
                 return new ModSubmitResult { Ok = false, Message = "Couldn't find your mod file on disk." };
             string user = (username ?? "").Trim();
-            if (user.Length < 2 || user.Length > 32)
-                return new ModSubmitResult { Ok = false, Message = "Enter a username (2–32 characters)." };
+            if (!Regex.IsMatch(user, @"\A[A-Za-z0-9][A-Za-z0-9._ -]{1,31}\z"))
+                return new ModSubmitResult { Ok = false, Message = "Start with a letter or number. Use 2–32 letters, numbers, spaces, dots, underscores or hyphens." };
             string id = (mod.File != null ? mod.File.Id : null) ?? Path.GetFileNameWithoutExtension(mod.Path);
             id = Regex.Replace(id.Trim().ToLowerInvariant(), @"[^a-z0-9-]+", "-").Trim('-');
             if (id.Length < 2) id = "mod-" + id;
             if (id.Length > 48) id = id.Substring(0, 48).TrimEnd('-');
             string name = (mod.File != null && !string.IsNullOrEmpty(mod.File.Name)) ? mod.File.Name.Trim() : id;
-            string kind = mod.Code ? "code" : mod.Skin ? "skin" : mod.Skill ? "skill" : mod.Plugin ? "plugin" : "settings";
+            string kind = SubmissionKind(mod);
 
             byte[] modBytes;
-            try { modBytes = File.ReadAllBytes(mod.Path); }
+            try
+            {
+                if (new FileInfo(mod.Path).Length > 5 * 1024 * 1024)
+                    return new ModSubmitResult { Ok = false, Message = "Mod file is over 5 MB. Use Fork capri-mods instead." };
+                modBytes = File.ReadAllBytes(mod.Path);
+            }
             catch (Exception error) { return new ModSubmitResult { Ok = false, Message = "Couldn't read mod file: " + error.Message }; }
             if (modBytes.Length > 5 * 1024 * 1024)
                 return new ModSubmitResult { Ok = false, Message = "Mod file is over 5 MB — use Fork capri-mods instead." };
 
             string previewB64 = null;
-            if (!string.IsNullOrEmpty(previewPath) && File.Exists(previewPath))
+            if (!string.IsNullOrEmpty(previewPath))
             {
                 try
                 {
+                    if (!File.Exists(previewPath))
+                        return new ModSubmitResult { Ok = false, Message = "Your preview moved. Pick it again or remove it." };
+                    if (new FileInfo(previewPath).Length > 2 * 1024 * 1024)
+                        return new ModSubmitResult { Ok = false, Message = "Preview image must be under 2 MB." };
                     byte[] pBytes = File.ReadAllBytes(previewPath);
                     if (pBytes.Length > 2 * 1024 * 1024)
                         return new ModSubmitResult { Ok = false, Message = "Preview image must be under 2 MB." };
@@ -989,7 +1003,8 @@ namespace CapriDesktop
                     }
                     catch (Exception) { }
                 }
-                if (status == 200 && reply != null && reply.Ok && !string.IsNullOrEmpty(reply.PrUrl))
+                if (status == 200 && reply != null && reply.Ok && reply.PrNumber > 0
+                    && reply.PrUrl == Page + "/pull/" + reply.PrNumber.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     return new ModSubmitResult { Ok = true, PrUrl = reply.PrUrl, PrNumber = reply.PrNumber };
                 string msg = (reply != null && !string.IsNullOrEmpty(reply.Message)) ? reply.Message
                     : (reply != null && !string.IsNullOrEmpty(reply.Error)) ? reply.Error

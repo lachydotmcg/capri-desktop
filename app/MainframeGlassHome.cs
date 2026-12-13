@@ -95,7 +95,7 @@ namespace CapriDesktop
 
     internal sealed partial class Mainframe
     {
-        internal void GlassMakeCompanion() { MakeCompanion(); }
+        internal void GlassMakeCompanion() { ChooseCharacter(); }
 
         internal void GlassMix() { OpenMix(); }
     }
@@ -366,7 +366,7 @@ namespace CapriDesktop
             new GlassTool("clips", "CLIPS", 1, "clips", "Keeps the last two minutes of your game. Say clip that to save it."),
             new GlassTool("workspace", "WORKSPACE", 2, "code", "Her coding workspace. Needs Claude Code. Beta."),
             new GlassTool("editor", "FILE EDITOR", 2, "files", "Edit who she is and what she knows about you."),
-            new GlassTool("maker", "COMPANION MAKER", 2, "maker", "Put other characters on your desktop."),
+            new GlassTool("maker", "CHARACTERS", 2, "maker", "Switch characters, make one from a drawing or share a pack for review."),
             new GlassTool("memories", "MEMORIES", 3, "brain", "What she remembers about you."),
             new GlassTool("gifs", "HER GIFS", 3, "gifs", "Her reaction GIFs."),
             new GlassTool("blocks", "BLOCK PLACER", 2, "apps", "Build and place a blueprint, or inspect a picture on this PC."),
@@ -783,15 +783,20 @@ namespace CapriDesktop
                 if (face != null) face.Click(now);
                 Hello(now);
             }
-            ui.Label("CAPRI", GlassText.Cm, red, new RectangleF(124, 12, 56, 16), GlassAlign.Left);
+            string character = CompanionPack.Name.ToUpperInvariant();
+            float nameWidth = character == "CAPRI" ? 56f : Math.Max(56f, Math.Min(157f, g.Measure(character, GlassUi.Font(GlassText.Cm), 158, 1).Width + 3));
+            ui.Label(character, GlassText.Cm, red, new RectangleF(124, 12, nameWidth, 16), GlassAlign.Left, 1);
             if (title != null)
             {
                 bool legend = title == "LEGEND";
                 GlassFont badgeFont = new GlassFont(GlassFace.Rajdhani, 700, 10, .16f, 10, false);
                 float width = g.Measure(title, badgeFont, 180, 1).Width + 12;
-                RectangleF badge = new RectangleF(183, 11, width, 18);
-                g.Inset(badge, legend ? Color.FromArgb(179, 244, 214, 70) : Color.FromArgb(153, 255, 95, 88), 1);
-                g.Text(title, badgeFont, legend ? GlassUi.Gold : valInk, new RectangleF(badge.X, 15, badge.Width, 10), GlassAlign.Center, 1, false);
+                RectangleF badge = new RectangleF(127 + nameWidth, 11, width, 18);
+                if (badge.Right < 289)
+                {
+                    g.Inset(badge, legend ? Color.FromArgb(179, 244, 214, 70) : Color.FromArgb(153, 255, 95, 88), 1);
+                    g.Text(title, badgeFont, legend ? GlassUi.Gold : valInk, new RectangleF(badge.X, 15, badge.Width, 10), GlassAlign.Center, 1, false);
+                }
             }
             string balance = Window != null ? Window.PointsText(shop, now) : shop == null ? "0" : shop.BalanceText;
             PointsMoment moment = Window == null ? null : Window.PointsLand;
@@ -803,8 +808,8 @@ namespace CapriDesktop
                 if (GlassPoints.Pill(ui, PointsKey, points, balance, true, ready, moment, active) && Window != null) Window.ShowPoints();
                 GlassPoints.NoteRow(ui, "home.bar", shop, 124, 428, 42, !unseen, Window == null ? 0 : Window.MaxPulse(now), Window == null ? shop.Balance : Window.PointsShown(shop, now));
             }
-            Cell(g, "BRAIN", h.Brain, 124, 48, true, 76);
-            if (ui.Button(BrainKey, new RectangleF(202, 49.5f, 68, 24), h.BrainOff ? "TURN ON" : "TURN OFF", h.BrainOff ? GlassButton.ObSmall : GlassButton.KSmall))
+            Cell(g, "BRAIN", h.Brain, 124, 48, true, 65);
+            if (ui.Button(BrainKey, new RectangleF(191, 49.5f, 79, 24), h.BrainOff ? "TURN ON" : "TURN OFF", h.BrainOff ? GlassButton.ObSmall : GlassButton.KSmall))
                 h.Act(h.BrainOff ? "brain-on" : "brain-off");
             Cell(g, "VOICE", h.Voice, 282, 48, true);
             Cell(g, "HEARING", h.Hearing, 124, 79, false);

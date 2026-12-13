@@ -375,6 +375,37 @@ namespace CapriDesktop
                     if (CompanionPack.Name != "Pip" || mods.All.FindAll(mod => mod.Pack != null && mod.File.Id == "pip").Count != 1) throw new Exception("Replacing Pip didn't leave one Pip on.");
                     checks.Add("PASS companion maker: Make and wear packs Pip, imports and wears them alone as their own art with their voice, greetings and names, leaves no temp files, asks once before replacing them, and her safety lines still come after their personality (" + replaced + ")");
 
+                    using (CharacterShelf shelf = new CharacterShelf(this, 1))
+                    {
+                        shelf.Show(this);
+                        if (!shelf.CanShare || !shelf.HasArt) throw new Exception("No active character preview.");
+                        shelf.Picture(Path.Combine(output, "characters-pip.png"));
+                        string shelfProblem = shelf.Crowded();
+                        if (shelfProblem != null) throw new Exception("Characters " + shelfProblem);
+                        shelf.SelectId(null);
+                        if (shelf.CanShare || !shelf.HasArt || CompanionPack.Name != "Pip") throw new Exception("Preview changed the active character or let the original be submitted.");
+                        shelf.Picture(Path.Combine(output, "characters-capri.png"));
+                        shelf.Wear();
+                        if (CompanionPack.On) throw new Exception("Couldn't restore Capri from Characters.");
+                        shelf.SelectId("pip");
+                        if (CompanionPack.On) throw new Exception("Selecting a preview switched the pack.");
+                        shelf.Wear();
+                        if (CompanionPack.Name != "Pip" || ModDirectory.SubmissionKind(mods.CompanionOn) != "companion") throw new Exception("Characters didn't put Pip back or exported the wrong kind.");
+                        shelf.Close();
+                    }
+                    using (PublishSheet publish = new PublishSheet(this, 1, mods.CompanionOn))
+                    {
+                        publish.Show(this);
+                        if (publish.HasPreview) throw new Exception("Preselected a preview from the shared mods folder.");
+                        publish.SetPreview("pip.png");
+                        if (!publish.HasPreview) throw new Exception("Couldn't add a companion preview.");
+                        publish.SetPreview(null);
+                        if (publish.HasPreview) throw new Exception("Couldn't remove a companion preview.");
+                        publish.Picture(Path.Combine(output, "characters-share.png"));
+                        publish.Close();
+                    }
+                    checks.Add("PASS Characters previews without switching, restores Capri, wears Pip again and prepares an optional public companion submission without sending it");
+
                     // M: none of her pictures show anywhere while Pip is worn, and Pip's own take their places.
                     using (Bitmap pipFace = CompanionArt.Pack("face.png"))
                         if (pipFace == null || Takeover.Face == null || !Equal(CompanionBody.Pixels(pipFace), CompanionBody.Pixels(Takeover.Face))) throw new Exception("The takeover face isn't Pip's face.png while Pip is on.");
