@@ -14,31 +14,26 @@ namespace CapriDesktop
     // fixed text she shows without a brain all read it, so the next release only edits these lines.
     internal static class News
     {
+        internal const string Version = "1.0.3";
 #if CROSS
-        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
-            + "Points: earn them from daily missions, follows and milestones, opt in to Double or Nothing, and spend them on Max passes, Mainframe titles and a gold frame. Open them from Mainframe > Points.\n"
-            + "Lite mode: she rests her local brain and pauses Watch my screen. The Resources panel has a Why slow? check that explains what she can measure.\n"
-            + "Custom endpoints: connect an OpenAI-compatible server from the brain picker, with a URL, optional key and a model.\n"
-            + "Spend: see tracked token use and estimated API costs by model in Mainframe.\n"
-            + "Chimes: choose a sound set and volume for her alerts.\n"
-            + "Favourites: tell her which music app or browser you prefer.\n"
-            + "Provider help: she gives more specific messages for key, rate limit and connection errors."
-            + (OperatingSystem.IsLinux() ? "\nPlasma: fixed the handoff to computer controls on Wayland when uinput is available." : "");
-        internal static readonly string Line = "I just updated to " + Version + ": I have Lite mode, a Spend panel and support for your own chat server. Ask me what's new.";
+            + "Turn my brain off or back on directly in Mainframe. Your saved provider stays in place.\n"
+            + "Open Lite features in Settings to choose what stays running. PNG only keeps a still character. My setup brings back your choices.\n"
+            + "Privacy has an Offline switch and individual controls for Points, updates, voice and other services.\n"
+            + "Website checks can tell you when the text on a public page changes while Capri is open.\n"
+            + "Use your signed-in Claude Code installation as a brain. The Claude plan option needs the local CLI.";
+        internal static readonly string Line = "I'm on " + Version + ". Try Lite features for a still version of me, or set me a website to check.";
 #else
-        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
-            + "Neoni Pad: click NEONI PAD right at the top of HOME to watch mini Capri walk around her painted apartment, pet her, adopt an Alley Cat to raise together, let Capri name the cat and her Backyard Coop chickens, and unlock the Mini Fridge, Cozy Lamp, Garden Plot and Backyard Coop.\n"
-            + "Treats: spend Points in the new TREATS tab on snacks (8 to 28 PTS), gifts (25 to 120 PTS, including the Pet Rock) and Pad upgrades, with crunch and chime sounds and new reactions.\n"
-            + "Glass Mainframe: a new translucent Mainframe with HOME, CALLS, MODS and SETTINGS, lower idle CPU use on Windows 10 and multi-GPU setups, and a Ko-fi support banner on HOME.\n"
-            + "Points: earn points from daily and one-time missions (including Follow lachysdev on Ko-fi for +50 PTS), opt in to Double or Nothing on mission payouts, and swap points for Claude Max passes, limited-time Meta Ember 1.1 promo passes (15 or 45 PTS until Dec 15), treats, Pad upgrades and cosmetics.\n"
-            + "Quick tools: hold Alt+Q over games or desktop to pick tools without leaving what you're doing.\n"
-            + "Call sigil: hover over her for the radial TYPE, TALK, CALL and MORE ring, with Peek mode (Hide > PEEK), live call timer and mic bars.\n"
-            + "Mods and Holocall: one-click mod publish from MODS and cleaner Holocall startup transparency.\n"
-            + "Help: Settings > Help shows live status lights, crash report IDs, what to try and a scrubbed Copy for Discord helpers summary.\n"
-            + "Startup: Plug in is my default startup intro, and you can pick another in Settings > MOVES.";
-        internal static readonly string Line = "I just updated to " + Version + ": I have my own Neoni Pad apartment and a Treats Shop where you can feed me snacks and buy me a Pet Rock. Ask me what's new.";
+            + "Turn my brain off or back on with one click on Home. Privacy lets you go Offline or switch off individual services, including Points.\n"
+            + "Open Capri Lite to choose what runs. PNG only keeps a still character. My setup brings back your choices.\n"
+            + "Open Characters to preview, switch or make a companion from a drawing. Share prepares a public pull request for your approval.\n"
+            + "Block Placer turns a picture into a mosaic. Build, rotate and save blueprints, or inspect an image locally for text and possible objects.\n"
+            + "Website checks can show what changed on a public page while Capri is running.\n"
+            + "After chess, review each move and see missed wins and suggested lines.\n"
+            + "Try Nudge in hide-and-seek under Games. I can also climb up to close a window you asked me to close.\n"
+            + "Glass Mainframe respects more theme colours, rests when idle and lets you undo a resize. Quick Tools releases the mouse when dismissed.";
+        internal static readonly string Line = "I'm on " + Version + ". Try Characters, turn a picture into a block mosaic or set me a website to check. Ask me what's new.";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 

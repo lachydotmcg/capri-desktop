@@ -217,6 +217,40 @@ namespace CapriDesktop
             return new ChessMove(-1, -1, 0);
         }
 
+        internal string Name(ChessMove move, List<ChessMove> legal)
+        {
+            int piece = Math.Abs(Cells[move.From]);
+            int shift = move.To - move.From;
+            if (piece == 6 && Math.Abs(shift) == 2) return shift > 0 ? "O-O" : "O-O-O";
+            bool capture = Cells[move.To] != 0 || piece == 1 && move.To == Ep;
+            string name = piece == 1 ? capture ? Square(move.From).Substring(0, 1) : "" : " PNBRQK"[piece].ToString();
+            if (piece != 1)
+            {
+                bool sameFile = false, sameRank = false, ambiguous = false;
+                foreach (ChessMove other in legal)
+                {
+                    if (other.From == move.From || other.To != move.To || Math.Abs(Cells[other.From]) != piece) continue;
+                    ambiguous = true;
+                    sameFile |= (other.From & 7) == (move.From & 7);
+                    sameRank |= other.From / 16 == move.From / 16;
+                }
+                if (ambiguous)
+                {
+                    string from = Square(move.From);
+                    name += !sameFile ? from.Substring(0, 1) : !sameRank ? from.Substring(1) : from;
+                }
+            }
+            return name + (capture ? "x" : "") + Square(move.To) + (move.Promotion == 0 ? "" : "=" + " PNBRQK"[move.Promotion]);
+        }
+
+        internal string LineName(ChessMove move)
+        {
+            string name = Name(move, Legal());
+            ChessUndo undo = Push(move, false);
+            try { return name + (Check ? (Legal().Count == 0 ? "#" : "+") : ""); }
+            finally { Pop(undo); }
+        }
+
         internal bool Play(string text)
         {
             ChessMove move = Find(text);
@@ -394,6 +428,9 @@ namespace CapriDesktop
         private readonly int[,] history = new int[128, 128];
         private readonly ChessMove[] killers = new ChessMove[128];
         private long nodes;
+        private int reviewBudget;
+        private ChessMove[,] reviewLine;
+        private int[] reviewLength;
         private sealed class Finished : Exception { }
         private sealed class Ranked { internal ChessMove Move; internal int Score; }
 
@@ -451,19 +488,77 @@ namespace CapriDesktop
             return result;
         }
 
+        internal ChessReviewAnalysis Review(ChessMove played, int budget)
+        {
+            reviewBudget = budget;
+            reviewLine = new ChessMove[28, 4];
+            reviewLength = new int[28];
+            List<ChessMove> moves = board.Legal();
+            if (!moves.Exists(delegate(ChessMove move) { return move.Same(played); })) return null;
+            ChessMove preferred = played;
+            ChessReviewAnalysis complete = null;
+            try
+            {
+                for (int depth = 1; depth <= 4; depth++)
+                {
+                    Order(moves, preferred, 0);
+                    ChessReviewAnalysis result = new ChessReviewAnalysis { Depth = depth, Side = board.Turn, Alternatives = moves.Count };
+                    foreach (ChessMove move in moves)
+                    {
+                        Poll();
+                        ChessUndo undo = board.Push(move, true);
+                        int score;
+                        try { score = -Search(depth - 1, -Mate - 1, Mate + 1, 1); }
+                        finally { board.Pop(undo); }
+                        bool chosen = move.Same(played);
+                        if (chosen) { result.Played = score; result.PlayedLine = ReviewLine(move); }
+                        if (score > result.Best)
+                        {
+                            result.Second = result.Best;
+                            result.Best = score;
+                            result.BestLine = chosen ? result.PlayedLine : ReviewLine(move);
+                        }
+                        else if (score > result.Second) result.Second = score;
+                    }
+                    complete = result;
+                    preferred = result.BestLine[0];
+                }
+            }
+            catch (Finished) { }
+            return cancelled != null && cancelled() ? null : complete;
+        }
+
+        private ChessMove[] ReviewLine(ChessMove first)
+        {
+            ChessMove[] line = new ChessMove[reviewLength[1] + 1];
+            line[0] = first;
+            for (int at = 1; at < line.Length; at++) line[at] = reviewLine[1, at - 1];
+            return line;
+        }
+
+        private void KeepLine(int ply, ChessMove move)
+        {
+            if (reviewLine == null) return;
+            reviewLine[ply, 0] = move;
+            reviewLength[ply] = Math.Min(4, 1 + reviewLength[ply + 1]);
+            for (int at = 1; at < reviewLength[ply]; at++) reviewLine[ply, at] = reviewLine[ply + 1, at - 1];
+        }
+
         private void Poll()
         {
-            if (cancelled != null && cancelled() || clock.ElapsedMilliseconds >= TimeFor(level)) throw new Finished();
+            if (cancelled != null && cancelled() || (reviewBudget > 0 ? nodes >= reviewBudget : clock.ElapsedMilliseconds >= TimeFor(level))) throw new Finished();
         }
 
         private int Search(int depth, int alpha, int beta, int ply)
         {
             nodes++;
             Poll();
+            if (reviewLine != null) reviewLength[ply] = 0;
             bool check = board.Check;
             List<ChessMove> moves = board.Legal();
             if (moves.Count == 0) return check ? -Mate + ply : 0;
             if (board.Draw != null) return 0;
+            if (reviewLine != null && ply >= 24) return Evaluate(board);
             if (depth <= 0) return Quiet(alpha, beta, ply, moves, check);
             Order(moves, new ChessMove(-1, -1, 0), ply);
             int best = -Mate - 1;
@@ -474,7 +569,7 @@ namespace CapriDesktop
                 int value;
                 try { value = -Search(depth - 1, -beta, -alpha, ply + 1); }
                 finally { board.Pop(undo); }
-                if (value > best) best = value;
+                if (value > best) { best = value; KeepLine(ply, move); }
                 if (value > alpha) alpha = value;
                 if (alpha >= beta)
                 {
@@ -505,7 +600,7 @@ namespace CapriDesktop
                 int value;
                 try { value = -Search(0, -beta, -alpha, ply + 1); }
                 finally { board.Pop(undo); }
-                if (value > best) best = value;
+                if (value > best) { best = value; KeepLine(ply, move); }
                 if (value > alpha) alpha = value;
                 if (alpha >= beta) break;
             }

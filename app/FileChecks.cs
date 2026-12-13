@@ -67,6 +67,15 @@ namespace CapriDesktop
             if (panel.Guarding) panel.GuardDiscard();
         }
 
+        // WM_DPICHANGED carries the suggested RECT even when the panel chooses its own size.
+        // Keep the buffer alive until the synchronous native send has returned.
+        private static unsafe void SendEditorDpi(FileEditor panel, int dpi)
+        {
+            int* rect = stackalloc int[4];
+            rect[0] = panel.Left; rect[1] = panel.Top; rect[2] = panel.Right; rect[3] = panel.Bottom;
+            Native.SendMessage(panel.Handle, 0x02E0, new IntPtr(dpi | dpi << 16), new IntPtr(rect));
+        }
+
         private void SmokeFileEditor(List<string> checks, string output)
         {
             // Her real files stay out of this: every path below is in a folder made for it, inside her smoke test's own data folder.
@@ -255,10 +264,10 @@ namespace CapriDesktop
                 float scaleWas = panel.UiScale;
                 TextBox words = (TextBox)panel.Box;
                 words.Select(40, 3);
-                Native.SendMessage(panel.Handle, 0x02E0, new IntPtr(192 | 192 << 16), IntPtr.Zero);
+                SendEditorDpi(panel, 192);
                 Point placed = panel.PageWindow.PointToScreen(Point.Empty);
                 if (panel.UiScale != 2 || panel.ArtScale <= 1.6f || placed != new Point(panel.Left + panel.PageBox.X, panel.Top + panel.PageBox.Y) || panel.PageWindow.ClientSize != panel.PageBox.Size) throw new Exception("A 200% screen didn't redraw the panel: " + panel.UiScale + " " + panel.ArtScale + " " + panel.PageBox + " " + panel.PageWindow.ClientSize);
-                Native.SendMessage(panel.Handle, 0x02E0, new IntPtr((int)(96 * scaleWas) | (int)(96 * scaleWas) << 16), IntPtr.Zero);
+                SendEditorDpi(panel, (int)(96 * scaleWas));
                 if (panel.UiScale != scaleWas || words.SelectionStart != 40 || words.SelectionLength != 3) throw new Exception("Coming back from a 200% screen went wrong.");
                 int lineHigh = words.GetPositionFromCharIndex(words.GetFirstCharIndexFromLine(1)).Y - words.GetPositionFromCharIndex(0).Y;
                 if (lineHigh <= 0 || words.ClientSize.Height % lineHigh != 0) throw new Exception("The page cuts a line through: " + words.ClientSize.Height + " high in lines of " + lineHigh);

@@ -1058,7 +1058,7 @@ namespace CapriDesktop
             private readonly Mod mod;
             private readonly Label status, previewName;
             private readonly TextBox userBox, aboutBox;
-            private readonly Key submitBtn, pickBtn;
+            private readonly Key submitBtn, pickBtn, clearBtn;
             private string previewPath, prUrl;
             internal readonly string Steps;
 
@@ -1066,11 +1066,9 @@ namespace CapriDesktop
             {
                 this.mod = mod;
                 Steps = ModDirectory.PublishSteps(mod);
-                string defaultPreview = !string.IsNullOrEmpty(mod.Path) ? Path.Combine(Path.GetDirectoryName(mod.Path) ?? "", "preview.png") : null;
-                if (defaultPreview != null && File.Exists(defaultPreview)) previewPath = defaultPreview;
-
-                Words("Publish " + mod.File.Name + " directly — no GitHub account required.", 28, 50, 464, 18, Font, White);
-                Words("Every submission opens an unverified pull request reviewed for malware before going live.", 28, 70, 464, 18, Small(), Faint);
+                // Installed packs share a directory. A neighbouring preview.png can belong to anyone.
+                Words("Share " + mod.File.Name + " in a public GitHub pull request", 28, 50, 464, 18, Font, White);
+                Words(mod.Pack != null ? "Includes pack art, personality, greetings and voice settings." : "Includes the mod file and any preview you pick. No account needed.", 28, 70, 464, 18, Small(), Faint);
 
                 Words("Your username (shown as unverified)", 28, 100, 464, 16, Small(), Faint);
                 userBox = MakeInput(mod.File.Author ?? "", 28, 118, 464, 24);
@@ -1080,7 +1078,10 @@ namespace CapriDesktop
 
                 Words("Preview picture (optional, 16:9 PNG/JPG)", 28, 204, 464, 16, Small(), Faint);
                 pickBtn = Make("Pick preview...", 28, 224, 130, 26, delegate { PickPreview(); });
-                previewName = Words(previewPath != null ? Path.GetFileName(previewPath) : "None selected", 166, 229, 326, 18, Small(), Faint);
+                previewName = Words("None selected", 166, 229, 236, 18, Small(), Faint);
+                clearBtn = Make("Remove", 412, 224, 80, 26, delegate { SetPreview(null); });
+                clearBtn.AccessibleName = "Remove preview from this submission";
+                clearBtn.Enabled = false;
 
                 submitBtn = Make("Submit to Marketplace", 28, 264, 200, 28, delegate { SubmitOrOpen(); });
                 submitBtn.Accent = Cyan;
@@ -1114,13 +1115,18 @@ namespace CapriDesktop
             {
                 using (OpenFileDialog dlg = new OpenFileDialog { Title = "Pick mod preview image", Filter = "Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg" })
                 {
-                    if (dlg.ShowDialog(this) == DialogResult.OK)
-                    {
-                        previewPath = dlg.FileName;
-                        previewName.Text = Path.GetFileName(previewPath);
-                        previewName.ForeColor = White;
-                    }
+                    if (dlg.ShowDialog(this) == DialogResult.OK) SetPreview(dlg.FileName);
                 }
+            }
+
+            internal bool HasPreview { get { return !string.IsNullOrEmpty(previewPath); } }
+
+            internal void SetPreview(string path)
+            {
+                previewPath = path;
+                previewName.Text = HasPreview ? Path.GetFileName(path) : "None selected";
+                previewName.ForeColor = HasPreview ? White : Faint;
+                clearBtn.Enabled = HasPreview;
             }
 
             private void SubmitOrOpen()
@@ -1136,6 +1142,8 @@ namespace CapriDesktop
                 }
                 submitBtn.Enabled = false;
                 pickBtn.Enabled = false;
+                clearBtn.Enabled = false;
+                userBox.ReadOnly = aboutBox.ReadOnly = true;
                 status.ForeColor = Cyan;
                 status.Text = "Uploading mod and opening pull request for review...";
                 string preview = previewPath;
@@ -1145,7 +1153,9 @@ namespace CapriDesktop
                     Back(delegate
                     {
                         submitBtn.Enabled = true;
-                        pickBtn.Enabled = true;
+                        pickBtn.Enabled = !res.Ok;
+                        clearBtn.Enabled = !res.Ok && HasPreview;
+                        userBox.ReadOnly = aboutBox.ReadOnly = res.Ok;
                         if (res.Ok)
                         {
                             prUrl = res.PrUrl;
