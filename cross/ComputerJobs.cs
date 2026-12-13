@@ -304,6 +304,7 @@ namespace CapriDesktop
         }
 
         internal static bool Active { get { lock (gate) return running != null; } }
+        internal static Func<bool> FastHands = delegate { return true; };
         internal static bool GameRunning { get { lock (gate) return running != null && gameRunning; } }
         internal static bool StreamRunning { get { lock (gate) return running != null && streamRunning; } }
         private static long revocation;
@@ -493,6 +494,7 @@ namespace CapriDesktop
                     return result;
                 }
                 vision = brain.ForkVision();
+                if (job.Game != null && FastHands() && vision.Remote != null && vision.Remote.Claude && vision.Remote.Model != Brain.Fastest) vision.Remote = new Cloud(vision.Remote.Key, Brain.Fastest);
                 using CancellationTokenRegistration abortModel = cancel.Token.Register(() => vision.Cancel());
                 if (!mac && !ArchInput.Probe(cancel.Token)) return "This Hyprland session doesn't provide both native virtual pointer and keyboard protocols.";
                 ComputerRunner runner = new ComputerRunner { Desktop = mac ? new MacFingers.Desktop(cancel.Token) : new ArchComputer(desktop, cancel.Token), Input = mac ? new MacFingers.Input() : new ArchInput(), Account = Account, CancelInference = () => vision.Cancel(), Think = (jpeg, system, instruction) => vision.See(jpeg, Brain.Persona + (mac ? system.Replace("user's Linux desktop", "user's Mac desktop") + " Key names use Windows notation: CTRL letter shortcuts map to Command on Mac; ALT+F4 closes the window with Command+W." : system), instruction, 900, true, preserveWhitespace: true, computerAction: true) };

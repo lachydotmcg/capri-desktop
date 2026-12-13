@@ -3284,6 +3284,7 @@ namespace CapriDesktop
             LinuxShortcuts.Checks(checks);
             pet.FullScreenChecks(checks);
             pet.PaceChecks(checks);
+            pet.MoreSettingsChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

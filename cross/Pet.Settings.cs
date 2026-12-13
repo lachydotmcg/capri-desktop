@@ -9,7 +9,7 @@ namespace CapriDesktop
         {
             "chimes", "chime_sent", "chime_heard", "chime_listening", "chime_volume", "chime_set",
             "clip_length", "clip_fps", "clip_resolution", "clip_bitrate", "clip_folder",
-            "listen_for_capri", "lite_mode", "voice_in_mic"
+            "listen_for_capri", "lite_mode", "voice_in_mic", "sit_on_windows", "fast_hands", "cursor"
         };
 
         private static bool Unoffered(string name) { return crossSettings.Contains(name) && !Hands.CrossSetting(name); }
@@ -19,6 +19,8 @@ namespace CapriDesktop
         private void SetUpSettings()
         {
             if (!OperatingSystem.IsLinux()) return;
+            ComputerJobs.FastHands = delegate { return !Saved.SlowHands; };
+            Avalonia.Threading.Dispatcher.UIThread.Post(WrapCursor);
             SetUpShortcuts();
             SetUpFullScreen();
             SetUpPace();

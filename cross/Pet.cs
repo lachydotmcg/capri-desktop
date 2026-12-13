@@ -2047,6 +2047,7 @@ namespace CapriDesktop
         internal void Fall()
         {
             if (MoveStuck) { StayPut(); return; }
+            if (Saved.NoSitting) { StayPut(); return; }
             ClearMoves();
             walking = false;
             seat = null;

@@ -1,11 +1,37 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.Serialization;
 
 namespace CapriDesktop
 {
+    internal sealed partial class Settings
+    {
+        [DataMember] internal bool NoSitting, SlowHands, QuickHands;
+    }
 
     internal sealed partial class Pet
     {
+        internal bool Sitting { get { return !Saved.NoSitting; } }
+
+        internal bool UsesCursor { get { return !Saved.QuickHands; } }
+
+        private void WrapCursor()
+        {
+            Action<double, double> track = Chores.Track;
+            Action tapped = Chores.Tapped;
+            Action<bool> hidden = Chores.Hidden;
+            Chores.Track = delegate(double x, double y) { if (UsesCursor) track(x, y); };
+            Chores.Tapped = delegate { if (UsesCursor) tapped(); };
+            Chores.Hidden = delegate(bool hide) { if (UsesCursor || hide) hidden(hide); };
+        }
+
+        internal void SetSitting(bool on)
+        {
+            Saved.NoSitting = !on;
+            if (!on && (seat != null || falling)) StayPut();
+            else if (on && seat == null && !dragging && !away) Fall();
+            Save();
+        }
 
         private bool? MoreSettingOn(string name)
         {
@@ -13,6 +39,9 @@ namespace CapriDesktop
             {
                 case "hide_in_full_screen": return Saved.HideFullScreen;
                 case "player_full_screen": return Saved.PlayerFullScreen;
+                case "sit_on_windows": return !Saved.NoSitting;
+                case "fast_hands": return !Saved.SlowHands;
+                case "cursor": return !Saved.QuickHands;
                 default: return null;
             }
         }
@@ -23,6 +52,9 @@ namespace CapriDesktop
             {
                 case "hide_in_full_screen": SetFullScreenLevel((on ? 2 : 0) + (Saved.PlayerFullScreen ? 1 : 0)); break;
                 case "player_full_screen": SetFullScreenLevel((Saved.HideFullScreen ? 2 : 0) + (on ? 1 : 0)); break;
+                case "sit_on_windows": SetSitting(on); break;
+                case "fast_hands": Saved.SlowHands = !on; Save(); break;
+                case "cursor": Saved.QuickHands = !on; if (!on && herPointer != null) herPointer.Hide(); Save(); break;
             }
             return null;
         }
@@ -49,6 +81,23 @@ namespace CapriDesktop
                 case "pat_stroke": SetPatStroke(step); break;
             }
             return null;
+        }
+
+        internal void MoreSettingsChecks(List<string> checks)
+        {
+            bool sits = Sitting, fast = SettingOn("fast_hands") == true, cursor = UsesCursor;
+            try
+            {
+                SetSetting("sit_on_windows", false);
+                Fall();
+                if (Sitting || seat != null || falling) throw new Exception("With Sit on windows off she still fell to a seat.");
+                SetSetting("fast_hands", !fast);
+                if ((SettingOn("fast_hands") == true) == fast || ComputerJobs.FastHands() == fast) throw new Exception("Fast hands didn't flip.");
+                SetSetting("cursor", !cursor);
+                if (UsesCursor == cursor) throw new Exception("Use her cursor didn't flip.");
+            }
+            finally { SetSitting(sits); Saved.SlowHands = !fast; Saved.QuickHands = !cursor; }
+            checks.Add("PASS Sit on windows, Fast hands in games and Use her cursor on Linux");
         }
     }
 }
