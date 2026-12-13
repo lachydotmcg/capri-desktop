@@ -7604,9 +7604,13 @@ namespace CapriDesktop
             pet.SetAdvancedSettings(false); pet.SetMainframeSize(100); frame.ShowSettings(false); voice.Key = null; frame.PickVoiceTier(0);
             pet.SelectLocalBrain(); pet.Brain.Model = "gemma4:e4b"; frame.Sync(); frame.UpdateLayout();
             double voiceAt = Canvas.GetTop(frame.Row("OFF"));
-            pet.SetNoAi(true); frame.Sync(); frame.UpdateLayout();
+            frame.Press("Turn off"); frame.Sync(); frame.UpdateLayout();
             if (Canvas.GetTop(frame.Row("OFF")) != voiceAt || frame.Button("Set up her brain") != null || frame.BrainKindLabel != "No AI")
                 throw new Exception("No AI moved VOICE or opened local setup: " + voiceAt + " / " + Canvas.GetTop(frame.Row("OFF")) + " / " + frame.BrainKindLabel);
+            if (!pet.MainframeNoAi || frame.Button("Turn on") == null || frame.BrainSheetWindow != null) throw new Exception("The brain switch opened setup or left her on.");
+            frame.Press("Turn on"); frame.Sync(); frame.UpdateLayout();
+            if (pet.MainframeNoAi || frame.Button("Turn off") == null || frame.BrainSheetWindow != null) throw new Exception("The brain switch didn't restore her directly.");
+            checks.Add("PASS one click on Mainframe turns her brain off and another brings it back without changing her voice");
             pet.SelectLocalBrain(); pet.Brain.Model = "gemma4:e4b"; frame.Sync();
 
             frame.Press("Change");

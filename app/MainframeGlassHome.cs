@@ -49,6 +49,8 @@ namespace CapriDesktop
             return BrainProviders.GlassHomeBrainLabel(preferences, brain.Remote, brain.Server);
         }
 
+        internal bool GlassBrainOff { get { return preferences.NoAi; } }
+
         internal string GlassHomeVoice()
         {
             if (preferences.Silent) return "OFF";
@@ -152,6 +154,7 @@ namespace CapriDesktop
     internal abstract class GlassHomeHost
     {
         internal abstract string Brain { get; }
+        internal abstract bool BrainOff { get; }
         internal abstract string Voice { get; }
         internal abstract string Hearing { get; }
         internal abstract string Security { get; }
@@ -178,7 +181,7 @@ namespace CapriDesktop
             "computer", "scanner", "weather", "doomscroll", "games", "music", "clips", "workspace", "editor", "maker", "memories", "gifs",
             "room", "folder", "rules", "commands", "resources", "spend", "remote", "callmode", "security", "discord", "layers", "mixer", "extras",
             "move", "size", "report", "errors", "privacy", "join", "modrules", "pad",
-            "setup", "motion", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
+            "brain-off", "brain-on", "setup", "motion", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
         };
 
         private readonly MainframeGlass window;
@@ -188,6 +191,7 @@ namespace CapriDesktop
         internal GlassHomeLive(MainframeGlass window) { this.window = window; }
 
         internal override string Brain { get { return window.Capri.GlassHomeBrain(); } }
+        internal override bool BrainOff { get { return window.Capri.GlassBrainOff; } }
         internal override string Voice { get { return window.Capri.GlassHomeVoice(); } }
         internal override string Hearing { get { return window.Capri.GlassHomeHearing(); } }
         internal override string Security { get { return window.Capri.GlassHomeSecurity(); } }
@@ -257,6 +261,11 @@ namespace CapriDesktop
                 case "doomscroll": GlassHome.GoSettings(window, "doom"); break;
                 case "clips": GlassHome.GoSettings(window, "clips"); break;
                 case "setup": GlassHome.GoSettings(window, "setup"); break;
+                case "brain-off":
+                case "brain-on":
+                    capri.SetNoAi(verb == "brain-off");
+                    window.Changed();
+                    break;
                 case "motion": capri.ToggleMainframeMotion(); break;
                 case "games":
                     if (games == null) games = old.MiniChoices();
@@ -312,7 +321,9 @@ namespace CapriDesktop
         internal GlassCapri Face;
         internal PointsShop Shop;
 
-        internal override string Brain { get { return "NORMAL"; } }
+        internal bool Off;
+        internal override string Brain { get { return Off ? "NO AI" : "NORMAL"; } }
+        internal override bool BrainOff { get { return Off; } }
         internal override string Voice { get { return "HER OWN · LOCAL"; } }
         internal override string Hearing { get { return "AUTO"; } }
         internal override string Security { get { return "TRUSTED"; } }
@@ -325,7 +336,11 @@ namespace CapriDesktop
         internal override GlassCapri Portrait { get { return Face; } }
         internal override PointsShop Points { get { return Shop; } }
         internal override bool Has(string what) { return Packed || what != "packaged"; }
-        internal override void Act(string verb) { Log.Add(verb); }
+        internal override void Act(string verb)
+        {
+            if (verb == "brain-off" || verb == "brain-on") Off = verb == "brain-off";
+            Log.Add(verb);
+        }
         internal override void Say(string line) { Said.Add(line); }
         internal override void Changed() { }
         internal override void Post(Action work) { work(); }
@@ -423,6 +438,7 @@ namespace CapriDesktop
         private static string picked = "computer";
 
         internal const string PointsKey = "home.points";
+        internal const string BrainKey = "home.brain";
         private GlassHomeHost host;
         private GlassAnim anim;
         private bool clockAllowed = true, entered;
@@ -631,7 +647,11 @@ namespace CapriDesktop
 
         public override bool Key(Keys key)
         {
-            if (key == Keys.Enter) return (Window == null || Window.Ui.Focus != PointsKey) && OpenPicked();
+            if (key == Keys.Enter)
+            {
+                string focus = Window == null ? null : Window.Ui.Focus;
+                return (string.IsNullOrEmpty(focus) || focus.StartsWith("home.tile.", StringComparison.Ordinal)) && OpenPicked();
+            }
             int dx = key == Keys.Left ? -1 : key == Keys.Right ? 1 : 0, dy = key == Keys.Up ? -1 : key == Keys.Down ? 1 : 0;
             if (dx == 0 && dy == 0) return false;
             List<GlassTool> list = Order(Available(Host), chip, sort, Host == null ? "" : Host.Recent);
@@ -781,7 +801,9 @@ namespace CapriDesktop
                 if (GlassPoints.Pill(ui, PointsKey, points, balance, true, ready, moment, active) && Window != null) Window.ShowPoints();
                 GlassPoints.NoteRow(ui, "home.bar", shop, 124, 428, 42, !unseen, Window == null ? 0 : Window.MaxPulse(now), Window == null ? shop.Balance : Window.PointsShown(shop, now));
             }
-            Cell(g, "BRAIN", h.Brain, 124, 48, true);
+            Cell(g, "BRAIN", h.Brain, 124, 48, true, 76);
+            if (ui.Button(BrainKey, new RectangleF(202, 49.5f, 68, 24), h.BrainOff ? "TURN ON" : "TURN OFF", h.BrainOff ? GlassButton.ObSmall : GlassButton.KSmall))
+                h.Act(h.BrainOff ? "brain-on" : "brain-off");
             Cell(g, "VOICE", h.Voice, 282, 48, true);
             Cell(g, "HEARING", h.Hearing, 124, 79, false);
             Cell(g, "SECURITY", h.Security, 282, 79, false);
@@ -812,10 +834,10 @@ namespace CapriDesktop
             GlassCoin.Toss(g, homeCoinX, 24, 30, 44, moment.Age(now), moment.Pay.Flip == 2, moment.Reduced, shop.Skin, shop.Sigil);
         }
 
-        private static void Cell(GlassCanvas g, string label, string value, float x, float y, bool line)
+        private static void Cell(GlassCanvas g, string label, string value, float x, float y, bool line, float valueWidth = 146)
         {
             g.Text(label, lblFont, lblRed, new RectangleF(x, y, 146, 11.4f), GlassAlign.Left, 1, false);
-            g.Text(value, valFont, valInk, new RectangleF(x, y + 11.4f, 146, 17.55f), GlassAlign.Left, 1, true);
+            g.Text(value, valFont, valInk, new RectangleF(x, y + 11.4f, valueWidth, 17.55f), GlassAlign.Left, 1, true);
             if (line) g.Fill(new RectangleF(x, y + 29, 146, 1), rule);
         }
 
@@ -1072,6 +1094,7 @@ namespace CapriDesktop
         internal static IGlassScene Shot(string name)
         {
             if (name == "home") return new GlassPointsScene(-1);
+            if (name == "home-no-ai") return new GlassPointsScene(-1, brainOff: true);
             if (name == "home-sort") return new GlassPointsScene(-1, menu: true);
             if (name == "points" || name == "points-max") return new GlassPointsScene(GlassPoints.Max);
             if (name == "points-treats") return new GlassPointsScene(GlassPoints.Treats);
@@ -1118,6 +1141,20 @@ namespace CapriDesktop
             fake.Log.Clear();
             GlassUi kofiUi = new GlassUi();
             GlassBlankCanvas kofiCanvas = new GlassBlankCanvas();
+            GlassUi brainUi = new GlassUi();
+            brainUi.Mouse = new PointF(236, 61);
+            brainUi.Begin(kofiCanvas, bound, 4800); page.Draw(brainUi, 4800); brainUi.End();
+            brainUi.Down = brainUi.Pressed = true;
+            brainUi.Begin(kofiCanvas, bound, 4816); page.Draw(brainUi, 4816); brainUi.End();
+            brainUi.Down = false; brainUi.Released = true;
+            brainUi.Begin(kofiCanvas, bound, 4832); page.Draw(brainUi, 4832); brainUi.End();
+            if (!fake.BrainOff || brainUi.Focus != BrainKey || fake.Log.Count != 1 || fake.Log[0] != "brain-off")
+                throw new Exception("HOME's brain switch did not turn off once with a single click.");
+            brainUi.Events.Add(new GlassKeyEvent { Key = Keys.Enter });
+            brainUi.Begin(kofiCanvas, bound, 4848); page.Draw(brainUi, 4848); brainUi.End();
+            if (fake.BrainOff || fake.Log.Count != 2 || fake.Log[1] != "brain-on") throw new Exception("HOME did not restore the brain with Enter.");
+            checks.Add("PASS HOME switches the brain off with one click and on again with Enter, without opening a tool or the provider sheet");
+            fake.Log.Clear();
             kofiUi.Mouse = new PointF(382, 614);
             kofiUi.Begin(kofiCanvas, bound, 5000); page.Draw(kofiUi, 5000); kofiUi.End();
             kofiUi.Down = kofiUi.Pressed = true;
@@ -2611,8 +2648,9 @@ namespace CapriDesktop
         private readonly bool toss, menu;
         private bool ready;
 
-        internal GlassPointsScene(int tab, bool toss = false, bool menu = false)
+        internal GlassPointsScene(int tab, bool toss = false, bool menu = false, bool brainOff = false)
         {
+            host.Off = brainOff;
             this.toss = toss;
             this.menu = menu;
             host.Shop = PointsShop.Sample(tab == GlassPoints.Rewards || tab == GlassPoints.Treats);

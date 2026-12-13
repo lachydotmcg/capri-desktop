@@ -394,7 +394,7 @@ namespace CapriDesktop
         private readonly NeonCaption hearingNote;
         private readonly NeonButton[] hearingFixes = new NeonButton[2];
         private readonly NeonSwitch nameToggle;
-        private readonly NeonButton more, advanced, minimize, close, changeBrain, setup, refresh, voiceConnect, customVoice, showHide;
+        private readonly NeonButton more, advanced, minimize, close, brainPower, changeBrain, setup, refresh, voiceConnect, customVoice, showHide;
         private readonly NeonCaption build;
         private readonly Dictionary<NeonEntry, string> entries = new Dictionary<NeonEntry, string>();
         private readonly NeonRung[] voices = new NeonRung[4];
@@ -454,8 +454,9 @@ namespace CapriDesktop
             modsKey = Key("Mods", 234, 20, 56, 22, () => ShowMods(!modded));
             foreach (Item item in items) item.Page = -1;
             Section("BRAIN", 0, 58);
-            brainKind = Caption("", 80, 58, 192, 18, MainframeTheme.Cyan, 34.0 / 3, true); brainKind.Ellipsis = true;
+            brainKind = Caption("", 80, 58, 112, 18, MainframeTheme.Cyan, 34.0 / 3, true); brainKind.Ellipsis = true;
             AutomationProperties.SetName(brainKind, "Brain capability");
+            brainPower = Key("Turn off", 198, 56, 76, 20, () => pet.SetNoAi(!pet.MainframeNoAi));
             changeBrain = Key("Change", 280, 56, 76, 20, OpenBrain); changeBrain.Accent = MainframeTheme.Cyan;
             AutomationProperties.SetName(changeBrain, "Change her brain");
             brainName = Caption("", 28, 82, 328, 20, MainframeTheme.White, 44.0 / 3, true); brainName.Ellipsis = true;
@@ -860,6 +861,9 @@ namespace CapriDesktop
                 if (Array.IndexOf(pet.MainframeVoiceIds, pet.Saved.VoiceId) < 0) voicePicker.Text = "Voices";
                 for (int i = 0; i < voices.Length; i++) if (voices[i] != null) { voices[i].Checked = i == pet.MainframeVoiceMode; voices[i].InvalidateVisual(); }
                 brainKind.Text = pet.MainframeBrainKindLabel;
+                brainPower.Accent = pet.MainframeNoAi ? MainframeTheme.Cyan : MainframeTheme.Rose;
+                brainPower.Text = pet.MainframeNoAi ? "Turn on" : "Turn off";
+                AutomationProperties.SetName(brainPower, pet.MainframeNoAi ? "Turn her brain back on" : "Turn her brain off");
                 brainName.Text = pet.MainframeBrainName;
                 brainNote.Text = pet.MainframeBrainNote;
                 voiceKey.Cue = pet.MainframeVoiceKey == null ? "ElevenLabs key" : "Key saved, ends " + Voice.Tail(pet.MainframeVoiceKey);
