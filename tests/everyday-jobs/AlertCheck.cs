@@ -77,7 +77,7 @@ namespace CapriEverydayJobs
             }, _ => false);
             var topic = WebsiteAlerts.Topic("Restock", "Only let me know when the blue Studio headphones are back in stock.", 4);
             int passed = 0, total = 0;
-            void Read(string name, WebsiteCheck watch, bool expected)
+            void Read(string name, WebsiteCheck watch, bool expected, string evidence = null, string before = null)
             {
                 total++;
                 at = at.AddMinutes(watch.Stock ? 15 : 240);
@@ -87,18 +87,27 @@ namespace CapriEverydayJobs
                     if (notify && !watch.Stock && (watch.Source != source || !page.Contains(watch.After)))
                         throw new InvalidOperationException("An alert was not supported by its source.");
                     bool ok = notify == expected;
+                    if (evidence != null)
+                    {
+                        bool relevant = watch.Evidence?.Contains(evidence, StringComparison.OrdinalIgnoreCase) == true
+                            && watch.Matched == (before != null)
+                            && (before == null || watch.Before?.Contains(before, StringComparison.OrdinalIgnoreCase) == true);
+                        if (!relevant) Console.WriteLine("Unexpected evidence: {0} -> {1} (matched = {2})", watch.Before, watch.Evidence, watch.Matched);
+                        ok &= relevant;
+                    }
                     Console.WriteLine("{0} {1} · {2}", ok ? "PASS" : "MISS", name, watch.Result);
                     if (ok) passed++;
                 }
                 catch (WebsiteProblem problem) { Console.WriteLine("MISS {0} · {1}", name, problem.Message); }
             }
             page = "Blue Studio headphones are sold out. Black Studio headphones are in stock.";
-            Read("quiet first reading", topic, false);
+            const string empty = "Blue Studio headphones are sold out", restocked = "Blue Studio headphones are back in stock";
+            Read("quiet first reading", topic, false, empty);
             page += " Updated Wednesday. New shipping prices.";
-            Read("unrelated edit", topic, false);
+            Read("unrelated edit", topic, false, empty);
             page = "Blue Studio headphones are back in stock. Available for immediate delivery.";
-            Read("blue restock", topic, true);
-            Read("same restock", topic, false);
+            Read("blue restock", topic, true, restocked, empty);
+            Read("same restock", topic, false, restocked, empty);
             var stock = WebsiteAlerts.Stock("Price", "MSFT", "fixture-key", "1", "Only after two consecutive drops.");
             Read("quiet first price", stock, false);
             price = "98";
@@ -109,12 +118,13 @@ namespace CapriEverydayJobs
             Read("no repeated alert", stock, false);
             var gigs = WebsiteAlerts.Topic("", "Keep an eye on live music in Sydney. Tell me when a new concert is confirmed there.", 24);
             page = "No Sydney concert dates are confirmed yet. Melbourne dates are on sale.";
-            Read("quiet first topic", gigs, false);
+            const string pending = "No Sydney concert dates", announced = "concert is confirmed in Sydney";
+            Read("quiet first topic", gigs, false, pending);
             page += " New concert announced in Perth.";
-            Read("different city", gigs, false);
+            Read("different city", gigs, false, pending);
             page = "A new concert is confirmed in Sydney on January 20 at the City Theatre. Tickets go on sale tomorrow.";
-            Read("new concert in requested city", gigs, true);
-            Read("same announcement", gigs, false);
+            Read("new concert in requested city", gigs, true, announced, pending);
+            Read("same announcement", gigs, false, announced, pending);
             Console.WriteLine("Alert examples: {0}/{1} · {2} model calls. Public sources and prices simulated.", passed, total, calls);
             // Like the other scored jobs, report model variation separately from
             // regressions in the protocol. The deterministic checks run in CI.

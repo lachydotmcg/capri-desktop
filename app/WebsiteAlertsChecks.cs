@@ -67,6 +67,9 @@ namespace CapriDesktop
                 verdict = "MATCH: Invented availability";
                 step();
                 Need(service.List()[0].Result.Contains("verify") && notices == 0 && !service.List()[0].Baseline.Contains("Tuesday"), "invented evidence replaced a known reading");
+                verdict = "MATCH|R1";
+                step();
+                Need(service.List()[0].Evidence == "Blue headphones sold out" && !service.List()[0].Matched && notices == 0, "a changed verdict over old evidence created a match");
                 page = "Blue headphones are back in stock. Free delivery available.";
                 verdict = "MATCH Blue headphones are back in stock";
                 step();
