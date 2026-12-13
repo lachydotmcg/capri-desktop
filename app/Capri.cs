@@ -24595,6 +24595,16 @@ namespace CapriDesktop
             finally { Computer.ExploreMedia = mediaWas; Computer.SendMouse = mouseWas; }
         }
 
+        private static void CheckPlayMenu(ToolStripItemCollection items)
+        {
+            if (items.Count != 7 || items[0].Text != "Music" || !(items[1] is ToolStripSeparator))
+                throw new Exception("Play needs Music, Hide-and-seek and all four boards.");
+            ToolStripMenuItem hide = items[2] as ToolStripMenuItem;
+            if (hide == null || hide.Text != "Hide-and-seek" || hide.DropDownItems.Count != 3 ||
+                hide.DropDownItems[0].Text != "Start a round" || hide.DropDownItems[1].Text != "Get a hint" ||
+                hide.DropDownItems[2].Text != "End this round") throw new Exception("Play is missing a Hide-and-seek action.");
+        }
+
         private void SmokeMiniChoices(List<string> checks)
         {
             Func<ToolArguments, string> miniWas = Hands.Mini;
@@ -24604,11 +24614,11 @@ namespace CapriDesktop
                 Hands.Mini = delegate(ToolArguments args) { opened.Add(args.Name + ":" + args.Action); return "Opened."; };
                 using (ContextMenuStrip games = mainframe.MiniChoices())
                 {
-                    if (games.Items.Count != 6 || games.Items[0].Text != "Music" || !(games.Items[1] is ToolStripSeparator)) throw new Exception("Mainframe's mini-game menu lost a board.");
+                    CheckPlayMenu(games.Items);
                     foreach (ToolStripItem item in games.Items)
                     {
                         ToolStripMenuItem game = item as ToolStripMenuItem;
-                        if (game == null || game.Text == "Music") continue;
+                        if (game == null || game.Text == "Music" || game.HasDropDownItems) continue;
                         game.PerformClick();
                     }
                 }
@@ -24624,17 +24634,18 @@ namespace CapriDesktop
                 checks.Add("PASS Mainframe's mini-game menu opens all four existing boards through their tool, survives a click elsewhere closing it, and the new controls have hover help and fit the existing rows");
                 ToolStripMenuItem rightClickPlay = null;
                 foreach (ToolStripItem top in menu.Items) if (top.Text == "Play") rightClickPlay = top as ToolStripMenuItem;
-                if (rightClickPlay == null || rightClickPlay.DropDownItems.Count != 6 || rightClickPlay.DropDown == play) throw new Exception("Her right-click Play menu is missing a board or shares the Mainframe's open menu.");
+                if (rightClickPlay == null || rightClickPlay.DropDown == play) throw new Exception("Her right-click Play menu is missing or shares the Mainframe's open menu.");
+                CheckPlayMenu(rightClickPlay.DropDownItems);
                 if (Array.IndexOf(mainframe.Dropdowns, (ContextMenuStrip)rightClickPlay.DropDown) < 0) throw new Exception("Her right-click Play menu won't follow a new look.");
                 opened.Clear();
                 foreach (ToolStripItem item in rightClickPlay.DropDownItems)
                 {
                     ToolStripMenuItem game = item as ToolStripMenuItem;
-                    if (game == null || game.Text == "Music") continue;
+                    if (game == null || game.Text == "Music" || game.HasDropDownItems) continue;
                     game.PerformClick();
                 }
                 if (string.Join(",", opened.ToArray()) != "chess:open,connect_four:open,tic_tac_toe:open,rock_paper_scissors:open") throw new Exception("A right-click Play choice did not use its existing board tool.");
-                checks.Add("PASS her right-click Play menu is the Mainframe's game choice, opens all four boards through their tool, and follows a new look");
+                checks.Add("PASS both Play menus offer Hide-and-seek with a hint and end action, open all four boards through their tool and follow a new look");
             }
             finally { Hands.Mini = miniWas; }
         }

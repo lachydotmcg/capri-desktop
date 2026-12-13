@@ -135,7 +135,7 @@ namespace CapriDesktop
                 "SmokeCallErrands", "SmokeCallFriends", "SmokeCallModeUi", "SmokeHusk", "SmokeCallDisplay", "SmokeHolo",
                 "SmokeCallJob", "SmokeCallRestart", "SmokeListen", "SmokeTalkLogic", "SmokeTalkSettings",
                 "SmokeTalkBrain", "SmokeVoiceDetails", "SmokeHearingReasons", "SmokeCallHearing", "SmokeCallNoise",
-                "SmokeVoiceCredit", "SmokeMusicApp", "SmokeHonestMusic", "SmokeLooseCalls"
+                "SmokeVoiceCredit", "SmokeMusicApp", "SmokePlaylistFolders", "SmokeHonestMusic", "SmokeLooseCalls"
             }),
             new KeyValuePair<string, string[]>("Mods", new[]
             {

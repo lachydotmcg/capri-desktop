@@ -36,7 +36,7 @@ namespace CapriDesktop
         private readonly Plate material;
         private readonly ContextMenuStrip materials;
         private readonly NumericUpDown floor;
-        private readonly Plate record, save, saveRecording, savePreview, picture, turnButton, place, cancel, add, remove;
+        private readonly Plate record, save, saveRecording, savePreview, picture, turnButton, place, cancel, add, remove, interactive;
         private BlockBlueprint staged;
         private BlockPoint at, eye;
         private bool eyeSet, dirty, recordingSaved;
@@ -72,7 +72,11 @@ namespace CapriDesktop
             Label heading = Line("Block placer", CityLook.White);
             heading.Font = Neon.Display(17);
             layout.Controls.Add(heading, 0, 0);
-            layout.SetColumnSpan(heading, 2);
+            interactive = Button("Make interactive…", 150, MakeInteractive, false);
+            interactive.Anchor = AnchorStyles.Right;
+            interactive.AccessibleDescription = "Save the current preview or plot as an offline page. Give it actions to play when opened or tapped.";
+            interactive.Margin = new Padding(0);
+            layout.Controls.Add(interactive, 1, 0);
 
             FlowLayoutPanel tools = Row();
             floor = new NumericUpDown { Minimum = 0, Maximum = BlockBlueprint.Extent - 1, Width = 52, Margin = new Padding(0, 4, 10, 0), BackColor = CityLook.Field, ForeColor = CityLook.White, AccessibleName = "Layer" };
@@ -202,6 +206,7 @@ namespace CapriDesktop
             place.Enabled = staged != null && refusal == null;
             cancel.Enabled = staged != null;
             savePreview.Enabled = staged != null;
+            interactive.Enabled = staged != null || plot.Count > 0;
         }
 
         private void Put()
@@ -265,6 +270,33 @@ namespace CapriDesktop
         private void SavePreview()
         {
             if (staged != null) SaveToFile(staged.Turn(turn), "Save blueprint preview", true);
+        }
+
+        private void MakeInteractive()
+        {
+            try
+            {
+                BlockBlueprint build = staged == null ? plot.Capture(name.Text, false) : staged.Turn(turn);
+                using (SaveFileDialog file = new SaveFileDialog())
+                {
+                    file.Title = "Save an interactive blueprint to open in your browser";
+                    file.FileName = SafeFileName(build.Name) + ".html";
+                    file.Filter = "Offline interactive blueprint (*.html)|*.html";
+                    file.DefaultExt = "html";
+                    file.OverwritePrompt = false;
+                    file.RestoreDirectory = true;
+                    if (file.ShowDialog(this) != DialogResult.OK) return;
+                    string path = BlockStudio.Target(file.FileName);
+                    bool replace = File.Exists(path);
+                    if (replace && !Confirm("Replace the existing page?", "Save interactive blueprint")) return;
+                    BlockBlueprint.Write(path, replace, BlockStudio.Page(build));
+                    Say("Saved. Open the HTML file in a browser to add moves and try them offline.");
+                }
+            }
+            catch (FormatException error) { Say(error.Message); }
+            catch (IOException) { Say("Couldn't save the page. Try a different folder on this PC."); }
+            catch (UnauthorizedAccessException) { Say("Couldn't write to that folder."); }
+            catch (ArgumentException) { Say("Choose a different filename."); }
         }
 
         private bool SaveToFile(BlockBlueprint blueprint, string title, bool localOnly = false)
