@@ -288,7 +288,7 @@ namespace CapriDesktop
 
         private void Queue()
         {
-            if (ended || spot.Width <= 0) return;
+            if (ended || spot.Width <= 0 || (keepAll && ready.Count == count)) return;
             int from = keepAll ? 0 : Math.Max(wanted, shownAt + 1), to = keepAll ? count : Math.Min(count, wanted + 1 + lead);
             if (hold >= 0 && !released && !keepAll) to = Math.Min(to, hold + 1);
             int every = KeyEvery(id);
@@ -296,10 +296,20 @@ namespace CapriDesktop
             if (hold >= 0 && !released && !keepAll) Fetch(resume, Math.Min(count, resume + 1 + lead), every);
         }
 
+        // A fully buffered preview must eventually hold every drawing. If the
+        // final key frame was slow, there may be no more timings to lift the
+        // streaming speed limit. Only apply that limit to streaming playback.
+        internal static bool FillBetweenFrames(bool fullyBuffered, int samples, double averageMs, double rate)
+        {
+            return fullyBuffered || (samples >= 3 && averageMs * rate <= Workers * 600);
+        }
+
         private void Fetch(int from, int to, int every)
         {
             for (int next = from; next < to && making.Count < Workers; next++) if (next % every == 0 || next + 1 == count) Fetch(next);
-            if (every > 1 && timed >= 3 && decodeMs * fps <= Workers * 600) for (int next = from; next < to && making.Count < Workers; next++) Fetch(next);
+            if (every > 1 && FillBetweenFrames(keepAll, timed, decodeMs, fps))
+                for (int next = from; next < to && making.Count < Workers; next++)
+                    if (next % every != 0 && next + 1 != count) Fetch(next);
         }
 
         private void Fetch(int next)
