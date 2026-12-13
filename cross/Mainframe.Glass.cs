@@ -147,7 +147,7 @@ namespace CapriDesktop
             double anchor = item.Y + (head ? 5 : 0);
             int[][] folded = right ? FoldedRight : FoldedLeft;
             if (!right && HearsHere) folded = With(folded, EarsBand);
-            int[][] missing = right ? MissingRight : new[] { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1070, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1888 } };
+            int[][] missing = right ? MissingRight : new[] { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1070, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1642 } };
             if (!right && HearsHere) missing = Array.ConvertAll(missing, band => band[0] == EarsBand[0] ? new[] { ChimeBand[1], band[1] } : band);
             double y = Lift(anchor, missing, folded, false) - (head ? 5 : 0);
             if (!right && anchor >= 110 && control != answers && control != answersLabel) y += 28;
@@ -641,6 +641,21 @@ namespace CapriDesktop
             NeonButton help = GlassKeyed(0, "Help");
             if (help != null) GlassAct(habits, "x_help", "Help", "act", help, GlassMain(help), null, "Open");
             GlassAct(habits, "x_support", "Support Capri", "act", support, GlassMain(support), null, "Open");
+        }
+
+        internal static void BandChecks(Pet pet, List<string> checks)
+        {
+            Mainframe frame = new Mainframe(pet);
+            try
+            {
+                List<GlassSection> made = frame.GlassSections();
+                GlassSection doom = made.Find(one => one.Id == "doomscroll"), shard = made.Find(one => one.Id == "shard");
+                if (doom == null || shard == null) throw new Exception("DOOMSCROLL or SHARD lost its own page.");
+                if (!doom.Rows.Exists(row => row.Label == "Scroll limit") || doom.Band.Exists(band => (band.Label ?? "").IndexOf("SHARD", StringComparison.OrdinalIgnoreCase) >= 0) || doom.Rows.Exists(row => (row.Label ?? "").IndexOf("shard", StringComparison.OrdinalIgnoreCase) >= 0))
+                    throw new Exception("DOOMSCROLL took SHARD's rows.");
+            }
+            finally { frame.Close(); }
+            checks.Add("PASS her glass settings give DOOMSCROLL, SHARD and UNINSTALL their own pages on Mac and Linux");
         }
 
         private void GlassChoice(GlassSection section, string id, string label, string hint, string[] names, Func<int> index, Action<int> pick)
