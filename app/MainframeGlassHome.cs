@@ -181,7 +181,7 @@ namespace CapriDesktop
             "computer", "scanner", "weather", "doomscroll", "games", "music", "clips", "workspace", "editor", "maker", "memories", "gifs",
             "room", "folder", "rules", "commands", "resources", "spend", "remote", "callmode", "security", "discord", "layers", "mixer", "extras",
             "move", "size", "report", "errors", "privacy", "join", "modrules", "pad",
-            "brain-off", "brain-on", "setup", "motion", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
+            "blocks", "brain-off", "brain-on", "setup", "motion", "hide", "bring", "ride", "holo", "support", "update", "help", "legacy", "quit"
         };
 
         private readonly MainframeGlass window;
@@ -275,6 +275,7 @@ namespace CapriDesktop
                 case "workspace": capri.OpenWorkspace(); break;
                 case "editor": capri.OpenFiles(0); break;
                 case "maker": old.GlassMakeCompanion(); break;
+                case "blocks": capri.OpenBlockPlacer(); break;
                 case "memories": old.ShowMemory(); break;
                 case "gifs": old.ShowGifs(); break;
                 case "room": capri.OpenRoomWindow(); break;
@@ -368,6 +369,7 @@ namespace CapriDesktop
             new GlassTool("maker", "COMPANION MAKER", 2, "maker", "Put other characters on your desktop."),
             new GlassTool("memories", "MEMORIES", 3, "brain", "What she remembers about you."),
             new GlassTool("gifs", "HER GIFS", 3, "gifs", "Her reaction GIFs."),
+            new GlassTool("blocks", "BLOCK PLACER", 2, "apps", "Build and place a blueprint, or inspect a picture on this PC."),
             new GlassTool("room", "ROOM CAMERA", 0, "room", "She comes into your room through your webcam."),
             new GlassTool("resources", "RESOURCES", 0, "wave", "What Capri and everything else is using on your PC."),
             new GlassTool("spend", "SPEND", 0, "spark", "What her brain cost on your API keys."),
