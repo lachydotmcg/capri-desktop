@@ -233,10 +233,10 @@ namespace CapriDesktop
             req.ReadWriteTimeout = 15000;
             byte[] data = Encoding.UTF8.GetBytes(body);
             req.ContentLength = data.Length;
-            using (Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+            using (Stream s = NetGate.Stream(req)) s.Write(data, 0, data.Length);
             try
             {
-                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (HttpWebResponse resp = NetGate.Response(req, redirects: false))
                 {
                     status = (int)resp.StatusCode;
                     using (StreamReader r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) return r.ReadToEnd();

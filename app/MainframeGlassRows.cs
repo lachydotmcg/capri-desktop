@@ -782,7 +782,8 @@ namespace CapriDesktop
         private void GlassPrivacyPlace(NetPlace place)
         {
             GlassRow row = GlassPrivacySwitch("privacy.place." + place.Id, place.Name, place.Sends,
-                delegate { return NetGate.On(place.Id); }, delegate { if (place.Id == "points") capri.SetPointsOn(!capri.PointsOn); else NetGate.Set(place.Id, !NetGate.On(place.Id)); });
+                delegate { return place.Id == "points" ? capri.PointsOn : NetGate.On(place.Id); },
+                delegate { if (place.Id == "points") capri.SetPointsOn(!capri.PointsOn); else NetGate.Set(place.Id, !NetGate.On(place.Id)); });
             row.ShowNote = true;
             row.Note = delegate { return NetGate.Hosts(place.Id); };
         }
@@ -857,6 +858,7 @@ namespace CapriDesktop
             if (row.Id != "privacy.place." + place.Id || row.Label != place.Name || row.Hint != place.Sends ||
                 !row.ShowNote || row.Note() != NetGate.Hosts(place.Id) || row.On() != NetGate.On(place.Id))
                 throw new Exception("Glass Privacy did not show the hosts, help and choice for " + place.Name + ".");
+            if (place.Id == "points") return;
             bool on = row.On();
             row.Step(1);
             if (row.On() == on || NetGate.On(place.Id) == on)

@@ -386,7 +386,17 @@ namespace CapriDesktop
         internal string CodeModel { get { return Pass == null ? "Claude Haiku 5.5" : Pass.PassModel; } }
         internal void RefusePass(BrainException problem)
         {
-            if (Pass != null && problem != null && (problem.Message == "That Capri code has expired." || problem.Detail == "That Capri code has expired.")) PassRefused = true;
+            if (Pass != null && problem != null && (PassEnded(problem.Message) || PassEnded(problem.Detail))) PassRefused = true;
+        }
+
+        private static bool PassEnded(string problem)
+        {
+            return problem == "That Capri code isn't right." ||
+                problem == "That Capri code was switched off." ||
+                problem == "That Capri code has expired." ||
+                problem == "That Capri code has used up its budget." ||
+                problem == "That Max pass has reached its request limit." ||
+                problem == "That Ember 1.1 pass has reached its request limit.";
         }
         internal Cloud(string key, string model) { Code = IsCode(key); Key = Code ? key.Trim().ToUpperInvariant() : key; Kind = KindOf(Key); Model = model; }
         internal Cloud(int port, string model, string address = null) { Host = Brain.LocalAddress(address) ?? Brain.LocalHost(port); Port = new Uri(Host).Port; Kind = "local"; Model = model; }

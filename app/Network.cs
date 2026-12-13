@@ -349,8 +349,8 @@ namespace CapriDesktop
 
         internal static Stream Stream(HttpWebRequest request)
         {
-            Demand(request.RequestUri, Source(request));
             Track(request);
+            Demand(request.RequestUri, Source(request));
             request.AllowAutoRedirect = false;
             return request.GetRequestStream();
         }
@@ -362,8 +362,8 @@ namespace CapriDesktop
             saved.Source = source;
             for (int count = 0; ; count++)
             {
-                Demand(request.RequestUri, source);
                 Track(request);
+                Demand(request.RequestUri, source);
                 request.AllowAutoRedirect = false;
                 HttpWebResponse response;
                 try { response = (HttpWebResponse)request.GetResponse(); }

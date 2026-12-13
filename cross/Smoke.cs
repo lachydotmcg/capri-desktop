@@ -235,7 +235,7 @@ namespace CapriDesktop
                     try
                     {
                         string[] seen = NetGate.Seen();
-                        if (sheet.Rows.Count != 2 + NetGate.Places.Length + NetGate.Groups.Length + seen.Length || !sheet.Rows.ContainsKey("") || !sheet.Rows.ContainsKey("points-rewards"))
+                        if (sheet.Rows.Count != 1 + NetGate.Places.Length + NetGate.Groups.Length + seen.Length || !sheet.Rows.ContainsKey(""))
                             throw new Exception("Privacy did not have one switch per place.");
                         foreach (NetPlace place in NetGate.Places)
                             if (!sheet.Rows.ContainsKey(place.Id)) throw new Exception("Privacy missed " + place.Name + ".");
@@ -5793,23 +5793,24 @@ namespace CapriDesktop
                 wait();
                 frame.OpenPoints(); sheet = frame.PointsWindow;
                 privacy = new PrivacySheet(pet);
-                if (!privacy.Rows["points-rewards"].Checked) throw new Exception("Points and rewards did not start on in Privacy.");
-                privacy.Rows["points-rewards"].Flip(); frame.Sync();
+                Uri rewards = new Uri("https://capri-reactions.lachydotmcg.workers.dev/points/state");
+                if (!privacy.Rows["points"].Checked || NetGate.Check(rewards) != null) throw new Exception("Points and rewards did not start on in Privacy.");
+                privacy.Rows["points"].Flip(); frame.Sync();
                 int beforeOff = requests;
-                if (pet.PointsOn || !SettingsCopy().PointsOff || MaxPass.Enabled || shop.HasPass || pet.Brain.Remote.Key != oldKey || pet.PointsLine != "" ||
+                if (pet.PointsOn || NetGate.Check(rewards) != "Points and rewards" || !SettingsCopy().PointsOff || MaxPass.Enabled || shop.HasPass || pet.Brain.Remote.Key != oldKey || pet.PointsLine != "" ||
                     shop.Title != null || shop.GoldFrame || frame.GoldFrame || frame.Button("Points") != null || frame.PointsWindow != null || File.Exists(passPath) ||
                     pet.PointsSettingNote != "Your Max pass was stopped." || MaxPass.Redeem(dir, 0).Ok || requests != beforeOff)
                     throw new Exception("Points off left a pass, reward, sheet or server request active.");
                 sheet = null;
                 sameKeys();
-                privacy.Rows["points-rewards"].Flip(); frame.Sync();
-                if (!pet.PointsOn || SettingsCopy().PointsOff || shop.Title != "NETRUNNER" || !shop.GoldFrame || frame.Button("Points") == null) throw new Exception("Points on lost the saved rewards.");
+                privacy.Rows["points"].Flip(); frame.Sync();
+                if (!pet.PointsOn || NetGate.Check(rewards) != null || SettingsCopy().PointsOff || shop.Title != "NETRUNNER" || !shop.GoldFrame || frame.Button("Points") == null) throw new Exception("Points on lost the saved rewards.");
                 entered.Reset(); release.Reset();
                 pet.BrainKeyCheck = delegate { entered.Set(); if (!release.WaitOne(3000)) throw new Exception("The held pass check timed out."); return new List<string> { Brain.Fastest }; };
                 pet.RedeemPointsPass(0);
                 MainframeWait(delegate { return entered.WaitOne(0); }, "the pass before points off");
-                privacy.Rows["points-rewards"].Flip();
-                privacy.Rows["points-rewards"].Flip();
+                privacy.Rows["points"].Flip();
+                privacy.Rows["points"].Flip();
                 int readyBefore = cues.Count;
                 release.Set(); wait();
                 if (shop.HasPass || pet.Brain.Remote.Key != oldKey || cues.Count != readyBefore || File.Exists(passPath)) throw new Exception("A late pass connection ignored points off.");

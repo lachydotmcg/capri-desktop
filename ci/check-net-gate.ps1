@@ -1,6 +1,7 @@
 param([string]$Root = (Split-Path -Parent $PSScriptRoot))
 
 $banned = 'WebRequest\.Create\(|HttpWebRequest\.Create\('
+$send = '\.(GetResponse|GetRequestStream|BeginGetResponse|BeginGetRequestStream|GetResponseAsync|GetRequestStreamAsync)\s*\('
 $clients = 'new HttpClient\(|new WebClient\(|new ClientWebSocket\(|new TcpClient\(|new Socket\(|Dns\.GetHost|new Ping\('
 $field = '^\s*(internal|private|public|protected)\s[^=(]*=\s*new\s'
 $skip = @('app/Network.cs', 'cross/Smoke.cs')
@@ -19,6 +20,7 @@ foreach ($folder in @('app', 'cross'))
         {
             $line = $lines[$i]
             if ($line -match $banned) { $problems.Add($name + ':' + ($i + 1) + ': use NetGate.Open instead of WebRequest.Create'); continue }
+            if ($line -match $send) { $problems.Add($name + ':' + ($i + 1) + ': use NetGate.Stream or NetGate.Response to send a request'); continue }
             if ($line -notmatch $clients) { continue }
             if ($line -match 'AddressFamily\.Unix') { continue }
             if ($line -match $field)

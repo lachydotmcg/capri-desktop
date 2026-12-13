@@ -158,7 +158,10 @@ namespace CapriDesktop
 
                 if (!Points.UsePass(PointsShop.EmberFirst, now.AddHours(1), code, "Gemini")) throw new Exception("The fake Ember pass did not start.");
                 brain.Remote = Points.PassCloud();
-                brain.Remote.RefusePass(new BrainException("That Capri code has expired.", true));
+                brain.Remote.RefusePass(new BrainException("Capri codes aren't ready.", true));
+                CheckPointsPass();
+                if (!Points.HasPass) throw new Exception("A temporary server problem stopped a pass.");
+                brain.Remote.RefusePass(new BrainException("That Ember 1.1 pass has reached its request limit.", true));
                 CheckPointsPass();
                 if (Points.HasPass || preferences.Tier != 1 || !preferences.PlanPicked || brain.Remote.Key != "AQ.points-old")
                     throw new Exception("A refused pass code did not restore the old brain.");
@@ -168,12 +171,19 @@ namespace CapriDesktop
                 GlassSection habits = mainframe.GlassSections().Find(delegate(GlassSection section) { return section.Id == "habits"; });
                 GlassRow row = habits.Rows.Find(delegate(GlassRow item) { return item.Id == "points_rewards"; });
                 if (row == null || row.Value() != "On") throw new Exception("The Points and rewards switch is missing from Habits.");
-                row.Pick(0);
-                if (PointsOn || EarnPoints || Points.HasPass || preferences.PaidKey != paid || preferences.Tier != 1 || !preferences.PlanPicked || row.Note() != "Your Max pass was stopped.")
+                GlassSection privacy = mainframe.GlassSections().Find(delegate(GlassSection section) { return section.Id == "privacy"; });
+                GlassRow privacyPoints = privacy.Rows.Find(delegate(GlassRow item) { return item.Id == "privacy.place.points"; });
+                Uri rewards = new Uri("https://capri-reactions.lachydotmcg.workers.dev/points/state");
+                if (privacyPoints == null || !privacyPoints.On() || NetGate.Check(rewards) != null)
+                    throw new Exception("Privacy did not show the active Points and rewards choice.");
+                privacyPoints.Step(1);
+                if (PointsOn || EarnPoints || Points.HasPass || privacyPoints.On() || row.On() || NetGate.Check(rewards) != privacyPoints.Label ||
+                    preferences.PaidKey != paid || preferences.Tier != 1 || !preferences.PlanPicked || row.Note() != "Your Max pass was stopped.")
                     throw new Exception("Points off did not stop the pass and restore the old brain.");
                 row.Step(1);
-                if (!PointsOn || Points.HasPass || preferences.PaidKey != paid || preferences.Tier != 1) throw new Exception("Turning points on revived a stopped pass.");
-                checks.Add("PASS Max confirms only after connection; pulse expiry, server refusal and the Habits switch restore the old brain");
+                if (!PointsOn || !privacyPoints.On() || NetGate.Check(rewards) != null || Points.HasPass || preferences.PaidKey != paid || preferences.Tier != 1)
+                    throw new Exception("Habits did not restore the Points and rewards choice in Privacy, or it revived a stopped pass.");
+                checks.Add("PASS Max confirms only after connection; expiry, refusal and Privacy restore the old brain, and Habits reopens rewards without reviving the pass");
             }
             finally
             {

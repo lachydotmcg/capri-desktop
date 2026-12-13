@@ -2740,7 +2740,7 @@ namespace CapriDesktop
         internal void SetPointsOn(bool on)
         {
             if (PointsOn == on) return;
-            preferences.PointsOff = !on;
+            NetGate.Set("points", on);
             ++pointsRedeem;
             Points.BreakCompany();
             passStopped = !on && Points.HasPass;
