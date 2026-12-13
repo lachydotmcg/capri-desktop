@@ -160,7 +160,7 @@ namespace CapriDesktop
         private bool UsePointsPass(int id, DateTimeOffset expires, string code, List<string> models)
         {
             if (!PointsOn || models == null || !models.Contains(Brain.Fastest)) return false;
-            string oldName = Saved.NoAi ? "No AI" : Brain.Provider != null ? "ChatGPT plan" : Brain.Remote != null ? Brain.Remote.Name : Brain.Model ?? "my local brain";
+            string oldName = Saved.NoAi ? "No AI" : Brain.Provider != null ? (ClaudePlan ? "Claude plan" : "ChatGPT plan") : Brain.Remote != null ? Brain.Remote.Name : Brain.Model ?? "my local brain";
             if (!Points.UsePass(id, expires, code, oldName)) return false;
             Cloud remote = Points.PassCloud();
             if (remote == null) { Points.StopPass(false); return false; }

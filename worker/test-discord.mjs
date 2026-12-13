@@ -71,6 +71,8 @@ assert.equal((await requestRelay({ ...signedHeaders, 'X-Capri-Timestamp': String
 assert.equal((await requestRelay(signedHeaders, Buffer.concat([signedBody, Buffer.from(' ')]))).status, 401);
 assert.equal((await requestRelay({ 'X-Capri-Timestamp': stamp, Authorization: 'Bearer stand-in-relay' })).status, 401);
 assert.equal((await requestRelay(signedHeaders, signedBody, { ...env, DISCORD_RELAY_SECRET: undefined })).status, 503);
+assert.equal((await requestRelay(signedHeaders, Buffer.alloc(2 * 1024 * 1024 + 1, 32))).status, 413);
+assert.equal((await requestRelay(signedHeaders, Buffer.from([255, 254]))).status, 400);
 console.log('PASS exact signed bytes and legacy bearer both authenticate; missing, stale and incomplete auth stay blocked');
 
 const browser = (route, method, origin, config = env) => worker.fetch(new Request('https://worker.test' + route, {

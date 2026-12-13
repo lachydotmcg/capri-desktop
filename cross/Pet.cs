@@ -35,6 +35,8 @@ namespace CapriDesktop
         [DataMember] internal int FirstRunStep;
         [DataMember] internal int Recall;
         [DataMember] internal int Wander;
+        // Stay on this screen: she wanders only the screen she's on, which moves when they drag her or send her to another.
+        [DataMember] internal bool StayOnScreen;
         [DataMember] internal bool NoDance;
         [DataMember] internal int? Sounds;
         [DataMember] internal bool NoChimes;
@@ -68,7 +70,6 @@ namespace CapriDesktop
         [DataMember] internal int? PopPace;
         [DataMember] internal int MusicApp;
         [DataMember] internal bool Watch;
-        // Lite mode stops her brain on this PC and pauses Watch my screen; LiteWatch remembers whether Watch was on, so Off puts it back.
         [DataMember] internal bool Lite;
         [DataMember] internal bool LiteWatch;
         [DataMember] internal int GlanceGap;
@@ -831,6 +832,7 @@ namespace CapriDesktop
         private bool hanging, danceHeld, hideAsked;
         private MenuItem hangItem;
         private MenuItem screenItem;
+        private MenuItem stayItem;
         // Their mouse, which "teleport here" goes to. The smoke test hands in its own.
         internal Func<PixelPoint?> MouseAt;
         internal Action<PixelPoint> MoveTo;
@@ -944,6 +946,8 @@ namespace CapriDesktop
                 delegate { Dispatcher.UIThread.Post(delegate { Program.Guard(delegate { Talk.Answer("(privacy)", NetGate.OfflineLine); }); }); });
             if (Program.Smoke == null && Saved.SidecarHistoryRetention != null) Saved.HistoryRetention = null;
             if (string.IsNullOrWhiteSpace(Saved.RemoteHost)) Saved.RemoteHost = RemoteLink.DefaultHost;
+            if (Saved.Lite) { Saved.LiteWatch = false; Saved.Watch = false; }
+            if (Saved.PngOnly) Saved.Hologram = false;
             Brain.Lite = Saved.Lite;
             StartCare();
             StartCompanion();
@@ -1024,6 +1028,7 @@ namespace CapriDesktop
             Timeline.Open(Program.Smoke ?? folder);
             StartReminders();
             StartWeather();
+            StartWebsiteChecks();
             if (OperatingSystem.IsMacOS()) MacWindows.Displays = () => Dispatcher.UIThread.Invoke(() => MacWindows.ReadDisplays(Screens.All, Desk.Pointer()));
             WireWatching();
             StartAwake();
@@ -1171,11 +1176,11 @@ namespace CapriDesktop
             Unfocus(Talk.Pill);
             StartClones();
             if (!OnTop) Stack(false);
-            frames.Interval = TimeSpan.FromMilliseconds(33);
+            UpdateLiteCadence();
             frames.Tick += delegate { Program.Guard(Tick); };
             // Closing her while held must not leave the frame timer moving a closed window.
             if (OperatingSystem.IsMacOS()) desktop.ShutdownRequested += (_, _) => StopHearing();
-            Closed += delegate { StopHearing(); Favourites.StopAndSave(); StopRemote(); StopMailWatch(); StopNativeListening(); Unhold(); pressed = dragging = dragPending = false; frames.Stop(); Desk.Dispose(); Screens.Changed -= BindDesktopScreens; };
+            Closed += delegate { StopHearing(); Favourites.StopAndSave(); StopWebsiteChecks(); StopRemote(); StopMailWatch(); StopNativeListening(); Unhold(); pressed = dragging = dragPending = false; frames.Stop(); Desk.Dispose(); Screens.Changed -= BindDesktopScreens; };
             desktop.ShutdownRequested += delegate(object sender, ShutdownRequestedEventArgs e)
             {
                 bool on = Saved.RemoteOn;
@@ -1198,9 +1203,9 @@ namespace CapriDesktop
                 catch (Exception error) { Lose(error); }
                 Place();
                 frames.Start();
-                FindBrain();
+                if (!QuietPng) FindBrain();
                 if (Program.Smoke != null) smoke = new Smoke(this, Program.Smoke);
-                else
+                else if (!QuietPng)
                 {
                     StartNews(!fresh);
                     StartPoints();
@@ -1211,8 +1216,9 @@ namespace CapriDesktop
                     if (Program.ConnectChatGPT) { OpenMainframe(); UsePlan(); }
                 }
             };
-            if (Saved.RemoteOn) SetRemote(true);
-            else if (Program.Smoke == null) LoadRemote();
+            if (Saved.RemoteOn && !QuietPng) SetRemote(true);
+            else if (Program.Smoke == null && !QuietPng) LoadRemote();
+            if (Saved.PngOnly) ShowLiteStill();
         }
 
         private void Unfocus(Window shown)
@@ -1255,7 +1261,7 @@ namespace CapriDesktop
 
         internal void SetFacing(bool left, bool keepHip = true)
         {
-            if (left == FacingLeft) return;
+            if (Saved.PngOnly || left == FacingLeft) return;
             PixelPoint hip = Hip;
             body.FacingLeft = left;
             if (keepHip) Move(new PixelPoint(anchor.X + hip.X - Hip.X, anchor.Y));
@@ -1354,6 +1360,14 @@ namespace CapriDesktop
             Screen screen = saved ?? Screens.Primary ?? (Screens.All.Count > 0 ? Screens.All[0] : null);
             if (screen == null) return;
             Raise(Now + 6);
+            if (Saved.PngOnly)
+            {
+                PixelRect work = X11Safety.Work(screen);
+                Move(saved != null ? new PixelPoint(Saved.X, Saved.Y) :
+                    new PixelPoint(work.X + (work.Width - Px(body.Size)) / 2, work.Y + (work.Height - Px(body.Size)) / 2));
+                ShowLiteStill();
+                return;
+            }
             if (Saved.NoIntro && saved != null)
             {
                 Move(new PixelPoint(Saved.X, Saved.Y));
@@ -1434,6 +1448,7 @@ namespace CapriDesktop
 
         private void Arrive(bool quiet = false)
         {
+            if (Saved.PngOnly) { dropAfter = false; ShowLiteStill(); return; }
             Arrivals++;
             Play(arrive);
             dropAfter = true;
@@ -1443,6 +1458,8 @@ namespace CapriDesktop
         private void Tick()
         {
             double now = Now;
+            UpdateLiteCadence();
+            if (QuietPng) { TickLiteStill(now); return; }
             if (Program.Smoke == null && now - frontSampleAt >= 4) { frontSampleAt = now; Favourites.SampleInBackground(); }
             TickClones();
             Desk.BindScreens(Screens.All);
@@ -1456,6 +1473,7 @@ namespace CapriDesktop
             CheckStyle();
             CheckSelfTools();
             if (Program.Smoke == null && !CheckReminders() && !CheckWeather()) CheckMail();
+            ShowWebsiteNotice();
             if (presence != null && now >= nextStatus)
             {
                 nextStatus = now + 1;
@@ -1886,6 +1904,7 @@ namespace CapriDesktop
 
         private void Advance(double now)
         {
+            if (Saved.PngOnly) { ShowLiteStill(); return; }
             bool seated = clip == perch || clip == perchGlitch || clip == perchDance || clip == perchArrive || clip == perchLeave || clip == perchSleep || LyingClip;
             bool perched = seat != null || riding;
             if (perched && !seated && !walking) Play(perch);
@@ -2859,6 +2878,9 @@ namespace CapriDesktop
             screenItem = new MenuItem { Header = "Go to the next screen" };
             screenItem.Click += Guarded(delegate { MoveSelf("other_screen", null); });
             move.Items.Add(screenItem);
+            stayItem = new MenuItem { Header = "Stay on this screen", ToggleType = MenuItemToggleType.CheckBox };
+            stayItem.Click += Guarded(delegate { SetStayOnScreen(!Saved.StayOnScreen); });
+            move.Items.Add(stayItem);
             move.Items.Add(new Separator());
             MenuItem sleeps = new MenuItem { Header = "Fall asleep after" };
             for (int i = 0; i < Sleeps.Length; i++)
@@ -3219,6 +3241,8 @@ namespace CapriDesktop
             sitItem.Header = SitChoice;
             hangItem.Header = HangChoice;
             screenItem.IsVisible = Screens.All.Count > 1;
+            stayItem.IsVisible = screenItem.IsVisible || Saved.StayOnScreen;
+            stayItem.IsChecked = Saved.StayOnScreen;
             napItem.Header = NapChoice;
             for (int i = 0; i < bubblePicks.Count; i++) bubblePicks[i].IsChecked = i == BubbleTime;
             for (int i = 0; i < volumePicks.Count; i++) volumePicks[i].IsChecked = Volumes[i] == Voice.Loudness;
@@ -3509,6 +3533,20 @@ namespace CapriDesktop
         // say so before they get here.
         internal string MoveSelf(string action, string screen)
         {
+            if (action == "stay_here")
+            {
+                bool already = Saved.StayOnScreen;
+                SetStayOnScreen(true);
+                string singleScreen = Screens.All.Count < 2 ? " You've only got the one screen right now, so I'll keep to it if you plug in another." : "";
+                return (already ? "Already staying on this screen." : "Staying on this screen.") + singleScreen + " Drag me or send me to another screen to move where I stay, or say \"you can roam again\".";
+            }
+            if (action == "roam_screens")
+            {
+                bool wasStaying = Saved.StayOnScreen, wasStill = Saved.Wander <= 0;
+                SetStayOnScreen(false);
+                if (wasStill) SetWander(2);
+                return wasStaying ? "Okay, I'll wander your other screens again." : wasStill ? "Okay, I'll wander again." : "I'm already free to wander all your screens.";
+            }
             if (action == "move_mainframe") return MoveMainframe(screen);
             if (action == "hide")
             {
@@ -3738,12 +3776,8 @@ namespace CapriDesktop
         internal string SetSetting(string name, bool on)
         {
             if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.InvokeAsync(delegate { return SetSetting(name, on); }).GetAwaiter().GetResult();
-            if (name == "watch_my_screen" && Saved.Lite)
-            {
-                if (!on && !Saved.LiteWatch && !Saved.Watch) return null;
-                SetWatch(on, false);
-                return on ? "Watch my screen will resume when Lite mode ends." : "Watch my screen will stay off when Lite mode ends.";
-            }
+            if (name == "watch_my_screen" && on && Saved.Lite)
+                return "Open Lite features and turn on Watch my screen to leave Lite mode.";
             if (SettingOn(name) == on) return null;
             int careKind = Array.IndexOf(Hands.CareSettings, name);
             if (careKind >= 0) { SetCare((CareKind)careKind, on); return null; }
@@ -3926,6 +3960,13 @@ namespace CapriDesktop
                 if (danceItem.IsChecked) on.Add("Dance");
                 return string.Join(" | ", on);
             }
+        }
+
+        internal void SetStayOnScreen(bool on)
+        {
+            Saved.StayOnScreen = on;
+            Save();
+            Sync();
         }
 
         internal void SetDanceToMusic(bool on)
@@ -5000,7 +5041,7 @@ namespace CapriDesktop
         }
 
         // The screens she may wander onto by herself, or null for anywhere: never one a full-screen window covers, like a game
-        // or a video, and only her own while she's on a job.
+        // or a video, and only her own while she's on a job or Stay on this screen is on.
         private List<PixelRect> RoamScreens()
         {
             if (MoveArea != null) return null;
@@ -5016,7 +5057,7 @@ namespace CapriDesktop
                 if (bounds.Contains(new PixelPoint(hip.X, hip.Y - 1))) here = i;
             }
             List<PixelRect> open = new List<PixelRect>();
-            foreach (int i in Hands.RoamScreens(full, here, -1, JobActive)) open.Add(all[i].Bounds);
+            foreach (int i in Hands.RoamScreens(full, here, -1, JobActive || Saved.StayOnScreen)) open.Add(all[i].Bounds);
             return open;
         }
 
@@ -5047,9 +5088,9 @@ namespace CapriDesktop
             fallTo = null;
             dropAfter = false;
             Play(seat != null ? perchLeave : leave);
-            Sfx.Play(hop ? Cue.Hop : Cue.Leave);
+            if (!Saved.PngOnly) Sfx.Play(hop ? Cue.Hop : Cue.Leave);
             outro = then;
-            outroAt = clipStart + (clip.Count + 1) / clip.Fps;
+            outroAt = Saved.PngOnly ? Now : clipStart + (clip.Count + 1) / clip.Fps;
         }
 
         private void Halt()
@@ -5261,7 +5302,9 @@ namespace CapriDesktop
             PixelPoint hip = Hip;
             PixelRect area = mouse == null ? Area : WorkAt(mouse.Value);
             int wide = Px(body.Size);
-            if (mouse == null || Saved.Wander <= 0 || (seat != null && seat.Free) || (area.Contains(hip) && Math.Abs(hip.X - mouse.Value.X) <= Math.Max(Px(300), wide * 2))) { Plead(now, line); return; }
+            List<PixelRect> open = mouse == null || area.Contains(hip) ? null : RoamScreens();
+            bool keptOff = open != null && !open.Exists(screen => screen.Contains(mouse.Value));
+            if (mouse == null || Saved.Wander <= 0 || (seat != null && seat.Free) || keptOff || (area.Contains(hip) && Math.Abs(hip.X - mouse.Value.X) <= Math.Max(Px(300), wide * 2))) { Plead(now, line); return; }
             int x = mouse.Value.X - area.X < area.Width / 2 ? mouse.Value.X + wide / 2 : mouse.Value.X - wide - wide / 2;
             x = Math.Max(area.X, Math.Min(area.Right - wide, x));
             // Her wait to be noticed starts once she's there and has asked: a glitch-out cut short, by her window closing say, never asked.
@@ -5331,12 +5374,11 @@ namespace CapriDesktop
 
         internal void SetWatch(bool on, bool say = true)
         {
-            // While Lite pauses screen watching, changes set what should happen when it ends.
             if (Saved.Lite)
             {
-                Saved.LiteWatch = on;
+                Saved.LiteWatch = false;
                 if (Saved.Watch) ApplyWatch(false, false);
-                else { Save(); Sync(); }
+                else if (on && say) Talk.Answer("(watch my screen)", "Open Lite features to turn on Watch my screen.");
                 return;
             }
             ApplyWatch(on, say);
@@ -5371,7 +5413,6 @@ namespace CapriDesktop
             else
             {
                 Saved.GlanceGap = seconds;
-                // Lite mode keeps Watch my screen paused: a new interval waits for it to come back on, and must not wake it.
                 // Windows' Watch Every turns it back on here; the help promises a pause, so this side keeps it paused.
                 if (Saved.Lite) { Save(); Sync(); }
                 else SetWatch(true);
@@ -6153,7 +6194,11 @@ namespace CapriDesktop
             {
                 int session;
                 lock (remoteGate) { if (!RemoteLinkCurrent(link, generation)) return; session = RemoteSession(device); }
-                Dispatcher.UIThread.Post(delegate { RemoteJobCommand(link, generation, session, device, message); });
+                Dispatcher.UIThread.Post(delegate
+                {
+                    if (WebsiteRemote.Command(message.Text("type"))) WebsiteRemoteCommand(link, generation, session, device, message);
+                    else RemoteJobCommand(link, generation, session, device, message);
+                });
             };
             link.Happened += remoteChanged;
             link.Said += remoteHeard;
@@ -6162,6 +6207,11 @@ namespace CapriDesktop
             link.LiveHeard += remoteJobHeard;
             link.Offer("pictures");
             link.Offer("jobs");
+            if (WebsiteMonitor != null)
+            {
+                link.Offer(WebsiteChecks.Feature);
+                link.Offer(RemotePush.Feature);
+            }
             Saved.RemoteOn = true;
             if (Program.Smoke == null && RemoteMake == null) link.Start();
         }
@@ -7738,6 +7788,8 @@ namespace CapriDesktop
         [DataContract]
         internal sealed class NewSettings
         {
+            [DataMember(EmitDefaultValue = false)] internal string PlanKind;
+            [DataMember(EmitDefaultValue = false)] internal string ClaudePlanModel;
             [DataMember(EmitDefaultValue = false)] internal string[] NetOff;
             [DataMember(EmitDefaultValue = false)] internal string[] NetSeen;
             [DataMember(EmitDefaultValue = false)] internal bool Offline;
@@ -7791,6 +7843,9 @@ namespace CapriDesktop
             [DataMember] internal int MusicApp;
             [DataMember] internal bool Lite;
             [DataMember] internal bool LiteWatch;
+            [DataMember(EmitDefaultValue = false)] internal bool LiteChecklist;
+            [DataMember(EmitDefaultValue = false)] internal bool PngOnly;
+            [DataMember(EmitDefaultValue = false)] internal LiteChoices LiteBefore;
             [DataMember] internal bool RemoteOn;
             [DataMember] internal string RemoteHost;
             [DataMember(EmitDefaultValue = false)] internal string HistoryRetention;
@@ -7845,6 +7900,15 @@ namespace CapriDesktop
                     saved.PointsOff = newer.PointsOff;
                     saved.CrashReports = newer.CrashReports;
                 }
+                if (!saved.LiteChecklist && newer.LiteChecklist)
+                {
+                    saved.LiteChecklist = true;
+                    saved.PngOnly = newer.PngOnly;
+                    saved.LiteBefore = newer.LiteBefore?.Copy();
+                }
+                if (saved.PlanKind == null && saved.NativePlan && string.IsNullOrEmpty(saved.PlanAccounts) && newer.PlanKind == ClaudePlanBrain.Kind)
+                    saved.PlanKind = newer.PlanKind;
+                if (saved.ClaudePlanModel == null) saved.ClaudePlanModel = newer.ClaudePlanModel;
                 if (saved.BrainProvider == null) saved.BrainProvider = newer.BrainProvider;
                 if (saved.ProviderModels == null) saved.ProviderModels = RecoveredProviderModels(saved, newer.ProviderModels, folder);
                 if (saved.ProviderEndpoints == null) saved.ProviderEndpoints = newer.ProviderEndpoints;
@@ -7904,11 +7968,11 @@ namespace CapriDesktop
 
         internal static NewSettings Newest(Settings saved)
         {
-            return new NewSettings { NetOff = saved.NetOff, NetSeen = saved.NetSeen, Offline = saved.Offline, PointsOff = saved.PointsOff, CrashReports = saved.CrashReports,
+            return new NewSettings { PlanKind = saved.PlanKind, ClaudePlanModel = saved.ClaudePlanModel, NetOff = saved.NetOff, NetSeen = saved.NetSeen, Offline = saved.Offline, PointsOff = saved.PointsOff, CrashReports = saved.CrashReports,
                 MaxUntil = saved.MaxUntil, MaxKind = saved.MaxKind, MaxCode = saved.MaxCode, MaxBrain = saved.MaxBrain,
                 NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
                 MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
-                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention };
+                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, LiteChecklist = saved.LiteChecklist, PngOnly = saved.PngOnly, LiteBefore = saved.LiteBefore?.Copy(), RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention };
         }
 
         internal static string ProviderKind(Settings saved, string inferred)

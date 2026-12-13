@@ -20,6 +20,7 @@ namespace CapriDesktop
         public virtual bool Main() { return false; }
         public virtual bool Moving(double now) { return false; }
         public virtual float AmbientFps(double now) { return 0; }
+        public virtual double WakeAt(double now) { return double.PositiveInfinity; }
         public virtual void Smoke(List<string> checks) { }
     }
 
@@ -77,7 +78,13 @@ namespace CapriDesktop
         internal static readonly Color Dim = Color.FromArgb(150, 255, 138, 132);
         internal static readonly Color Panel = Color.FromArgb(199, 52, 30, 36);
 
-        private static readonly Color Salmon = Color.FromArgb(245, 128, 120), SalmonHot = Color.FromArgb(255, 179, 172);
+        internal static readonly Color Salmon = Color.FromArgb(245, 128, 120);
+        private static readonly Color SalmonHot = Color.FromArgb(255, 179, 172);
+        internal static readonly Color ButtonRim = A(.85f, 232, 66, 70), CardFill = A(.32f, 24, 10, 16);
+        internal static Color CardRim { get { return CardRimIn(GlassLook.Shade); } }
+
+        // Night City keeps its soft help box rim; the grey looks draw it as strong as a button rim so it still shows.
+        internal static Color CardRimIn(int look) { return look > 0 ? ButtonRim : A(.6f, 232, 66, 70); }
         private static readonly Color Soft = Color.FromArgb(201, 116, 111), Deep = Color.FromArgb(22, 10, 14);
         internal static readonly Color Gold = Color.FromArgb(244, 214, 70);
         private static readonly Color Rim = Color.FromArgb(232, 66, 70);
@@ -185,6 +192,15 @@ namespace CapriDesktop
         internal bool EditingText { get { return Focus != null && kinds.ContainsKey(Focus) && kinds[Focus] == KindField; } }
         internal bool MenuOpen { get { return openMenu != null; } }
         internal bool NeedsFrame { get { return dirty || EditingText; } }
+        internal bool Dirty { get { return dirty; } }
+        internal const double CaretBlinkMs = 530;
+
+        internal double CaretWake(double now)
+        {
+            GlassFieldState field;
+            if (!EditingText || !fieldStates.TryGetValue(Focus, out field)) return double.PositiveInfinity;
+            return field.Blink + CaretBlinkMs * (Math.Floor((now - field.Blink) / CaretBlinkMs) + 1);
+        }
         internal string Modal { get { return openMenu; } }
 
         private const int KindButton = 0, KindField = 1, KindArrows = 2, KindStep = 3, KindMenu = 4;
@@ -611,7 +627,7 @@ namespace CapriDesktop
             float h = box.Height;
             Color fill = red ? (hot ? Color.FromArgb(255, 106, 98) : Rim) : (hot ? A(.18f, 232, 66, 70) : A(0, 232, 66, 70));
             Color ink = red ? Deep : dot == 1 ? Cyan : (hot ? SalmonHot : Salmon);
-            Color rim = Focus == id && KeyboardUsed || dot == 1 ? Cyan : A(.85f, 232, 66, 70);
+            Color rim = Focus == id && KeyboardUsed || dot == 1 ? Cyan : ButtonRim;
             if (tone > 0)
             {
                 ink = Cyan;
@@ -666,7 +682,7 @@ namespace CapriDesktop
             bool hot = IsHot(id);
             Color fill = Tween(id + ".f", hot ? A(.18f, 232, 66, 70) : A(0, 232, 66, 70), GlassMoves.LightMs);
             Color ink = Tween(id + ".i", hot ? SalmonHot : Salmon, GlassMoves.LightMs);
-            Color rim = Focus == id && KeyboardUsed ? Cyan : A(.85f, 232, 66, 70);
+            Color rim = Focus == id && KeyboardUsed ? Cyan : ButtonRim;
             PressScale(id, box, 1 - GlassMoves.SmallPunch, 0);
             G.Save();
             G.Translate(box.X, box.Y);
@@ -1261,7 +1277,7 @@ namespace CapriDesktop
             bool click = Interact(id, box, false, KindButton);
             bool hot = IsHot(id);
             Color fill = Tween(id + ".f", focused ? A(.05f, 94, 240, 246) : (hot ? A(.06f, 255, 95, 88) : A(0, 255, 95, 88)), GlassMoves.RowLightMs);
-            if (dimmed) G.PushOpacity(.45f);
+            if (dimmed) G.PushOpacity(GlassLook.Off);
             G.Fill(box, fill);
             if (focused) G.Inset(box, A(.35f, 94, 240, 246), 1);
             G.Fill(new RectangleF(box.X, box.Bottom - 1, box.Width, 1), A(.16f, 255, 95, 88));
@@ -1354,8 +1370,8 @@ namespace CapriDesktop
         {
             G.Save();
             G.Translate(box.X, box.Y);
-            G.Fill(Shape("cut", box.Width, box.Height, 12), A(.32f, 24, 10, 16));
-            G.Fill(Shape("rim", box.Width, box.Height, 12), rim ?? A(.6f, 232, 66, 70));
+            G.Fill(Shape("cut", box.Width, box.Height, 12), CardFill);
+            G.Fill(Shape("rim", box.Width, box.Height, 12), rim ?? CardRim);
             G.Restore();
         }
 
@@ -1480,7 +1496,7 @@ namespace CapriDesktop
             }
             if (s.Text.Length == 0 && !focused) G.Text(placeholder ?? "", font, Soft, new RectangleF(inner.X, inner.Y + (inner.Height - font.Line) / 2, inner.Width, font.Line), GlassAlign.Left, 1, true);
             else G.Text(shown, font, focused || s.Text.Length > 0 ? Salmon : Soft, new RectangleF(inner.X - s.Scroll, inner.Y + (inner.Height - font.Line) / 2, 100000, font.Line), GlassAlign.Left, 1, false);
-            if (focused && s.Anchor == s.Caret && ((long)((Now - s.Blink) / 530) % 2 == 0))
+            if (focused && s.Anchor == s.Caret && ((long)((Now - s.Blink) / CaretBlinkMs) % 2 == 0))
                 G.Fill(new RectangleF(inner.X + caretX - s.Scroll, inner.Y + (inner.Height - font.Line - 2) / 2, 1, font.Line + 2), Cyan);
             G.Pop();
             if (keys)

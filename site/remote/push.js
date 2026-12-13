@@ -80,7 +80,7 @@
     toggle.disabled = busy || (!!why && !on);
     test.hidden = !on;
     test.disabled = busy;
-    note.textContent = status || (why && !on ? why : on ? 'This phone gets a notification when Capri answers, a job needs your yes, or a job ends.' : 'Hear from Capri when this page isn\'t open: her answers, jobs that need your yes, and reminders.');
+    note.textContent = status || (why && !on ? why : on ? 'This phone can get alerts for replies, jobs, reminders and changes to pages you check.' : 'Hear from Capri when this page isn\'t open.');
     window.CapriKeepAlive = !!(bridge() && on);
   };
   const say = words => { status = words; render(); };
@@ -261,6 +261,7 @@
   window.CapriAndroidOpen = raw => {
     const item = typeof raw === 'string' ? read(raw) : raw || {};
     if ((item.kind === 'ask' || item.kind === 'done') && idOk(item.job)) openJob(item.job);
+    else if (item.kind === 'website-change' && idOk(item.job)) window.CapriWebsiteChecks?.show(item.job);
     else if (jobs()) jobs().close();
     return true;
   };

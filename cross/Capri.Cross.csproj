@@ -8,7 +8,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <DefineConstants>$(DefineConstants);CROSS</DefineConstants>
     <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CA1416;SYSLIB0014</NoWarn>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Product>Capri</Product>
     <ApplicationIcon>../assets/chip.ico</ApplicationIcon>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
@@ -31,6 +31,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../app/Brain.cs" Link="Shared/Brain.cs" />
+    <Compile Include="../app/LiteChoices.cs" Link="Shared/LiteChoices.cs" />
     <Compile Include="../app/LanguagePair.cs" Link="Shared/LanguagePair.cs" />
     <Compile Include="../app/Spend.cs" Link="Shared/Spend.cs" />
     <Compile Include="../app/BetterModels.cs" Link="Shared/BetterModels.cs" />
@@ -49,6 +50,9 @@
     <Compile Include="../app/SelfKnow.cs" Link="Shared/SelfKnow.cs" />
     <Compile Include="../app/Network.cs" Link="Shared/Network.cs" />
     <Compile Include="../app/Websites.cs" Link="Shared/Websites.cs" />
+    <Compile Include="../app/WebsiteChecks.cs" Link="Shared/WebsiteChecks.cs" />
+    <Compile Include="../app/WebsiteFetch.cs" Link="Shared/WebsiteFetch.cs" />
+    <Compile Include="../app/WebsiteRemote.cs" Link="Shared/WebsiteRemote.cs" />
     <Compile Include="../app/GameNotes.cs" Link="Shared/GameNotes.cs" />
     <Compile Include="../app/NightCity.cs" Link="Shared/NightCity.cs" />
     <Compile Include="../app/Reminders.cs" Link="Shared/Reminders.cs" />

@@ -90,19 +90,19 @@ namespace CapriDesktop
             new KeyValuePair<string, string[]>("UI", new[]
             {
                 "SmokeBrainLayout", "HologramChecks", "SmokeVault", "SmokeResources", "SmokeSpend", "SmokeSheetScale",
-                "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeMainframeWheel", "SmokeMainframeFit",
+                "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeBlockPlacer", "SmokeMainframeWheel", "SmokeMainframeFit",
                 "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
-                "SmokeMainframeColours", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeSwitcherPerch", "SmokeNoteEditor",
+                "SmokeMainframeColours", "SmokeGlassPalette", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeSwitcherPerch", "SmokeNoteEditor",
                 "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
                 "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",
                 "SmokeWorkspaceFolders", "SmokeWorkspaceWindow", "SmokeWorkspaceLook", "SmokeWorkspacePickers",
                 "SmokeWorkspaceWords", "SmokeSetupFiles", "SmokeSetupWindow", "SmokePackageMarker", "SmokePackaged",
-                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeGlassIcons", "SmokeGlassLive", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassSound", "SmokeMainframeMotion", "SmokeGlassText", "SmokeGlassQuick", "SmokeGlassCasino", "SmokeTreats", "SmokePad", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
+                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeGlassIcons", "SmokeGlassLive", "SmokeKeepSize", "SmokeMainframeIdle", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassSound", "SmokeMainframeMotion", "SmokeGlassText", "SmokeGlassQuick", "SmokeGlassCasino", "SmokeTreats", "SmokePad", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
             }),
             new KeyValuePair<string, string[]>("Animations", new[]
             {
                 "SmokeMoves", "SmokeFacing", "SmokeStanding", "SmokeLegacyStand", "SmokeGlitchUnder", "SmokeGlitchFilm",
-                "SmokeOldStand", "SmokeStandFilm", "SmokeSleepWake", "SmokeClickEffect", "SmokeThrows", "SmokeRoam",
+                "SmokeOldStand", "SmokeStandFilm", "SmokeSleepWake", "SmokeTeleportLanding", "SmokeClickEffect", "SmokeThrows", "SmokeRoam",
                 "SmokeReactions", "SmokeRibbons", "SmokeEmotes", "SmokeEmoteFilms", "SmokeStarvedPaint",
                 "SmokeEmoteStarved", "SmokeStarvedFlood", "SmokeBeatCost", "SmokeTimerStarve", "SmokeGivingWay",
                 "SmokeHeadPats", "SmokePopTimes", "SmokeHaul"
@@ -161,7 +161,7 @@ namespace CapriDesktop
             }),
             new KeyValuePair<string, string[]>("Remote", new[]
             {
-                "SmokeRemoteBrains", "SmokeRemote", "SmokeRemotePictures", "SmokeRemoteJobs", "SmokeRemoteCall",
+                "SmokeRemoteBrains", "SmokeRemote", "SmokeRemotePictures", "SmokeRemoteJobs", "SmokeWebsiteChecks", "SmokeRemoteCall",
                 "SmokeRoomHost"
             })
         };
