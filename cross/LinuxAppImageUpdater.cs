@@ -207,6 +207,7 @@ namespace CapriDesktop
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("Capri-Desktop");
                 for (int hop = 0; hop < 6; hop++)
                 {
+                    NetGate.Demand(uri, "updates");
                     using (HttpResponseMessage response = client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, stop.Token).GetAwaiter().GetResult())
                     {
                         int status = (int)response.StatusCode;

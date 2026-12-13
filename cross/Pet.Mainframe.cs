@@ -241,6 +241,7 @@ namespace CapriDesktop
             get
             {
                 if (Saved.NoAi) return "No AI";
+                if (Brain.Remote != null && Brain.Remote.Pass != null) return Brain.Remote.Pass.PassPill;
                 if (Brain.Provider != null) return "Plan";
                 if (Brain.Remote != null) return (MainframeTier == 1 || (MainframeTier == 0 && Cloud.MediumKind(Brain.Remote.Kind))) ? "Free" : "Paid";
                 if (MainframeTier == 0 && (Brain.Server != null || (EndpointIdOf(Saved.BrainProvider) != null && EndpointFor(Saved, EndpointIdOf(Saved.BrainProvider)) != null))) return "Your server";
@@ -250,7 +251,7 @@ namespace CapriDesktop
             }
         }
         internal string MainframeBrainKey { get { return Brain.Remote?.Key; } }
-        internal string MainframeBrainName { get { return Saved.NoAi ? "No AI" : Brain.Remote != null ? Brain.Remote.Name + (string.IsNullOrEmpty(Brain.Model) ? "" : " \u00b7 " + Brain.Model) : Brain.Model ?? "Her brain isn't set up yet"; } }
+        internal string MainframeBrainName { get { return Saved.NoAi ? "No AI" : Brain.Remote != null && Brain.Remote.Pass != null ? Brain.Remote.Pass.PassName + " pass: " + Brain.Remote.Pass.PassModel : Brain.Remote != null ? Brain.Remote.Name + (string.IsNullOrEmpty(Brain.Model) ? "" : " \u00b7 " + Brain.Model) : Brain.Model ?? "Her brain isn't set up yet"; } }
         internal string MainframeBrainProviderId
         {
             get
@@ -274,6 +275,7 @@ namespace CapriDesktop
         private string BrainNote(bool phone)
         {
             if (Saved.NoAi) return "No brain runs, and nothing is sent anywhere.";
+            if (Brain.Remote != null && Brain.Remote.Pass != null) return Brain.Remote.CodeNote;
             string note = MainframeProblem ?? (Brain.Provider != null ? "ChatGPT plan \u00b7 retained account" : MainframeTier > 0 && MainframeConnecting ? "Checking the key..." : MainframeProblem ?? MainframeProgress ?? (Brain.Remote != null ? phone ? RemoteBrainKeys.Saved : "Key saved, ends " + Voice.Tail(MainframeBrainKey) : MainframeTier > 0 ? "Paste a brain key and press Connect." : Brain.Server != null ? Brain.Server : Brain.Model == null ? "Set up her brain, or open Ollama and press Refresh." : Brain.Local != null ? "Local model \u00b7 on this computer" : "Local model \u00b7 Ollama"));
             return Brain.Brief(note) ?? note;
         }
@@ -493,7 +495,7 @@ namespace CapriDesktop
         private string TierKeyFile(int tier) { return Path.Combine(Program.Smoke ?? folder, tier == 1 ? "brain-free-key" : "brain-paid-key"); }
         private void KeepBrainTier()
         {
-            if (Brain.Remote == null) return;
+            if (Brain.Remote == null || Brain.Remote.Pass != null) return;
             int tier = MainframeTier;
             if (tier == 0) tier = Cloud.MediumKind(Brain.Remote.Kind) ? 1 : 2;
             WriteProviderKey(Brain.Remote.Kind, Brain.Remote.Key);
@@ -518,6 +520,8 @@ namespace CapriDesktop
         }
         internal void SetBrainTier(int tier)
         {
+            CancelPointsRedeem();
+            EndPointsPass(true, false);
             tier = Math.Clamp(tier, 0, 2);
             string savedCustom = Saved.BrainProvider;
             if (EndpointIdOf(savedCustom) == null || EndpointFor(Saved, EndpointIdOf(savedCustom)) == null) savedCustom = null;
@@ -576,6 +580,8 @@ namespace CapriDesktop
         // ChatGPT plan stay where they are. Off: the brain they had before comes back, the way picking its tier does.
         internal void SetNoAi(bool on)
         {
+            CancelPointsRedeem();
+            EndPointsPass(true, false);
             CancelAccountConnection();
             if (Saved.NoAi == on) { NotifySettings(); return; }
             if (!on)
@@ -616,6 +622,8 @@ namespace CapriDesktop
         {
             kind = (kind ?? "").Trim().ToLowerInvariant();
             if (!ValidCloudKind(kind)) return;
+            CancelPointsRedeem();
+            EndPointsPass(true, false);
             int pickedTier = CloudTierFor(kind, tier);
             CancelAccountConnection();
             ++asking;
@@ -657,6 +665,8 @@ namespace CapriDesktop
         }
         internal void SelectLocalBrain()
         {
+            CancelPointsRedeem();
+            EndPointsPass(true, false);
             CancelAccountConnection();
             ++asking;
             brainRequests++;
@@ -691,6 +701,8 @@ namespace CapriDesktop
         {
             if (string.IsNullOrEmpty(Saved.PlanAccounts) || string.IsNullOrEmpty(Saved.PlanModel) || !File.Exists(Saved.PlanPython))
                 throw new BrainException("Configure the retained ChatGPT account and Python runtime before selecting ChatGPT plan.");
+            CancelPointsRedeem();
+            EndPointsPass(true, false);
             CancelAccountConnection();
             ++asking;
             brainRequests++;
@@ -716,6 +728,8 @@ namespace CapriDesktop
         {
             kind = (kind ?? "").Trim().ToLowerInvariant();
             if (!ValidCloudKind(kind)) return;
+            CancelPointsRedeem();
+            EndPointsPass(true, false);
             WriteProviderKey(kind, null);
             ClearLegacyCloudKeyIfKind(TierKeyFile(1), kind);
             ClearLegacyCloudKeyIfKind(TierKeyFile(2), kind);
@@ -738,6 +752,8 @@ namespace CapriDesktop
         }
         internal void MainframeForgetBrain()
         {
+            CancelPointsRedeem();
+            if (pointsShop != null && pointsShop.HasPass) { EndPointsPass(true, false); return; }
             int tier = MainframeTier;
             string activeKind = Brain.Remote?.Kind ?? (ValidCloudKind(Saved.BrainProvider) ? Saved.BrainProvider : null);
             if (activeKind != null)

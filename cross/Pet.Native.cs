@@ -112,6 +112,8 @@ namespace CapriDesktop
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (ticket != accountConnectionGeneration) return;
+                        CancelPointsRedeem();
+                        EndPointsPass(true, false);
                         Saved.PlanAccounts = directory; Saved.OwnPlanAccount = true;
                         if (Array.IndexOf(models, Saved.PlanModel) < 0) Saved.PlanModel = models[0];
                         if (Array.IndexOf(models, Saved.PlanVisionModel) < 0) Saved.PlanVisionModel = Saved.PlanModel;

@@ -210,6 +210,8 @@ jobs:
         run: bash ci/check-linux.sh
       - name: Smoke sections and shards
         run: dotnet run --project ci/smoke-timings/SmokeTimingsTest.csproj -c Release -- "$RUNNER_TEMP/smoke-timings"
+      - name: Every connection goes through NetGate
+        run: pwsh -NoProfile -File ci/check-net-gate.ps1
       - name: Build
         run: dotnet build cross/Capri.Cross.csproj -c Release -o out/linux
       - name: Install a test desktop

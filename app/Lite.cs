@@ -310,12 +310,12 @@ namespace CapriDesktop
         {
             try
             {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Brain.Ollama + "/api/ps");
+                HttpWebRequest request = (HttpWebRequest)NetGate.Open(Brain.Ollama + "/api/ps", "brain");
                 request.Proxy = null;
                 request.Timeout = 2000;
                 request.ReadWriteTimeout = 2000;
                 request.UserAgent = "Capri-Desktop";
-                using (WebResponse response = request.GetResponse())
+                using (WebResponse response = NetGate.Response(request))
                 using (Stream body = response.GetResponseStream())
                     return (OllamaPlaces)new DataContractJsonSerializer(typeof(OllamaPlaces)).ReadObject(body);
             }

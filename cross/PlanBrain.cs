@@ -80,6 +80,7 @@ namespace CapriDesktop
                 }
                 if (tools != null)
                     instructions.Append("\nReturn only a JSON object with text (string) and calls (array, at most 4). Each call has name and arguments conforming to exactly one available function. Use calls=[] for no action. Never claim execution; these are proposals checked by the native app. The function catalog is: ").Append(tools);
+                NativeAccount.CheckPlan();
                 using Process child = Bridge.Start(python, "plan_bridge.py", "plan", accounts);
                 lock (gate)
                 {
