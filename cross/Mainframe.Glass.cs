@@ -118,6 +118,7 @@ namespace CapriDesktop
                 GlassFill(section, head, under[head]);
             }
             GlassExtras(made);
+            GlassLinuxExtras(made);
             made.RemoveAll(delegate(GlassSection one) { return one.Rows.Count == 0 && one.Band.Count == 0; });
             made.Sort(delegate(GlassSection one, GlassSection other) { return GlassRank(one).CompareTo(GlassRank(other)); });
             glassSections = made;

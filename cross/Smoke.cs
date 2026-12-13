@@ -3295,6 +3295,7 @@ namespace CapriDesktop
             Pet.WorkspaceChecks(checks);
             pet.ChaosChecks(checks);
             Ink.LinuxChecks(checks);
+            Mainframe.LinuxRowChecks(pet, checks);
         }
 
         private sealed class NewsDesk : Desk
