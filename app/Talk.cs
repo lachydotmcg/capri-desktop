@@ -4366,7 +4366,7 @@ namespace CapriDesktop
             {
                 GlassLook.Quality(e.Graphics);
                 GlassLook.Ground(e.Graphics, Size, s);
-                GlassLook.Field(e.Graphics, Well(s), s, Color.FromArgb(input.Focused ? 230 : 150, input.Focused ? GlassLook.Cyan : GlassLook.Edge));
+                GlassLook.Field(e.Graphics, Well(s), s, Color.FromArgb(input.Focused ? 230 : 150, input.Focused ? GlassLook.Cyan : GlassLook.Edge), 10);
                 GlassLook.Rim(e.Graphics, Size, s);
                 return;
             }

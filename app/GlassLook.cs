@@ -224,9 +224,9 @@ namespace CapriDesktop
             }
         }
 
-        internal static void Field(Graphics g, RectangleF box, float s, Color rim)
+        internal static void Field(Graphics g, RectangleF box, float s, Color rim, float topRight = 0)
         {
-            using (GraphicsPath shape = Cut(box, 0, 0, 8 * s, 0))
+            using (GraphicsPath shape = Cut(box, 0, topRight * s, 8 * s, 0))
             {
                 using (Brush fill = new SolidBrush(Color.FromArgb(235, 16, 8, 11))) g.FillPath(fill, shape);
                 using (Pen line = new Pen(rim, Math.Max(1, s))) g.DrawPath(line, shape);
