@@ -1415,6 +1415,7 @@ namespace CapriDesktop
         internal static Func<string, bool> CrossSettings;
         internal static Func<bool> LinuxClones = delegate { return false; };
         internal static Func<string, bool> LinuxPressReady = delegate { return false; };
+        internal static Func<string, bool> LinuxToolReady = delegate { return false; };
 
 #endif
         internal static bool CrossSetting(string name)
@@ -1567,6 +1568,8 @@ namespace CapriDesktop
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"mess scatters them, hide makes them vanish, back puts them all back, rampage throws drawn copies\",\"enum\":[\"mess\",\"hide\",\"back\",\"rampage\"]}},\"required\":[\"action\"]}", "scatter, hide or throw your desktop icons and put them back", "scatter, hide or throw their desktop icons, then put them back" },
             { "watch_along", "Watch a video, stream or film together on any window. Start when they ask watch this with me, let's watch this or react to this. Hear the PC's words, look at the screen and react now and then until they ask to stop or it ends. Use action scroll when they ask you to scroll TikTok or Shorts for them or doomscroll for them: you press the down arrow on their feed for the next video and react to each one. Use action stop to finish watching or scrolling; watch_for is for a particular event.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"start\",\"scroll\",\"stop\"]}},\"required\":[\"action\"]}", "watch videos with you and react", "watch videos with them" },
+            { "gaming_mode", "Turn Gaming Mode on or off: you watch their game and react when something happens, until it closes. Use it only when they ask for Gaming Mode or your game reactions, however they word it; chat about their game isn't asking. It stays off while their game comments are Off; don't turn those on for it. Playing the game yourself uses use_computer.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"on\",\"off\",\"up\",\"down\",\"left\",\"right\",\"reset\"]}},\"required\":[\"action\"]}", "react to your games in Gaming Mode", "turn Gaming Mode on or off" },
             { "gaming_mode", "Turn Gaming Mode on or off: you watch their game and react when something happens, until it closes. Use it only when they ask for Gaming Mode or your game reactions, however they word it; chat about their game isn't asking. It stays off while their game comments are Off; don't turn those on for it. Playing the game yourself uses use_computer.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"on\",\"off\",\"up\",\"down\",\"left\",\"right\",\"reset\"]}},\"required\":[\"action\"]}", "react to your games in Gaming Mode", "turn Gaming Mode on or off" },
 #endif
@@ -2787,6 +2790,7 @@ namespace CapriDesktop
             foreach (string move in WindowsMoves) missing.Add(new[] { "move_yourself:" + move, OnlyWindows });
             foreach (string arrange in WindowsArranging)
                 if (OnMac ? arrange == "pin_on_top" || arrange == "unpin" : !ArrangeReady()) missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : OnlyWindows });
+            foreach (string tool in WindowsTools) if ((tool != "draw" || !OnMac) && !LinuxToolReady(tool)) missing.Add(new[] { tool, OnlyWindows });
             if (!OnMac && !LinuxClones())
             {
                 missing.Add(new[] { "clone", OnlyWindows });

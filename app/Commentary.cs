@@ -20,6 +20,7 @@ namespace CapriDesktop
         void Mood(GameMood mood);
     }
 
+#if !CROSS
     // Her game lines on her HUD, which shows them only while it's up.
     internal sealed class HudStage : IGameStage
     {
@@ -27,6 +28,7 @@ namespace CapriDesktop
         public void Hear(string words, bool thinking) { GameHud.Hear(words, thinking); }
         public void Mood(GameMood mood) { GameHud.Mood((HudMood)mood); }
     }
+#endif
 
     internal sealed class NoStage : IGameStage
     {
@@ -347,6 +349,11 @@ namespace CapriDesktop
         }
 
         // A whole screen is more than a quick look needs, and a smaller picture gets there faster.
+#if CROSS
+        internal static Func<byte[], int, byte[]> Shrink;
+
+        private static byte[] Shrunk(byte[] jpeg) { return Shrink == null ? jpeg : Shrink(jpeg, Longest); }
+#else
         private static byte[] Shrunk(byte[] jpeg)
         {
             try
@@ -357,6 +364,7 @@ namespace CapriDesktop
             }
             catch (ArgumentException) { return jpeg; }
         }
+#endif
 
         internal static Action<string> Trace;
 
@@ -529,6 +537,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         private Action<string> commentTest;
@@ -654,4 +663,5 @@ namespace CapriDesktop
             Remark("", line);
         }
     }
+#endif
 }

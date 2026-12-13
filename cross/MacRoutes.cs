@@ -67,7 +67,7 @@ namespace CapriDesktop
                     }
                     if (!kit.Has("mini_game") || !kit.Tools.Contains("\"name\":\"mini_game\"") || !kit.ClaudeTools.Contains("\"name\":\"mini_game\"")) throw new Exception("Her mini game boards aren't offered to her brain on Mac or Linux.");
                     foreach (string name in new[] { "desktop_icons", "watch_along", "gaming_mode", "voice_chat", "listen" })
-                        if (kit.Has(name) || kit.Tools.Contains("\"name\":\"" + name + "\"")) throw new Exception("A Windows tool was exposed: " + name);
+                        if ((kit.Has(name) || kit.Tools.Contains("\"name\":\"" + name + "\"")) && !Hands.LinuxToolReady(name)) throw new Exception("A Windows tool was exposed: " + name);
                     Hands.TerminalAvailable = () => false;
                     foreach (string name in new[] { "run_terminal", "terminal_job" })
                         if (Hands.KitFor().Has(name) || Hands.Unable(name, new ToolArguments()) == null) throw new Exception("An unavailable terminal tool had no refusal: " + name);

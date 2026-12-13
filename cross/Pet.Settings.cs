@@ -12,9 +12,13 @@ namespace CapriDesktop
             "listen_for_capri", "lite_mode", "voice_in_mic", "sit_on_windows", "fast_hands", "cursor"
         };
 
+        private static readonly HashSet<string> linuxTools = new HashSet<string>();
+
         private static bool Unoffered(string name) { return crossSettings.Contains(name) && !Hands.CrossSetting(name); }
 
         internal static void AddCrossSetting(params string[] names) { foreach (string name in names) crossSettings.Add(name); }
+
+        internal static void AddLinuxTool(params string[] names) { foreach (string name in names) linuxTools.Add(name); }
 
         private void SetUpSettings()
         {
@@ -26,7 +30,9 @@ namespace CapriDesktop
             SetUpPace();
             SetUpExplore();
             SetUpJealous();
+            SetUpGaming();
             Hands.CrossSettings = delegate(string name) { return !Hands.OnMac && crossSettings.Contains(name); };
+            Hands.LinuxToolReady = delegate(string name) { return !Hands.OnMac && linuxTools.Contains(name); };
             Hands.LinuxClones = delegate { return !Hands.OnMac && X11Through.Ready; };
             if (X11Through.Ready) crossSettings.Add("hologram");
             Hands.SettingText = delegate(string name) { return name == "clip_folder" ? ClipOptions.Folder : null; };

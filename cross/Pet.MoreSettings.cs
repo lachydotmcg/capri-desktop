@@ -43,6 +43,10 @@ namespace CapriDesktop
                 case "explore_away": return Saved.ExploreAway;
                 case "jealous_of_other_ais": return Saved.JealousAIs;
                 case "close_other_ais": return CloseAIs;
+                case "game_comments": return CommentPace != Commentary.Off;
+                case "live_reactions": return ReactionsOn;
+                case "gaming_mode": return GamingWanted;
+                case "save_big_moments": return Saved.ClipMoments;
                 case "fast_hands": return !Saved.SlowHands;
                 case "cursor": return !Saved.QuickHands;
                 default: return null;
@@ -58,6 +62,10 @@ namespace CapriDesktop
                 case "sit_on_windows": SetSitting(on); break;
                 case "explore_away": SetExploreAway(on); break;
                 case "jealous_of_other_ais": SetJealousAIs(on); break;
+                case "game_comments": SetCommentPace(on ? CommentPaceBack : Commentary.Off); break;
+                case "live_reactions": SetReactions(on); break;
+                case "gaming_mode": return GamingMode(on ? "on" : "off");
+                case "save_big_moments": SetClipMoments(on); break;
                 case "fast_hands": Saved.SlowHands = !on; Save(); break;
                 case "cursor": Saved.QuickHands = !on; if (!on && herPointer != null) herPointer.Hide(); Save(); break;
                 case "close_other_ais":
@@ -76,6 +84,7 @@ namespace CapriDesktop
                 case "power_saver": return PowerSaver;
                 case "pat_stroke": return PatStroke;
                 case "explore_after": return !Saved.ExploreAway ? 0 : Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), ExploreAfter));
+                case "game_comments": return CommentPace;
                 default: return -1;
             }
         }
@@ -89,6 +98,7 @@ namespace CapriDesktop
                 case "power_saver": SetPowerSaver(step); break;
                 case "pat_stroke": SetPatStroke(step); break;
                 case "explore_after": SetExploreAfter(Hands.ValuesFor(name)[step]); break;
+                case "game_comments": SetCommentPace(step); break;
             }
             return null;
         }

@@ -55,6 +55,9 @@
     <Compile Include="../app/Websites.cs" Link="Shared/Websites.cs" />
     <Compile Include="../app/GameNotes.cs" Link="Shared/GameNotes.cs" />
     <Compile Include="../app/NightCity.cs" Link="Shared/NightCity.cs" />
+    <Compile Include="../app/GameSense.cs" Link="Shared/GameSense.cs" />
+    <Compile Include="../app/Commentary.cs" Link="Shared/Commentary.cs" />
+    <Compile Include="../app/Reactions.cs" Link="Shared/Reactions.cs" />
     <Compile Include="../app/Reminders.cs" Link="Shared/Reminders.cs" />
     <Compile Include="../app/Weather.cs" Link="Shared/Weather.cs" />
     <Compile Include="../app/Hands.cs" Link="Shared/Hands.cs" />

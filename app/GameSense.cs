@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if !CROSS
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.Runtime.InteropServices;
 
 namespace CapriDesktop
@@ -496,6 +498,7 @@ namespace CapriDesktop
             return Math.Abs(bar.Blue - blue) <= 30 && Math.Abs(bar.Green - green) <= 30 && Math.Abs(bar.Red - redValue) <= 30;
         }
 
+#if !CROSS
         internal static unsafe byte[] Bgra(Bitmap frame, int width, int height)
         {
             if (frame == null || width <= 0 || height <= 0 || (long)width * height > int.MaxValue / 4) return null;
@@ -574,5 +577,6 @@ namespace CapriDesktop
                 return result;
             }
         }
+#endif
     }
 }

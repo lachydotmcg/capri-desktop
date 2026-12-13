@@ -2,17 +2,22 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+#if !CROSS
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+#endif
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+#if !CROSS
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
+#if !CROSS
     internal sealed class JealousApp
     {
         internal readonly string Id, Name, Process;
@@ -331,6 +336,7 @@ namespace CapriDesktop
         }
     }
 
+#endif
     // Her live reactions in games (F67, from yuuki's Roblox clip; Lachy, 2 Nov: "definitely live reactions in games"). The moment
     // her game watching notices something, her brain is asked for a short line about it, in the mood the run of the game has put
     // her in, and the line goes up in a feed over the game if it lands in time. Her old fixed lines are only examples of her
@@ -707,6 +713,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     // The big words a game puts across the middle of the screen when you win, lose, die or get a kill (F67: "wins and losses
     // where it can tell"). Only read at a moment, from the middle of the frame with her own feed painted out, and only words that
     // make a whole short line in big letters count, so a sign or a menu doesn't.
@@ -1465,4 +1472,5 @@ namespace CapriDesktop
             catch (Exception) { }
         }
     }
+#endif
 }
