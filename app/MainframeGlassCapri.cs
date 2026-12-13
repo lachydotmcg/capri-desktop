@@ -44,7 +44,7 @@ namespace CapriDesktop
         private int seenCall = -1;
         private double paintNow;
         private Random random = new Random();
-        private readonly GlassCapriPlate[] plates = new GlassCapriPlate[2];
+        private readonly GlassCapriPlate[] plates = new GlassCapriPlate[2], spares = new GlassCapriPlate[2];
         private readonly Func<int> wearVersion;
         private HoloArt art;
         private GlassCapriEye[] eyes, speakingEyes;
@@ -60,8 +60,21 @@ namespace CapriDesktop
         private bool still, visible, over, hasPoint, hasEyes, talks, disposed;
         private double clicked = double.NegativeInfinity, blinkAt = double.NegativeInfinity, nextBlink = double.NaN, gazeAt = double.NaN;
         private int clickVersion;
-        private bool secondBlink;
-        private PointF pointer, gaze, rightGaze;
+        private bool secondBlink, live;
+        private PointF pointer, gaze, rightGaze, gazeTarget, rightGazeTarget;
+        private double liveFrom = double.NaN, liveEnded, lookAt = double.NaN;
+        private float gazeError;
+        private readonly List<GlassCapriLook> looks = new List<GlassCapriLook>();
+        internal static Func<Point> Pointer = delegate { return Cursor.Position; };
+        private const double BreathMs = 4000;
+        private const float SweepSpeed = .038f, SettledPixels = .25f, WakePixels = .5f;
+
+        private struct GlassCapriLook
+        {
+            internal PointF Origin, Left, Right;
+            internal RectangleF Box;
+            internal float Scale, Reach;
+        }
 
         internal GlassCapri(HoloArt art = null, Form window = null, Func<int> wearVersion = null)
         {
@@ -124,8 +137,17 @@ namespace CapriDesktop
             Size pixels = new Size(Math.Max(1, (int)Math.Ceiling(box.Width * scale)), Math.Max(1, (int)Math.Ceiling(box.Height * scale)));
             int i = (int)crop;
             if (plates[i] != null && plates[i].Pixels == pixels) return plates[i];
+            if (spares[i] != null && spares[i].Pixels == pixels)
+            {
+                GlassCapriPlate last = plates[i];
+                plates[i] = spares[i];
+                spares[i] = last;
+                return plates[i];
+            }
+            if (art == null) art = HoloArt.Worn();
             GlassCapriPlate next = new GlassCapriPlate(art, face, eyes, speakingEyes, aligned, hand, crop, pixels);
-            if (plates[i] != null) plates[i].Dispose();
+            if (spares[i] != null) spares[i].Dispose();
+            spares[i] = plates[i];
             plates[i] = next;
             return next;
         }
@@ -137,10 +159,42 @@ namespace CapriDesktop
 
         private void Hide()
         {
-            visible = over = hasPoint = hasEyes = talks = secondBlink = false;
+            visible = over = hasPoint = hasEyes = talks = secondBlink = live = false;
             desktopBox = Rectangle.Empty;
-            gaze = rightGaze = PointF.Empty; gazeAt = nextBlink = double.NaN;
+            gaze = rightGaze = gazeTarget = rightGazeTarget = PointF.Empty; gazeAt = nextBlink = liveFrom = lookAt = double.NaN;
             clicked = blinkAt = double.NegativeInfinity;
+            gazeError = 0;
+            looks.Clear();
+        }
+
+        internal void Release()
+        {
+            if (art != null) { art.Dispose(); art = null; }
+            Hide();
+        }
+
+        internal double BlinkedAt { get { return blinkAt; } }
+
+        internal bool HoldsArt { get { return art != null; } }
+
+        internal void HoldArt()
+        {
+            Load();
+            if (art == null) art = HoloArt.Worn();
+        }
+
+        internal bool Talks { get { return talks; } }
+
+        internal bool WouldTalk(HoloView view)
+        {
+            return !still && view.Speaking && (!view.Expression.HasValue || view.Expression.Value == HoloPose.Hand);
+        }
+
+        internal void HoldBlinks(double until)
+        {
+            nextBlink = until;
+            blinkAt = double.NegativeInfinity;
+            secondBlink = false;
         }
 
         internal bool Hover(PointF scenePoint, RectangleF box, double now)
@@ -164,16 +218,68 @@ namespace CapriDesktop
         internal bool Moving(double now)
         {
             if (!Shown() || GlassMotion.Effective == GlassMotionMode.Off) return false;
-            return (over && (GlassMotion.Effective == GlassMotionMode.Full || hasEyes)) || anim.Moving(now) ||
-                (GlassMotion.Effective == GlassMotionMode.Full && ClickAge(now) < Signal) ||
+            double lead = GlassMotion.Effective == GlassMotionMode.Full ? Signal : 0;
+            return anim.Moving(now) || gazeError > SettledPixels || !double.IsNaN(liveFrom) || ClickAge(now) < lead + (still ? 0 : Wave) ||
                 (hasEyes && now >= blinkAt && now - blinkAt < Down + Up);
         }
 
         internal float AmbientFps(double now)
         {
             if (!Shown()) return 0;
-            GlassMotionMode mode = GlassMotion.Effective;
-            return mode == GlassMotionMode.Full || talks || (mode == GlassMotionMode.Reduced && (hasEyes || (!still && ClickAge(now) < Wave))) ? HoloArt.Fps : 0;
+            return talks || Moving(now) ? HoloArt.Fps : 0;
+        }
+
+        internal double WakeAt(double now)
+        {
+            if (!Shown() || GlassMotion.Effective == GlassMotionMode.Off || !hasEyes || double.IsNaN(nextBlink)) return double.PositiveInfinity;
+            return nextBlink;
+        }
+
+        internal bool GazeWants(Point screen)
+        {
+            if (!Shown() || GlassMotion.Effective == GlassMotionMode.Off) return false;
+            foreach (GlassCapriLook look in looks)
+            {
+                PointF at = new PointF((screen.X - look.Origin.X) / look.Scale, (screen.Y - look.Origin.Y) / look.Scale);
+                float off = Math.Max(Apart(Aim(at, look.Left, look.Box.Width, look.Box.Height), gaze),
+                    Apart(Aim(at, look.Right, look.Box.Width, look.Box.Height), rightGaze));
+                if (off * look.Reach >= WakePixels) return true;
+            }
+            return false;
+        }
+
+        private static float Apart(PointF a, PointF b) { return Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)); }
+
+        private void Live(bool on, double now)
+        {
+            if (on)
+            {
+                if (double.IsNaN(liveFrom)) liveFrom = now;
+                live = true;
+            }
+            else if (live)
+            {
+                live = false;
+                liveEnded = now;
+            }
+        }
+
+        private double LiveStop(double period)
+        {
+            return liveFrom + Math.Ceiling((liveEnded - liveFrom) / period) * period;
+        }
+
+        private float Breathing(double now)
+        {
+            if (double.IsNaN(liveFrom) || (!live && now >= LiveStop(BreathMs))) return 0;
+            return Breath(now - liveFrom);
+        }
+
+        private float Sweeping(double now, float height)
+        {
+            double period = (height + 60) / SweepSpeed;
+            if (double.IsNaN(liveFrom) || (!live && now >= LiveStop(period))) return -30;
+            return (float)(((now - liveFrom) * SweepSpeed) % (height + 60)) - 30;
         }
 
         private double ClickAge(double now)
@@ -221,7 +327,7 @@ namespace CapriDesktop
             return new PointF(x / length, y / length);
         }
 
-        private PointF Follow(GlassCapriPlate plate, RectangleF box, HoloPose pose, int index, PointF previous, float share)
+        private static PointF EyeMiddle(GlassCapriPlate plate, RectangleF box, HoloPose pose, int index)
         {
             PointF middle = new PointF(.5f, .5f);
             GlassCapriPlate.GlassCapriLayers[] pair = plate.EyesAt(pose);
@@ -230,9 +336,40 @@ namespace CapriDesktop
                 RectangleF eye = pair[index].Box;
                 middle = new PointF((eye.Left + eye.Width * .5f) / plate.Width, (eye.Top + eye.Height * .5f) / plate.Height);
             }
-            middle = new PointF(box.X + middle.X * box.Width, box.Y + middle.Y * box.Height);
-            PointF target = hasPoint ? Aim(pointer, middle, box.Width, box.Height) : PointF.Empty;
+            return new PointF(box.X + middle.X * box.Width, box.Y + middle.Y * box.Height);
+        }
+
+        private PointF Follow(GlassCapriPlate plate, RectangleF box, HoloPose pose, int index, PointF previous, float share, out PointF target)
+        {
+            target = hasPoint ? Aim(pointer, EyeMiddle(plate, box, pose, index), box.Width, box.Height) : PointF.Empty;
             return new PointF(previous.X + (target.X - previous.X) * share, previous.Y + (target.Y - previous.Y) * share);
+        }
+
+        // Device pixels her irises and lean move for one unit of gaze, so stillness is judged on screen.
+        private static float Reach(GlassCapriPlate plate, RectangleF box, HoloPose pose, float scale, float rim)
+        {
+            float iris = 0;
+            foreach (GlassCapriPlate.GlassCapriLayers eye in plate.EyesAt(pose))
+                iris = Math.Max(iris, eye.Box.Width * Math.Max(.12f, eye.VerticalTravel));
+            float lean = GlassMotion.Effective == GlassMotionMode.Full ? 1.7f * rim * (float)(Math.PI / 180) * plate.Height * .94f : 0;
+            return (iris + lean) * Math.Max(box.Width / plate.Width, box.Height / plate.Height) * scale;
+        }
+
+        private void Remember(GlassCanvas g, GlassCapriPlate plate, RectangleF box, GlassCapriFrame f, double now)
+        {
+            if (now != lookAt) { looks.Clear(); gazeError = 0; lookAt = now; }
+            if (GlassMotion.Effective == GlassMotionMode.Off) return;
+            float reach = Reach(plate, box, f.Pose, g.Scale, f.Rim);
+            gazeError = Math.Max(gazeError, Math.Max(Apart(gazeTarget, gaze), Apart(rightGazeTarget, rightGaze)) * reach);
+            if (window == null || !window.IsHandleCreated) return;
+            GlassCapriLook look = new GlassCapriLook();
+            look.Origin = window.PointToScreen(Point.Empty);
+            look.Scale = g.Scale;
+            look.Box = box;
+            look.Left = EyeMiddle(plate, box, f.Pose, 0);
+            look.Right = EyeMiddle(plate, box, f.Pose, 1);
+            look.Reach = reach;
+            looks.Add(look);
         }
 
         private bool ReadPointer(GlassCanvas g, RectangleF box, RectangleF shown, double now)
@@ -255,7 +392,7 @@ namespace CapriDesktop
                     onDesktop = Screen.FromRectangle(pixels).Bounds.IntersectsWith(pixels);
                 }
                 if (!onDesktop) return false;
-                Point screen = Cursor.Position;
+                Point screen = Pointer();
                 Hover(new PointF((screen.X - origin.X) / g.Scale, (screen.Y - origin.Y) / g.Scale), box, now);
             }
             return true;
@@ -270,13 +407,16 @@ namespace CapriDesktop
             bool waving = age >= lead && age < lead + Wave;
             GlassCapriFrame f = new GlassCapriFrame();
             f.Pose = waving ? (HoloInk.Flap(now / 1000) ? HoloPose.SpeakingHand : HoloPose.Hand) : HoloInk.PoseOf(view, now / 1000);
-            talks = !still && view.Speaking && (!view.Expression.HasValue || view.Expression.Value == HoloPose.Hand);
+            talks = WouldTalk(view);
             hasEyes = aligned[(int)f.Pose];
             f.Rim = off ? 0 : anim.Value("rim", over ? 1 : 0, GlassMoves.LightMs, GlassEase.Out, GlassKind.Look, now);
-            f.Breath = full ? Breath(now) : 0;
+            if (full) Live(over || talks || age < lead + Wave, now);
+            else { live = false; liveFrom = double.NaN; }
+            f.Breath = full ? Breathing(now) : 0;
             f.Punch = full ? Punch(age) : 1;
             f.Glitch = full && age < Signal ? (int)(age / 50) : -1;
-            f.Sweep = full && view.Motion ? (float)((now * .038) % (plate.Height + 60)) - 30 : -30;
+            f.Sweep = full && view.Motion ? Sweeping(now, plate.Height) : -30;
+            if (!live && !double.IsNaN(liveFrom) && now >= Math.Max(LiveStop(BreathMs), LiveStop((plate.Height + 60) / SweepSpeed))) liveFrom = double.NaN;
             if (off)
             {
                 gaze = rightGaze = PointF.Empty; nextBlink = double.NaN; blinkAt = double.NegativeInfinity; secondBlink = false;
@@ -286,8 +426,8 @@ namespace CapriDesktop
                 if (hasEyes) f.Blink = Blink(now);
                 double dt = double.IsNaN(gazeAt) ? 16 : Math.Min(80, Math.Max(0, now - gazeAt));
                 float follow = (float)(1 - Math.Exp(-dt / (over ? 52 : 88)));
-                f.Gaze = gaze = Follow(plate, box, f.Pose, 0, gaze, follow);
-                f.RightGaze = rightGaze = Follow(plate, box, f.Pose, 1, rightGaze, follow);
+                f.Gaze = gaze = Follow(plate, box, f.Pose, 0, gaze, follow, out gazeTarget);
+                f.RightGaze = rightGaze = Follow(plate, box, f.Pose, 1, rightGaze, follow, out rightGazeTarget);
                 f.Lean = full ? 1.7f * (gaze.X + rightGaze.X) * .5f * f.Rim : 0;
             }
             gazeAt = now;
@@ -302,7 +442,9 @@ namespace CapriDesktop
             GlassCapriPlate plate = Plate(crop, box, g.Scale);
             view = view ?? idleView;
             paintNow = now;
-            Paint(g, box, crop, plate, view, Frame(plate, box, view, now), award);
+            GlassCapriFrame f = Frame(plate, box, view, now);
+            Paint(g, box, crop, plate, view, f, award);
+            Remember(g, plate, box, f, now);
         }
 
         private void Figure(GlassCanvas g, GlassCapriPlate plate, GlassCapriFrame f)
@@ -484,11 +626,12 @@ namespace CapriDesktop
                     checks.Add("PASS Glass Capri shifts each iris inside its almond clip.");
                     capri.visible = true;
                     capri.random = new Random(17);
-                    capri.Frame(plate, box, idleView, 0);
-                    if (capri.Moving(10) || capri.AmbientFps(10) != 30 || Breath(100) != 0 || Breath(1850) <= 0 || Breath(1850) >= .015f)
-                        throw new Exception("Her resting breath did not settle at ambient speed.");
+                    GlassCapriFrame rest = capri.Frame(plate, box, idleView, 0);
+                    if (capri.Moving(10) || capri.AmbientFps(10) != 0 || rest.Breath != 0 || rest.Sweep > -30 || Breath(100) != 0 || Breath(1850) <= 0 || Breath(1850) >= .015f)
+                        throw new Exception("Her resting frame kept the clock ticking.");
                     double blink = capri.nextBlink;
                     if (blink < 2500 || blink > 6000) throw new Exception("Her blink started outside its interval.");
+                    if (capri.WakeAt(10) != blink) throw new Exception("Her next blink did not set the next wake.");
                     capri.Frame(plate, box, idleView, blink);
                     if (!capri.Moving(blink + 20) || capri.Frame(plate, box, idleView, blink + Down).Blink != 1)
                         throw new Exception("Her blink did not wake the frame clock.");
@@ -509,6 +652,19 @@ namespace CapriDesktop
                     if (capri.Frame(plate, box, idleView, 9400).Pose != (HoloInk.Flap(9.4) ? HoloPose.SpeakingHand : HoloPose.Hand) ||
                         capri.Frame(plate, box, idleView, 9500).Pose != HoloPose.Idle) throw new Exception("Her second wave ended at the wrong time.");
                     checks.Add("PASS Glass Capri breathes, hovers, blinks and restarts the click wave.");
+                    capri.Hover(new PointF(-10, -10), box, 9600);
+                    GlassCapriFrame last = capri.Frame(plate, box, idleView, 9600);
+                    double settled = double.NaN;
+                    for (double ms = 9633; ms < 9600 + 9000; ms += 33)
+                    {
+                        GlassCapriFrame next = capri.Frame(plate, box, idleView, ms);
+                        if (Math.Abs(next.Breath - last.Breath) > .002f) throw new Exception("Her breath jumped when the hover ended.");
+                        last = next;
+                        if (!capri.Moving(ms)) { settled = ms; break; }
+                    }
+                    if (double.IsNaN(settled) || last.Breath != 0 || last.Sweep > -30 || capri.AmbientFps(settled) != 0 || !(capri.WakeAt(settled) > settled))
+                        throw new Exception("Her breath and scan line did not come to rest after the hover.");
+                    checks.Add("PASS Glass Capri finishes her breath and scan line, then rests until her next blink.");
                     GlassMotion.Setting = GlassMotionMode.Reduced;
                     capri.blinkAt = double.NegativeInfinity; capri.nextBlink = 9800;
                     capri.Frame(plate, box, idleView, 9800);
@@ -604,7 +760,10 @@ namespace CapriDesktop
         private void ClearArt()
         {
             for (int i = 0; i < plates.Length; i++)
+            {
                 if (plates[i] != null) { plates[i].Dispose(); plates[i] = null; }
+                if (spares[i] != null) { spares[i].Dispose(); spares[i] = null; }
+            }
             if (eyes != null) { foreach (GlassCapriEye eye in eyes) eye.Dispose(); eyes = null; }
             if (speakingEyes != null) { foreach (GlassCapriEye eye in speakingEyes) eye.Dispose(); speakingEyes = null; }
             if (hand != null) { hand.Dispose(); hand = null; }

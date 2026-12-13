@@ -411,6 +411,8 @@ namespace CapriDesktop
         private static readonly GlassPath kofiHeart = GlassPath.Svg("M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z");
 
         private const string In = "home.in", Deal = "home.deal", Type = "home.type", Pop = "home.pop", Count = "home.count", UseKey = "home.use";
+        private const int GlideFps = 12;
+        private readonly GlassAnim glide = new GlassAnim();
 
         private static int chip, sort;
         private static string picked = "computer";
@@ -607,15 +609,19 @@ namespace CapriDesktop
         public override bool Moving(double now)
         {
             if (pending.Count > 0) return true;
-            if (anim != null && anim.Moving(now)) return true;
-            GlassCapri face = host == null ? null : host.Portrait;
-            return face != null && face.Moving(now);
+            return anim != null && anim.Moving(now);
         }
 
         public override float AmbientFps(double now)
         {
             GlassCapri face = host == null ? null : host.Portrait;
-            return face == null ? 0 : face.AmbientFps(now);
+            return Math.Max(face == null ? 0 : face.AmbientFps(now), glide.Moving(now) ? GlideFps : 0);
+        }
+
+        public override double WakeAt(double now)
+        {
+            GlassCapri face = host == null ? null : host.Portrait;
+            return face == null ? double.PositiveInfinity : face.WakeAt(now);
         }
 
         public override bool Key(Keys key)
@@ -831,8 +837,8 @@ namespace CapriDesktop
                     float r = anim.Run(UseKey, GlassMoves.MeterDelay(i, ui.Booting), GlassMoves.RollMs, now);
                     roll = r < 0 ? 1 : r;
                 }
-                float herShown = Full ? ui.Anim.Value("home.use.h." + i, useHer[i], 280, GlassEase.Out, GlassKind.Move, now) : useHer[i];
-                float restShown = Full ? ui.Anim.Value("home.use.r." + i, useRest[i], 280, GlassEase.Out, GlassKind.Move, now) : useRest[i];
+                float herShown = Full ? glide.Value("home.use.h." + i, useHer[i], 280, GlassEase.Out, GlassKind.Move, now) : useHer[i];
+                float restShown = Full ? glide.Value("home.use.r." + i, useRest[i], 280, GlassEase.Out, GlassKind.Move, now) : useRest[i];
                 g.PushClip(new RectangleF(meter.X, meter.Y, meter.Width * wipe, meter.Height));
                 ui.Mini(meter, herShown, restShown, meterRed);
                 g.Pop();
