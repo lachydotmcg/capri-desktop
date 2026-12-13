@@ -46699,12 +46699,9 @@ namespace CapriDesktop
                 }
                 if (SelfKnow.Matching("what's new in the latest update notes?") == null || !SelfKnow.Matching("what did this update add to call mode?").Contains(News.Facts)) throw new Exception("Update help missed a question that names the update.");
                 foreach (string fact in new[] {
-                    "Glass Mainframe:",
-                    "Points:",
-                    "Quick tools:",
-                    "Call sigil:",
-                    "Help:",
-                    "Startup:"
+                    "Turn my brain off", "Privacy", "Offline", "Points", "Capri Lite", "PNG only",
+                    "Characters", "Block Placer", "Website checks", "chess", "missed wins",
+                    "Nudge in hide-and-seek", "close a window", "Glass Mainframe", "Quick Tools"
                 })
                     if (!News.Facts.Contains(fact)) throw new Exception("Windows update help missed " + fact);
                 CloseTalk(); Think = null;
