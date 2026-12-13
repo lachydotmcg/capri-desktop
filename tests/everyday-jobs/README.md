@@ -21,7 +21,7 @@ It uses her Mac and Linux tool list, as the cross build has it, with the Linux t
 
 ## Running it
 
-`--routing-checks` runs offline direct-routing regressions, including a planner that proposes opening Chrome when asked to close it. The harness binds the same fake open windows advertised by `list_windows` while each request runs, so direct routing never depends on the evaluator's desktop.
+`--routing-checks` checks exact app opens and closes, locking the screen and duration timers against a deliberately wrong planner. It covers refusals, partial instructions, delayed locks, duplicate apps and web shortcuts. The harness supplies the same simulated installed apps and windows advertised by `list_windows` and wires up Capri’s normal reminder parser. Actions still go to the fake PC.
 
 ```
 dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --brain "Scripted=scripted" --floor 100

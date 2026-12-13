@@ -39,6 +39,8 @@ namespace CapriDesktop
         [DataMember(Name = "folder")] public string Folder;
         [DataMember(Name = "ask")] public string Ask;
         internal string Asked;
+        // Only the local duration parser can set this. A model's JSON cannot mark a reminder as a timer.
+        internal string TimerRequest;
         internal Func<bool> Current;
         internal Action Finished;
         internal bool SongOnly;
@@ -1130,6 +1132,17 @@ namespace CapriDesktop
         internal static bool Instant(string tool, ToolArguments args = null, string request = null)
         {
             if (tool == "app_window" && args != null && args.Action == "close" && ExactAppClose(args, request ?? args.Asked)) return true;
+            if (args != null && !string.IsNullOrWhiteSpace(request))
+            {
+                // Heard can parse the last sentence alone. Never use just that fragment for these shortcuts.
+                if (tool == "remind") return args.TimerRequest == request && string.IsNullOrEmpty(args.Action);
+                if (tool == "power" && args.Action == "lock" && string.IsNullOrEmpty(args.Minutes))
+                {
+                    string delay;
+                    return PowerFor(Asked(request), out delay) == "lock" && delay == null;
+                }
+                if (tool == "open_app") return ExactRunningApp(args.Name, request);
+            }
             if (tool == "playlist" && args != null && args.Action == "add_folder")
             {
                 string folder = PlaylistPath(Asked(request ?? args.Asked));
@@ -1138,6 +1151,24 @@ namespace CapriDesktop
             // Known websites and file names need no planner to reinterpret them (john_sandevistan, B88).
             if (tool == "website_nickname" || tool == "find_file" || tool == "open_website" && args != null && string.IsNullOrWhiteSpace(args.Search) && Websites != null && Websites.Nickname(args.Site) != null) return true;
             return tool == "media" || tool == "nap" || tool == "clip" || tool == "animate" || tool == "move_yourself" || tool == "remember" || tool == "stopwatch" || tool == "neoni_pad";
+        }
+
+        // One exact installed name with a matching program already up. Keep aliases, websites,
+        // choices between installations and instructions inside an app with the planner.
+        private static bool ExactRunningApp(string target, string request)
+        {
+            if (string.IsNullOrWhiteSpace(target) || target.Length > 100 || Favourites.KindOf(target) != null) return false;
+            if (!Regex.IsMatch(Asked(request), @"\A(?:open|launch|start)\s+" + Regex.Escape(target) + @"\z", RegexOptions.IgnoreCase)) return false;
+            try
+            {
+                List<InstalledApp> apps = Apps();
+                List<InstalledApp> exact = apps.FindAll(item => string.Equals(item.Name, target, StringComparison.OrdinalIgnoreCase));
+                if (exact.Count != 1 || WebApp(exact[0])) return false;
+                List<InstalledApp> matches = FindApps(apps, target);
+                return matches.Count == 1 && matches[0] == exact[0]
+                    && Windows().Exists(window => string.Equals(window.Program, target, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception) { return false; }
         }
 
         private static bool ExactAppClose(ToolArguments args, string request)

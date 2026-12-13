@@ -198,11 +198,23 @@ namespace CapriEverydayJobs
             else throw new ArgumentException("Unknown brain " + spec);
             Stopwatch clock = Stopwatch.StartNew();
             Func<List<OpenWindow>> windows = Hands.Windows;
+            var catalog = Hands.Catalog;
+            var plan = Hands.Plan;
+            var reminders = new Reminders(folder, DateTime.Now);
             Hands.Windows = FakePc.Windows;
+            Hands.Catalog = FakePc.Catalog;
+            Hands.Forget();
+            Hands.Plan = reminders.Route;
             try { run.Reply = brain.Ask(job.AskFor(folder)) ?? ""; }
             catch (BrainException error) { run.Error = error.Message; }
             catch (Exception error) { run.Error = error.GetType().Name + ": " + error.Message; }
-            finally { Hands.Windows = windows; }
+            finally
+            {
+                Hands.Plan = plan;
+                Hands.Windows = windows;
+                Hands.Catalog = catalog;
+                Hands.Forget();
+            }
             run.Seconds = clock.Elapsed.TotalSeconds;
             run.Why = run.Error != null ? "error: " + run.Error : job.Check(run);
             return run;

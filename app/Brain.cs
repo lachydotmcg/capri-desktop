@@ -2918,7 +2918,7 @@ namespace CapriDesktop
             // once it says a message is a job: the whole tool list on every message would slow each reply by seconds on a graphics
             // card and by minutes without one.
             bool planning = act != null && !fileChat && WorksOut(), planned = false;
-            bool exactClose = false;
+            bool directResult = false;
             bool chatFirst = planning && OnThisPc;
             string planText = null;
             List<string> results = new List<string>();
@@ -2967,14 +2967,18 @@ namespace CapriDesktop
                 calls.Add(new KeyValuePair<string, ToolArguments>("remember", new ToolArguments { Text = input }));
             else if (act != null && Hands.Heard(request, out direct, out directArgs, true) && !(picture && direct == "look_at_screen") && (!planning || Hands.Instant(direct, directArgs, request)) && (rest == null || kit.Unable(direct, directArgs) == null))
             {
-                exactClose = planning && direct == "app_window" && directArgs.Action == "close";
+                // Keep the same action and SECURITY path. These unambiguous commands can use
+                // the actual result, including a refusal or approval request, without a model rewrite.
+                directResult = planning && (direct == "app_window" && directArgs.Action == "close"
+                    || direct == "power" || direct == "remind" || direct == "open_app");
+                if (directResult) unable = kit.Unable(direct, directArgs);
                 // "Remember that" saves what they said just before, unless that was a question or one of her own glances.
                 if (direct == "remember" && directArgs.Action != "forget" && Hands.Back(request))
                 {
                     if (previousPicture && before.Length == 0) directArgs.Text = "";
                     else if (string.IsNullOrEmpty(directArgs.Text) && before.Length > 0 && !before.StartsWith("(", StringComparison.Ordinal) && !Regex.IsMatch(before, @"\?\s*$")) directArgs.Text = before;
                 }
-                calls.Add(new KeyValuePair<string, ToolArguments>(direct, directArgs));
+                if (unable == null) calls.Add(new KeyValuePair<string, ToolArguments>(direct, directArgs));
             }
             // Her brain on their PC goes straight to its tools for a yes to her asking, a follow-up, a game that's open or a plain ask.
             else if (pictureMessages != null && (asksAboutPicture || !Hands.Requested(request) && !Hands.Wants(request))) act = null;
@@ -3159,7 +3163,7 @@ namespace CapriDesktop
                 done = held ?? Hands.Shown(string.Join(" ", deeds.ToArray()));
                 namedWebsite = calls.Count == 1 && calls[0].Key == "open_website" && calls[0].Value != null && string.IsNullOrWhiteSpace(calls[0].Value.Search) && Hands.Websites != null && Hands.Websites.Nickname(calls[0].Value.Site) != null;
                 Cloud remote = Remote;
-                string pulled = held ?? (namedWebsite || exactClose ? done : results.Count == 1 ? Hands.Pulled(results[0]) : null);
+                string pulled = held ?? (namedWebsite || directResult ? done : results.Count == 1 ? Hands.Pulled(results[0]) : null);
                 bool teaching = results.Exists(Hands.Diagrammed);
                 bool stopped = false;
 #if !CROSS
