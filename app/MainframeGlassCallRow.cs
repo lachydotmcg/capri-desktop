@@ -410,11 +410,11 @@ namespace CapriDesktop
             if (tailIcon != null)
                 tailDraw = delegate(Graphics plate, RectangleF box, Color ink)
                 {
-                    if (tailIcon == "mic-muted") GlassIcons.Original(new GlassCallInk(plate), tailIcon, box, ink);
+                    if (tailIcon == "mic-muted" && GlassLook.Shade == 0) GlassIcons.Original(new GlassCallInk(plate), tailIcon, box, ink);
                     else GlassIcons.Plain(new GlassCallInk(plate), tailIcon, box, ink);
                 };
             Action<Graphics, RectangleF, Color, float> iconDraw = custom;
-            if (iconDraw == null && rich)
+            if (iconDraw == null && rich && GlassLook.Shade == 0)
                 iconDraw = delegate(Graphics plate, RectangleF box, Color ink, float alpha)
                 {
                     GlassCallInk c = new GlassCallInk(plate);
@@ -975,10 +975,13 @@ namespace CapriDesktop
 
     internal sealed class GlassCallMenu : ToolStripRenderer
     {
-        internal static readonly Color Background = Color.FromArgb(34, 14, 20);
-        private static readonly Color Wine = Color.FromArgb(245, Background), Edge = Color.FromArgb(232, 66, 70);
-        private static readonly Color Ink = Color.FromArgb(245, 128, 120), Dim = Color.FromArgb(181, 112, 107);
-        private static readonly Color Coral = Color.FromArgb(240, 96, 90), Dark = Color.FromArgb(30, 12, 16);
+        internal static Color Background { get { return GlassLook.Map(Color.FromArgb(34, 14, 20)); } }
+        private static Color Wine { get { return GlassLook.Map(Color.FromArgb(245, 34, 14, 20)); } }
+        private static Color Edge { get { return GlassLook.Map(Color.FromArgb(232, 66, 70)); } }
+        private static Color Ink { get { return GlassLook.Map(Color.FromArgb(245, 128, 120)); } }
+        private static Color Dim { get { return GlassLook.Map(Color.FromArgb(181, 112, 107)); } }
+        private static Color Coral { get { return GlassLook.Map(Color.FromArgb(240, 96, 90)); } }
+        private static Color Dark { get { return GlassLook.Map(Color.FromArgb(30, 12, 16)); } }
         private ToolStripMenuItem calls;
         internal float Scale = 1;
 
@@ -1138,7 +1141,7 @@ namespace CapriDesktop
             if (hot) GlassCallRow.Fill(g, new RectangleF(PointF.Empty, size), Coral, 255);
             else if (wash) GlassCallRow.Fill(g, new RectangleF(PointF.Empty, size), Edge, 46);
             if (keyed && row.Enabled)
-                using (Pen focus = new Pen(Color.FromArgb(94, 240, 246), Scale))
+                using (Pen focus = new Pen(GlassLook.Map(Color.FromArgb(94, 240, 246)), Scale))
                     g.DrawRectangle(focus, 2.5f * Scale, 2.5f * Scale, size.Width - 5 * Scale, size.Height - 5 * Scale);
             float y = size.Height / 2f, x = 10 * Scale, right = size.Width - 10 * Scale;
             bool leftTick = ChecksOnLeft((ToolStripDropDownMenu)row.Owner);
@@ -1163,7 +1166,7 @@ namespace CapriDesktop
             {
                 FontFamily face = Look.Face("Capri.Font.Title.ttf");
                 using (Font font = face == null ? new Font("Bahnschrift", 9 * Scale, FontStyle.Bold, GraphicsUnit.Pixel) : new Font(face, 9 * Scale, FontStyle.Regular, GraphicsUnit.Pixel))
-                    GlassCallRow.Tracked(g, "NEW", font, hot ? Dark : GlassMoves.Cyan, right - 26 * Scale, y, 1.26f * Scale, true);
+                    GlassCallRow.Tracked(g, "NEW", font, hot ? Dark : GlassLook.Map(GlassMoves.Cyan), right - 26 * Scale, y, 1.26f * Scale, true);
             }
         }
 

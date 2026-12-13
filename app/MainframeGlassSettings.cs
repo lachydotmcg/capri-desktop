@@ -111,8 +111,8 @@ namespace CapriDesktop
         private static readonly Color Red = Color.FromArgb(255, 95, 88);
         private static readonly Color Cyan = Color.FromArgb(94, 240, 246);
         private static readonly Color Gold = Color.FromArgb(244, 214, 70);
-        private static readonly Color Mute = Color.FromArgb(201, 116, 111);
-        private static readonly Color Tag = Color.FromArgb(232, 66, 63);
+        internal static readonly Color Mute = Color.FromArgb(201, 116, 111);
+        internal static readonly Color Tag = Color.FromArgb(232, 66, 63);
         private static readonly Color Face = Color.FromArgb(245, 128, 120);
 
         private static readonly GlassFont fSections = new GlassFont(GlassFace.Rajdhani, 700, 20, 0.08f, 26, true);
@@ -912,7 +912,7 @@ namespace CapriDesktop
                     string label = Upper(one.Label);
                     float w = Wide(ui, label, fBandKey) + 18 + 2;
                     bool dim = one.Dimmed != null && one.Dimmed();
-                    if (dim) ui.G.PushOpacity(.45f);
+                    if (dim) ui.G.PushOpacity(GlassLook.Off);
                     if (ui.Button("set.band." + i, new RectangleF(x, 40, w, 24), label, GlassButton.ObSmall)) PressBand(section, one);
                     if (dim) ui.G.Pop();
                     x += w + 6;
@@ -1009,7 +1009,7 @@ namespace CapriDesktop
             string id = "set.r." + row.Id;
             if (ui.SettingRow(id, frame, wide ? "" : row.Label, row.Hint ?? "", focused, dim)) sel = row.Id;
             if (moved && ui.Over(frame)) sel = row.Id;
-            if (dim) ui.G.PushOpacity(.45f);
+            if (dim) ui.G.PushOpacity(GlassLook.Off);
             float right = x + w - 4;
             if (row.Advanced && !wide) ui.G.Text("ADVANCED", fAdv, Color.FromArgb(230, Gold.R, Gold.G, Gold.B), new RectangleF(x + 10 + Wide(ui, row.Label, fLabel) + 8, y + 15, 60, 11), GlassAlign.Left, 1, false);
             if (row.Busy())
