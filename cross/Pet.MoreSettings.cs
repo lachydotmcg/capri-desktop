@@ -50,6 +50,7 @@ namespace CapriDesktop
                 case "mic": return voiceChat ? !micMuted : (bool?)null;
                 case "fast_hands": return !Saved.SlowHands;
                 case "cursor": return !Saved.QuickHands;
+                case "chaos_when_upset": return Saved.UpsetChaos;
                 default: return null;
             }
         }
@@ -70,6 +71,7 @@ namespace CapriDesktop
                 case "mic": SetMic(on); break;
                 case "fast_hands": Saved.SlowHands = !on; Save(); break;
                 case "cursor": Saved.QuickHands = !on; if (!on && herPointer != null) herPointer.Hide(); Save(); break;
+                case "chaos_when_upset": SetUpsetChaos(on); break;
                 case "close_other_ais":
                     if (!on) { ClearJealous(); break; }
                     return !Saved.JealousAIs ? "Turn on Jealous of other AIs first." : CloseAIs ? null : "Pick the apps she may close under Mainframe > Settings > CAPRI > Close other AIs for me.";

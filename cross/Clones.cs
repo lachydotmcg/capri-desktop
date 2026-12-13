@@ -360,7 +360,7 @@ namespace CapriDesktop
                 return gone == 0 ? "I don't have any clones out." : gone == 1 ? "Got rid of my clone." : "Got rid of all " + gone + " of my clones.";
             }
             if (action != "spawn") return "Should I make clones or clear them?";
-            if (count <= 0) return Hands.NoCloneChaos;
+            if (count <= 0) return OperatingSystem.IsLinux() && !chaos ? StartChaos() : Hands.NoCloneChaos;
             if (quitting) return "I'm quitting.";
             Screen screen = ScreenHere();
             if (screen == null) return "Couldn't find my screen.";
@@ -406,6 +406,7 @@ namespace CapriDesktop
 
         private void ClonesOff()
         {
+            ChaosOff();
             CloneStage closing = clones;
             clones = null;
             if (closing != null) closing.Clear();
