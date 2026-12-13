@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 
 namespace CapriDesktop
 {
@@ -39,7 +40,14 @@ namespace CapriDesktop
         internal Rect Panel;
         internal double TipX;
         internal double TipY;
+        internal GifFrames Gif;
+        internal int GifFrame = -1;
+        internal Rect GifBox;
         private readonly Random random = new Random();
+        internal const int GifTallest = 180;
+
+        internal static Size GifRoom { get { return new Size(Columns * Look.CharWidth(Type), GifTallest); } }
+        internal double GifSpace { get { return Gif == null ? 0 : Gif.Shown.Height + 8; } }
 
         internal static double PanelWidth() { return 24 + Columns * Look.CharWidth(Type) + 14; }
 
@@ -112,6 +120,10 @@ namespace CapriDesktop
                 caret = new Point(rtl ? left - cw - 2 : left + words.WidthIncludingTrailingWhitespace, y);
             }
             if (CursorOn) context.FillRectangle(MainframeTheme.SpeechBlue, new Rect(caret.X + 1, caret.Y + 1, cw * 0.85, layout.LineHeight - 5));
+            GifBox = new Rect();
+            if (Gif == null || GifFrame < 0) return;
+            GifBox = new Rect(x, Math.Round(top + layout.Height + 6), Gif.Shown.Width, Gif.Shown.Height);
+            context.DrawImage(Gif.Frame(GifFrame), GifBox);
         }
     }
 
@@ -137,7 +149,7 @@ namespace CapriDesktop
             double top = 10;
             double tail = 16;
             double panelWidth = Sheet.PanelWidth();
-            double panelHeight = Sheet.PanelHeight(Sheet.Reply);
+            double panelHeight = Sheet.PanelHeight(Sheet.Reply) + Sheet.GifSpace;
             double width = Math.Ceiling(panelWidth + margin * 2);
             double height = Math.Ceiling(top + panelHeight + tail + 4);
             int widePx = (int)Math.Ceiling(width * scale);
@@ -903,6 +915,29 @@ namespace CapriDesktop
         internal bool Quiet { get { return reply == null && !thinking && !Typer.IsVisible; } }
         internal Control Face { get { return Bubble.Sheet; } }
 
+        internal const double GifLeast = 4, GifLongest = 12;
+        private double gifStarted = -1;
+        internal bool HasGif { get { return Bubble.Sheet.Gif != null; } }
+        internal double GifStarted { get { return gifStarted; } }
+        internal double GifStay { get { GifFrames gif = Bubble.Sheet.Gif; return gif == null ? 0 : Math.Max(GifLeast, Math.Min(GifLongest, 2 * gif.Loop / 1000.0)); } }
+        private bool GifHolding(double now) { return HasGif && (gifStarted < 0 || now < gifStarted + GifStay); }
+
+        internal void ShowGif(GifFrames gif)
+        {
+            DropGif();
+            Bubble.Sheet.Gif = gif;
+            Bubble.Sheet.GifFrame = -1;
+        }
+
+        internal void DropGif()
+        {
+            GifFrames gif = Bubble.Sheet.Gif;
+            Bubble.Sheet.Gif = null;
+            Bubble.Sheet.GifFrame = -1;
+            gifStarted = -1;
+            if (gif != null) DispatcherTimer.RunOnce(gif.Dispose, TimeSpan.FromSeconds(2));
+        }
+
         internal void Open()
         {
             if (pet.StopListening()) Dismiss(false);
@@ -987,6 +1022,7 @@ namespace CapriDesktop
 
         internal void Dismiss(bool typing = true)
         {
+            DropGif();
             pet.StopListening();
             reply = null;
             thinking = false;
@@ -998,6 +1034,7 @@ namespace CapriDesktop
         // While she's hidden her bubble and pill stay down too, even one that was still up when her window went.
         internal void Gone()
         {
+            DropGif();
             pet.StopListening();
             reply = null;
             thinking = false;
@@ -1026,13 +1063,15 @@ namespace CapriDesktop
                 sheet.Revealed = Math.Min(reply.Length, (int)((now - replyStart) * pace));
                 if (sheet.Revealed >= reply.Length && replyDone < 0) replyDone = now;
                 if (sheet.Revealed >= reply.Length) read.Show(Bubble, reply, readTurn);
-                if (replyDone >= 0 && leaving < 0 && !Typer.IsVisible && now > replyDone + Hold(reply.Length, pet.BubbleTime)) leaving = now;
+                if (sheet.Revealed >= reply.Length && HasGif && gifStarted < 0) gifStarted = now;
+                if (replyDone >= 0 && leaving < 0 && !Typer.IsVisible && now > replyDone + Hold(reply.Length, pet.BubbleTime) && !GifHolding(now)) leaving = now;
             }
+            sheet.GifFrame = HasGif && gifStarted >= 0 ? sheet.Gif.At(now - gifStarted) : -1;
             double glitch = 0;
             if (opened >= 0 && now - opened < 0.2) glitch = 1 - (now - opened) / 0.2;
             if (leaving >= 0)
             {
-                if (now - leaving > 0.25) { reply = null; thinking = false; leaving = -1; Bubble.Hide(); return; }
+                if (now - leaving > 0.25) { reply = null; thinking = false; leaving = -1; DropGif(); Bubble.Hide(); return; }
                 glitch = Math.Min(1, (now - leaving) / 0.25 + 0.3);
             }
             sheet.Glitch = glitch;

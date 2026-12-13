@@ -1,15 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+#if !CROSS
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+#endif
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+#if !CROSS
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -90,6 +94,21 @@ namespace CapriDesktop
             return false;
         }
 
+#if CROSS
+        internal static string Check(byte[] bytes, string shown)
+        {
+            if (bytes.LongLength > MostBytes) return shown + " is over 8 MB.";
+            string magic = bytes.Length < 6 ? "" : Encoding.ASCII.GetString(bytes, 0, 6);
+            if (magic != "GIF87a" && magic != "GIF89a") return shown + " isn't a GIF.";
+            using (SkiaSharp.SKCodec codec = SkiaSharp.SKCodec.Create(new MemoryStream(bytes, false)))
+            {
+                if (codec == null || codec.EncodedFormat != SkiaSharp.SKEncodedImageFormat.Gif) return shown + " is a broken GIF.";
+                if (codec.Info.Width > MostSide || codec.Info.Height > MostSide) return shown + " is over " + MostSide + " pixels across.";
+                if (Math.Max(1, codec.FrameCount) > MostFrames) return shown + " has over " + MostFrames + " frames.";
+            }
+            return null;
+        }
+#else
         internal static int FrameCount(Image image)
         {
             foreach (Guid dimension in image.FrameDimensionsList)
@@ -117,6 +136,7 @@ namespace CapriDesktop
             catch (ExternalException) { return shown + " is a broken GIF."; }
             return null;
         }
+#endif
 
         private static string Read(string file, out byte[] bytes)
         {
@@ -263,6 +283,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed class GifFrames : IDisposable
     {
         internal const long Budget = 48L * 1024 * 1024;
@@ -433,4 +454,5 @@ namespace CapriDesktop
             if (gifTicket != asking || hidden || docked || HoloShowing || box.GifStarted < 0 && now - gifSentAt > GifWaits) DropGif();
         }
     }
+#endif
 }

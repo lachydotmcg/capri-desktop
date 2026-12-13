@@ -36,6 +36,7 @@ namespace CapriDesktop
             "DOOMSCROLL|doomscroll|hourglass|rs",
             "HER COMPUTER|hercomp|computer|cy",
             "CLIPS|clips|clips|gd",
+            "HER GIFS|gifs|gifs|pk",
             "SHARD|shard|shard|pk",
             "UNINSTALL|uninstall|trash|rs"
         };
@@ -610,6 +611,18 @@ namespace CapriDesktop
             GlassChoice(clipping, "clip_size", "Resolution", "The most her clips record at.", Pet.ClipSizeNames, delegate { return pet.ClipSizeStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(now.Seconds, now.Fps, ClipSettings.Sizes[at], now.Mbps); });
             GlassChoice(clipping, "clip_bits", "Video bitrate", "Higher looks sharper and makes bigger files.", Pet.ClipBitNames, delegate { return pet.ClipBitStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(now.Seconds, now.Fps, now.Resolution, ClipSettings.Bitrates[at]); });
             made.Add(clipping);
+            GlassSection gifs = GlassGroup("HER GIFS", false);
+            gifs.Hint = "GIFs she can send in her speech bubble. Up to " + GifShelf.Most + ", 8 MB each. Rename or remove them in their folder.";
+            GlassRow gifAdd = new GlassRow { Id = GlassId("gif_add"), Label = "Add GIFs", Kind = "act", Hint = "Pick GIFs for her to send." };
+            gifAdd.Value = delegate { int count = GifShelf.Names().Count; return count == 0 ? "None yet" : count + (count == 1 ? " GIF" : " GIFs"); };
+            gifAdd.Button = delegate { return "Add"; };
+            gifAdd.Press = delegate { pet.PickGifs(); };
+            gifs.Rows.Add(gifAdd);
+            GlassRow gifOpen = new GlassRow { Id = GlassId("gif_open"), Label = "Open GIFs folder", Kind = "act", Hint = "Rename or remove her GIFs there." };
+            gifOpen.Button = delegate { return "Open"; };
+            gifOpen.Press = delegate { pet.OpenGifsFolder(); };
+            gifs.Rows.Add(gifOpen);
+            made.Add(gifs);
             if (face != null)
             {
                 GlassAct(face, "x_hide", "Show or hide her", "act", showHide, GlassMain(showHide));

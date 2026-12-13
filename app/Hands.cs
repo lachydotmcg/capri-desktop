@@ -1535,9 +1535,9 @@ namespace CapriDesktop
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"come_here\",\"other_screen\",\"sit\",\"sit_on\",\"lie_down\",\"sit_up\",\"stand_up\",\"walk_around\",\"wander\",\"hang\",\"ride_cursor\",\"hop_off\",\"hide\",\"show\",\"move_mainframe\"]},\"screen\":{\"type\":\"string\",\"description\":\"For other_screen or move_mainframe, which monitor, only if they said: next, left, right, up, down, main, here for the one their mouse is on, or a number like 2\"},\"window\":{\"type\":\"string\",\"description\":\"For sit_on, and lie_down if they named one, the app or game whose window to sit on, like Roblox, or taskbar\"}},\"required\":[\"action\"]}", "move herself, like coming to your mouse, going to another monitor, sitting on a window or the taskbar, lying down, hanging, riding your cursor or wandering", "move yourself around their screens" },
             { "animate", "Play one of your own animations on their screen: your idle, your glitch, your grin or a blink, or dance until they tell you to stop. Use it when they ask you to dance, stop dancing, do your glitch, grin, smile or blink, or play an animation by name." + SecretMovesNote,
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Which animation\",\"enum\":[\"idle\",\"glitch\",\"grin\",\"blink\",\"dance\",\"stop_dancing\"" + SecretMovesEnum + "]}},\"required\":[\"name\"]}", "dance and play her animations", "dance and play your animations" },
-#if !CROSS
             { "send_gif", "Send one of the GIFs they saved for you to send. It plays in your speech bubble on their PC screen, right under what you say, for a few seconds. name picks one by its name; leave it out for a random one. Send one when they ask for a GIF, and now and then on your own when one fits the moment, like a joke, a reaction or celebrating with them. Only now and then, not every reply.",
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The GIF's name, one of the names they saved; leave it out for a random one\"}}}", "send one of the GIFs you saved for her", "send one of the GIFs they saved for you" },
+#if !CROSS
             { "neoni_pad", "Control your Neoni Pad apartment and raise pets with them: open the pad window (open), walk to a room (move_room with name kitchen, living room, desk, bed, craft room, garden or yard coop), name or rename your shared Alley Cat (name_cat with name), name or rename one of your three backyard chickens (name_chicken with name, optional prefix like '1:Nugget', '2:Byte', '3:Ramen'), pet your cat (pet_cat), check the chickens and collect eggs (check_coop), or water your rooftop garden (water_garden).",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do in Neoni Pad\",\"enum\":[\"open\",\"move_room\",\"name_cat\",\"name_chicken\",\"pet_cat\",\"check_coop\",\"water_garden\"]},\"name\":{\"type\":\"string\",\"description\":\"Room name for move_room, cat name for name_cat, or chicken name for name_chicken (optional '1:Name', '2:Name', '3:Name')\"}},\"required\":[\"action\"]}", "move around her Neoni Pad and name her cat and chickens", "move around your Neoni Pad and name your cat and chickens" },
 #endif
@@ -1925,9 +1925,7 @@ namespace CapriDesktop
         internal static Func<ToolArguments, string> Workspace = delegate { return "Couldn't open Workspace."; };
 #endif
         internal static Func<string, string> OpenClip = delegate { return "Couldn't open your clips."; };
-#if !CROSS
         internal static Func<string, string> SendGif = delegate { return "Couldn't send a GIF just now."; };
-#endif
         // Mac and Linux have no clones, hologram or icon tricks yet, so asking for them gets this straight away instead of a joke from her brain.
         internal const string NoClones = "Clones and chaos mode are Windows-only for now.";
         internal const string NoHologram = "Hologram mode is Windows-only for now.";
@@ -2346,9 +2344,9 @@ namespace CapriDesktop
                     return SaveClip(clipSeconds);
                 }
                 if (tool == "mini_game") return Valid(tool, args) ? Mini(args) : "Couldn't find that desktop board action.";
+                if (tool == "send_gif") return SendGif(args.Name);
 #if !CROSS
                 if (tool == "watch_along") return WatchAlong(args.Action);
-                if (tool == "send_gif") return SendGif(args.Name);
                 if (tool == "listen")
                 {
                     if (!Valid(tool, args)) return "Couldn't find that listening action or duration.";

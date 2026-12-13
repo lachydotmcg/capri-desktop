@@ -39,6 +39,7 @@
     <Compile Include="../app/Playlist.cs" Link="Shared/Playlist.cs" />
     <Compile Include="../app/Commands.cs" Link="Shared/Commands.cs" />
     <Compile Include="../app/ClipSettings.cs" Link="Shared/ClipSettings.cs" />
+    <Compile Include="../app/Gifs.cs" Link="Shared/Gifs.cs" />
     <Compile Include="../app/Probes.cs" Link="Shared/Probes.cs" />
     <Compile Include="../app/Leaks.cs" Link="Shared/Leaks.cs" />
     <Compile Include="../app/Care.cs" Link="Shared/Care.cs" />

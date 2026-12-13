@@ -1022,6 +1022,7 @@ namespace CapriDesktop
             SetUpHerComputer();
             SetUpPlaylist();
             SetUpClips();
+            SetUpGifs();
             Hands.MoveSelf = MoveTool;
             Hands.Mainframe = MainframeTool;
             Hands.ImportMod = ImportModTool;
@@ -1495,6 +1496,7 @@ namespace CapriDesktop
             }
             Face();
             Advance(now);
+            KeepGif(now);
             Talk.Update(now);
             if (smoke != null) smoke.Tick(now);
         }

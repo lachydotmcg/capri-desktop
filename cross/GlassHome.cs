@@ -49,6 +49,7 @@ namespace CapriDesktop
             new GlassTool("rules", "HER RULES", 2, "files", "The rules she follows, like apps she never watches."),
             new GlassTool("folder", "HER FOLDER", 3, "files", "The folder where she keeps her things."),
             new GlassTool("commands", "COMMANDS", 3, "spark", "Things you can ask her."),
+            new GlassTool("gifs", "HER GIFS", 3, "gifs", "Her reaction GIFs."),
             new GlassTool("layers", "VOICE LAYERS", 3, "wave", "Robot, glitch and other effects on her voice."),
             new GlassTool("size", "SIZE", 3, "skin", "How big she is on your screen."),
             new GlassTool("join", "JOIN DISCORD", 3, "call", "Talk with other people who use Capri.")
@@ -342,6 +343,7 @@ namespace CapriDesktop
                 case "clips": GoSettings(window, "clips"); break;
                 case "rules": capri.OpenSys(); break;
                 case "commands": capri.OpenCommands(); break;
+                case "gifs": GoSettings(window, "gifs"); break;
                 case "setup": GoSettings(window, "setup"); break;
                 case "motion": window.ToggleMotion(); break;
                 case "editor": capri.OpenFiles(0); break;
