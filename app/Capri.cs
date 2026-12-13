@@ -34294,7 +34294,12 @@ namespace CapriDesktop
                 RectangleF knight = ChessBoard.Button(143);
                 opened.ClickAt(new Point((int)((knight.X + knight.Width / 2) * opened.ScaleShown), (int)((knight.Y + knight.Height / 2) * opened.ScaleShown)));
                 must(opened.Game.Board.Cells[ChessPosition.At("a8")] == 2 && opened.Game.Result == 3, "The mouse promotion picker lost its knight or insufficient-material draw.");
+                RectangleF reviewAction = ChessBoard.Button(132);
+                opened.ClickAt(new Point((int)((reviewAction.X + 15) * opened.ScaleShown), (int)((reviewAction.Y + 15) * opened.ScaleShown)));
+                ChessReviewWindow review = Array.Find(opened.OwnedForms, delegate(Form window) { return window is ChessReviewWindow; }) as ChessReviewWindow;
+                must(review != null && review.Visible && opened.Game.Board.Cells[ChessPosition.At("a8")] == 2, "Chess review did not open from the finished game.");
                 opened.Command("again", "normal", "white");
+                must(review.IsDisposed, "Starting a new game left the old chess review open.");
                 must(VoiceMini("hint") && opened.Busy, "Spoken hint did not start its own worker.");
                 ChessWork beforeResign = opened.Pending;
                 must(HearMini("i resign") && beforeResign.Cancelled && opened.Game.Result == 2, "Resign did not finish the game and cancel its hint.");
@@ -34706,6 +34711,7 @@ namespace CapriDesktop
         private void SmokeMinis(System.Collections.Generic.List<string> checks)
         {
             SmokeChess(checks);
+            ChessReviewChecks.Run(checks);
             SmokeChessBoard(checks);
             Action<bool, string> must = delegate(bool okay, string why) { if (!okay) throw new Exception(why); };
             int[,] lines = { { 0, 1, 2 }, { 3, 4, 5 }, { 6, 7, 8 }, { 0, 3, 6 }, { 1, 4, 7 }, { 2, 5, 8 }, { 0, 4, 8 }, { 2, 4, 6 } };
