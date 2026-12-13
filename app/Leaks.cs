@@ -51,8 +51,11 @@ namespace CapriDesktop
         private static readonly Regex Wrapped = new Regex(@"\A\s*<(answer|final_answer|output)>(.*)</\1>\s*\z", Loose);
         private static readonly Regex Solution = new Regex(@"<\|(?:begin|end)_of_solution\|>", RegexOptions.IgnoreCase);
 
-        private static readonly Regex CallOpen = new Regex(@"<tool_calls?>|<\|tool_calls?\|>|<tool_use>|<tool_code>|<function_calls>|<function_?call>|<function=[^<>\s]+>|<invoke\b[^<>]*>|<\|tool_calls_section_begin\|>|<\|tool_call_begin\|>|<｜tool▁calls?▁begin｜>|<\|python_tag\|>", RegexOptions.IgnoreCase);
-        private static readonly Regex CallClose = new Regex(@"</tool_calls?>|<\|/tool_calls?\|>|</tool_use>|</tool_code>|</function_calls>|</function_?call>|</function>|</invoke>|<\|tool_calls_section_end\|>|<\|tool_call_end\|>|<｜tool▁calls?▁end｜>|<\|eom_id\|>|<\|eot_id\|>", RegexOptions.IgnoreCase);
+        // DeepSeek's DSML marker, as in <｜DSML｜invoke name="open_app">. Seen with one bar or two each side and a space before the
+        // tag's name (Nathan, 9 Dec: <｜｜DSML｜｜ invoke name="make_tool"> in her chat instead of a call).
+        private const string Dsml = @"[｜|]{1,2}[\s▁]*DSML[\s▁]*[｜|]{1,2}[\s▁]*";
+        private static readonly Regex CallOpen = new Regex(@"<tool_calls?>|<\|tool_calls?\|>|<tool_use>|<tool_code>|<function_calls>|<function_?call>|<function=[^<>\s]+>|<invoke\b[^<>]*>|<\|tool_calls_section_begin\|>|<\|tool_call_begin\|>|<｜tool▁calls?▁begin｜>|<\|python_tag\|>|<" + Dsml + @"(?:function_|tool_)?calls\s*>|<" + Dsml + @"invoke\b[^<>]*>", RegexOptions.IgnoreCase);
+        private static readonly Regex CallClose = new Regex(@"</tool_calls?>|<\|/tool_calls?\|>|</tool_use>|</tool_code>|</function_calls>|</function_?call>|</function>|</invoke>|<\|tool_calls_section_end\|>|<\|tool_call_end\|>|<｜tool▁calls?▁end｜>|<\|eom_id\|>|<\|eot_id\|>|</\s*" + Dsml + @"(?:function_|tool_)?calls\s*>|</\s*" + Dsml + @"invoke\s*>", RegexOptions.IgnoreCase);
         private static readonly Regex Template = new Regex(@"<\|im_start\|>\s*(?:assistant|user|system)?|<\|(?:im_end|eot_id|eom_id|endoftext|end_of_text|begin_of_text|end|return|call|start|message|tool_call_argument_begin)\|>|</s>\s*\z", RegexOptions.IgnoreCase);
         private static readonly Regex Mistral = new Regex(@"\[TOOL_CALLS\]\s*", RegexOptions.IgnoreCase);
         private static readonly Regex CallFence = new Regex(@"\A\s*(?:tool_code|tool_calls?|tool_use|function_calls?|functions?)\s*\z", RegexOptions.IgnoreCase);
@@ -443,6 +446,7 @@ namespace CapriDesktop
             Shapes shapes = Shaped;
             text = shapes.FunctionJson.Replace(text, "$1$2");
             text = shapes.FunctionPairs.Replace(text, delegate(Match call) { return Paired(call.Groups[1].Value, call.Groups[2].Value, @"<parameter=([\w-]+)>\s*(.*?)\s*</parameter>"); });
+            text = shapes.DeepSeekDsml.Replace(text, delegate(Match call) { return DsmlPaired(call.Groups[1].Value, call.Groups[2].Value); });
             text = shapes.Invoke.Replace(text, delegate(Match call) { return Paired(call.Groups[1].Value, call.Groups[2].Value, @"<parameter\s+name=""([\w-]+)""\s*>\s*(.*?)\s*</parameter>"); });
             text = shapes.DeepSeek.Replace(text, "$1$2");
             text = shapes.Kimi.Replace(text, "$1");
@@ -493,7 +497,7 @@ namespace CapriDesktop
         // Her tools' call shapes, built once from their names.
         private sealed class Shapes
         {
-            internal Regex FunctionJson, FunctionPairs, Invoke, DeepSeek, Kimi, StringArguments, Python;
+            internal Regex FunctionJson, FunctionPairs, Invoke, DeepSeekDsml, DeepSeek, Kimi, StringArguments, Python;
         }
 
         private static Shapes shaped;
@@ -509,6 +513,7 @@ namespace CapriDesktop
                     FunctionJson = new Regex(@"<function=(" + tools + @")>\s*(\{(?:(?!<function=).)*?\})\s*</function>", Loose),
                     FunctionPairs = new Regex(@"<function=(" + tools + @")>((?:(?!<function=).)*?)</function>", Loose),
                     Invoke = new Regex(@"<invoke\s+name=""(" + tools + @")""\s*>((?:(?!<invoke\b).)*?)</invoke>", Loose),
+                    DeepSeekDsml = new Regex(@"<" + Dsml + @"invoke\s+name\s*=\s*""(" + tools + @")""\s*>((?:(?!<" + Dsml + @"invoke\b).)*?)</\s*" + Dsml + @"invoke\s*>", Loose),
                     DeepSeek = new Regex(@"<｜tool▁call▁begin｜>\s*function\s*<｜tool▁sep｜>\s*(" + tools + @")\s*(?:```(?:json)?)?\s*(\{(?:(?!<｜tool▁call▁begin｜>).)*?\})\s*(?:```)?\s*<｜tool▁call▁end｜>", Loose),
                     Kimi = new Regex(@"\bfunctions\.(" + tools + @")(?::\d+)?\s*(?:<\|tool_call_argument_begin\|>)?\s*(?=\{)"),
                     StringArguments = new Regex(@"\{\s*""name""\s*:\s*""(" + tools + @")""\s*,\s*""arguments""\s*:\s*""((?:[^""\\]|\\.)*)""\s*\}"),
@@ -529,6 +534,45 @@ namespace CapriDesktop
                 json.Append(Voice.Quote(pair.Groups[1].Value)).Append(':').Append(Voice.Quote(pair.Groups[2].Value));
             }
             return tool + json.Append('}');
+        }
+
+        private static readonly Regex DsmlParameter = new Regex(@"<" + Dsml + @"parameter\s+name\s*=\s*""([\w-]+)""(?:\s+string\s*=\s*""(true|false)"")?\s*>(.*?)</\s*" + Dsml + @"parameter\s*>", Loose);
+        private static readonly Regex JsonWord = new Regex(@"\A(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)\z");
+
+        // DeepSeek's <｜DSML｜parameter name="page" string="false">2</｜DSML｜parameter> pairs as the JSON her hands read. string="false"
+        // marks a number, true/false, list or object, written as it is. make_tool takes the whole tool as JSON in text, and DeepSeek
+        // writes the tool's own fields as parameters instead, so those go in text together and make_tool says what's missing.
+        private static string DsmlPaired(string tool, string inside)
+        {
+            StringBuilder json = new StringBuilder("{");
+            bool hasText = false;
+            foreach (Match pair in DsmlParameter.Matches(inside))
+            {
+                string name = pair.Groups[1].Value, value = pair.Groups[3].Value.Trim();
+                bool raw = pair.Groups[2].Value.Equals("false", StringComparison.OrdinalIgnoreCase) && !(tool == "make_tool" && name == "text") && IsJson(value);
+                hasText |= name == "text";
+                if (json.Length > 1) json.Append(',');
+                json.Append(Voice.Quote(name)).Append(':').Append(raw ? value : Voice.Quote(value));
+            }
+            json.Append('}');
+            if (tool == "make_tool" && !hasText && json.Length > 2) return tool + "{\"text\":" + Voice.Quote(json.ToString()) + "}";
+            return tool + json;
+        }
+
+        // One JSON value on its own, so a value like 2,"text":"x" can't add keys of its own. .NET's reader takes numbers like 01 or
+        // NaN, so a bare one has to be a real JSON number, true, false or null.
+        private static bool IsJson(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            if ("{[\"".IndexOf(value[0]) < 0 && !JsonWord.IsMatch(value)) return false;
+            try
+            {
+                int members = 0;
+                using (System.Xml.XmlDictionaryReader reader = JsonReaderWriterFactory.CreateJsonReader(Encoding.UTF8.GetBytes("{\"v\":" + value + "}"), System.Xml.XmlDictionaryReaderQuotas.Max))
+                    while (reader.Read()) if (reader.NodeType == System.Xml.XmlNodeType.Element && reader.Depth == 1) members++;
+                return members == 1;
+            }
+            catch (System.Xml.XmlException) { return false; }
         }
 
         // A JSON string's insides, unescaped, or null when they don't read.

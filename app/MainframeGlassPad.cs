@@ -184,6 +184,8 @@ namespace CapriDesktop
 
         public int Pace(double now) { return care.IsWalking || care.CatWalking || care.ActiveEmote != null || care.CatEmoteActive ? 0 : 12; }
 
+        public double WakeAt(double now) { return double.PositiveInfinity; }
+
         internal bool Dragging(PointF pt)
         {
             return pt.Y >= 0 && pt.Y <= 52 && HitAt(pt) == null;

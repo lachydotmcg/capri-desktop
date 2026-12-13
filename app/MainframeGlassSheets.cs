@@ -538,6 +538,7 @@ namespace CapriDesktop
 
     internal sealed partial class GlassSheet : GlassWindow, IGlassScene
     {
+        internal static readonly Color Frost = Color.FromArgb(60, 52, 30, 36);
         private static readonly Dictionary<string, GlassSheet> sheets = new Dictionary<string, GlassSheet>();
         private readonly GlassSheetView view;
         private readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer();
@@ -552,7 +553,7 @@ namespace CapriDesktop
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
             Shape(view.SpinePath, view.PanelShape);
-            Backdrop(view.FrostShape, Color.FromArgb(60, 52, 30, 36));
+            Backdrop(view.FrostShape, GlassLook.Map(Frost));
             view.Waking = delegate { Redraw(); };
             view.Shutting = delegate { if (!IsDisposed) Close(); };
             view.Poster = delegate(Action action)

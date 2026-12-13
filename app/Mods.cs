@@ -40,6 +40,7 @@ namespace CapriDesktop
         internal string Unreadable;
         internal string Tidy;
         internal bool AskTwice;
+        internal bool AskAgain;
         internal bool Plugin;
         internal string[] Servers = new string[0];
         internal string[] SkillNames = new string[0];

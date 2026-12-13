@@ -14,6 +14,8 @@ namespace CapriDesktop
         [DataMember] internal string PlanPython;
         [DataMember] internal string PlanAccounts;
         [DataMember] internal string PlanModel;
+        [DataMember(EmitDefaultValue = false)] internal string PlanKind;
+        [DataMember(EmitDefaultValue = false)] internal string ClaudePlanModel;
         [DataMember] internal string PlanVisionModel;
         [DataMember] internal string PlanEffort;
         [DataMember] internal string PlanVisionEffort;
@@ -34,7 +36,21 @@ namespace CapriDesktop
         private volatile int accountConnectionGeneration;
         private readonly object accountGate = new object();
         private bool accountConnecting;
-        private void CancelAccountConnection() { lock (accountGate) { accountConnectionGeneration++; accountConnecting = false; if (accountConnection != null) Bridge.Kill(accountConnection); accountConnection = null; } }
+        private ClaudePlanBrain connectingClaude;
+        internal bool MainframePlanConnecting { get { return accountConnecting; } }
+
+        private void CancelAccountConnection()
+        {
+            lock (accountGate)
+            {
+                accountConnectionGeneration++;
+                accountConnecting = false;
+                if (accountConnection != null) Bridge.Kill(accountConnection);
+                accountConnection = null;
+                connectingClaude?.Cancel();
+                connectingClaude = null;
+            }
+        }
         private readonly VoiceActionRecovery voiceRecovery = new VoiceActionRecovery();
         private int speechGeneration;
         private MenuItem voiceStyle;
@@ -63,20 +79,19 @@ namespace CapriDesktop
             }
             if (Saved.NativePlan && !Saved.NoAi)
             {
-                if (OperatingSystem.IsLinux()) SelectPlan();
-                else
-                {
-                    try { SelectPlan(); }
-                    catch (Exception error) { Saved.NativePlan = false; frameProblem = error.Message; }
-                }
+                try { SelectPlan(); }
+                catch (Exception error) { Saved.NativePlan = false; frameProblem = error.Message; }
             }
             InitializeNameListening();
             Closed += (_, _) => { TerminalJobs.Shutdown(); CancelAccountConnection(); ComputerJobs.Stop(); ownedVoice.Dispose(); StopNativeListening(); SpeechAudio.Stop(); };
         }
 
+        private bool ClaudePlan { get { return Brain.Provider is ClaudePlanBrain; } }
+
         private void SelectPlan()
         {
-            if (string.IsNullOrEmpty(Saved.PlanAccounts) || string.IsNullOrEmpty(Saved.PlanModel) || !File.Exists(Saved.PlanPython))
+            bool claude = Saved.PlanKind == ClaudePlanBrain.Kind;
+            if (!claude && (string.IsNullOrEmpty(Saved.PlanAccounts) || string.IsNullOrEmpty(Saved.PlanModel) || !File.Exists(Saved.PlanPython)))
                 throw new BrainException("Configure the retained ChatGPT account and Python runtime before selecting ChatGPT plan.");
             RemoteBrainTakenOver();
             TerminalJobs.StopAll();
@@ -84,9 +99,76 @@ namespace CapriDesktop
             StopNativeListening();
             Brain.Cancel();
             Brain.Remote = null;
-            Brain.Provider = new PlanBrain(Saved.PlanPython, Saved.PlanAccounts, Saved.PlanModel, Saved.PlanVisionModel, Saved.PlanEffort, Saved.PlanVisionEffort, Saved.PlanTokens, Saved.PlanVisionTokens, Saved.OwnPlanAccount);
-            Brain.Model = Saved.PlanModel;
+            if (claude)
+            {
+                string model = Array.IndexOf(Plans.ClaudeModels, Saved.ClaudePlanModel) < 0 ? "sonnet" : Saved.ClaudePlanModel;
+                Brain.Provider = new ClaudePlanBrain(model);
+                Brain.Model = Saved.ClaudePlanModel = model;
+            }
+            else
+            {
+                Brain.Provider = new PlanBrain(Saved.PlanPython, Saved.PlanAccounts, Saved.PlanModel, Saved.PlanVisionModel, Saved.PlanEffort, Saved.PlanVisionEffort, Saved.PlanTokens, Saved.PlanVisionTokens, Saved.OwnPlanAccount);
+                Brain.Model = Saved.PlanModel;
+            }
             Saved.NativePlan = true;
+        }
+
+        internal void UseClaudePlan()
+        {
+            if (!TerminalJobs.Supported || ClaudePlan || accountConnecting) return;
+            if (ClaudePlanBrain.Find() == null)
+            {
+                frameProblem = Plans.Missing(ClaudePlanBrain.Kind);
+                NotifySettings();
+                return;
+            }
+            try { ClaudePlanBrain.Demand(); }
+            catch (Exception error) when (NetGate.Problem(error) != null) { frameProblem = NetGate.Problem(error); NotifySettings(); return; }
+            if (Saved.NoAi)
+            {
+                SelectPlanBrain(ClaudePlanBrain.Kind);
+                frameProblem = "Claude plan selected.";
+                NotifySettings();
+                return;
+            }
+
+            int ticket;
+            var check = new ClaudePlanBrain("haiku");
+            lock (accountGate)
+            {
+                ticket = ++accountConnectionGeneration;
+                connectingClaude = check;
+                accountConnecting = true;
+            }
+            frameProblem = "Checking Claude Code…";
+            NotifySettings();
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string problem = null;
+                try { check.Check(() => ticket == accountConnectionGeneration); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception error) when (NetGate.Problem(error) != null) { problem = NetGate.Problem(error); }
+                catch (BrainException error) { problem = error.Message; }
+                catch (Exception) { problem = "Claude Code couldn't start. Try running it in your terminal."; }
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (ticket != accountConnectionGeneration || quitting) return;
+                    accountConnecting = false;
+                    connectingClaude = null;
+                    if (problem == null)
+                    {
+                        try
+                        {
+                            ClaudePlanBrain.Demand();
+                            SelectPlanBrain(ClaudePlanBrain.Kind);
+                            frameProblem = "Claude plan connected.";
+                        }
+                        catch (Exception error) when (NetGate.Problem(error) != null) { frameProblem = NetGate.Problem(error); }
+                    }
+                    else frameProblem = problem;
+                    NotifySettings();
+                });
+            });
         }
 
         internal void UsePlan()
@@ -114,7 +196,7 @@ namespace CapriDesktop
                         if (ticket != accountConnectionGeneration) return;
                         CancelPointsRedeem();
                         EndPointsPass(true, false);
-                        Saved.PlanAccounts = directory; Saved.OwnPlanAccount = true;
+                        Saved.PlanAccounts = directory; Saved.OwnPlanAccount = true; Saved.PlanKind = "codex";
                         if (Array.IndexOf(models, Saved.PlanModel) < 0) Saved.PlanModel = models[0];
                         if (Array.IndexOf(models, Saved.PlanVisionModel) < 0) Saved.PlanVisionModel = Saved.PlanModel;
                         SelectPlan(); Save(); frameModels = models; frameProblem = "ChatGPT plan connected."; NotifySettings();
@@ -128,9 +210,10 @@ namespace CapriDesktop
 
         private void ShowPlanModel()
         {
-            frameModels = new[] { Saved.PlanModel };
+            if (!ClaudePlan) frameModels = new[] { Saved.PlanModel };
             brainMenu.Items.Clear();
-            brainMenu.Items.Add(new MenuItem { Header = "ChatGPT plan · " + Saved.PlanModel, IsEnabled = false });
+            string model = ClaudePlan ? Plans.Shown(ClaudePlanBrain.Kind, Brain.Model, true) : Saved.PlanModel;
+            brainMenu.Items.Add(new MenuItem { Header = (ClaudePlan ? "Claude plan" : "ChatGPT plan") + " · " + model, IsEnabled = false });
             frameProblem = null;
             NotifySettings();
         }

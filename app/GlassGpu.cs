@@ -93,6 +93,25 @@ namespace CapriDesktop
             catch (Exception error) { Problem = error.Message; }
         }
 
+        // On Windows Server 2025 a WARP device opened before Windows.Data.Pdf can crash
+        // inside the system PDF renderer on process detach. Establish the same load
+        // order as opening a PDF first. Even the hardware attempt can initialize WARP.
+        // Keep a single process-lifetime system module reference, never a device or file.
+        // If the optional component is missing the mainframe can still start.
+        internal static class GraphicsLifetime
+        {
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+            private static extern IntPtr LoadLibraryEx(string name, IntPtr reserved, uint flags);
+
+            static GraphicsLifetime()
+            {
+                const uint SearchSystem32 = 0x800;
+                LoadLibraryEx(System.IO.Path.Combine(Environment.SystemDirectory, "Windows.Data.Pdf.dll"), IntPtr.Zero, SearchSystem32);
+            }
+
+            internal static void Prepare() { }
+        }
+
         private static void OpenDevice()
         {
             IntPtr native = IntPtr.Zero, dxgi = IntPtr.Zero;
@@ -100,6 +119,7 @@ namespace CapriDesktop
             try
             {
                 int level;
+                GraphicsLifetime.Prepare();
                 int hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
                 if (hr < 0)
                 {
@@ -194,6 +214,11 @@ namespace CapriDesktop
         internal static void Detach(ID2D1Bitmap1 target)
         {
             if (canvas != null) canvas.Detach(target);
+        }
+
+        internal static void DropGlows()
+        {
+            if (canvas != null) canvas.DropGlows();
         }
 
         internal static void Shot(IGlassScene scene, double now, float scale, string png)
@@ -410,12 +435,16 @@ namespace CapriDesktop
         internal GlassPaint(ID2D1Brush brush, GlassGradient g) : base(brush)
         {
             Colors = (GlassStop[])g.Stops.Clone();
+            Look = GlassLook.Key;
             double angle = g.Angle * Math.PI / 180;
             Direction = new GlassPoint((float)Math.Sin(angle), -(float)Math.Cos(angle));
         }
 
+        internal readonly int Look;
+
         internal bool Matches(GlassGradient g)
         {
+            if (Look != GlassLook.Key) return false;
             for (int i = 0; i < Colors.Length; i++)
                 if (Colors[i].At != g.Stops[i].At || Colors[i].Color != g.Stops[i].Color) return false;
             return true;
@@ -449,7 +478,7 @@ namespace CapriDesktop
         private ID2D1StrokeStyle stroke;
         private ID2D1RectangleGeometry unitClip;
         private ID2D1Bitmap1 bound;
-        private int solidColor;
+        private int solidColor, solidLook;
         private bool colored;
         private GlassMatrix transform;
         private SizeF size;
@@ -558,17 +587,18 @@ namespace CapriDesktop
 
         private static GlassRect Rect(RectangleF r) { return new GlassRect(r.Left, r.Top, r.Right, r.Bottom); }
 
-        private static GlassColor Rgba(Color c) { return new GlassColor(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f); }
+        private static GlassColor Rgba(Color c) { c = GlassLook.Map(c); return new GlassColor(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f); }
 
         private ID2D1Brush Ink(Color color)
         {
             int argb = color.ToArgb();
-            if (!colored || argb != solidColor)
+            if (!colored || argb != solidColor || solidLook != GlassLook.Key)
             {
                 GlassColor c = Rgba(color);
                 solid.SetColor(ref c);
                 colored = true;
                 solidColor = argb;
+                solidLook = GlassLook.Key;
             }
             return solid;
         }
@@ -861,8 +891,9 @@ namespace CapriDesktop
 
         private sealed class GlassGlow
         {
-            internal GlassPath Shape;
-            internal int Ops, Color;
+            internal GlassOp[] Ops;
+            internal float[] Args;
+            internal int Color, Look;
             internal bool EvenOdd;
             internal float Sigma, Scale;
             internal ID2D1Bitmap1 Bitmap;
@@ -879,8 +910,8 @@ namespace CapriDesktop
             for (LinkedListNode<GlassGlow> n = glows.First; n != null; n = n.Next)
             {
                 GlassGlow item = n.Value;
-                if (item.Shape != shape || item.Ops != shape.Ops.Count || item.EvenOdd != shape.EvenOdd ||
-                    item.Color != color || item.Scale != scale || item.Sigma != sigma) continue;
+                if (item.Color != color || item.Look != GlassLook.Key || item.Scale != scale || item.Sigma != sigma ||
+                    item.EvenOdd != shape.EvenOdd || !SameShape(item, shape)) continue;
                 glow = item;
                 glows.Remove(n);
                 glows.AddFirst(n);
@@ -890,10 +921,11 @@ namespace CapriDesktop
             {
                 glow = MakeGlow(Geometry(shape), c, sigma);
                 if (glow == null) return;
-                glow.Shape = shape;
-                glow.Ops = shape.Ops.Count;
+                glow.Ops = shape.Ops.ToArray();
+                glow.Args = shape.Args.ToArray();
                 glow.EvenOdd = shape.EvenOdd;
                 glow.Color = color;
+                glow.Look = GlassLook.Key;
                 glow.Scale = scale;
                 glow.Sigma = sigma;
                 glows.AddFirst(glow);
@@ -903,8 +935,24 @@ namespace CapriDesktop
             dc.DrawBitmap(glow.Bitmap, ref glow.Dest, 1, 1, ref glow.Source, IntPtr.Zero);
         }
 
+        private static bool SameShape(GlassGlow glow, GlassPath shape)
+        {
+            if (glow.Ops.Length != shape.Ops.Count || glow.Args.Length != shape.Args.Count) return false;
+            for (int i = 0; i < glow.Ops.Length; i++) if (glow.Ops[i] != shape.Ops[i]) return false;
+            for (int i = 0; i < glow.Args.Length; i++) if (glow.Args[i] != shape.Args[i]) return false;
+            return true;
+        }
+
+        internal static long GlowsBuilt;
+
+        internal void DropGlows()
+        {
+            while (glows.Count != 0) DropGlow();
+        }
+
         private unsafe GlassGlow MakeGlow(ID2D1PathGeometry geometry, Color c, float sigma)
         {
+            GlowsBuilt++;
             GlassRect bounds;
             GlassGpu.Check(geometry.GetBounds(IntPtr.Zero, out bounds), "Measure the glow");
             if (bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top) return null;
@@ -1035,7 +1083,7 @@ namespace CapriDesktop
         public void Dispose()
         {
             Detach(bound);
-            while (glows.Count != 0) DropGlow();
+            DropGlows();
             GlassGpu.Release(unitClip); unitClip = null;
             GlassGpu.Release(stroke); stroke = null;
             GlassGpu.Release(solid); solid = null;

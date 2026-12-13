@@ -137,6 +137,9 @@ namespace CapriDesktop
                 const string emptyInfoOkm = "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8";
                 Same(Hex(RemoteCrypto.Hkdf(FromHex(rfc.Text("ikm")), null, null, 42)), emptyInfoOkm, "HKDF, RFC 5869 case 3 with omitted salt and info");
 
+                try { RemoteCrypto.Hkdf(null, null, null, 1); throw new Exception("HKDF accepted missing input key material."); }
+                catch (ArgumentNullException error) { Expect(error.ParamName == "ikm", "HKDF reports missing input key material"); }
+
                 RemoteJson.Map confirm = v.Child("confirm");
                 Same(Hex(RemoteCrypto.Hkdf(Input("pairingKey"), Input("pairNonce"), RemoteCrypto.Ascii(RemoteCrypto.ConfirmLabel), 4)), confirm.Text("okm"), "confirmation HKDF");
                 Same(RemoteCrypto.Confirm(Input("pairingKey"), Input("pairNonce")), confirm.Text("code"), "confirmation code");

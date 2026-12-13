@@ -123,6 +123,14 @@ namespace CapriDesktop
             Changed(CompanionBody.UseMouth);
         }
 
+        internal void MarkFeet(float? feet)
+        {
+            float? row = feet.HasValue ? (float?)Drawing.FeetWithin(feet.Value) : null;
+            if (row == Drawing.Feet) return;
+            Drawing.Feet = row;
+            Changed(Array.FindAll(CompanionBody.Strips, strip => strip != "form" && strip != "click"));
+        }
+
         private void Changed(string[] strips)
         {
             version++;
