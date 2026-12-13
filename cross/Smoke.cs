@@ -893,6 +893,7 @@ namespace CapriDesktop
                 Pet.SelfChecks(pet, checks);
                 SecurityChecks();
                 TerminalSecurityChecks();
+                ClaudePlanChecks();
                 CareClockChecks();
                 MacNativeChecks();
                 MacFingers.Checks(checks);
@@ -9657,6 +9658,153 @@ namespace CapriDesktop
                 finally { Music.Run = runWas; }
             }
             checks.Add("PASS check-ins without an idle clock: where the desktop can't say how long since any input, like KDE on Wayland, she checks in by the clock, rests while logind says the session is locked or idle, and starts each wait again after an unlock");
+        }
+
+        private void ClaudePlanChecks()
+        {
+            if (!TerminalJobs.Supported) return;
+            string root = Path.Combine(folder, "claude-plan"), runs = Path.Combine(root, "runs"), home = Path.Combine(root, "home");
+            string app = Path.Combine(home, ".local", "bin", "claude");
+            Directory.CreateDirectory(runs);
+            Directory.CreateDirectory(Path.GetDirectoryName(app));
+            File.WriteAllText(app, """
+                #!/bin/sh
+                dir="$(dirname "$0")"
+                printf '%s\n' "$@" > "$dir/args.txt"
+                if [ "${ANTHROPIC_API_KEY+x}${ANTHROPIC_AUTH_TOKEN+x}${ANTHROPIC_BASE_URL+x}${CAPRI_UNRELATED_SECRET+x}" != "" ]; then exit 64; fi
+                if [ "$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" != 1 ] || [ "$NO_COLOR" != 1 ]; then exit 65; fi
+                cat > "$dir/stdin.txt"
+                printf x >> "$dir/starts"
+                case "$(cat "$dir/mode")" in
+                  old) printf '%s\n' "error: unknown option '--safe-mode'" >&2; exit 1 ;;
+                  sleep) exec sleep 30 ;;
+                  bad) cat "$dir/reply.txt"; exit 1 ;;
+                esac
+                cat "$dir/reply.txt"
+                """.Replace("\r\n", "\n"));
+            File.SetUnixFileMode(app, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            string overrideWas = ClaudePlanBrain.ClaudeOverride, folderWas = ClaudePlanBrain.FolderOverride;
+            string[] names = { "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CAPRI_UNRELATED_SECRET" };
+            string[] values = Array.ConvertAll(names, name => Environment.GetEnvironmentVariable(name));
+            string Read(string name) => File.ReadAllText(Path.Combine(Path.GetDirectoryName(app), name));
+            int Starts() => File.Exists(Path.Combine(Path.GetDirectoryName(app), "starts")) ? Read("starts").Length : 0;
+            void Reply(string mode, string text, bool error = false)
+            {
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(app), "mode"), mode);
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(app), "reply.txt"), System.Text.Json.JsonSerializer.Serialize(new { type = "result", result = text, is_error = error }) + "\n");
+            }
+            var brain = new ClaudePlanBrain("sonnet");
+            var asks = new List<ChatMessage> { new ChatMessage("system", "Smoke test only."), new ChatMessage("user", "say hi") { Images = new[] { "AQID" }, ImageMime = "image/png" } };
+            string Ask(string tools = null, List<KeyValuePair<string, ToolArguments>> calls = null) => brain.Complete(null, asks, tools, calls, 512, null, "chat");
+            string Fails()
+            {
+                try { Ask(); return null; } catch (Exception error) { return NetGate.Problem(error) ?? error.Message; }
+            }
+
+            bool noAiWas = pet.Saved.NoAi, nativeWas = pet.Saved.NativePlan, offWas = Brain.Off, offlineWas = NetGate.Offline, brainNetWas = NetGate.On("brain");
+            string problemWas = pet.MainframeProblem, kindWas = pet.Saved.PlanKind, modelWas = pet.Saved.ClaudePlanModel;
+            int tierWas = pet.MainframeTier, zoomWas = pet.Saved.MainframeSize;
+            Cloud remoteWas = pet.Brain.Remote;
+            IBrainProvider providerWas = pet.Brain.Provider;
+            string activeModelWas = pet.Brain.Model;
+            MainframeSheet sheet = null;
+            try
+            {
+                if (ClaudePlanBrain.Find(home) != app) throw new Exception("Claude Code in ~/.local/bin was not found.");
+                ClaudePlanBrain.ClaudeOverride = app;
+                ClaudePlanBrain.FolderOverride = runs;
+                foreach (string name in names) Environment.SetEnvironmentVariable(name, "fake-smoke-value");
+                Brain.Off = false;
+                NetGate.Offline = false;
+                NetGate.Set("brain", true);
+                Reply("plain", "Plan says hi.");
+                if (Ask() != "Plan says hi.") throw new Exception("Claude plan did not answer with a private child environment.");
+                string args = Read("args.txt"), input = Read("stdin.txt");
+                foreach (string flag in new[] { "--safe-mode\n", "--disable-slash-commands\n", "--tools\n\n", "--strict-mcp-config\n", "--no-session-persistence\n", "--model\nsonnet\n" })
+                    if (!args.Contains(flag)) throw new Exception("Claude Code lost a required option.");
+                if (!input.Contains("\"type\":\"image\"") || !input.Contains("\"media_type\":\"image/png\"") || !input.Contains("say hi") || Directory.GetFileSystemEntries(runs).Length != 0)
+                    throw new Exception("Claude plan lost its input or kept its run folder.");
+
+                var proposals = new List<KeyValuePair<string, ToolArguments>>();
+                const string tools = "[{\"type\":\"function\",\"function\":{\"name\":\"open_app\",\"parameters\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}}]";
+                Reply("plain", "```json\n{\"text\":\"On it.\",\"calls\":[{\"name\":\"open_app\",\"arguments\":{\"name\":\"Example\"}}]}\n```");
+                if (Ask(tools, proposals) != "On it." || proposals.Count != 1 || proposals[0].Key != "open_app" || proposals[0].Value.Name != "Example")
+                    throw new Exception("Claude plan lost its checked proposal.");
+                proposals.Clear();
+                Reply("plain", "{\"text\":\"On it.\",\"calls\":[{\"name\":\"unlisted\",\"arguments\":{}}]}");
+                bool refused = false;
+                try { Ask(tools, proposals); } catch (BrainException) { refused = true; }
+                if (!refused || proposals.Count != 0) throw new Exception("Claude proposed an action outside the catalogue.");
+
+                int starts = Starts();
+                Reply("old", "");
+                if (Fails() != ClaudePlanBrain.Upgrade || Starts() != starts + 1)
+                    throw new Exception("An old Claude Code ran without safe mode or missed its update message.");
+                Reply("bad", "Success with a failing exit");
+                if (Fails() == null) throw new Exception("Claude Code accepted a result from a failed process.");
+                Reply("plain", "Not logged in", true);
+                if (Fails() != "Claude Code isn't signed in. Run claude and sign in.") throw new Exception("Claude plan lost its sign-in message.");
+                Reply("plain", "Usage limit reached", true);
+                if (Fails() != "Your Claude plan is out of messages for now.") throw new Exception("Claude plan lost its usage limit message.");
+
+                starts = Starts();
+                NetGate.Set("brain", false);
+                if (Fails() != "Your brain is off in Privacy." || Starts() != starts) throw new Exception("Claude Code started while blocked by Privacy.");
+                NetGate.Set("brain", true);
+                Brain.Off = true;
+                if (Fails() != Brain.OffLine || Starts() != starts) throw new Exception("No AI still started Claude Code.");
+                Brain.Off = false;
+                Reply("sleep", "");
+                string problem = null;
+                var worker = new System.Threading.Thread(() => problem = Fails()) { IsBackground = true };
+                worker.Start();
+                if (!System.Threading.SpinWait.SpinUntil(() => Starts() > starts, 5000)) throw new Exception("Claude Code did not reach the privacy fixture.");
+                NetGate.Offline = true;
+                if (!worker.Join(5000) || problem != NetGate.OfflineLine || Directory.GetFileSystemEntries(runs).Length != 0)
+                    throw new Exception("Going offline did not stop Claude Code and clean its run.");
+                NetGate.Offline = false;
+
+                pet.SetBrainTier(0);
+                pet.OpenMainframe();
+                pet.Frame.Press("Change");
+                sheet = pet.Frame.BrainSheetWindow;
+                ((NeonButton)sheet.Rows["Claude plan"]).Press();
+                if (((NeonCaption)sheet.Rows["Detail title"]).Text != "Claude plan" || !sheet.Rows["Use Claude plan"].IsVisible || sheet.Rows["Brain API key"].IsVisible)
+                    throw new Exception("Claude plan did not show its own details.");
+                Reply("plain", "OK");
+                ((NeonButton)sheet.Rows["Use Claude plan"]).Press();
+                RemoteBridgeWait(() => !pet.MainframePlanConnecting, "the fake Claude plan check");
+                sheet.Sync();
+                if (pet.MainframeBrainProviderId != ClaudePlanBrain.ProviderId || pet.Brain.Model != "sonnet" || !sheet.Rows["Plan model"].IsEnabled || sheet.Crowded() != null)
+                    throw new Exception("Claude plan did not connect in the provider sheet.");
+                var models = (NeonPicker)sheet.Rows["Plan model"];
+                models.Pick(2);
+                if (pet.Brain.Model != "opus" || pet.Saved.ClaudePlanModel != "opus" || !models.Choices.Contains("Opus · smartest, uses your plan fastest"))
+                    throw new Exception("Claude plan did not keep its model selection.");
+                Snap(sheet.Page, "claude-plan-provider.png");
+                sheet.Fit(sheet.Page.Width, sheet.Page.Height, 0.85);
+                sheet.Sync();
+                if (sheet.Crowded() != null) throw new Exception("Claude plan controls overlapped in the smaller provider sheet.");
+                Snap(sheet, "claude-plan-provider-small.png");
+                checks.Add("PASS Claude plan on Mac and Linux: private child environment, safe flags, checked proposals, images, sign-in and limit messages, offline and No AI, cleanup, provider sheet and model selection.");
+            }
+            finally
+            {
+                brain.Cancel();
+                sheet?.Close();
+                ClaudePlanBrain.ClaudeOverride = overrideWas;
+                ClaudePlanBrain.FolderOverride = folderWas;
+                for (int i = 0; i < names.Length; i++) Environment.SetEnvironmentVariable(names[i], values[i]);
+                NetGate.Offline = offlineWas;
+                NetGate.Set("brain", brainNetWas);
+                pet.SetBrainTier(tierWas);
+                Brain.Off = offWas;
+                pet.Saved.NoAi = noAiWas; pet.Saved.NativePlan = nativeWas;
+                pet.Brain.Provider = providerWas;
+                pet.Saved.PlanKind = kindWas; pet.Saved.ClaudePlanModel = modelWas; pet.Saved.MainframeSize = zoomWas;
+                pet.Brain.Remote = remoteWas; pet.Brain.Model = activeModelWas;
+                RemoteWire.Set(pet, "frameProblem", problemWas);
+            }
         }
 
         private void TerminalSecurityChecks()
