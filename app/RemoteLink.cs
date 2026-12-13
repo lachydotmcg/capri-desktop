@@ -693,11 +693,7 @@ namespace CapriDesktop
 
         private static bool WebsiteCommand(string type)
         {
-#if CROSS
-            return false;
-#else
             return WebsiteRemote.Command(type);
-#endif
         }
 
         // Job messages (PROTOCOL.md section 8.4) wait in each phone's own queue instead of going straight out: to one phone,

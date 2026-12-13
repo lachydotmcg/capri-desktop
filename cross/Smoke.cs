@@ -11091,6 +11091,7 @@ namespace CapriDesktop
             RemoteLink.SmokeJobs(checks);
             RemotePush.Smoke(checks);
             RemoteLink.SmokePush(checks);
+            checks.AddRange(WebsiteChecksTests.Run(folder));
             MemoryBook.Smoke(checks);
             RemoteStoreChecks();
 

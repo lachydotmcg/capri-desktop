@@ -553,6 +553,12 @@ namespace CapriDesktop
             items[items.Count - 1].When = delegate { return pet.PointsOn; };
             AutomationProperties.SetName(pointsLine, "Points balance");
             readers.Add(() => { pointsLine.Text = pet.PointsLine; GoldFrame = pet.Points.GoldFrame; });
+            if (pet.WebsiteMonitor != null)
+            {
+                var websiteKey = Key("Website checks", 28, 764, 158, 20, OpenWebsiteChecks);
+                websiteKey.Chevron = true;
+                AutomationProperties.SetName(websiteKey, "Website checks: schedule public pages to check for text changes");
+            }
             building = 1;
             advanced = Key("Advanced Settings", 238, 20, 136, 22, () => { pet.SetAdvancedSettings(!pet.Saved.AdvancedSettings); ShowSettings(true); }); advanced.Accent = MainframeTheme.Cyan; advanced.Loud = true;
             BuildSearch();

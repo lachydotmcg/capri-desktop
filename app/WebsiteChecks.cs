@@ -317,7 +317,7 @@ namespace CapriDesktop
 
         private static DateTime Next(WebsiteCheck check, DateTime after)
         {
-            return check.Hours == 168 ? HerSchedule.Next("weekly", 0, -1, -1, after) : HerSchedule.Next("hourly", check.Hours, -1, -1, after);
+            return after.AddHours(check.Hours);
         }
 
         internal void Preview(string url, string focus, Action<WebsiteReply> answer)
@@ -426,7 +426,7 @@ namespace CapriDesktop
             {
                 FileInfo saved = new FileInfo(file);
                 if (saved.Length > 2 * 1024 * 1024) return new List<WebsiteCheck>();
-                using (MemoryStream input = new MemoryStream(ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser)))
+                using (MemoryStream input = new MemoryStream(ReadSavedBytes(file)))
                 {
                     List<WebsiteCheck> kept = (List<WebsiteCheck>)Serializer().ReadObject(input);
                     return kept == null ? new List<WebsiteCheck>() : kept.Where(ValidSaved).GroupBy(row => row.Id).Select(g => g.First()).Take(Most).ToList();
@@ -447,16 +447,34 @@ namespace CapriDesktop
             catch (WebsiteProblem) { return false; }
         }
 
+        private static byte[] ReadSavedBytes(string file)
+        {
+#if CROSS
+            return WebsiteDisk.Read(file);
+#else
+            return ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser);
+#endif
+        }
+
+        private static void WriteSavedBytes(string file, string temp, byte[] bytes)
+        {
+#if CROSS
+            WebsiteDisk.Write(file, temp, bytes);
+#else
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllBytes(temp, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
+#endif
+        }
+
         private void Write(List<WebsiteCheck> next)
         {
             string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(file));
                 using (MemoryStream save = new MemoryStream())
                 {
                     Serializer().WriteObject(save, next);
-                    File.WriteAllBytes(temp, ProtectedData.Protect(save.ToArray(), null, DataProtectionScope.CurrentUser));
+                    WriteSavedBytes(file, temp, save.ToArray());
                 }
                 if (File.Exists(file)) File.Replace(temp, file, null);
                 else File.Move(temp, file);

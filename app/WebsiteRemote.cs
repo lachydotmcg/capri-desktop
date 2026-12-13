@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+#if !CROSS
 using System.IO;
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -71,6 +73,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         private WebsiteChecks websiteChecks;
@@ -159,4 +162,5 @@ namespace CapriDesktop
             });
         }
     }
+#endif
 }

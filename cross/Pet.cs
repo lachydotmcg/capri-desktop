@@ -1028,6 +1028,7 @@ namespace CapriDesktop
             Timeline.Open(Program.Smoke ?? folder);
             StartReminders();
             StartWeather();
+            StartWebsiteChecks();
             if (OperatingSystem.IsMacOS()) MacWindows.Displays = () => Dispatcher.UIThread.Invoke(() => MacWindows.ReadDisplays(Screens.All, Desk.Pointer()));
             WireWatching();
             StartAwake();
@@ -1179,7 +1180,7 @@ namespace CapriDesktop
             frames.Tick += delegate { Program.Guard(Tick); };
             // Closing her while held must not leave the frame timer moving a closed window.
             if (OperatingSystem.IsMacOS()) desktop.ShutdownRequested += (_, _) => StopHearing();
-            Closed += delegate { StopHearing(); Favourites.StopAndSave(); StopRemote(); StopMailWatch(); StopNativeListening(); Unhold(); pressed = dragging = dragPending = false; frames.Stop(); Desk.Dispose(); Screens.Changed -= BindDesktopScreens; };
+            Closed += delegate { StopHearing(); Favourites.StopAndSave(); StopWebsiteChecks(); StopRemote(); StopMailWatch(); StopNativeListening(); Unhold(); pressed = dragging = dragPending = false; frames.Stop(); Desk.Dispose(); Screens.Changed -= BindDesktopScreens; };
             desktop.ShutdownRequested += delegate(object sender, ShutdownRequestedEventArgs e)
             {
                 bool on = Saved.RemoteOn;
@@ -1472,6 +1473,7 @@ namespace CapriDesktop
             CheckStyle();
             CheckSelfTools();
             if (Program.Smoke == null && !CheckReminders() && !CheckWeather()) CheckMail();
+            ShowWebsiteNotice();
             if (presence != null && now >= nextStatus)
             {
                 nextStatus = now + 1;
@@ -6192,7 +6194,11 @@ namespace CapriDesktop
             {
                 int session;
                 lock (remoteGate) { if (!RemoteLinkCurrent(link, generation)) return; session = RemoteSession(device); }
-                Dispatcher.UIThread.Post(delegate { RemoteJobCommand(link, generation, session, device, message); });
+                Dispatcher.UIThread.Post(delegate
+                {
+                    if (WebsiteRemote.Command(message.Text("type"))) WebsiteRemoteCommand(link, generation, session, device, message);
+                    else RemoteJobCommand(link, generation, session, device, message);
+                });
             };
             link.Happened += remoteChanged;
             link.Said += remoteHeard;
@@ -6201,6 +6207,11 @@ namespace CapriDesktop
             link.LiveHeard += remoteJobHeard;
             link.Offer("pictures");
             link.Offer("jobs");
+            if (WebsiteMonitor != null)
+            {
+                link.Offer(WebsiteChecks.Feature);
+                link.Offer(RemotePush.Feature);
+            }
             Saved.RemoteOn = true;
             if (Program.Smoke == null && RemoteMake == null) link.Start();
         }
