@@ -473,6 +473,24 @@ namespace CapriDesktop
                 + "Code mods run as part of Capri with full access to your PC: your files, your accounts and the API keys she has saved. Nothing limits what it can do" + (reviewed ? ".\n\n" : ", and Capri doesn't check whether it's safe.\n\nOnly run it if you wrote it, or you've read it and trust who did.\n\n")
                 + "File fingerprint (SHA-256):\n" + hash + "\n\nRun this code?";
         }
+
+        internal static bool ApproveRun(ModFile mod, string hash, Func<string, string, bool> ask)
+        {
+            if (mod.Plugin) return ask("Turn on this plug-in?", Consent(mod, hash));
+            if (mod.Recipe != null) return ask("Use this tool mod?", Consent(mod, hash));
+            if (!ask("Run this code mod?", Consent(mod, hash))) return false;
+            if (mod.AskTwice && !ask("Run code you can't read?", Unclear(mod))) return false;
+            return !mod.AskAgain || ask("Run code with this access?", Risky(mod));
+        }
+
+        internal static string Risky(ModFile mod)
+        {
+            string reaches = "";
+            foreach (string reach in mod.Reaches ?? new string[0]) reaches += "\n- " + reach;
+            return mod.Name + " can use these parts of your PC:" + reaches
+                + "\n\nCapri found these signs by reading the code. Code mods run with your permissions and can use your files, accounts and her saved keys."
+                + "\n\nOnly run it if you wrote it or you've read it and trust who did.\n\nRun it anyway?";
+        }
     }
 
     // A code mod's own saved values, kept in store.json in its folder between runs. The same on every platform.

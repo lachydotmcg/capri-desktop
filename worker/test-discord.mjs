@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -52,6 +53,49 @@ assert.doesNotMatch(system, /you're just here for Capri help/);
 assert.doesNotMatch(system, /rearranging the server|Nobody rewires me/);
 assert.match(system, /say I, me and my/);
 console.log('PASS a hello gets her own line and no links');
+
+const signedBody = Buffer.from('{ "user": "123", "question": "Hello from Tāmaki" }');
+const stamp = String(Date.now());
+const signedHeaders = {
+  'X-Capri-Timestamp': stamp,
+  'X-Capri-Signature': createHmac('sha256', env.DISCORD_RELAY_SECRET).update(stamp + '.').update(signedBody).digest('hex')
+};
+const requestRelay = (headers, body = signedBody, config = env) => worker.fetch(new Request('https://worker.test/discord', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body
+}), config, ctx);
+assert.equal((await requestRelay(signedHeaders)).status, 200);
+assert.equal((await requestRelay({ Authorization: 'Bearer stand-in-relay' })).status, 200);
+assert.equal((await requestRelay({ Authorization: 'Bearer invalid-fixture' })).status, 401);
+assert.equal((await requestRelay({})).status, 401);
+assert.equal((await requestRelay({ ...signedHeaders, 'X-Capri-Timestamp': String(Date.now() - 301000) })).status, 401);
+assert.equal((await requestRelay(signedHeaders, Buffer.concat([signedBody, Buffer.from(' ')]))).status, 401);
+assert.equal((await requestRelay({ 'X-Capri-Timestamp': stamp, Authorization: 'Bearer stand-in-relay' })).status, 401);
+assert.equal((await requestRelay(signedHeaders, signedBody, { ...env, DISCORD_RELAY_SECRET: undefined })).status, 503);
+console.log('PASS exact signed bytes and legacy bearer both authenticate; missing, stale and incomplete auth stay blocked');
+
+const browser = (route, method, origin, config = env) => worker.fetch(new Request('https://worker.test' + route, {
+  method, headers: origin === undefined ? {} : { Origin: origin },
+  body: method === 'POST' ? '{ "question": "hello" }' : undefined
+}), config, ctx);
+for (const origin of ['https://capriai.app', 'https://www.capriai.app', 'https://lachydotmcg.github.io']) {
+  const preflight = await browser('/help', 'OPTIONS', origin);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin);
+  assert.equal(preflight.headers.get('Vary'), 'Origin');
+}
+const preflight = await browser('/help', 'OPTIONS', 'https://other.invalid');
+assert.equal(preflight.status, 403);
+assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), null);
+const keep = await browser('/help', 'OPTIONS', 'https://preview.invalid', { ...env, CORS_ORIGINS: ' https://preview.invalid ' });
+assert.equal(keep.headers.get('Access-Control-Allow-Origin'), 'https://preview.invalid');
+for (const route of ['/help', '/phone-day', '/free', '/download', '/mods/submit']) {
+  const blocked = await browser(route, 'POST', 'https://other.invalid');
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.headers.get('Access-Control-Allow-Origin'), null);
+}
+assert.equal((await browser('/help', 'POST')).status, 200);
+console.log('PASS browser origins are allowlisted for preflight and ordinary requests, and requests without Origin continue');
+
 
 // Her rules carry Claude's cache mark and the help notes come after it, so every question on a route reads the same cached start.
 for (const route of [discord, help]) {
