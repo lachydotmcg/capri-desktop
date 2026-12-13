@@ -47,6 +47,7 @@ namespace CapriDesktop
                 case "live_reactions": return ReactionsOn;
                 case "gaming_mode": return GamingWanted;
                 case "save_big_moments": return Saved.ClipMoments;
+                case "mic": return voiceChat ? !micMuted : (bool?)null;
                 case "fast_hands": return !Saved.SlowHands;
                 case "cursor": return !Saved.QuickHands;
                 default: return null;
@@ -66,6 +67,7 @@ namespace CapriDesktop
                 case "live_reactions": SetReactions(on); break;
                 case "gaming_mode": return GamingMode(on ? "on" : "off");
                 case "save_big_moments": SetClipMoments(on); break;
+                case "mic": SetMic(on); break;
                 case "fast_hands": Saved.SlowHands = !on; Save(); break;
                 case "cursor": Saved.QuickHands = !on; if (!on && herPointer != null) herPointer.Hide(); Save(); break;
                 case "close_other_ais":

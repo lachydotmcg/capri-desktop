@@ -87,12 +87,12 @@ namespace CapriDesktop
 
         private void KeepCalling()
         {
-            if (holoCall == null || quitting) { StopCallLoop(); return; }
+            if (holoCall == null && !voiceChat || quitting) { StopCallLoop(); return; }
             bool listening = Listening;
             if (wasListening && !listening && Now - turnStarted < 1500) callPaused = true;
             if (listening) callPaused = false;
             wasListening = listening;
-            if (listening || callPaused || Listen == null || away) return;
+            if (listening || callPaused || micMuted || Listen == null || away) return;
             if (Talk.Thinks || Talk.Aloud || SpeechAudio.MicrophoneHeld || Talk.Reply != null && !Talk.Done) return;
             turnStarted = Now;
             VoiceTurn();

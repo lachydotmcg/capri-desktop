@@ -1418,6 +1418,7 @@ namespace CapriDesktop
         internal static Func<string, bool> LinuxToolReady = delegate { return false; };
         internal static Func<string, string> WatchAlong = delegate { return "Couldn't start watching together just now."; };
         internal static Func<string, string, string, string> PcListen = delegate { return "Listening to what's playing isn't ready just now."; };
+        internal static Func<ToolArguments, string> VoiceChat = delegate { return "Couldn't change voice chat."; };
 
 #endif
         internal static bool CrossSetting(string name)
@@ -1586,6 +1587,10 @@ namespace CapriDesktop
             { "fake_crash", "Show your five-second " + CrashKind + " or stop it when they ask, suggest or hint at the prank. It never crashes their PC and won't start over full screen, a stream or a mouse job.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"show or stop the prank\",\"enum\":[\"show\",\"stop\"]}},\"required\":[\"action\"]}", "show or stop her " + CrashKind, "show or stop your " + CrashKind },
 #if !CROSS
+            { "voice_chat", "Turn your voice chat on or off, or read its status when they ask, suggest or hint at talking with you. The switch waits for this tool turn to finish. In voice chat every line they say counts, with no name needed. Listen for Capri isn't voice chat: it keeps your ears open for lines with your name whether voice chat is on or off, so turning voice chat off takes you back to answering only those.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"on, off or status\",\"enum\":[\"on\",\"off\",\"status\"]}},\"required\":[\"action\"]}", "turn voice chat on or off and check it", "turn voice chat on or off and check it" },
+#endif
+#if CROSS
             { "voice_chat", "Turn your voice chat on or off, or read its status when they ask, suggest or hint at talking with you. The switch waits for this tool turn to finish. In voice chat every line they say counts, with no name needed. Listen for Capri isn't voice chat: it keeps your ears open for lines with your name whether voice chat is on or off, so turning voice chat off takes you back to answering only those.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"on, off or status\",\"enum\":[\"on\",\"off\",\"status\"]}},\"required\":[\"action\"]}", "turn voice chat on or off and check it", "turn voice chat on or off and check it" },
 #endif
@@ -2338,6 +2343,7 @@ namespace CapriDesktop
 #if CROSS
                 if (tool == "watch_along") return WatchAlong(args.Action);
                 if (tool == "listen") return Valid(tool, args) ? PcListen(args.Action, args.Seconds, args.Focus) : "Couldn't find that listening action or duration.";
+                if (tool == "voice_chat") return Valid(tool, args) ? VoiceChat(args) : "Couldn't find that voice chat action.";
 #endif
 #if !CROSS
                 if (tool == "playlist") { Func<string, string, string> run = Playlist; return run == null ? "No playlist on this PC." : run(args.Action, args.Path ?? args.Name ?? args.Song); }
