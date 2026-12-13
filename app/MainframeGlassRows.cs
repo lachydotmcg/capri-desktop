@@ -751,7 +751,7 @@ namespace CapriDesktop
             GlassAction(section, "unin", "Uninstall Capri", "danger", false, "Remove her from this PC, and choose whether everything she knows goes too.", uninstallKey);
 
             section = GlassGroup("help", "HELP", "help", "cy", hint: "Status lights, what to try and a scrubbed summary for Discord helpers.");
-            GlassRow helpRow = new GlassRow { Id = "help_open", Label = "Help and status", Kind = "act", Hint = "Open the Help page with status lights and Copy for Discord helpers." };
+            GlassRow helpRow = new GlassRow { Id = "help_open", Label = "Help and status", Kind = "act", Hint = "Open the Help page with status lights, her recent errors and Status for Discord helpers." };
             helpRow.Value = delegate { return "Open"; };
             helpRow.Button = helpRow.Value;
             helpRow.Press = delegate { capri.OpenHelp(); };
