@@ -223,6 +223,9 @@ capri.onMessage(async function (text) {
         private void LiveApps(List<string> checks, Mod mod, Func<Func<bool>, int, bool> wait, List<string> said, string output)
         {
             string id = mod.File.Id;
+            Mod queued = mod;
+            mod = All.Find(one => one.File.Id == id);
+            if (mod == null || !mod.On || mod.Hash != queued.Hash) throw new Exception("The approved mini-app changed while creating a draft.");
             SayGap = TimeSpan.Zero;
             Func<string, string> heard = delegate(string start) { lock (said) return said.Find(line => line.StartsWith(start, StringComparison.Ordinal)); };
             lock (said) said.Clear();
@@ -282,7 +285,15 @@ capri.onMessage(async function (text) {
                 if (!wait(delegate { return heard("Smoke app broke") != null && !openApps.ContainsKey(id); }, 45000)) throw new Exception("A mini-app's uncaught error didn't close its box: " + string.Join(" | ", said.ToArray()));
             }
             if (mod.On || Array.Exists(apps, one => one.File.Id == id) || Array.Exists(AppTools(), tool => tool[0] == "smoke_app") || !Off().Contains(id) || heard("Smoke app broke " + StrikesToOff + " times") == null) throw new Exception("Three breaks in a row didn't switch a mini-app off: " + string.Join(" | ", said.ToArray()));
-            checks.Add("PASS mini-apps live: an error its page doesn't catch closes its box, and " + StrikesToOff + " breaks in a row switch it off and keep it off, and her tool to open it goes");
+            Load();
+            Mod reloaded = All.Find(one => one.File.Id == id);
+            if (reloaded == null || reloaded.On || RunApp("smoke_app", "") != null || !Off().Contains(id))
+                throw new Exception("The crashed mini-app came back on after a reload.");
+            Func<AppPage, IAppWindow> original = OpenBox;
+            OpenBox = delegate { throw new Exception("An older approval reopened a disabled mini-app."); };
+            try { OpenApp(queued, ""); }
+            finally { OpenBox = original; }
+            checks.Add("PASS mini-apps live: " + StrikesToOff + " breaks in a row switch the app off, remove its tool, survive a reload and block an old queued launch");
             LiveDemo(checks, wait, said, output);
         }
 
