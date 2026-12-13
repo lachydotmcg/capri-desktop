@@ -4057,6 +4057,10 @@ namespace CapriDesktop
             helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Help page", null, delegate { OpenHelp(); }), "Open her help page"));
             helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Commands", null, delegate { Commands.Write(); OpenFiles(2); }), "Things you can ask her"));
             helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Join the Discord", null, delegate { OpenPage(DiscordPage); }), "Talk with other people who use Capri"));
+            ToolStripMenuItem privacyMenu = Tip(new ToolStripMenuItem("Privacy settings"), "Choose where Capri can connect");
+            privacyMenu.DropDownItems.Add("Offline");
+            privacyMenu.DropDownOpening += delegate { FillPrivacyMenu(privacyMenu); };
+            helpItem.DropDownItems.Add(privacyMenu);
             helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Privacy and safety", null, delegate { OpenPage(PrivacyPage); }), "What she keeps, and what leaves your PC"));
             if (Packaged.Is) helpItem.DropDownItems.Add(Tip(new ToolStripMenuItem("Mod rules", null, delegate { OpenPage(ModRulesPage); }), "What mods may and may not do"));
             helpItem.DropDownItems.Add(Tip(CrashMenuItem(), "Send what broke when she crashes, or stop"));
@@ -4065,7 +4069,7 @@ namespace CapriDesktop
             updateItem = Tip(new ToolStripMenuItem("Restart to update", null, delegate { InstallUpdate(); }), "Restart her now with the new version");
             menu.Items.Add(helpItem);
             menu.ShowItemToolTips = false;
-            foreach (ToolStripMenuItem parent in new[] { sizes, moves, things, helpItem })
+            foreach (ToolStripMenuItem parent in new[] { sizes, moves, things, helpItem, privacyMenu })
             {
                 ToolStripDropDownMenu drop = (ToolStripDropDownMenu)parent.DropDown;
                 drop.Renderer = menu.Renderer;
@@ -43829,8 +43833,14 @@ namespace CapriDesktop
             if (menu.Items[2].Text != "Edit current job instructions" || !menu.Items[3].Text.EndsWith("Capri's mic", StringComparison.Ordinal)) throw new Exception("Her job's rows aren't at the top of her menu.");
             ToolStripMenuItem things = MenuRow("Her things"), help = MenuRow("Help");
             if (rows(things.DropDownItems) != "File editor,Her folder,Her computer,Room camera,Her rules (sys.md)") throw new Exception("Her things is not in its agreed order: " + rows(things.DropDownItems));
+            ToolStripMenuItem privacy = MenuRow("Privacy settings");
+            FillPrivacyMenu(privacy);
+            if (((ToolStripMenuItem)privacy.DropDownItems[0]).Checked != NetGate.Offline ||
+                ((ToolStripMenuItem)privacy.DropDownItems[2]).Checked != NetGate.On(NetGate.Places[0].Id) ||
+                privacy.DropDownItems.Count < 3 + NetGate.Places.Length + NetGate.Groups.Length)
+                throw new Exception("Her Privacy menu lost the offline switch or a connection.");
             string helps = rows(help.DropDownItems);
-            string helpWanted = "Report a problem,Copy error details,Help page,Commands,Join the Discord,Privacy and safety," + (Packaged.Is ? "Mod rules," : "") + crashItem.Text + ",Check for updates";
+            string helpWanted = "Report a problem,Copy error details,Help page,Commands,Join the Discord,Privacy settings,Privacy and safety," + (Packaged.Is ? "Mod rules," : "") + crashItem.Text + ",Check for updates";
             if (helps != helpWanted && helps != helpWanted + "," + updateItem.Text) throw new Exception("Help is not in its agreed order: " + helps);
             if (MenuRow("Her system settings (sys.md)") != null || MenuRow("Open Capri Mainframe") != null) throw new Exception("Her menu kept an old name.");
             System.Collections.Generic.List<ToolStripDropDown> drops = new System.Collections.Generic.List<ToolStripDropDown> { menu };

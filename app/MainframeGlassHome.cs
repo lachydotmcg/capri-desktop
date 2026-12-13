@@ -80,10 +80,36 @@ namespace CapriDesktop
             }
         }
 
+        private void FillPrivacyMenu(ToolStripMenuItem menu)
+        {
+            ToolStripItemCollection items = menu.DropDownItems;
+            while (items.Count > 0) items[items.Count - 1].Dispose();
+            items.Add(new ToolStripMenuItem("Offline", null, delegate { NetGate.Offline = !NetGate.Offline; }) { Checked = NetGate.Offline, AccessibleDescription = "Stop all outside connections. Local connections still work." });
+            foreach (NetPlace[] group in new[] { NetGate.Places, NetGate.Groups })
+            {
+                items.Add(new ToolStripSeparator());
+                foreach (NetPlace place in group)
+                {
+                    string id = place.Id;
+                    items.Add(new ToolStripMenuItem(place.Name, null, delegate
+                    {
+                        if (id == "points") SetPointsOn(!PointsOn);
+                        else NetGate.Set(id, !NetGate.On(id));
+                    }) { Checked = id == "points" ? PointsOn : NetGate.On(id), AccessibleDescription = place.Sends });
+                }
+            }
+            string[] seen = NetGate.Seen();
+            if (seen.Length > 0) items.Add(new ToolStripSeparator());
+            foreach (string host in seen)
+            {
+                string id = host;
+                items.Add(new ToolStripMenuItem(id, null, delegate { NetGate.Set(id, !NetGate.On(id)); }) { Checked = NetGate.On(id) });
+            }
+        }
+
         internal void GlassHomePage(string which)
         {
             if (which == "report") OpenPage(IssuesPage);
-            else if (which == "privacy") OpenPage(PrivacyPage);
             else if (which == "discord") OpenPage(DiscordPage);
             else if (which == "modrules") OpenPage(ModRulesPage);
         }
@@ -297,7 +323,7 @@ namespace CapriDesktop
                 case "size": capri.GlassHomeMenu("Size", Control.MousePosition); break;
                 case "report": capri.GlassHomePage("report"); break;
                 case "errors": capri.GlassHomeErrors(); break;
-                case "privacy": capri.GlassHomePage("privacy"); break;
+                case "privacy": GlassHome.GoSettings(window, "privacy"); break;
                 case "join": capri.GlassHomePage("discord"); break;
                 case "modrules": capri.GlassHomePage("modrules"); break;
                 case "pad": window.OpenPad(); break;
@@ -383,7 +409,7 @@ namespace CapriDesktop
             new GlassTool("extras", "EXTRAS", 0, "apps", "Her extras, the ones offered on a new install."),
             new GlassTool("report", "REPORT A PROBLEM", 0, "spark", "Tell us about a bug or a bad reply."),
             new GlassTool("errors", "COPY ERRORS", 0, "trash", "Copy her error log to send to us."),
-            new GlassTool("privacy", "PRIVACY", 0, "eye", "What she keeps, and what leaves your PC."),
+            new GlassTool("privacy", "PRIVACY", 0, "eye", "Choose where Capri can connect."),
             new GlassTool("move", "MOVE", 1, "moves", "Dance, sit, hang, lie down, sleep or change screen."),
             new GlassTool("rules", "HER RULES", 2, "files", "The rules she follows, like apps she never watches."),
             new GlassTool("modrules", "MOD RULES", 2, "mods", "What mods may and may not do.", "packaged"),
