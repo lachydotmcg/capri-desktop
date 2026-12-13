@@ -80,6 +80,8 @@ A switched-off place is refused before anything is sent, and she says which swit
 
 What PRIVACY can't stop: programs she starts that make their own connections (plug-ins that run as programs, the Discord bot, Ollama's downloads), code mods once they're running, and pages in your browser. Turn those off where they're set up.
 
+The separately built experimental Windows mini-app viewer requires manual approval of each local file. Privacy blocks its launch and closes its windows when Offline is on or Mods' own hosts is off. The viewer blocks page requests, but WebView2 has browser-level activity outside the request filter. The standard release does not include this viewer.
+
 ## Points and Max passes
 
 Points and rewards is on by default. You earn points for time with her, chats, head pats, board games and follows, and spend them on titles, designs, treats and Max passes. A Max pass switches her brain to Claude Haiku 5.5 through our worker for an hour or a day. The Ember promo pass uses Meta Ember 1.1 the same way.

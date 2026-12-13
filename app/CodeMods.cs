@@ -336,6 +336,8 @@ namespace CapriDesktop
             catch (UnauthorizedAccessException error) { throw new ModException("Couldn't read that file: " + error.Message); }
             string text = Words(bytes), hash = HashOf(bytes);
             ModFile read = ReadCode(text);
+            if (File.Exists(Path.Combine(folder, read.Id + AppExtension)) || File.Exists(Path.Combine(Drafts, read.Id + AppExtension)))
+                throw new ModException("A mini-app already uses the id " + read.Id + ".");
             CheckPlatform(text);
             Look(read, text);
             bool stay = keepOff != null && keepOff.Contains(read.Id);

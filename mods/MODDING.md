@@ -1,6 +1,6 @@
 # Making Capri mods
 
-Capri reads seven kinds of mod. Import any of them from **Mainframe > CAPRI > Mods > Import mod**.
+Capri reads eight kinds of mod. Import any of them from **Mainframe > CAPRI > Mods > Import mod**.
 
 | File | What it does |
 |---|---|
@@ -8,6 +8,7 @@ Capri reads seven kinds of mod. Import any of them from **Mainframe > CAPRI > Mo
 | `.capri-skin` | A zip of her sprite strips that changes how she looks. Several **stack**: each one turned on goes on top |
 | `.capri-skill` | Know-how for a game that she follows when she plays it |
 | `.capri-tool` | A look-up tool she can use: one to three reads from sites it lists. It can't run code or send anything |
+| `.capri-app` | A mini-app built from one local HTML file. Experimental Windows builds only |
 | `.capri-code` | C# that runs inside Capri, on Windows, Mac and Linux |
 | `.capri-plugin` | Tools and skills in the same layout as a Claude plugin: MCP servers she starts, and `SKILL.md` skills |
 | `.capri-companion` | A whole companion of your own: name, personality, voice and art. Capri stays the default |
@@ -140,9 +141,82 @@ switch it off until you turn it on again.
 She can write one herself with her `make_tool` tool when you ask for a look-up she doesn't have. It's saved in your mods
 switched off and not approved, so nothing runs until you read it in Mods and turn it on.
 
+## Mini-apps
+
+A `.capri-app` is one HTML page with its script and style inline. It opens in its own box beside her, in Microsoft Edge
+WebView2's own processes, so if the page crashes, hangs or throws an error it doesn't catch, only its box closes. The
+first thing in the file is its header, an HTML comment holding JSON:
+
+```html
+<!-- capri-app {
+  "format": 1,
+  "id": "tip-jar",
+  "name": "Tip jar",
+  "version": "1.0",
+  "author": "You",
+  "description": "Open it when they want to split a tip.",
+  "takes": "A bill total, like 84.50",
+  "hosts": [],
+  "width": 360,
+  "height": 420
+} -->
+<!DOCTYPE html>
+<html><body>
+<p id="out">Hand me a total.</p>
+<script>
+  capri.onMessage(function (text) {
+    var total = parseFloat(text);
+    document.getElementById('out').textContent = isNaN(total) ? 'That isn\'t a number.' : '15% is ' + (total * 0.15).toFixed(2);
+  });
+</script>
+</body></html>
+```
+
+- `id`, `name` and `description` are needed. `description` tells her when to open it. `takes` says what text she can
+  hand it, and is optional.
+- Leave `hosts` empty. The experimental build refuses to open apps that declare a network host.
+- `width` is 240 to 1200 and `height` 200 to 1000. The box starts at that size and can be resized.
+- The file can be up to 512 KB.
+
+Its page gets `window.capri`, and that's the only way it talks to her:
+
+| Call | What it does |
+|---|---|
+| `capri.say(text)` | A line in her bubble, at most one every 3 seconds. She doesn't hear it as you |
+| `capri.save(key, value)` | Keeps any JSON value under a key of letters, numbers, `_`, `.` and `-`, up to 256 KB in all |
+| `capri.load(key)` | A promise of what was saved under that key, or `null` |
+| `capri.onMessage(fn)` | `fn(text)` hears the text she hands it, like a game you pasted to her |
+| `capri.close()` | Closes its box |
+
+The experimental viewer serves one in-memory page in an exclusive InPrivate WebView2 profile with no sign-in.
+Capri blocks page requests, navigation, workers, frames, downloads, new windows and permission requests. The page
+gets no host objects. Its bridge can only post short bubble messages, access its own bounded notes and receive text
+that Capri sends to it. Offline or switching off Mods' own hosts closes mini-apps and prevents opening them.
+
+The browser can still make some connections. The page request filter and response policy do not provide a
+process-level network boundary for browser activity, including DNS hints, speculative connections and WebRTC.
+The viewer is for local apps you have inspected and trust. The normal Windows and Store builds exclude it.
+Native support on Mac and Linux is out of scope for this experiment.
+
+An import starts off and approval applies to its file fingerprint. A changed file requires approval again.
+Use **OPEN** in Mods or ask Capri to open an approved app using the mod tools permission. The `make_app` tool writes
+review-only files in `mods\drafts`. To test one, review it outside Capri, keep a copy, remove the draft in Mods,
+then import and approve your copy.
+
+On Windows with the Evergreen runtime installed, build and test with:
+
+```powershell
+./ci/build-windows.ps1 -ExperimentalMiniApps -SmokeTest -Only SmokeMiniApps -SmokeSeconds 160
+```
+
+This build verifies a pinned Microsoft WebView2 SDK package and embeds the managed SDK and its architecture-specific
+loader. Keep the Microsoft license and notice files beside any experimental build you distribute. Before the viewer
+ships in a standard build, verify OS-level network isolation and the file chooser boundary, package and update
+behavior, and native runs with supported Windows versions and architectures.
+
 ## If a mod stops her starting
 
-Capri remembers which code mod was starting. If she stopped while one was, that mod is off on her next start and the Mods
+Capri remembers which code mod or mini-app was starting. If she stopped while one was, that mod is off on her next start and the Mods
 page says so. Start her with `--no-mods` to start with every mod off for that run, without changing what's saved.
 
 ## Plug-ins
@@ -560,7 +634,7 @@ A `CapriTrack` has `Title`, `Artist`, `Album`, `App` (a name to show, like `Spot
 
 ## Examples
 
-- [demo/](demo) has a checkers game she plays with you, and a tool mod for currency rates.
+- [demo/](demo) has a checkers game she plays with you, a tool mod for currency rates, and a mini-app demo, a slingshot game.
 - [hello-code.capri-code](hello-code.capri-code) answers "mod check".
 - [hooks-tour.capri-code](hooks-tour.capri-code) grows or shrinks her when asked, counts head pats, draws a heart over her head, and adds a menu item and options.
 - [startup-intros.capri-code](startup-intros.capri-code) plays a startup intro.

@@ -460,6 +460,7 @@ namespace CapriDesktop
         {
             if (mod.Plugin) return PluginConsent(mod, hash);
             if (mod.Recipe != null) return ToolConsent(mod, hash);
+            if (mod.App != null) return AppConsent(mod, hash);
             string asks = "";
             foreach (string permission in mod.Permissions ?? new string[0]) asks += "\n- " + PermissionMeaning(permission);
             string reaches = "";
@@ -480,6 +481,7 @@ namespace CapriDesktop
         {
             if (mod.Plugin) return ask("Turn on this plug-in?", Consent(mod, hash));
             if (mod.Recipe != null) return ask("Use this tool mod?", Consent(mod, hash));
+            if (mod.App != null) return ask("Turn on this mini-app?", Consent(mod, hash));
             if (!ask("Run this code mod?", Consent(mod, hash))) return false;
             if (mod.AskTwice && !ask("Run code you can't read?", Unclear(mod))) return false;
             return !mod.AskAgain || ask(RiskyTitle, Risky(mod));
