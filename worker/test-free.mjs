@@ -72,7 +72,7 @@ const send = async (env, method = 'POST', sent = body, visitor = '203.0.113.9', 
   });
   const response = await worker.fetch(request, env, { waitUntil: () => {} });
   const raw = await response.text();
-  assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://capriai.app');
   if (method !== 'OPTIONS') assert.equal(response.headers.get('Cache-Control'), 'no-store');
   return { status: response.status, body: raw ? JSON.parse(raw) : null };
 };

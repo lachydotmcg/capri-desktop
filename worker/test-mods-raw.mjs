@@ -37,7 +37,7 @@ const get = async (path, method = 'GET') => {
 
 // tree.json and index.json come through as GitHub has them, and a minute's opens ask GitHub once.
 const tree = await get('/mods/raw/HEAD/tree.json');
-assert.deepEqual([tree.status, tree.body, tree.cors], [200, files['HEAD/tree.json'], '*']);
+assert.deepEqual([tree.status, tree.body, tree.cors], [200, files['HEAD/tree.json'], null]);
 for (let n = 0; n < 50; n++) assert.equal((await get('/mods/raw/HEAD/tree.json')).body, files['HEAD/tree.json']);
 assert.equal(asked.filter(each => each.url.endsWith('/HEAD/tree.json')).length, 1, 'Opens within a minute asked GitHub again.');
 assert.equal((await get('/mods/raw/HEAD/index.json')).body, files['HEAD/index.json']);

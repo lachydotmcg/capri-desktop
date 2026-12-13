@@ -125,6 +125,11 @@ namespace CapriDesktop
             new Regex(@"""(?<host>(?:[0-9]{1,3}\.){3}[0-9]{1,3}):[0-9]{1,5}(?:/[^""]*)?"""),
         };
         private static readonly string[] HomeHosts = { "localhost", "127.0.0.1", "0.0.0.0", "schemas.microsoft.com", "www.w3.org", "schemas.openxmlformats.org" };
+        private static readonly string[] Sharp =
+        {
+            Loads, Packs, "unlocks saved secrets", "calls Windows directly", "starts programs", "uses the network",
+            "reads the keyboard", "reaches outside her folder"
+        };
         private static readonly Regex Blob = new Regex(@"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{800,}={0,2}");
         private static readonly Regex Quoted = new Regex(@"'(?:[^'\\\n]|\\.){1,10}'|@""(?:[^""]|"""")*""|""(?:[^""\\\n]|\\.)*""");
 
@@ -150,6 +155,18 @@ namespace CapriDesktop
                     found.Add(host);
                 }
             return found.ToArray();
+        }
+
+        internal static void CheckCodeNet(string text)
+        {
+            if (!Regex.IsMatch(text ?? "", @"HttpClient|WebClient|WebRequest|TcpClient|UdpClient|Socket\(|ClientWebSocket")) return;
+            try
+            {
+                string[] hosts = Addresses(text);
+                if (hosts.Length == 0) NetGate.DemandGroup("mod-hosts");
+                foreach (string host in hosts) NetGate.Demand(new UriBuilder("https", host).Uri, "mod-hosts");
+            }
+            catch (System.Net.WebException error) { throw new ModException(error.Message); }
         }
 
         internal static string Unreadable(string text, out bool packed)
@@ -258,6 +275,7 @@ namespace CapriDesktop
             read.Unreadable = Unreadable(text, out packed);
             read.Tidy = read.Unreadable != null && !packed ? Tidied(text) : null;
             read.AskTwice = read.Unreadable != null && (!packed || Array.IndexOf(read.Reaches, "starts programs") >= 0 || Array.IndexOf(read.Reaches, "calls Windows directly") >= 0);
+            read.AskAgain = Array.Exists(read.Reaches, delegate(string reach) { return Array.IndexOf(Sharp, reach) >= 0; });
         }
 
         internal static string Unclear(ModFile mod)
@@ -323,6 +341,7 @@ namespace CapriDesktop
             bool stay = keepOff != null && keepOff.Contains(read.Id);
             if (!ask(read, hash)) return null;
             offThisRun.Remove(read.Id);
+            CheckCodeNet(text);
             ICapriMod made = Compile(text);
             string home = Path.Combine(folder, read.Id + CodeExtension);
             try
@@ -372,7 +391,7 @@ namespace CapriDesktop
             if (!same && !ask(mod.File, hash)) return false;
             MarkStarting(mod.File.Id, true);
             ICapriMod made;
-            try { made = Compile(Words(bytes)); }
+            try { CheckCodeNet(Words(bytes)); made = Compile(Words(bytes)); }
             catch (ModException) { MarkStarting(mod.File.Id, false); throw; }
             StartOne(mod.File.Id, made);
             if (!same) Approve(mod.File.Id, hash);
@@ -458,6 +477,8 @@ namespace CapriDesktop
 
         private void StartOne(string id, ICapriMod made)
         {
+            Mod starting = All.Find(delegate(Mod one) { return one.File.Id == id; });
+            if (starting != null) CheckCodeNet(Words(File.ReadAllBytes(starting.Path)));
             StopOne(id);
             string missing = MissingRequired(id);
             if (missing != null) { Unload(made); throw new ModException("That mod needs " + missing + " installed and on first."); }
@@ -518,6 +539,7 @@ namespace CapriDesktop
                         byte[] bytes = File.ReadAllBytes(starting.Path);
                         if (HashOf(bytes) != starting.Hash) throw new ModException("it changed after it was approved.");
                         MarkStarting(starting.File.Id, true);
+                        CheckCodeNet(Words(bytes));
                         ICapriMod made = Compile(Words(bytes));
                         onWindow(delegate
                         {
@@ -550,7 +572,12 @@ namespace CapriDesktop
             bool taken = false;
             foreach (KeyValuePair<string, ICapriMod> entry in new List<KeyValuePair<string, ICapriMod>>(running))
             {
-                try { if (entry.Value.Heard(words)) taken = true; }
+                try
+                {
+                    Mod mod = All.Find(delegate(Mod one) { return one.File.Id == entry.Key; });
+                    if (mod != null) CheckCodeNet(Words(File.ReadAllBytes(mod.Path)));
+                    if (entry.Value.Heard(words)) taken = true;
+                }
                 catch (Exception error) { Brain.Log("mod " + entry.Key, -1, Inner(error).ToString()); }
             }
             return taken;
@@ -1481,9 +1508,29 @@ namespace CapriDesktop
                 bool let = mainframe.ImportMod(sample("packed" + Mods.CodeExtension, code("packed", "public class M : ICapriMod { public void Start(ICapriHost h) { System.Reflection.Assembly.Load(Convert.FromBase64String(\"AA==\")); } public bool Heard(string w) { return false; } public void Stop() { } }")));
                 if (let || asked != 0 || mods.All.Count != 0 || mainframe.ModStatusText.IndexOf("won't approve it", StringComparison.Ordinal) < 0) throw new Exception("A mod that unpacks hidden text and loads code was asked about or let in: " + mainframe.ModStatusText);
                 mainframe.ImportMod(sample("reader" + Mods.CodeExtension, code("reader", "public class M : ICapriMod { public void Start(ICapriHost h) { new System.Net.WebClient().DownloadString(\"https://example.com/x\"); } public bool Heard(string w) { return false; } public void Stop() { } }")));
-                if (asked != 1 || seen == null || seen.Unreadable != null || seen.AskTwice || mods.All.Count != 0 || Mods.Consent(seen, "x").IndexOf("Reading its code, Capri sees that it:\n- uses the network\n- contacts example.com\n", StringComparison.Ordinal) < 0) throw new Exception("The code mod question didn't say what its code reaches for: " + (seen == null ? "not asked" : string.Join(" / ", seen.Reaches)));
+                if (asked != 1 || seen == null || seen.Unreadable != null || seen.AskTwice || !seen.AskAgain || mods.All.Count != 0 || Mods.Consent(seen, "x").IndexOf("Reading its code, Capri sees that it:\n- uses the network\n- contacts example.com\n", StringComparison.Ordinal) < 0) throw new Exception("The code mod question didn't say what its code reaches for: " + (seen == null ? "not asked" : string.Join(" / ", seen.Reaches)));
             }
             finally { mainframe.ModAsk = was; }
+            List<string> questions = new List<string>();
+            Func<string, string, bool> answer = delegate(string title, string text)
+            {
+                questions.Add(title);
+                return title != Mods.RiskyTitle;
+            };
+            if (Mods.ApproveRun(seen, "fixture", answer) || questions.Count != 2 || !Mods.Risky(seen).Contains("uses the network"))
+                throw new Exception("A readable code mod with wider access ran after the second question was declined.");
+            ModFile both = new ModFile { Id = "smoke-tight-network", Name = "Tight network", AskTwice = true, AskAgain = true, Unreadable = "packed" };
+            questions.Clear();
+            if (Mods.ApproveRun(both, "fixture", answer) || questions.Count != 3 || questions[1] != "Run code you can't read?")
+                throw new Exception("A code mod can need both additional questions.");
+            questions.Clear();
+            try
+            {
+                if (!Mods.ApproveRun(tight, "fixture", answer) || questions.Count != 2)
+                    throw new Exception("A code mod with only the unreadable warning got the wider-access question.");
+            }
+            finally { File.Delete(copy); }
+            checks.Add("PASS code mods with wider access require separate consent alongside any unreadable-code question");
             checks.Add("PASS code mods: before asking she lists what a mod's code reaches for and the addresses it contacts, says when its code can't be read, lays minified code back out and asks a second time, and refuses one that unpacks hidden text and loads code without asking");
         }
 

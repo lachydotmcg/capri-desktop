@@ -152,7 +152,7 @@ namespace CapriDesktop
             {
                 if (!EndpointOk(endpoint) || body == null) return "failed";
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(endpoint);
+                HttpWebRequest request = (HttpWebRequest)NetGate.Open(endpoint, "push");
                 request.Method = "POST";
                 request.Timeout = 15000;
                 request.ReadWriteTimeout = 15000;
@@ -164,12 +164,12 @@ namespace CapriDesktop
                 if (topic != null) request.Headers["Topic"] = topic;
                 request.Headers["Content-Encoding"] = "aes128gcm";
                 request.Headers["Authorization"] = authorization;
-                using (Stream stream = request.GetRequestStream())
+                using (Stream stream = NetGate.Stream(request))
                     stream.Write(body, 0, body.Length);
                 int code;
                 try
                 {
-                    using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                    using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request, redirects: false))
                         code = (int)response.StatusCode;
                 }
                 catch (WebException e)

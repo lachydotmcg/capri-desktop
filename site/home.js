@@ -1914,15 +1914,21 @@
     downloads = Math.max((await response.json()).count + beforeCounter, downloads || 0);
     setAll('.download-count', compact.format(downloads));
   };
-  const showRelease = latest => {
+  const showRelease = (latest, releases = [latest]) => {
     if (!latest || !Array.isArray(latest.assets)) return;
     setAll('[data-version]', latest.tag_name);
     if (latest.published_at) setAll('[data-released]', day.format(new Date(latest.published_at)));
     for (const os of Object.keys(files)) {
-      const asset = latest.assets.find(item => item.name === files[os] && item.size > 1024 && typeof item.browser_download_url === 'string' && item.browser_download_url.startsWith('https://github.com/' + repo + '/releases/download/'));
+      let asset, version;
+      for (const release of releases) {
+        if (release.draft || release.prerelease || !Array.isArray(release.assets)) continue;
+        const url = 'https://github.com/' + repo + '/releases/download/' + release.tag_name + '/' + files[os];
+        asset = release.assets.find(item => item.name === files[os] && item.size > 1024 && item.browser_download_url === url);
+        if (asset) { version = release.tag_name; break; }
+      }
       if (!asset) continue;
       urls[os] = asset.browser_download_url;
-      for (const size of $$('[data-size="' + os + '"]')) size.textContent = (asset.size / 1e6).toFixed(1) + ' MB';
+      for (const size of $$('[data-size="' + os + '"]')) size.textContent = (version === latest.tag_name ? '' : version + ' · ') + (asset.size / 1e6).toFixed(1) + ' MB';
     }
     point();
   };
@@ -1930,7 +1936,7 @@
     const all = await readJson('https://api.github.com/repos/' + repo + '/releases?per_page=100');
     const apps = all.filter(release => !release.draft && !release.prerelease && /^v\d/.test(release.tag_name)).sort((a, b) => new Date(b.published_at) - new Date(a.published_at));
     if (!apps.length) return;
-    showRelease(apps[0]);
+    showRelease(apps[0], apps);
     setAll('[data-release-count]', apps.length);
     setAll('[data-first-release]', day.format(new Date(apps[apps.length - 1].published_at)));
   };

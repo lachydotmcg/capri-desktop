@@ -156,11 +156,20 @@ namespace CapriDesktop
         private readonly byte[] buf = new byte[8192];
         private int pos, len;
         private readonly TcpClient tcp;
+        private readonly Action privacy;
         internal readonly string Host;
 
         internal MailWire(Stream s, string host) : this(s, host, null) { }
 
-        private MailWire(Stream s, string host, TcpClient client) { stream = s; Host = host; tcp = client; }
+        private MailWire(Stream s, string host, TcpClient client)
+        {
+            stream = s; Host = host; tcp = client;
+            if (tcp != null)
+            {
+                privacy = delegate { if (NetGate.Check(new UriBuilder("tcp", Host).Uri, "email") != null) tcp.Close(); };
+                NetGate.Changed += privacy;
+            }
+        }
 
         internal static bool Loopback(string host)
         {
@@ -170,6 +179,7 @@ namespace CapriDesktop
         internal static MailWire Connect(string host, int port, bool tls, bool plain)
         {
             if (plain && !Loopback(host)) throw new MailException("Unencrypted mail connections are only allowed on this computer.");
+            NetGate.Demand(new UriBuilder("tcp", host, port).Uri, "email");
             TcpClient tcp = new TcpClient();
             try
             {
@@ -198,9 +208,11 @@ namespace CapriDesktop
 
         internal MailWire Upgrade()
         {
+            if (tcp != null) NetGate.Demand(new UriBuilder("tcp", Host).Uri, "email");
             SslStream ssl = new SslStream(stream);
             try { ssl.AuthenticateAsClient(Host, null, (System.Security.Authentication.SslProtocols)3072, false); }
             catch (Exception) { throw new MailException("The secure connection to " + Host + " failed."); }
+            NetGate.Changed -= privacy;
             return new MailWire(ssl, Host, tcp);
         }
 
@@ -253,12 +265,14 @@ namespace CapriDesktop
 
         internal void Write(byte[] data)
         {
+            if (tcp != null) NetGate.Demand(new UriBuilder("tcp", Host).Uri, "email");
             try { stream.Write(data, 0, data.Length); stream.Flush(); }
             catch (IOException) { throw new MailException("The mail server at " + Host + " stopped answering."); }
         }
 
         public void Dispose()
         {
+            NetGate.Changed -= privacy;
             try { stream.Dispose(); }
             catch (Exception) { }
         }

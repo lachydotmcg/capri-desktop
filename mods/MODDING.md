@@ -558,6 +558,48 @@ What's playing, from the same Windows media session her mini player reads, and t
 
 A `CapriTrack` has `Title`, `Artist`, `Album`, `App` (a name to show, like `Spotify`), `AppId`, `Playing`, `Music`, `Video`, `Position` and `Length` in seconds at the read, `At()` for where it's got to by now, `CanSeek`, `CanSkip`, `CanBack`, `Shuffle` and `Repeat` (`null` when the app doesn't say), and a `Key` that's the same for the same song in the same app. On Mac and Linux nothing reads yet, so `Now` is `null` and presses return false.
 
+## Recolouring the glass Mainframe
+
+The glass Mainframe, her glass menu and her call sigil draw from her Night City palette, the same colours the Legacy UI uses. A code mod can rewrite that palette and they repaint straight away, with no restart. There is no `capri.*` hook for this yet, so a mod reaches Capri's palette class, `CapriDesktop.Neon`, with reflection.
+
+Each glass colour follows one palette slot. Change a slot and every glass colour on it moves by the same hue, saturation and lightness change, so the shades keep their order. A slot left as shipped leaves its colours exactly as they were.
+
+| Slot | Name | What it paints on the glass |
+|---|---|---|
+| 1 | Glow | Tile, panel and card backgrounds, wells, dark button fills and the window's tint |
+| 11 | Hot | Outlines, rims, hatching, tab boxes, buttons like HIDE, BRING HERE, RIDE CURSOR and HOLOGRAM, titles, labels, captions, arrows and meters |
+| 12 | Cyan | Highlights, the picked value, focus rings and cyan buttons |
+| 21 | Amber | Gold: the points badge and coin, Ko-fi, and values in help boxes |
+| 5 | White | Near-white text |
+
+Night City is look `0`. Black, White and Grey keep their own fixed greys on the glass.
+
+```csharp
+using System;
+using System.Drawing;
+using System.Reflection;
+using CapriDesktop;
+
+public class GreenGlass : ICapriMod
+{
+    public void Start(ICapriHost capri)
+    {
+        Type neon = typeof(ICapriMod).Assembly.GetType("CapriDesktop.Neon");
+        BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Static;
+        Color[][] looks = (Color[][])neon.GetField("Looks", hidden).GetValue(null);
+        looks[0][1] = Color.FromArgb(12, 46, 30);   // Glow: dark green tiles
+        looks[0][11] = Color.FromArgb(70, 220, 120); // Hot: green outlines and words
+        looks[0][12] = Color.FromArgb(190, 120, 255); // Cyan: purple highlights
+        int shade = (int)neon.GetProperty("Shade", hidden).GetValue(null, null);
+        neon.GetMethod("UseLook", hidden).Invoke(null, new object[] { shade }); // repaints the glass now
+    }
+    public bool Heard(string words) { return false; }
+    public void Stop() { }
+}
+```
+
+`UseLook` repaints the glass Mainframe, her menu and her sigil whenever it runs, so call it after every change. Her words stay readable: the glass stays a dark design, so a tile that would come out lighter is darkened, and words or edges too close to their tile are nudged lighter or darker until they read at 5:1 on her glass. This only touches colours on a slot the mod changed, or sitting on a changed Glow. Restore the slots in `Stop()` if the mod should leave no trace.
+
 ## Examples
 
 - [demo/](demo) has a checkers game she plays with you, and a tool mod for currency rates.

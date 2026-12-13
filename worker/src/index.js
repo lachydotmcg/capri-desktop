@@ -1794,10 +1794,30 @@ const stats = async (request, env) => {
 
 const relay = async (request, env, ctx, reply) => {
   if (!env.DISCORD_RELAY_SECRET) return reply({ reply: "Discord help isn't set up yet." }, 503);
-  const auth = request.headers.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ') || !await equal(auth.slice(7), env.DISCORD_RELAY_SECRET)) return reply({ error: 'Unauthorized' }, 401);
+  const stamp = request.headers.get('X-Capri-Timestamp');
+  const signature = request.headers.get('X-Capri-Signature');
+  const signed = stamp !== null || signature !== null;
+  if (signed) {
+    if (!/^\d{13}$/.test(stamp || '') || Math.abs(Date.now() - Number(stamp)) > 300000) return reply({ error: 'Stale request.' }, 401);
+    if (!/^[0-9a-f]{64}$/i.test(signature || '')) return reply({ error: 'Unauthorized' }, 401);
+  } else {
+    const auth = request.headers.get('Authorization') || '';
+    if (!auth.startsWith('Bearer ') || !await equal(auth.slice(7), env.DISCORD_RELAY_SECRET)) return reply({ error: 'Unauthorized' }, 401);
+  }
+
+  let raw;
+  try { raw = await maxText(request, 2 * 1024 * 1024); }
+  catch { return reply({ error: 'Bad request' }, 400); }
+  if (raw === null) return reply({ error: 'Request too large' }, 413);
+  if (signed) {
+    const data = maxBytes(stamp + '.' + raw);
+    const tag = Uint8Array.from(signature.match(/../g), byte => Number.parseInt(byte, 16));
+    const key = await crypto.subtle.importKey('raw', maxBytes(env.DISCORD_RELAY_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    if (!await crypto.subtle.verify('HMAC', key, tag, data)) return reply({ error: 'Unauthorized' }, 401);
+  }
   let body;
-  try { body = await request.json(); } catch (error) { return reply({ error: 'Bad request' }, 400); }
+  try { body = JSON.parse(raw); }
+  catch { return reply({ error: 'Bad request' }, 400); }
   if (!body || typeof body.user !== 'string' || !/^\d+$/.test(body.user)) return reply({ error: 'Bad user' }, 400);
   return respond(request, env, ctx, reply, body, body.user);
 };
@@ -2008,14 +2028,22 @@ export default {
     if (path === '/brain' || path.startsWith('/brain/')) return codeBrain(request, env, ctx, path);
     if (path === '/max' || path.startsWith('/max/')) return maxRoute(request, env, path);
     if (path === '/points' || path.startsWith('/points/')) return pointsRoute(request, env, path);
+
+    const siteOrigins = (env.CORS_ORIGINS || 'https://capriai.app,https://www.capriai.app,https://lachydotmcg.github.io')
+      .split(',').map(origin => origin.trim()).filter(Boolean);
+    const caller = request.headers.get('Origin');
+    const allowed = caller !== null && siteOrigins.includes(caller);
     const cors = {
-      'Access-Control-Allow-Origin': '*',
+      'Vary': 'Origin',
+      ...(allowed ? { 'Access-Control-Allow-Origin': caller } : {}),
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
       'Access-Control-Max-Age': '86400'
     };
     const reply = (body, status = 200) => Response.json(body, { status, headers: { ...cors, 'Cache-Control': 'no-store' } });
-
+    if (caller !== null && !allowed) {
+      return request.method === 'OPTIONS' ? new Response(null, { status: 403, headers: cors }) : reply({ error: 'Origin not allowed' }, 403);
+    }
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (path === '/help') return request.method === 'POST' ? help(request, env, ctx, reply) : reply({ error: 'Not found' }, 404);
     if (path === '/mods' || path.startsWith('/mods/')) return mods(request, env, ctx, path, reply, cors);
