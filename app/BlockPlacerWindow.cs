@@ -32,13 +32,14 @@ namespace CapriDesktop
         private readonly BlockPreview preview;
         private readonly Label status, selected, previewTitle;
         private readonly TextBox name;
-        private readonly ComboBox material;
+        private readonly Plate material;
+        private readonly ContextMenuStrip materials;
         private readonly NumericUpDown floor;
         private readonly Plate record, save, saveRecording, turnButton, place, cancel, add, remove;
         private BlockBlueprint staged;
         private BlockPoint at, eye;
         private bool eyeSet, dirty, recordingSaved;
-        private int turn;
+        private int turn, materialIndex;
         private string refusal;
 
         internal BlockPlacerWindow()
@@ -66,10 +67,14 @@ namespace CapriDesktop
             FlowLayoutPanel tools = Row();
             floor = new NumericUpDown { Minimum = 0, Maximum = BlockBlueprint.Extent - 1, Width = 52, Margin = new Padding(0, 4, 10, 0), BackColor = CityLook.Field, ForeColor = CityLook.White, AccessibleName = "Layer" };
             floor.ValueChanged += delegate { Select(new BlockPoint(at.X, (int)floor.Value, at.Z)); };
-            material = new ComboBox { Width = 112, DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed, Margin = new Padding(0, 4, 7, 0), FlatStyle = FlatStyle.Flat, BackColor = CityLook.Field, ForeColor = CityLook.White, AccessibleName = "Block material" };
-            foreach (string value in Materials) material.Items.Add(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(value));
-            material.DrawItem += DrawMaterial;
-            material.SelectedIndex = 0;
+            material = Button("Stone ▾", 112, PickMaterial, false);
+            materials = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true, Font = Font };
+            for (int i = 0; i < Materials.Length; i++)
+            {
+                int index = i;
+                materials.Items.Add(new ToolStripMenuItem(MaterialTitle(i), null, delegate { MaterialChanged(index); }));
+            }
+            MaterialChanged(0);
             add = Button("Add", 58, Put, true);
             remove = Button("Remove", 78, Remove, false);
             tools.Controls.AddRange(new Control[] { FieldLabel("Layer"), floor, material, add, remove, Button("Set viewpoint", 106, SetEye, false) });
@@ -136,17 +141,17 @@ namespace CapriDesktop
 
         private void Say(string text) { status.Text = text; }
 
-        private void DrawMaterial(object sender, DrawItemEventArgs e)
+        private static string MaterialTitle(int index) { return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(Materials[index]); }
+
+        private void MaterialChanged(int choice)
         {
-            if (e.Index < 0) return;
-            bool highlighted = (e.State & DrawItemState.Selected) != 0;
-            using (Brush background = new SolidBrush(highlighted ? CityLook.Band : CityLook.Field)) e.Graphics.FillRectangle(background, e.Bounds);
-            Rectangle text = e.Bounds;
-            text.X += 4;
-            text.Width -= 4;
-            TextRenderer.DrawText(e.Graphics, (string)material.Items[e.Index], material.Font, text, CityLook.White, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-            e.DrawFocusRectangle();
+            materialIndex = choice;
+            material.Text = MaterialTitle(choice) + " ▾";
+            material.AccessibleName = "Block material, " + MaterialTitle(choice);
+            for (int i = 0; i < materials.Items.Count; i++) ((ToolStripMenuItem)materials.Items[i]).Checked = i == choice;
         }
+
+        private void PickMaterial() { materials.Show(material, 0, material.Height); }
 
         private void Select(BlockPoint point)
         {
@@ -188,7 +193,7 @@ namespace CapriDesktop
 
         private void Put()
         {
-            if (!add.Enabled || !plot.Put(at, Materials[material.SelectedIndex])) return;
+            if (!add.Enabled || !plot.Put(at, Materials[materialIndex])) return;
             dirty = true;
             RefreshPlot();
             Say(plot.Recording ? "Recording · " + plot.Recorded + " blocks" : "Block added.");
@@ -330,6 +335,12 @@ namespace CapriDesktop
         {
             if (e.CloseReason == CloseReason.UserClosing && dirty && !Confirm("Close the plot and discard unsaved changes?", "Close block placer")) e.Cancel = true;
             base.OnFormClosing(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && materials != null) materials.Dispose();
+            base.Dispose(disposing);
         }
 
         internal void Sample()
