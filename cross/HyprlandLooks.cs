@@ -44,6 +44,16 @@ namespace CapriDesktop
             return "Turned the colour filter off.";
         }
 
+        internal bool CloseWindow(string address) => CloseWindowAsync(address, CancellationToken.None).GetAwaiter().GetResult();
+
+        internal async Task<bool> CloseWindowAsync(string address, CancellationToken cancellation)
+        {
+            if (string.IsNullOrEmpty(address) || !System.Text.RegularExpressions.Regex.IsMatch(address, "^0x[0-9a-fA-F]+$")) return false;
+            await EnsureDialect(cancellation).ConfigureAwait(false);
+            string reply = await Request("/dispatch " + (lua.Value ? "hl.dsp.window.close({window=\"address:" + address + "\"})" : "closewindow address:" + address), cancellation).ConfigureAwait(false);
+            return reply.Trim() == "ok";
+        }
+
         private string Option(string name)
         {
             try

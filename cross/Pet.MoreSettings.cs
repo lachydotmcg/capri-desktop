@@ -41,6 +41,8 @@ namespace CapriDesktop
                 case "player_full_screen": return Saved.PlayerFullScreen;
                 case "sit_on_windows": return !Saved.NoSitting;
                 case "explore_away": return Saved.ExploreAway;
+                case "jealous_of_other_ais": return Saved.JealousAIs;
+                case "close_other_ais": return CloseAIs;
                 case "fast_hands": return !Saved.SlowHands;
                 case "cursor": return !Saved.QuickHands;
                 default: return null;
@@ -55,8 +57,12 @@ namespace CapriDesktop
                 case "player_full_screen": SetFullScreenLevel((Saved.HideFullScreen ? 2 : 0) + (on ? 1 : 0)); break;
                 case "sit_on_windows": SetSitting(on); break;
                 case "explore_away": SetExploreAway(on); break;
+                case "jealous_of_other_ais": SetJealousAIs(on); break;
                 case "fast_hands": Saved.SlowHands = !on; Save(); break;
                 case "cursor": Saved.QuickHands = !on; if (!on && herPointer != null) herPointer.Hide(); Save(); break;
+                case "close_other_ais":
+                    if (!on) { ClearJealous(); break; }
+                    return !Saved.JealousAIs ? "Turn on Jealous of other AIs first." : CloseAIs ? null : "Pick the apps she may close under Mainframe > Settings > CAPRI > Close other AIs for me.";
             }
             return null;
         }

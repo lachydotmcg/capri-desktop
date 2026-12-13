@@ -6709,6 +6709,7 @@ namespace CapriDesktop
             text = (text ?? "").Trim();
             if (text.Length == 0) return;
             if (fromTyped && modSendDepth == 0) Chimes.Play(Chime.Sent);
+            if (phone == null && JealousAnswer(text)) return;
             string typed = phone == null ? null : phone.Typed;
             string input = typed ?? text;
             if (phone == null && modSendDepth > 0 && RemoteJobReply(input, true)) return;
