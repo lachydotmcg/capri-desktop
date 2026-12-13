@@ -57,6 +57,8 @@ namespace CapriDesktop
 
         private View view = View.Index;
         private GlassSection open;
+
+        internal string OpenId { get { return open == null ? null : open.Id; } }
         private string query = "", sel = "", wantFocus, scanKey = "set.in.0", resKey = "set.res.0", hitsFor;
         private int plays;
         private float scanDir = 1;

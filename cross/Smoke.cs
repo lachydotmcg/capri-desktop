@@ -3271,6 +3271,7 @@ namespace CapriDesktop
             HyprlandDesktop.ArrangeChecks(checks);
             GlassCapri.ArtChecks(checks);
             Mainframe.BandChecks(pet, checks);
+            pet.GlassHomeChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

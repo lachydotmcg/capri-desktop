@@ -49,8 +49,30 @@ namespace CapriDesktop
 
         internal Window GlassFrame(string page) { return GlassPage(page) ? glassWindow : null; }
 
+        internal static void WireGlassHome()
+        {
+            if (GlassHome.SettingsAt != null) return;
+            GlassHome.SettingsAt = delegate(MainframeGlass window, string section)
+            {
+                window.Go(MainframeGlass.Settings);
+                GlassSettings settings = window.Tabs[MainframeGlass.Settings] as GlassSettings;
+                if (settings != null) settings.OpenSection(section);
+            };
+        }
+
+        internal void GlassHomeChecks(List<string> checks)
+        {
+            WireGlassHome();
+            MainframeGlass window = new MainframeGlass(this, "0.0.0V");
+            GlassHome.GoSettings(window, "clips");
+            GlassSettings settings = window.Tabs[MainframeGlass.Settings] as GlassSettings;
+            if (window.Tab != MainframeGlass.Settings || settings == null || settings.OpenId != "clips") throw new Exception("A Home tool didn't open its own settings page.");
+            checks.Add("PASS her Home tools open their own settings page on Mac and Linux, like CLIPS opening CLIPS");
+        }
+
         internal void OpenGlass(string page)
         {
+            WireGlassHome();
             if (glassScene == null)
             {
                 Version v = typeof(Pet).Assembly.GetName().Version;
