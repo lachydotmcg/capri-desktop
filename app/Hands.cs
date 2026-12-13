@@ -943,7 +943,7 @@ namespace CapriDesktop
             get
             {
 #if CROSS
-                return OnMac ? Ink.Note + Ink.Context() : "";
+                return OnMac || InkHere ? Ink.Note + Ink.Context() : "";
 #else
                 return Ink.Note + Ink.Context();
 #endif
@@ -1416,6 +1416,7 @@ namespace CapriDesktop
         internal static Func<bool> LinuxClones = delegate { return false; };
         internal static Func<string, bool> LinuxPressReady = delegate { return false; };
         internal static Func<string, bool> LinuxToolReady = delegate { return false; };
+        internal static bool InkHere;
         internal static Func<string, string> WatchAlong = delegate { return "Couldn't start watching together just now."; };
         internal static Func<string, string, string, string> PcListen = delegate { return "Listening to what's playing isn't ready just now."; };
         internal static Func<ToolArguments, string> VoiceChat = delegate { return "Couldn't change voice chat."; };
@@ -3477,7 +3478,7 @@ namespace CapriDesktop
         {
             if ((result ?? "").StartsWith("Hologram mode ", StringComparison.Ordinal) || result == GamingNeedsComments) return result;
 #if CROSS
-            if (OnMac && (result == Ink.Question || result == "Cleared my drawing." || result == "Drew on your screen." || result == "Added to my drawing.")) return result;
+            if ((OnMac || InkHere) && (result == Ink.Question || result == "Cleared my drawing." || result == "Drew on your screen." || result == "Added to my drawing.")) return result;
 #else
             if (result == Ink.Question || result == "Cleared my drawing." || result == "Drew on your screen." || result == "Added to my drawing.") return result;
 #endif
@@ -4530,7 +4531,7 @@ namespace CapriDesktop
             // Reminders.Route, before any brain, like a timer.
             ToolArguments timing = Stopwatches.Request(text);
             if (timing != null) { tool = "stopwatch"; args = timing; return true; }
-            ToolArguments drawing = OnMac ? Ink.Request(text) : null;
+            ToolArguments drawing = OnMac || InkHere ? Ink.Request(text) : null;
             if (drawing != null) { tool = drawing.Task == null ? "draw" : "use_computer"; args = drawing; if (drawing.Task != null) args.Task = said; return true; }
 #endif
             ToolArguments controls = GameNotes.Request(text);

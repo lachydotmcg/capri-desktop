@@ -257,8 +257,17 @@ namespace CapriDesktop
 
         public void Dispose() { Clear(); }
 
+        internal static void LinuxChecks(List<string> checks)
+        {
+            if (!OperatingSystem.IsLinux()) return;
+            if (!X11Through.Ready) { checks.Add("LIMIT drawing on your screen on Linux needs an X11 or XWayland display"); return; }
+            if (!Hands.InkHere || Hands.Unable("draw", new ToolArguments()) != null) throw new Exception("Drawing on the screen is still Windows-only on Linux.");
+            checks.Add("PASS drawing on your screen on Linux: her ink overlay is click-through on XWayland");
+        }
+
         internal static bool Through(Window window, bool through = true)
         {
+            if (OperatingSystem.IsLinux() && X11Through.Ready) { try { X11Through.Through(window, through); return true; } catch (InvalidOperationException) { return false; } }
             return Through(window.TryGetPlatformHandle(), through);
         }
 
@@ -418,7 +427,8 @@ namespace CapriDesktop
                 ToolArguments args;
                 if (!Hands.Heard("clear your drawing", out tool, out args) || tool != "draw" || args.Action != "clear" || Request("remove it").Action != "clear") throw new Exception("A clear request did not reach ink.");
                 Hands.OnMac = false;
-                if (Hands.Unable("draw", new ToolArguments()) == null || Hands.Note.Contains(Note) || Hands.Tools.Contains("\"draw\"")) throw new Exception("Linux drawing gap changed.");
+                if (!Hands.InkHere && (Hands.Unable("draw", new ToolArguments()) == null || Hands.Note.Contains(Note) || Hands.Tools.Contains("\"draw\""))) throw new Exception("Linux drawing gap changed.");
+                if (Hands.InkHere && (Hands.Unable("draw", new ToolArguments()) != null || !Hands.Note.Contains(Note) || !Hands.Tools.Contains("\"draw\""))) throw new Exception("Linux drawing stayed missing.");
             }
             finally { Hands.OnMac = macWas; Hands.Draw = drawWas; Active = activeWas; }
             checks.Add("PASS Mac ink: shapes, timed strokes, click-through, add, replace, clear, optional listen access, one permission request, held Esc and platform lists");
@@ -665,7 +675,8 @@ namespace CapriDesktop
 
         private void StartInk()
         {
-            if (!OperatingSystem.IsMacOS()) return;
+            if (!OperatingSystem.IsMacOS() && !X11Through.Ready) return;
+            if (!OperatingSystem.IsMacOS()) { Hands.InkHere = true; AddLinuxTool("draw"); }
             var ticks = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
             Ink.Active = () => ink.Has;
             Ink.Layout = () => Dispatcher.UIThread.Invoke(() =>
