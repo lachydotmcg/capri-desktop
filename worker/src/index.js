@@ -1806,19 +1806,17 @@ const relay = async (request, env, ctx, reply) => {
   }
 
   let raw;
-  try { raw = new Uint8Array(await request.arrayBuffer()); }
+  try { raw = await maxText(request, 2 * 1024 * 1024); }
   catch { return reply({ error: 'Bad request' }, 400); }
+  if (raw === null) return reply({ error: 'Request too large' }, 413);
   if (signed) {
-    const prefix = maxBytes(stamp + '.');
-    const data = new Uint8Array(prefix.length + raw.length);
-    data.set(prefix);
-    data.set(raw, prefix.length);
+    const data = maxBytes(stamp + '.' + raw);
     const tag = Uint8Array.from(signature.match(/../g), byte => Number.parseInt(byte, 16));
     const key = await crypto.subtle.importKey('raw', maxBytes(env.DISCORD_RELAY_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
     if (!await crypto.subtle.verify('HMAC', key, tag, data)) return reply({ error: 'Unauthorized' }, 401);
   }
   let body;
-  try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); }
+  try { body = JSON.parse(raw); }
   catch { return reply({ error: 'Bad request' }, 400); }
   if (!body || typeof body.user !== 'string' || !/^\d+$/.test(body.user)) return reply({ error: 'Bad user' }, 400);
   return respond(request, env, ctx, reply, body, body.user);
