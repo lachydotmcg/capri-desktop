@@ -6297,7 +6297,7 @@ namespace CapriDesktop
                 Rectangle area = Screen.FromPoint(hip).WorkingArea;
                 if (hip.Y > area.Bottom || hip.X < area.Left || hip.X >= area.Right)
                 {
-                    anchor = Within(Standing(Math.Max(area.Left, Math.Min(hip.X, area.Right - 1)), area.Bottom), area, Body);
+                    anchor = Within(new Point(anchor.X, Standing(0, area.Bottom).Y), area, Body);
                     falling = thrown = false;
                     fallTo = null;
                     leanAngle = 0;
@@ -21365,11 +21365,11 @@ namespace CapriDesktop
                 checks.Add("PASS startup, unhide and Bring Here keep the saved spot when no ledge is close");
                 DropSoon(true);
                 if (!falling || fallTo == null || !fallTo.Floor) throw new Exception("An empty ledge scan didn't start a fall to the screen floor.");
-                double tumbleNow = fallStep;
+                double floorNow = fallStep;
                 for (int frameAt = 0; frameAt < 200 && falling; frameAt++)
                 {
-                    tumbleNow += 0.05;
-                    Tumble(tumbleNow);
+                    floorNow += 0.05;
+                    Tumble(floorNow);
                 }
                 if (falling || seat == null || !seat.Floor || seat.Y != area.Bottom || Hip().Y != area.Bottom) throw new Exception("With no ledges reported, she didn't recover to the taskbar floor.");
                 checks.Add("PASS when ledge discovery returns nothing, a teleport falls to the screen floor instead of retrying");
