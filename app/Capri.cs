@@ -3122,7 +3122,7 @@ namespace CapriDesktop
         private double walkCarry;
         private Action outro;
         private double outroAt;
-        private bool dropAfter;
+        private bool dropAfter, teleportAfter;
         private bool spawnFall;
         private bool quitting;
         private Action quitClose;
@@ -4546,10 +4546,10 @@ namespace CapriDesktop
             return hipX > (left ? middle - keep : middle + keep);
         }
 
-        private void DropSoon()
+        private void DropSoon(bool teleport = false)
         {
-            if (clip == arrive) dropAfter = true;
-            else DropOrFall();
+            if (clip == arrive) { dropAfter = true; teleportAfter = teleport; }
+            else if (!Drop(teleport)) SavePreferences();
         }
 
         internal static bool HasArt(string name) { return Assembly.GetExecutingAssembly().GetManifestResourceInfo(name) != null; }
@@ -4674,14 +4674,14 @@ namespace CapriDesktop
             {
                 Play(idle);
                 index = Math.Max(0, (int)((now - clipStart) * clip.Fps));
-                if (dropAfter) { dropAfter = false; if (spawnFall) Fall(); else DropOrFall(); }
+                if (dropAfter) { dropAfter = false; if (spawnFall) Fall(); else if (!Drop(teleportAfter)) SavePreferences(); }
             }
             if ((clip == perchGlitch && index >= perchGlitch.Count) || (clip == perchArrive && index >= perchArrive.Count)) { Play(perch); index = 0; }
             if (clip == laydownGlitch && index >= laydownGlitch.Count) { Play(laydown); index = 0; }
             if (dropAfter && clip != arrive && clip != glitch)
             {
                 dropAfter = false;
-                if (!riding && !dragging && !hanging && !hidden && seat == null) DropOrFall();
+                if (!riding && !dragging && !hanging && !hidden && seat == null && !Drop(teleportAfter)) SavePreferences();
             }
             if (clip == dance || clip == perchDance) { Jam(now, FollowBeat(now)); return index % clip.Count; }
             if (clip != idle && clip != perch && clip != laydown) return index % clip.Count;
@@ -5366,7 +5366,7 @@ namespace CapriDesktop
                 walking = false;
                 anchor = Within(Seated(to.X, to.Y), area, Body);
                 ShowHidden(false);
-                DropSoon();
+                DropSoon(true);
             };
             if (hidden) arrive();
             else GlitchOut(arrive, false);
@@ -6285,10 +6285,30 @@ namespace CapriDesktop
             frames.Start();
         }
 
-        private bool Drop()
+        private bool Drop(bool teleport = false)
         {
             if (preferences.NoSitting || onPanel) return false;
-            Ledge target = Perch(Around(), Hip());
+            if (teleport && (riding || dragging || hanging || hidden || seat != null)) return false;
+            Point hip = Hip();
+            List<Ledge> ledges = Around();
+            Ledge target = Perch(ledges, hip);
+            if (teleport && target == null)
+            {
+                Rectangle area = Screen.FromPoint(hip).WorkingArea;
+                if (hip.Y > area.Bottom || hip.X < area.Left || hip.X >= area.Right)
+                {
+                    anchor = Within(Standing(Math.Max(area.Left, Math.Min(hip.X, area.Right - 1)), area.Bottom), area, Body);
+                    falling = thrown = false;
+                    fallTo = null;
+                    leanAngle = 0;
+                    coveredSince = seatLost = -1;
+                    Play(idle);
+                    Location = anchor;
+                    return false;
+                }
+                target = Ledges.Below(ledges, hip, 0, area.Bottom - hip.Y, 0, Headroom()) ??
+                    new Ledge { Floor = true, Left = area.Left, Right = area.Right, Y = area.Bottom };
+            }
             if (target == null) return false;
             falling = true;
             thrown = false;
@@ -6297,17 +6317,6 @@ namespace CapriDesktop
             fallStep = clock.Elapsed.TotalSeconds;
             frames.Start();
             return true;
-        }
-
-        private void DropOrFall()
-        {
-            if (Drop()) return;
-            if (preferences.NoSitting || riding || onPanel || dragging || hanging || hidden || seat != null)
-            {
-                SavePreferences();
-                return;
-            }
-            Fall();
         }
 
         internal string ErrorDetails()
@@ -10772,7 +10781,7 @@ namespace CapriDesktop
             facingLeft = SitsLeft(x, Screen.FromPoint(new Point(x, spot.Y - 1)).WorkingArea, preferences.Size, facingLeft);
             anchor = Seated(x, spot.Y);
             Land(spot, true);
-            if (seat != spot) { anchor = KeepOnScreen(anchor); Play(arrive); dropAfter = true; }
+            if (seat != spot) { anchor = KeepOnScreen(anchor); Play(arrive); DropSoon(); }
             Static(false, null);
             frames.Start();
         }
@@ -10990,31 +10999,8 @@ namespace CapriDesktop
             double step = Math.Max(0, Math.Min(0.05, now - fallStep));
             fallStep = now;
             Point hip = Hip();
-            if (fallTo == null)
-            {
-                System.Collections.Generic.List<Ledge> ledges = Around();
-                if (ledges != null) fallTo = Ledges.Below(ledges, hip, 0, int.MaxValue, 0, Headroom());
-                if (fallTo == null)
-                {
-                    Rectangle area = Screen.FromPoint(hip).WorkingArea;
-                    if (hip.X >= area.Left && hip.X <= area.Right && hip.Y <= area.Bottom)
-                        fallTo = new Ledge { Floor = true, Left = area.Left, Right = area.Right, Y = area.Bottom };
-                    else
-                    {
-                        int x = Math.Max(area.Left, Math.Min(hip.X, area.Right));
-                        anchor = Within(Standing(x, area.Bottom), area, Body);
-                        seat = null;
-                        falling = thrown = false;
-                        fallTo = null;
-                        leanAngle = 0;
-                        coveredSince = seatLost = -1;
-                        Play(idle);
-                        Location = anchor;
-                        SavePreferences();
-                        return;
-                    }
-                }
-            }
+            if (fallTo == null) fallTo = Ledges.Below(Around(), hip, 0, int.MaxValue, 0, Headroom());
+            if (fallTo == null) { falling = false; SavePreferences(); return; }
             fallSpeed += preferences.Size * 11 * step;
             int drop = (int)Math.Ceiling(fallSpeed * step);
             if (hip.Y + drop >= fallTo.Y) Land(fallTo);
@@ -11400,7 +11386,7 @@ namespace CapriDesktop
                 Static(false, null);
                 frames.Start();
                 if (!drop) return;
-                if (clip == arrive) dropAfter = spawnFall = true;
+                if (clip == arrive) { dropAfter = spawnFall = true; teleportAfter = false; }
                 else Fall();
             }, false);
             Fuss(now);
@@ -21296,6 +21282,7 @@ namespace CapriDesktop
 
         private void SmokeTeleportLanding(System.Collections.Generic.List<string> checks)
         {
+            bool teleportWas = teleportAfter;
             Point homeWas = anchor;
             Ledge seatWas = seat, fallWas = fallTo;
             Clip clipWas = clip;
@@ -21329,16 +21316,19 @@ namespace CapriDesktop
                     Location = anchor;
                     Play(idle);
                     if (Perch(Around(), Hip()) != null) throw new Exception("The taskbar was close enough to be selected as a perch instead of a distant fall target.");
+                    Point at = anchor;
+                    DropSoon();
+                    if (falling || seat != null || anchor != at) throw new Exception("An ordinary arrival dropped her from the saved position.");
                     if (waitsForArrival)
                     {
                         Play(arrive);
-                        DropSoon();
+                        DropSoon(true);
                         if (!dropAfter) throw new Exception("The arrival animation didn't defer the teleport landing.");
                         clipStart = now - (arrive.Count + 1) / arrive.Fps;
                         Advance(now);
                     }
-                    else DropSoon();
-                    if (!falling || fallTo != null) throw new Exception(waitsForArrival ? "Finishing the arrival animation didn't start an unrestricted fall." : "Teleporting without a nearby ledge didn't start an unrestricted fall.");
+                    else DropSoon(true);
+                    if (!falling || fallTo != floor) throw new Exception("Teleporting without a nearby ledge didn't choose the distant floor.");
                     double tumbleNow = fallStep;
                     for (int frameAt = 0; frameAt < 200 && falling; frameAt++)
                     {
@@ -21350,6 +21340,8 @@ namespace CapriDesktop
 
                 teleport(false);
                 teleport(true);
+                if (Ledges.Seatable(IntPtr.Zero, Screen.FromPoint(Hip()).Bounds)) throw new Exception("A full-screen rectangle was allowed to catch her.");
+                checks.Add("PASS teleport landing skips full-screen windows and waits for the arrival animation");
 
                 napLedges = delegate { return new System.Collections.Generic.List<Ledge>(); };
                 seat = fallTo = null;
@@ -21360,7 +21352,7 @@ namespace CapriDesktop
                 Location = anchor;
                 Play(idle);
                 Point noSitAt = anchor;
-                DropSoon();
+                DropSoon(true);
                 if (falling || seat != null || anchor != noSitAt) throw new Exception("With Sit on windows off, teleporting changed her position or started a fall.");
                 checks.Add("PASS teleporting with Sit on windows off keeps the existing no-sit behavior");
 
@@ -21369,7 +21361,10 @@ namespace CapriDesktop
                 Location = anchor;
                 Play(idle);
                 DropSoon();
-                if (!falling || fallTo != null) throw new Exception("An empty ledge scan didn't start a fall to the screen floor.");
+                if (falling || seat != null || anchor != noSitAt) throw new Exception("Without ledges, an ordinary arrival changed her saved placement.");
+                checks.Add("PASS startup, unhide and Bring Here keep the saved spot when no ledge is close");
+                DropSoon(true);
+                if (!falling || fallTo == null || !fallTo.Floor) throw new Exception("An empty ledge scan didn't start a fall to the screen floor.");
                 double tumbleNow = fallStep;
                 for (int frameAt = 0; frameAt < 200 && falling; frameAt++)
                 {
@@ -21384,9 +21379,7 @@ namespace CapriDesktop
                 anchor = Standing(area.Left + area.Width / 2, area.Bottom + size / 2);
                 Location = anchor;
                 Play(idle);
-                DropSoon();
-                if (!falling) throw new Exception("A teleport below the work area didn't begin recovery.");
-                Tumble(fallStep + 0.05);
+                DropSoon(true);
                 Rectangle recovered = BodyOnScreen(anchor, Body);
                 if (falling || seat != null || !area.Contains(recovered) || anchor != Within(Standing(area.Left + area.Width / 2, area.Bottom), area, Body))
                     throw new Exception("With no lower ledge and her already below the work area, she wasn't put back safely on screen.");
@@ -21395,6 +21388,7 @@ namespace CapriDesktop
             finally
             {
                 napLedges = ledgesWas;
+                teleportAfter = teleportWas;
                 preferences.NoSitting = sittingWas;
                 preferences.Motion = motionWas;
                 anchor = homeWas; seat = seatWas; fallTo = fallWas; clip = clipWas; clipStart = clipStartWas;
