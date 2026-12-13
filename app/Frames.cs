@@ -312,6 +312,7 @@ namespace CapriDesktop
                 Guid outputId = new Guid("00cddea8-939b-4b83-a340-a685226666cc");
                 Check(Marshal.QueryInterface(chosenOutput, ref outputId, out output));
                 int feature;
+                GlassGpu.GraphicsLifetime.Prepare();
                 Check(D3D11CreateDevice(chosenAdapter, 0, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out device, out feature, out context));
                 Check(Method<DuplicateOutput>(output, 22)(output, device, out duplication));
                 map = Method<MapTexture>(context, 14);

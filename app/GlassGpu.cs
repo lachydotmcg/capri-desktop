@@ -93,6 +93,25 @@ namespace CapriDesktop
             catch (Exception error) { Problem = error.Message; }
         }
 
+        // On Windows Server 2025 a WARP device opened before Windows.Data.Pdf can crash
+        // inside the system PDF renderer on process detach. Establish the same load
+        // order as opening a PDF first. Even the hardware attempt can initialize WARP.
+        // Keep a single process-lifetime system module reference, never a device or file.
+        // If the optional component is missing the mainframe can still start.
+        internal static class GraphicsLifetime
+        {
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+            private static extern IntPtr LoadLibraryEx(string name, IntPtr reserved, uint flags);
+
+            static GraphicsLifetime()
+            {
+                const uint SearchSystem32 = 0x800;
+                LoadLibraryEx(System.IO.Path.Combine(Environment.SystemDirectory, "Windows.Data.Pdf.dll"), IntPtr.Zero, SearchSystem32);
+            }
+
+            internal static void Prepare() { }
+        }
+
         private static void OpenDevice()
         {
             IntPtr native = IntPtr.Zero, dxgi = IntPtr.Zero;
@@ -100,6 +119,7 @@ namespace CapriDesktop
             try
             {
                 int level;
+                GraphicsLifetime.Prepare();
                 int hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
                 if (hr < 0)
                 {
