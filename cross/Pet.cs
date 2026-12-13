@@ -2427,24 +2427,24 @@ namespace CapriDesktop
             // spot instead of starting over.
             if (!Opaque(this.PointToClient(cursor))) return;
             double now = Now;
-            bool turned = Turned(cursor.X, ref petX, ref petWay, petTurns, now) | Turned(cursor.Y, ref petY, ref petRise, petRises, now);
-            if (!turned || (petTurns.Count < 3 && petRises.Count < 3) || (now - petAt < 20 && !Sulking)) return;
+            bool turned = Turned(cursor.X, ref petX, ref petWay, petTurns, now, PatReach, PatWithin) | Turned(cursor.Y, ref petY, ref petRise, petRises, now, PatReach, PatWithin);
+            if (!turned || (petTurns.Count < PatNeeded && petRises.Count < PatNeeded) || (now - petAt < 20 && !Sulking)) return;
             ForgetStroke();
             petAt = now;
             Petted();
         }
 
         // Side to side or up and down: a turn after at least 6 px each way counts, and three on one axis inside 2 s make a pat.
-        private static bool Turned(int at, ref int from, ref int way, List<double> turns, double now)
+        private static bool Turned(int at, ref int from, ref int way, List<double> turns, double now, int reach = 6, double within = 2)
         {
             int moved = at - from;
-            if (Math.Abs(moved) < 6) return false;
+            if (Math.Abs(moved) < reach) return false;
             int heading = Math.Sign(moved);
             from = at;
             bool turned = way != 0 && heading != way;
             if (turned) turns.Add(now);
             way = heading;
-            turns.RemoveAll(time => now - time > 2);
+            turns.RemoveAll(time => now - time > within);
             return turned;
         }
 

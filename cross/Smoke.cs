@@ -3283,6 +3283,7 @@ namespace CapriDesktop
             X11Through.Checks(pet, checks);
             LinuxShortcuts.Checks(checks);
             pet.FullScreenChecks(checks);
+            pet.PaceChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

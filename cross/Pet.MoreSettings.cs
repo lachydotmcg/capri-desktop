@@ -32,6 +32,9 @@ namespace CapriDesktop
             switch (name)
             {
                 case "in_full_screen": return FullScreenLevel;
+                case "perch_fps": return Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), PerchFps));
+                case "power_saver": return PowerSaver;
+                case "pat_stroke": return PatStroke;
                 default: return -1;
             }
         }
@@ -41,6 +44,9 @@ namespace CapriDesktop
             switch (name)
             {
                 case "in_full_screen": SetFullScreenLevel(step); break;
+                case "perch_fps": SetPerchFps(Hands.ValuesFor(name)[step]); break;
+                case "power_saver": SetPowerSaver(step); break;
+                case "pat_stroke": SetPatStroke(step); break;
             }
             return null;
         }
