@@ -4050,8 +4050,13 @@ namespace CapriDesktop
                     if (!frame.SearchOpen || !frame.SearchListed.Contains("Lite mode · HABITS"))
                         throw new Exception("Searching \"" + key + "\" didn't list Lite mode under HABITS: " + string.Join(", ", frame.SearchListed.ToArray()));
                 }
-                frame.SearchBox.Box.Text = "";
-                frame.Strike(Avalonia.Input.Key.Escape);
+                frame.SearchBox.Box.Text = "png only";
+                if (!frame.SearchOpen || !frame.SearchListed.Contains("Lite features · HABITS"))
+                    throw new Exception("Searching PNG only didn't find Lite features.");
+                frame.StrikeDown(Avalonia.Input.Key.Escape, KeyModifiers.None, frame.SearchBox.Box);
+                frame.StrikeUp(Avalonia.Input.Key.Escape);
+                if (!frame.SettingsShown || frame.SearchOpen || !string.IsNullOrEmpty(frame.SearchBox.Box.Text))
+                    throw new Exception("Escape should dismiss the search without leaving Settings.");
 
                 // A brain busy with a reply or a load refuses to rest, so she asks again on later ticks, stops it once
                 // it's free, and after a small bound stops asking without claiming it stopped.
@@ -4105,8 +4110,9 @@ namespace CapriDesktop
                     pet.SetWatch(true, false);
                     LiteChoices before = pet.LiteNow();
                     pet.Saved.LiteBefore = null;
-                    if (frame.Button("Lite features") == null) throw new Exception("Lite features isn't reachable beside Lite mode.");
-                    frame.OpenLiteFeatures();
+                    var features = frame.Button("Lite features");
+                    if (features == null) throw new Exception("Lite features isn't reachable beside Lite mode.");
+                    features.Press();
                     LiteSheet page = frame.LiteFeatures;
                     if (page == null || page.TextProblems() != null || page.ApplyReady)
                         throw new Exception("The Lite features checklist starts with a clipped label or staged changes.");

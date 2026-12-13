@@ -2679,7 +2679,7 @@ namespace CapriDesktop
 
     internal sealed class GlassPointsScene : IGlassScene, IDisposable
     {
-        private readonly MainframeGlass window = new MainframeGlass(null, null, "1.0.0V");
+        private readonly MainframeGlass window = new MainframeGlass(null, null, Companion.ShownVersion(false, true) + "V");
         private readonly GlassHomeFake host = new GlassHomeFake();
         private readonly GlassPoints page;
         private readonly bool toss, menu;

@@ -15,6 +15,7 @@ namespace CapriDesktop
         {
             Directory.CreateDirectory(folder);
             Geometry(checks, folder);
+            Interactive(checks, folder);
             Eyes(checks, folder);
             LocalUse(checks, folder);
             Mosaic(checks, folder);
@@ -25,6 +26,28 @@ namespace CapriDesktop
                 Draw(window, Path.Combine(folder, "workshop-compact.png"), new Size(740, 575), BlockPreview.ColorOf("brick"));
             }
             checks.Add("PASS Block placer rendered its rotated import preview at normal and constrained Windows window sizes");
+        }
+
+        private static void Interactive(List<string> checks, string folder)
+        {
+            BlockPlot plot = new BlockPlot();
+            plot.Put(new BlockPoint(0, 0, 0), "stone");
+            plot.Put(new BlockPoint(1, 1, 0), "glass");
+            const string awkward = "Café </script><h1>untrusted</h1>";
+            string markup = BlockStudio.Page(plot.Capture(awkward, false));
+            Require(!markup.Contains(awkward) && !markup.Contains("<h1>untrusted") &&
+                markup.Contains("default-src 'none'") && markup.Contains("script-src 'sha256-") &&
+                markup.Contains("Copyright (c) 2026 YunoTheAlien") && markup.Contains("function makeBrain("),
+                "the interactive page embedded a raw title, lost its content restrictions or left out the engine and credit");
+            string file = Path.Combine(folder, "interactive.html");
+            bool refused = false;
+            try { BlockStudio.Target(file + ".txt"); }
+            catch (FormatException) { refused = true; }
+            Require(refused, "interactive export accepted a non-HTML target");
+            string page = BlockStudio.Page(plot.Capture("Glass beacon", false));
+            BlockBlueprint.Write(BlockStudio.Target(file), File.Exists(file), page);
+            Require(File.ReadAllText(file) == page && plot.Count == 2, "the interactive copy changed the plot or did not round-trip");
+            checks.Add("PASS interactive blueprints include the offline engine, isolate titles from page code and keep the original intact");
         }
 
         private static void Geometry(List<string> checks, string folder)
