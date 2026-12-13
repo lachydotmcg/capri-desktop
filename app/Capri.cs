@@ -43462,13 +43462,40 @@ namespace CapriDesktop
                     q.Close();
                 }
                 checks.Add("PASS mod question: exact title and consent text and named keys; a 60-letter name, 40-letter author and every permission fit with nothing clipped at 100%, 125% and 150%, on this screen and on a small one left of it; a long one on a short screen scrolls to its last line and back by End, Home and the wheel with both keys showing and No still focused; saved mod-ask-100, -125, -150, -long-100 and, for an everyday mod, -real-100");
+                ModFile wider = new ModFile { Name = "Neon Clock", Reaches = new[] { "uses the network", "reaches outside her folder" } };
+                foreach (int percent in new[] { 100, 150 })
+                    using (Question q = new Question(Mods.Risky(wider), Mods.RiskyTitle, percent / 100f))
+                    {
+                        q.Lay(shortArea, Rectangle.Empty);
+                        if (!q.Fits || !shortArea.Contains(q.Bounds))
+                            throw new Exception("The wider-access mod question does not fit at " + percent + "%.");
+                        if (ask(q, owner, new Action<Question>[]
+                        {
+                            delegate(Question shown)
+                            {
+                                focused(shown, shown.NoKey);
+                                snap(shown, "mod-ask-access-" + percent + ".png");
+                                press(shown, Keys.Escape);
+                            }
+                        }) != DialogResult.No)
+                            throw new Exception("The wider-access mod question did not decline on Esc.");
+                    }
+                checks.Add("PASS the wider-access mod question fits at 100% and 150%, focuses No and declines on Esc");
                 owner.Close();
             }
-            byte[] il = typeof(Mainframe).GetMethod("AskToRun", BindingFlags.Instance | BindingFlags.NonPublic).GetMethodBody().GetILAsByteArray();
-            int token = typeof(Question).GetMethod("Ask", BindingFlags.Static | BindingFlags.NonPublic).MetadataToken;
-            bool routed = false;
-            for (int i = 0; i + 4 < il.Length; i++) if (il[i] == 0x28 && BitConverter.ToInt32(il, i + 1) == token) routed = true;
-            if (!routed || mainframe.ModAsk == null || mainframe.ModAsk.Method.Name != "AskToRun") throw new Exception("Her code mod question doesn't go through Question.Ask.");
+            Func<MethodInfo, MethodInfo, bool> calls = delegate(MethodInfo from, MethodInfo to)
+            {
+                byte[] il = from.GetMethodBody().GetILAsByteArray();
+                for (int i = 0; i + 4 < il.Length; i++)
+                    if (il[i] == 0x28 && BitConverter.ToInt32(il, i + 1) == to.MetadataToken) return true;
+                return false;
+            };
+            BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+            BindingFlags shared = BindingFlags.Static | BindingFlags.NonPublic;
+            if (!calls(typeof(Mainframe).GetMethod("AskToRun", instance), typeof(Mods).GetMethod("ApproveRun", shared)) ||
+                !calls(typeof(Mainframe).GetMethod("AskRunQuestion", instance), typeof(Question).GetMethod("Ask", shared)) ||
+                mainframe.ModAsk == null || mainframe.ModAsk.Method.Name != "AskToRun")
+                throw new Exception("Her code mod question doesn't go through Mods.ApproveRun and Question.Ask.");
             checks.Add("PASS AskToRun asks through Question.Ask, and it's the Mainframe's question for code mods; saved her OK notices as notice-100.png and notice-error-100.png");
         }
 
