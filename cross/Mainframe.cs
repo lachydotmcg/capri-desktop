@@ -557,7 +557,7 @@ namespace CapriDesktop
             {
                 var websiteKey = Key("Website checks", 28, 764, 158, 20, OpenWebsiteChecks);
                 websiteKey.Chevron = true;
-                AutomationProperties.SetName(websiteKey, "Website checks: schedule public pages to check for text changes");
+                AutomationProperties.SetName(websiteKey, "Website checks for topics, public pages and stock price alerts");
             }
             building = 1;
             advanced = Key("Advanced Settings", 238, 20, 136, 22, () => { pet.SetAdvancedSettings(!pet.Saved.AdvancedSettings); ShowSettings(true); }); advanced.Accent = MainframeTheme.Cyan; advanced.Loud = true;

@@ -51,6 +51,10 @@
     <Compile Include="../app/Network.cs" Link="Shared/Network.cs" />
     <Compile Include="../app/Websites.cs" Link="Shared/Websites.cs" />
     <Compile Include="../app/WebsiteChecks.cs" Link="Shared/WebsiteChecks.cs" />
+    <Compile Include="../app/WebsiteAlerts.cs" Link="Shared/WebsiteAlerts.cs" />
+    <Compile Include="../app/WebsiteAlertsChecks.cs" Link="Shared/WebsiteAlertsChecks.cs" />
+    <Compile Include="../app/WebsiteStocks.cs" Link="Shared/WebsiteStocks.cs" />
+    <Compile Include="../app/WebsiteTopics.cs" Link="Shared/WebsiteTopics.cs" />
     <Compile Include="../app/WebsiteFetch.cs" Link="Shared/WebsiteFetch.cs" />
     <Compile Include="../app/WebsiteRemote.cs" Link="Shared/WebsiteRemote.cs" />
     <Compile Include="../app/GameNotes.cs" Link="Shared/GameNotes.cs" />

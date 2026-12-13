@@ -11098,6 +11098,18 @@ namespace CapriDesktop
             RemotePush.Smoke(checks);
             RemoteLink.SmokePush(checks);
             checks.AddRange(WebsiteChecksTests.Run(folder));
+            WebsiteAlertsChecks.Run(checks, Path.Combine(folder, "watch-fixture"), (service, id, file) =>
+            {
+                var sheet = new WebsiteChecksSheet(service);
+                try
+                {
+                    sheet.SelectCheck(id);
+                    sheet.Show();
+                    sheet.UpdateLayout();
+                    Snap(sheet, file);
+                }
+                finally { sheet.Close(); }
+            });
             MemoryBook.Smoke(checks);
             RemoteStoreChecks();
 

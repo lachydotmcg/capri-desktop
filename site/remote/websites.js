@@ -29,7 +29,7 @@
   const closeKey = key('Close', () => room.close());
   top.append(title, closeKey);
   const body = make('div', 'web-checks-body');
-  const intro = make('p', 'web-checks-intro', 'Capri reads public pages while your PC is available. The first reading sets a baseline. You hear from her when the text changes.');
+  const intro = make('p', 'web-checks-intro', 'Add a page here, or ask Capri on your computer to watch a topic. The first reading is quiet. Checks run while Capri is open.');
   const shelf = make('div', 'web-checks-actions');
   const add = key('New check', () => edit(), 'cyan');
   const notify = key('Notification settings', () => {
@@ -153,8 +153,10 @@
   });
 
   const read = check => {
-    if (!check || !idOk(check.id) || !intervals.some(([hours]) => hours === check.hours)) return null;
-    return { id: check.id, name: clip(check.name, 66), url: clip(check.url, 1500), focus: clip(check.focus, 110), hours: check.hours, paused: check.paused === true, next: at(check.next), checked: at(check.checked), changed: at(check.changed), result: clip(check.result, 150), before: clip(check.before, 180), after: clip(check.after, 180) };
+    if (!check || !idOk(check.id)) return null;
+    const agent = check.agent === true, stock = agent && check.stock === true;
+    if (stock ? check.hours !== 0 : !intervals.some(([hours]) => hours === check.hours)) return null;
+    return { id: check.id, agent, stock, source: clip(check.source, 1500), name: clip(check.name, 66), url: clip(check.url, 1500), focus: clip(check.focus, 110), hours: check.hours, paused: check.paused === true, next: at(check.next), checked: at(check.checked), changed: at(check.changed), result: clip(check.result, 150), before: clip(check.before, 180), after: clip(check.after, 180) };
   };
 
   const card = check => {
@@ -165,7 +167,7 @@
     const state = snapshot.busy === check.id ? 'Checking…' : check.paused ? 'Paused' : snapshot.disabled ? 'Blocked' : 'Scheduled';
     head.append(line, make('span', 'web-check-state', state));
     const addressLine = make('p', 'web-check-address', check.url);
-    const plan = intervals.find(([hours]) => hours === check.hours)[1];
+    const plan = check.stock ? 'Every 15 minutes' : intervals.find(([hours]) => hours === check.hours)[1];
     const timing = [plan, !check.paused && !snapshot.disabled && check.next ? ('Next ' + check.next) : '', check.checked ? ('Last checked ' + check.checked) : ''].filter(Boolean).join(' · ');
     row.append(head, addressLine, make('p', 'web-check-meta', timing));
     if (check.result) row.append(make('p', 'web-check-result', check.result));
@@ -180,11 +182,19 @@
       change.append(make('summary', '', 'Last change · ' + check.changed));
       const sides = make('dl', 'web-check-comparison');
       sides.append(make('dt', '', 'Before'), make('dd', '', check.before), make('dt', '', 'After'), make('dd', '', check.after));
+      if (check.source) sides.append(make('dt', '', 'Source'), make('dd', '', check.source));
       change.append(sides);
       row.append(change);
     }
     const actions = make('div', 'web-checks-actions');
-    if (removing === check.id) {
+    if (check.agent) {
+      if (!check.paused) {
+        const pause = key('Pause', () => submit('website.pause', { check: check.id, paused: true }, 'Pausing…'));
+        pause.disabled = !!waiting;
+        actions.append(pause);
+      }
+      actions.append(make('p', 'web-check-meta', check.paused ? 'Resume on your computer in Website checks.' : 'Manage this alert on your computer.'));
+    } else if (removing === check.id) {
       const confirm = make('p', 'web-check-remove-note', 'Remove this check and its saved reading?');
       const yes = key('Remove check', () => submit('website.remove', { check: check.id }, 'Removing…'), 'hot');
       yes.disabled = !!waiting;

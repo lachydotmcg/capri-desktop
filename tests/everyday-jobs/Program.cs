@@ -22,6 +22,7 @@ namespace CapriEverydayJobs
         {
             CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            if (args.Length == 1 && args[0] == "--alert-check") return AlertCheck.Run();
             string brain = null, only = null, output = null, table = null, claude = "claude";
             int repeat = 1, floor = -1;
             bool warmup = false;

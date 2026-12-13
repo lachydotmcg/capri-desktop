@@ -16,6 +16,28 @@ permissions:
   contents: read
 
 jobs:
+  remote-alerts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check phone alerts and notification routing
+        env:
+          CAPRI_WEBSITE_SHOTS: out/phone-alerts
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          node --test remote/test/websites.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-alerts
+          path: out/phone-alerts
+          if-no-files-found: error
+
   # One build, so both smoke halves and the release test the same Capri.exe.
   windows-build:
     runs-on: windows-2025

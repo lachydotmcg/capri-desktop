@@ -68,6 +68,8 @@ jobs:
             -t "$(nproc)" -tb "$(nproc)" -b 256 -ub 128 --device none -ngl 0 > server.log 2>&1 &
           for i in $(seq 1 120); do curl -sf http://127.0.0.1:8080/health > /dev/null && break; sleep 2; done
           curl -sf http://127.0.0.1:8080/health
+      - name: Check a natural-language watch against controlled public readings
+        run: dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --alert-check
       - name: Everyday jobs
         run: |
           dotnet run --project tests/everyday-jobs/EverydayJobs.csproj -c Release -- --brain "$LABEL=server:http://127.0.0.1:8080|capri" \

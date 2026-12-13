@@ -12,9 +12,18 @@ namespace CapriDesktop
         private void StartWebsiteChecks()
         {
             if (Program.Smoke != null || WebsiteMonitor != null || !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
-            WebsiteMonitor = new WebsiteChecks(Path.Combine(folder, "website-checks", "checks.dat"));
+            WebsiteMonitor = new WebsiteChecks(Path.Combine(folder, "website-checks", "checks.dat"), Brain);
+            Hands.AlertDraft = OpenAlertDraft;
             WebsiteMonitor.Changed += WebsiteChecksChanged;
             WebsiteMonitor.Found += WebsiteChecksFound;
+        }
+
+        private string OpenAlertDraft(string task)
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.Invoke(() => OpenAlertDraft(task));
+            if (WebsiteMonitor == null) return "Couldn't open Website checks.";
+            OpenMainframe();
+            return mainframe.BeginTopic(task);
         }
 
         private void StopWebsiteChecks()
@@ -49,7 +58,7 @@ namespace CapriDesktop
                 lock (remoteGate)
                 {
                     if (WebsiteRemoteAllowed() && NetGate.On(RemotePush.Feature))
-                        remoteLink?.Notify("website-change", "Website changed", "Open Website checks to see what changed.", check.Id, null, null);
+                        remoteLink?.Notify("website-change", check.UsesBrain ? "Capri found a match" : "Website changed", "Open Website checks to see what changed.", check.Id, null, null);
                 }
             }));
         }
@@ -57,8 +66,12 @@ namespace CapriDesktop
         private void ShowWebsiteNotice()
         {
             if (websiteNotice == null || WebsiteMonitor == null || WebsiteMonitor.Disabled != null || !CanPop || Hushed || away) return;
+            WebsiteCheck current = WebsiteMonitor.List().Find(row => row.Id == websiteNotice);
             websiteNotice = null;
-            Blurt("(website checks)", "A website changed. Open Website checks in the Mainframe to see what's different.");
+            if (current == null || current.Paused) return;
+            Blurt("(website checks)", current.Stock ? current.Result + ". Open Website checks for the two quotes."
+                : current.UsesBrain ? "I found a match. Open Website checks to see the evidence."
+                : "A website changed. Open Website checks in the Mainframe to see what's different.");
         }
 
         private bool WebsiteRemoteAllowed()

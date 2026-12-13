@@ -48,7 +48,7 @@ namespace CapriDesktop
             new NetPlace("push", "Phone notifications", "fcm.googleapis.com,updates.push.services.mozilla.com,web.push.apple.com,db5p.notify.windows.com", "Sends encrypted notifications to your phone."),
             new NetPlace("website", "Her website", "capriai.app", "Gets Discord status pictures and the Room window."),
             new NetPlace("weather", "Weather", "geocoding-api.open-meteo.com,api.open-meteo.com", "Looks up your chosen place and its forecast."),
-            new NetPlace("searches", "Searches and music", "html.duckduckgo.com,duckduckgo.com,www.youtube.com,youtube.com,music.youtube.com", "Sends searches to find music and videos."),
+            new NetPlace("searches", "Searches and music", "html.duckduckgo.com,duckduckgo.com,news.google.com,www.youtube.com,youtube.com,music.youtube.com", "Searches for music, videos and topics you ask Capri to watch."),
             new NetPlace("network", "Connection checks", "www.google.com,1.1.1.1,8.8.8.8", "Looks up an address and pings it when you ask.")
         };
         internal static readonly NetPlace[] Groups =
@@ -58,7 +58,7 @@ namespace CapriDesktop
             new NetPlace("email", "Email", "Your chosen mail servers", "Reads and sends mail through your accounts."),
             new NetPlace("plugins", "Plug-ins", "Your chosen plug-in servers", "Sends tool requests and sign-in details to your plug-ins."),
             new NetPlace("mod-hosts", "Mods' own hosts", "Addresses chosen by your mods", "Sends requests made by your installed mods.")
-            , new NetPlace("website-checks", "Website checks", "Your chosen public websites", "Checks readable page text at the times you set.")
+            , new NetPlace("website-checks", "Website checks", "Public sites and Finnhub", "Checks topics, pages and stock prices on your schedule.")
         };
 
         private sealed class Sent

@@ -33,7 +33,7 @@ function Get-SuggestedSmokeGroups([string]$repoRoot)
         @{ Pattern = '(^|/)(Emotes|Ribbons|Animations|Ledges|Roam|Chime|Reactions|DoorIntro|ArtIntros)|^assets/(sprites|intros|emotes)/'; Group = 'Animations' },
         @{ Pattern = '(^|/)(Mod|Plugin|Mcp|StarterPlugins|ServiceLogos|Mail|ToolMods|Skin|Skill|SoundsLike)'; Group = 'Mods' },
         @{ Pattern = '(^|/)(Game|Hands|Computer|Ocr|Clip|ScrollForMe|Doomscroll|Weather|FileFinder|Files|Commands|Playlist|Favourites|Websites|Ink|Clones|Squad|Her|Frames|Agent|Mixer|Usage|Network|Presence|Player)'; Group = 'Games' },
-        @{ Pattern = '(^|/)(Remote|RoomHost|CapriCamera|WebsiteChecks|WebsiteFetch|WebsiteRemote|WebsiteTls)|^site/remote/'; Group = 'Remote' }
+        @{ Pattern = '(^|/)(Remote|RoomHost|CapriCamera|WebsiteChecks|WebsiteAlerts|WebsiteStocks|WebsiteTopics|WebsiteFetch|WebsiteRemote|WebsiteTls)|^site/remote/'; Group = 'Remote' }
     )
     foreach ($path in ($changed | Select-Object -Unique))
     {
@@ -130,7 +130,7 @@ foreach ($eye in @{ 'Capri.Eyes.NanoDet416.onnx' = 'nanodet-plus-m-1.5x_416-op9.
 {
     $resources += ('/resource:' + (Join-Path $root ('lib\nanodet\' + $eye.Value)) + ',' + $eye.Key)
 }
-$sources += @('WebsiteTls', 'WebsiteFetch', 'WebsiteChecks', 'WebsiteRemote', 'WebsiteChecksWindow', 'WebsiteChecksSmoke') | ForEach-Object { Join-Path $root ('app\' + $_ + '.cs') }
+$sources += @('WebsiteTls', 'WebsiteFetch', 'WebsiteChecks', 'WebsiteAlerts', 'WebsiteAlertsChecks', 'WebsiteStocks', 'WebsiteTopics', 'WebsiteRemote', 'WebsiteChecksWindow', 'WebsiteChecksSmoke') | ForEach-Object { Join-Path $root ('app\' + $_ + '.cs') }
 $builds = New-Object System.Collections.ArrayList
 if ($Store) { [void]$builds.Add(@($shared, $app)) } else { [void]$builds.Add(@($library, $core)) }
 foreach ($build in $builds)

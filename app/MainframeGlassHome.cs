@@ -398,7 +398,7 @@ namespace CapriDesktop
             new GlassTool("memories", "MEMORIES", 3, "brain", "What she remembers about you."),
             new GlassTool("gifs", "HER GIFS", 3, "gifs", "Her reaction GIFs."),
             new GlassTool("blocks", "BLOCK PLACER", 2, "apps", "Build and place a blueprint, or inspect a picture on this PC."),
-            new GlassTool("websites", "WEBSITE CHECKS", 0, "eye", "Check a public page on a schedule and see exactly what changed."),
+            new GlassTool("websites", "WEBSITE CHECKS", 0, "eye", "Watch a topic, page or price and get an alert when it matches."),
             new GlassTool("litechoices", "CAPRI LITE", 0, "wave", "Choose the features you want, use a still PNG or restore your setup."),
             new GlassTool("room", "ROOM CAMERA", 0, "room", "She comes into your room through your webcam."),
             new GlassTool("resources", "RESOURCES", 0, "wave", "What Capri and everything else is using on your PC."),
