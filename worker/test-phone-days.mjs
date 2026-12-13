@@ -43,13 +43,13 @@ const today = new Date().toISOString().slice(0, 10);
 // The phone's own preflight-free POST, and a browser's preflight for a JSON one, both get the site's CORS.
 const preflight = await worker.fetch(new Request('https://worker.test/phone-day', { method: 'OPTIONS', headers: { Origin: 'https://capriai.app', 'Access-Control-Request-Method': 'POST' } }), env, {});
 assert.equal(preflight.status, 204);
-assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), '*');
+assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), 'https://capriai.app');
 
 // Three phones today: a new one alone, a returning one alone, and a returning one that's also paired with a PC.
 let answer = await send('POST', { first: true, paired: false });
 assert.equal(answer.status, 200);
 assert.deepEqual(answer.body, { ok: true });
-assert.equal(answer.headers.get('Access-Control-Allow-Origin'), '*');
+assert.equal(answer.headers.get('Access-Control-Allow-Origin'), 'https://capriai.app');
 assert.equal(answer.headers.get('Cache-Control'), 'no-store');
 assert.equal((await send('POST', { first: false, paired: false })).status, 200);
 assert.equal((await send('POST', { first: false, paired: true }, 'application/json')).status, 200);
@@ -60,7 +60,7 @@ for (const bad of ['', 'not json', '[]', 'null', '7', '{"first":true}', '{"paire
   const sent = await send('POST', bad);
   assert.equal(sent.status, 400, 'bad input: ' + bad.slice(0, 40));
   assert.deepEqual(sent.body, { error: 'Bad request' });
-  assert.equal(sent.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.equal(sent.headers.get('Access-Control-Allow-Origin'), 'https://capriai.app');
 }
 assert.deepEqual(rows(), [{ day: today, phones: 3, first_time: 1, also_paired: 1 }]);
 
@@ -77,7 +77,7 @@ broken = true;
 answer = await send('POST', { first: true, paired: false });
 assert.equal(answer.status, 503);
 assert.deepEqual(answer.body, { error: "Couldn't count that." });
-assert.equal(answer.headers.get('Access-Control-Allow-Origin'), '*');
+assert.equal(answer.headers.get('Access-Control-Allow-Origin'), 'https://capriai.app');
 broken = false;
 
 // A new UTC day gets its own row.
