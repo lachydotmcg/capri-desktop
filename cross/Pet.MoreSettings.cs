@@ -40,6 +40,7 @@ namespace CapriDesktop
                 case "hide_in_full_screen": return Saved.HideFullScreen;
                 case "player_full_screen": return Saved.PlayerFullScreen;
                 case "sit_on_windows": return !Saved.NoSitting;
+                case "explore_away": return Saved.ExploreAway;
                 case "fast_hands": return !Saved.SlowHands;
                 case "cursor": return !Saved.QuickHands;
                 default: return null;
@@ -53,6 +54,7 @@ namespace CapriDesktop
                 case "hide_in_full_screen": SetFullScreenLevel((on ? 2 : 0) + (Saved.PlayerFullScreen ? 1 : 0)); break;
                 case "player_full_screen": SetFullScreenLevel((Saved.HideFullScreen ? 2 : 0) + (on ? 1 : 0)); break;
                 case "sit_on_windows": SetSitting(on); break;
+                case "explore_away": SetExploreAway(on); break;
                 case "fast_hands": Saved.SlowHands = !on; Save(); break;
                 case "cursor": Saved.QuickHands = !on; if (!on && herPointer != null) herPointer.Hide(); Save(); break;
             }
@@ -67,6 +69,7 @@ namespace CapriDesktop
                 case "perch_fps": return Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), PerchFps));
                 case "power_saver": return PowerSaver;
                 case "pat_stroke": return PatStroke;
+                case "explore_after": return !Saved.ExploreAway ? 0 : Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), ExploreAfter));
                 default: return -1;
             }
         }
@@ -79,6 +82,7 @@ namespace CapriDesktop
                 case "perch_fps": SetPerchFps(Hands.ValuesFor(name)[step]); break;
                 case "power_saver": SetPowerSaver(step); break;
                 case "pat_stroke": SetPatStroke(step); break;
+                case "explore_after": SetExploreAfter(Hands.ValuesFor(name)[step]); break;
             }
             return null;
         }

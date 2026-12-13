@@ -8,4 +8,5 @@ node_modules/
 **/__pycache__/
 *.pyc
 cross/native/capri-input
+cross/native/capri-idle
 worker/.codes-secret
