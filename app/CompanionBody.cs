@@ -17,9 +17,12 @@ namespace CapriDesktop
         internal const long LargestFile = 32L * 1024 * 1024;
         internal Bitmap Art;
         internal Color Ink, Accent, Accent2, Main;
-        // In Art's pixels. No eyes means no blinks, and no mouth means no talking shapes.
+        // In Art's pixels. No eyes means no blinks, and no mouth means no talking shapes. No feet means they stand on Art's
+        // bottom row; below it, they float.
         internal RectangleF? Eyes;
         internal PointF? Mouth;
+        internal float? Feet;
+        internal const float FeetHighest = 0.25f, FeetLowest = 1.25f;
         // Where Art came from in the picture read, so marks can follow it when the picture is read again another way.
         internal Rectangle Cut;
         internal int SourceWide;
@@ -28,6 +31,10 @@ namespace CapriDesktop
         internal int Seed;
 
         internal PointF MouthGuess { get { return new PointF(Art.Width / 2f, Art.Height * 0.22f); } }
+
+        internal float FeetRow { get { return Feet ?? Art.Height; } }
+
+        internal float FeetWithin(float row) { return Math.Max(Art.Height * FeetHighest, Math.Min(Art.Height * FeetLowest, row)); }
 
         internal static CompanionDrawing Read(string file, bool keepBackground, bool facesLeft)
         {
@@ -109,6 +116,7 @@ namespace CapriDesktop
             if (other == null) return;
             Eyes = other.Eyes.HasValue ? Inside(FromSource(other.ToSource(other.Eyes.Value))) : (RectangleF?)null;
             Mouth = other.Mouth.HasValue ? (PointF?)Inside(FromSource(other.ToSource(other.Mouth.Value))) : null;
+            Feet = other.Feet.HasValue ? (float?)FeetWithin(other.Feet.Value + other.Cut.Y - Cut.Y) : null;
             if (Eyes.HasValue && (Eyes.Value.Width < 2 || Eyes.Value.Height < 2)) Eyes = null;
         }
 
@@ -389,7 +397,7 @@ namespace CapriDesktop
                 Rectangle idleBox = HerBox("idle", 0), walkBox = HerBox("walk", 0), dangleBox = HerBox("dangle", 0), perchBox = HerBox("perch", 0), lieBox = HerBox("laydown", 0);
                 HerSize("idle", out count, out cellWide, out high);
                 int idleCell = cellWide / count;
-                float idleScale = Math.Min(idleBox.Height / (float)h, (idleCell - 8) / (float)w);
+                float idleScale = Math.Min(idleBox.Height / drawing.FeetRow, (idleCell - 8) / (float)w);
                 stand = new Family { Scale = idleScale, Anchor = new PointF(idleBox.Left + idleBox.Width / 2f, idleBox.Bottom), CellWide = idleCell };
                 HerSize("walk", out count, out cellWide, out high);
                 standOld = new Family { Scale = idleScale, Anchor = new PointF(walkBox.Left + walkBox.Width / 2f, walkBox.Bottom), CellWide = cellWide / count };
@@ -401,7 +409,7 @@ namespace CapriDesktop
                 perch.Support = new PointF(perch.Anchor.X, Companion.SeatRow);
                 HerSize("laydown", out count, out cellWide, out high);
                 float underside = Companion.LedgeRow + 4;
-                lie = new Family { Scale = Math.Min(Math.Min(idleScale * lieBox.Width / idleBox.Height, lieBox.Width / (float)h), (underside - 4) / w), Anchor = new PointF(lieBox.Left + lieBox.Width / 2f, underside), CellWide = cellWide / count, Lying = true };
+                lie = new Family { Scale = Math.Min(Math.Min(idleScale * lieBox.Width / idleBox.Height, lieBox.Width / drawing.FeetRow), (underside - 4) / w), Anchor = new PointF(lieBox.Left + lieBox.Width / 2f, underside), CellWide = cellWide / count, Lying = true };
                 foreach (Family family in new[] { stand, standOld, held, lie }) family.Support = family.Anchor;
             }
 
@@ -608,7 +616,8 @@ namespace CapriDesktop
                         g.CompositingQuality = CompositingQuality.HighQuality;
                         g.SmoothingMode = SmoothingMode.AntiAlias;
                         PointF anchor = new PointF(family.Anchor.X + offset, family.Anchor.Y);
-                        PointF pivot = family.Hangs ? new PointF(look.Width / 2f, 0) : new PointF(look.Width / 2f, look.Height);
+                        float below = BelowFeet(family, look);
+                        PointF pivot = family.Hangs ? new PointF(look.Width / 2f, 0) : family.Lying ? new PointF(look.Width / 2f - below / 2, look.Height) : new PointF(look.Width / 2f, look.Height - below);
                         PointF support = pose.ScaleAt ?? family.Support;
                         support = new PointF(support.X + offset, support.Y);
                         using (Matrix move = new Matrix())
@@ -617,7 +626,7 @@ namespace CapriDesktop
                             if (pose.CentreTo >= 0)
                             {
                                 // Squashed about its own middle, then carried towards the line it grows from.
-                                float middle = anchor.Y + (family.Hangs ? look.Height / 2f : -look.Height / 2f);
+                                float middle = anchor.Y + (family.Hangs ? look.Height / 2f : -look.Height / 2f) + (family.Lying ? 0 : below);
                                 move.Translate(0, -middle, MatrixOrder.Append);
                                 move.Scale(pose.ScaleX, pose.ScaleY, MatrixOrder.Append);
                                 move.Translate(0, middle + (pose.CentreTo - middle) * pose.CentreBy, MatrixOrder.Append);
@@ -659,6 +668,12 @@ namespace CapriDesktop
                 return pixels;
             }
 
+            private float BelowFeet(Family family, Bitmap look)
+            {
+                if (!drawing.Feet.HasValue || family.Hangs) return 0;
+                return (family.Lying ? look.Width : look.Height) * (1 - drawing.Feet.Value / drawing.Art.Height);
+            }
+
             // The rows a blink's glitch keeps to: around the eyes, or the top of the drawing when they aren't marked.
             private void Head(Family family, float offset, Rectangle body, out int top, out int bottom)
             {
@@ -671,7 +686,7 @@ namespace CapriDesktop
                 if (drawing.Eyes.HasValue)
                 {
                     RectangleF eyes = drawing.Eyes.Value;
-                    float from = family.Anchor.Y - (drawing.Art.Height - eyes.Top) * family.Scale, to = family.Anchor.Y - (drawing.Art.Height - eyes.Bottom) * family.Scale;
+                    float from = family.Anchor.Y - (drawing.FeetRow - eyes.Top) * family.Scale, to = family.Anchor.Y - (drawing.FeetRow - eyes.Bottom) * family.Scale;
                     if (family.Hangs) { from = family.Anchor.Y + eyes.Top * family.Scale; to = family.Anchor.Y + eyes.Bottom * family.Scale; }
                     float margin = Math.Max(6, (to - from) * 0.8f);
                     top = Math.Max(body.Top, (int)(from - margin));
@@ -741,7 +756,8 @@ namespace CapriDesktop
             // Small z's in the ink colour rising off the head, each a share of the loop behind the last so the loop joins up.
             private void Zs(Graphics g, Family family, PointF anchor, Bitmap look, Pose pose)
             {
-                PointF head = family.Lying ? new PointF(anchor.X - look.Width / 2f + look.Width * 0.12f, anchor.Y - look.Height * 0.9f) : new PointF(anchor.X + look.Width * 0.25f, anchor.Y - look.Height * 0.92f);
+                float below = BelowFeet(family, look);
+                PointF head = family.Lying ? new PointF(anchor.X - look.Width / 2f + look.Width * 0.12f + below / 2, anchor.Y - look.Height * 0.9f) : new PointF(anchor.X + look.Width * 0.25f, anchor.Y - look.Height * 0.92f + below);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 for (int z = 0; z < pose.Zs; z++)
                 {
