@@ -9,9 +9,10 @@ namespace CapriDesktop
 {
     // Her glass look. The old windows (call panel, workspace, notices, her bubble) draw it from the palette and helpers
     // below while On, and fall back to Neon's look in Black, White and Grey. The glass Mainframe, her glass menu and her
-    // sigil turn grey in Black, White and Grey through Map; Night City passes through as shipped. GlassD2D.Rgba,
-    // GlassCallMenu and GlassCallSigil > Map;
-    // Capri.SetMainframeColours > MainframeGlass.Recolour; SmokeMainframeColours > Unreadable.
+    // sigil turn grey in Black, White and Grey through Map, and in Night City follow Neon's Night City palette through
+    // Paint, so a code mod that rewrites it repaints them (issue #532); as shipped they draw exactly as before.
+    // GlassD2D.Rgba, GlassCallMenu and GlassCallSigil > Map > Paint; Neon.UseLook > Capri.GlassPaletteUsed > Recolour;
+    // SmokeMainframeColours > Unreadable; SmokeGlassPalette > PaletteUnreadable.
     internal static class GlassLook
     {
         internal static bool? Forced;
@@ -280,7 +281,21 @@ namespace CapriDesktop
         // The look the glass draws in now: Night City while her own picked colours, like a hair swatch, are drawn.
         internal static int Shade { get { return exact > 0 ? 0 : Neon.Shade; } }
 
-        internal static Color Map(Color colour) { return Map(colour, Shade); }
+        // What every glass colour cache is keyed on: the look, and in Night City the palette a mod may have rewritten.
+        internal static int Key
+        {
+            get
+            {
+                if (exact > 0) return 0;
+                if (Neon.Shade > 0) return -Neon.Shade;
+                Refresh(false);
+                return repainted ? (paintedStamp & 0x3FFFFFFF) | 0x40000000 : 0;
+            }
+        }
+
+        internal static bool Painted { get { Refresh(false); return repainted; } }
+
+        internal static Color Map(Color colour) { return exact > 0 ? colour : Map(colour, Neon.Shade); }
 
         internal static Exactly Exact() { exact++; return new Exactly(); }
 
@@ -288,7 +303,8 @@ namespace CapriDesktop
 
         internal static Color Map(Color colour, int look)
         {
-            if (look <= 0 || colour.A == 0) return colour;
+            if (colour.A == 0) return colour;
+            if (look <= 0) return Paint(colour);
             float luma = .299f * colour.R + .587f * colour.G + .114f * colour.B;
             bool surface = luma < 90;
             float lift = Math.Min(1, Math.Max(0, (luma - 90) / 116f));
@@ -305,6 +321,152 @@ namespace CapriDesktop
         private static bool IsCyan(Color colour)
         {
             return colour.GetSaturation() > .35f && colour.GetHue() >= 160 && colour.GetHue() <= 200 && colour.GetBrightness() > .3f;
+        }
+
+        // Each Night City glass colour follows one of Neon's Night City roles: dark wine surfaces follow Glow, reds and
+        // salmons follow Hot, cyan follows Cyan, gold follows Amber and near-whites follow White. A role still as shipped
+        // leaves its colours exactly as they were; a changed one carries its hue, saturation and lightness change over.
+        internal const int GlowRole = 1, WhiteRole = 5, HotRole = 11, CyanRole = 12, AmberRole = 21;
+        internal const double ReadableText = 5;
+        private static readonly object paintGate = new object();
+        private static readonly Dictionary<int, Color> painted = new Dictionary<int, Color>();
+        private static int paintedStamp, paintedTick;
+        private static bool paintedOnce, repainted;
+
+        internal static void Refresh(bool now)
+        {
+            int tick = Environment.TickCount;
+            if (!now && paintedOnce && tick == paintedTick) return;
+            int stamp = Neon.NightCityStamp;
+            lock (paintGate)
+            {
+                paintedTick = tick;
+                if (paintedOnce && stamp == paintedStamp) return;
+                painted.Clear();
+                paintedStamp = stamp;
+                repainted = RolesMoved();
+                paintedOnce = true;
+            }
+        }
+
+        internal static Color Paint(Color colour)
+        {
+            Refresh(false);
+            if (!repainted || colour.A == 0) return colour;
+            int key = colour.ToArgb();
+            Color done;
+            int stamp;
+            lock (paintGate)
+            {
+                if (painted.TryGetValue(key, out done)) return done;
+                stamp = paintedStamp;
+            }
+            done = Repainted(colour);
+            lock (paintGate) if (stamp == paintedStamp) painted[key] = done;
+            return done;
+        }
+
+        internal static int RoleOf(Color colour)
+        {
+            float hue = colour.GetHue(), saturation = colour.GetSaturation(), light = colour.GetBrightness();
+            if (IsCyan(colour)) return CyanRole;
+            if (light > .85f && saturation < .3f) return WhiteRole;
+            if (hue >= 35 && hue <= 65 && saturation > .5f && light > .4f) return AmberRole;
+            if ((hue >= 330 || hue <= 20) && saturation > .15f) return Surface(colour) ? GlowRole : HotRole;
+            return -1;
+        }
+
+        private static bool Surface(Color colour) { return .299f * colour.R + .587f * colour.G + .114f * colour.B < 90; }
+
+        private static readonly int[] Roles = { GlowRole, WhiteRole, HotRole, CyanRole, AmberRole };
+
+        private static bool Moved(int role)
+        {
+            Color[] night = Neon.LookColours(0);
+            return role >= 0 && role < night.Length && role < Neon.NightCityShipped.Length && night[role].ToArgb() != Neon.NightCityShipped[role].ToArgb();
+        }
+
+        private static bool RolesMoved()
+        {
+            foreach (int role in Roles) if (Moved(role)) return true;
+            return false;
+        }
+
+        // Only what a changed slot touches moves: its own colours, and the words and edges that sit on a changed ground.
+        private static Color Repainted(Color colour)
+        {
+            int role = RoleOf(colour);
+            bool own = Moved(role);
+            Color moved = own ? Follow(colour, Neon.NightCityShipped[role], Neon.LookColours(0)[role]) : colour;
+            if (Surface(colour)) return own ? Ground(moved) : colour;
+            return own || Moved(GlowRole) ? Readable(moved) : colour;
+        }
+
+        private static Color Follow(Color colour, Color from, Color to)
+        {
+            float hue = colour.GetHue() + to.GetHue() - from.GetHue();
+            float saturation = from.GetSaturation() > 0 ? colour.GetSaturation() * to.GetSaturation() / from.GetSaturation() : to.GetSaturation();
+            float light = colour.GetBrightness(), fromLight = from.GetBrightness(), toLight = to.GetBrightness();
+            if (light <= fromLight) light = fromLight > 0 ? light * toLight / fromLight : toLight;
+            else light = fromLight < 1 ? 1 - (1 - light) * (1 - toLight) / (1 - fromLight) : toLight;
+            return FromHsl(colour.A, hue, saturation, light);
+        }
+
+        // The glass is a dark design: no ink reads on a middle grey against both the tile and the darker help card, so a
+        // palette's tiles end dark before her words are fitted to them.
+        private static Color Ground(Color colour)
+        {
+            if (Luminance(colour) <= .06) return colour;
+            float hue = colour.GetHue(), saturation = colour.GetSaturation(), light = colour.GetBrightness();
+            for (int step = 1; step <= 34; step++)
+            {
+                Color tried = FromHsl(colour.A, hue, saturation, light - .03f * step);
+                if (Luminance(tried) <= .06) return tried;
+            }
+            return Color.FromArgb(colour.A, 0, 0, 0);
+        }
+
+        // The guard against a palette that hides her words: ink and edges keep 5:1 against both Settings grounds they sit
+        // on, the tile and the darker help card, over her own glass, moving lighter or darker by the least that reads, so a
+        // mod can recolour her but not blank her out. Like Night City as shipped, it doesn't promise that over a white
+        // desktop seen through the glass.
+        private static Color Readable(Color colour)
+        {
+            Color panel = Panel(0, Paint(Base)), card = Over(Paint(GlassUi.CardFill), panel, 1);
+            if (Reads(colour, panel, card)) return colour;
+            float hue = colour.GetHue(), saturation = colour.GetSaturation(), light = colour.GetBrightness();
+            for (int step = 1; step <= 25; step++)
+                foreach (int way in new[] { 1, -1 })
+                {
+                    Color tried = FromHsl(colour.A, hue, saturation, light + way * .04f * step);
+                    if (Reads(tried, panel, card)) return tried;
+                }
+            Color white = Color.FromArgb(colour.A, 255, 255, 255), black = Color.FromArgb(colour.A, 0, 0, 0);
+            return Math.Min(Ratio(white, panel), Ratio(white, card)) >= Math.Min(Ratio(black, panel), Ratio(black, card)) ? white : black;
+        }
+
+        private static bool Reads(Color colour, Color panel, Color card)
+        {
+            float opacity = colour.A >= 128 ? 1 : 255f / Math.Max(1, (int)colour.A);
+            return Ratio(Over(colour, panel, opacity), panel) >= ReadableText && Ratio(Over(colour, card, opacity), card) >= ReadableText;
+        }
+
+        private static Color FromHsl(int alpha, float hue, float saturation, float light)
+        {
+            hue = ((hue % 360) + 360) % 360 / 360f;
+            saturation = Math.Max(0, Math.Min(1, saturation));
+            light = Math.Max(0, Math.Min(1, light));
+            if (saturation == 0) { int grey = (int)Math.Round(light * 255); return Color.FromArgb(alpha, grey, grey, grey); }
+            float upper = light < .5f ? light * (1 + saturation) : light + saturation - light * saturation, lower = 2 * light - upper;
+            return Color.FromArgb(alpha, HslChannel(lower, upper, hue + 1 / 3f), HslChannel(lower, upper, hue), HslChannel(lower, upper, hue - 1 / 3f));
+        }
+
+        private static int HslChannel(float lower, float upper, float at)
+        {
+            if (at < 0) at += 1;
+            if (at > 1) at -= 1;
+            float value = at < 1 / 6f ? lower + (upper - lower) * 6 * at : at < .5f ? upper : at < 2 / 3f ? lower + (upper - lower) * (2 / 3f - at) * 6 : lower;
+            return (int)Math.Round(Math.Max(0, Math.Min(1, value)) * 255);
         }
 
         private sealed class Part
@@ -368,6 +530,21 @@ namespace CapriDesktop
                 new Part { Name = "Help box text", Need = 4.5, Ink = GlassUi.Ink, Ground = card, City = true },
                 new Part { Name = "Help box rim", Need = 3, Ink = GlassUi.CardRimIn(look), Ground = panel },
             };
+        }
+
+        // With a rewritten Night City palette: the first word of Settings > Capri under 4.5:1 against its own tile (the
+        // tile over her own glass ground, as the guard in Readable sees it). Null when every word reads.
+        internal static string PaletteUnreadable()
+        {
+            Color backing = Paint(Base);
+            foreach (Part part in Parts(0))
+            {
+                if (part.Need < 4.5 || part.Dimmed) continue;
+                Color ground = part.Ground(0, backing);
+                double ratio = Ratio(Over(Map(part.Ink, 0), ground, 1), ground);
+                if (ratio < part.Need) return part.Name + " is " + ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ":1 on its tile";
+            }
+            return null;
         }
 
         // The first part of Settings > Capri that's too faint in this look over a white or a near-black desktop: 4.5:1 for

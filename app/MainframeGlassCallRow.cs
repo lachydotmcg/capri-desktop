@@ -410,11 +410,11 @@ namespace CapriDesktop
             if (tailIcon != null)
                 tailDraw = delegate(Graphics plate, RectangleF box, Color ink)
                 {
-                    if (tailIcon == "mic-muted" && GlassLook.Shade == 0) GlassIcons.Original(new GlassCallInk(plate), tailIcon, box, ink);
+                    if (tailIcon == "mic-muted" && GlassLook.Key == 0) GlassIcons.Original(new GlassCallInk(plate), tailIcon, box, ink);
                     else GlassIcons.Plain(new GlassCallInk(plate), tailIcon, box, ink);
                 };
             Action<Graphics, RectangleF, Color, float> iconDraw = custom;
-            if (iconDraw == null && rich && GlassLook.Shade == 0)
+            if (iconDraw == null && rich && GlassLook.Key == 0)
                 iconDraw = delegate(Graphics plate, RectangleF box, Color ink, float alpha)
                 {
                     GlassCallInk c = new GlassCallInk(plate);
