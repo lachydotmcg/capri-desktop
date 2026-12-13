@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -50,14 +51,32 @@ namespace CapriDesktop
 
         internal static BlockVision Scan(string file)
         {
+            return CheckFile(file, delegate { return true; });
+        }
+
+        internal static BlockVision CheckFile(string file, Func<bool> current)
+        {
+            return Check(delegate { return Read(file); }, true, current);
+        }
+
+        internal static BlockVision CheckWindow(Bitmap frame, Func<bool> current)
+        {
+            return Check(delegate { return Sample(frame); }, false, current);
+        }
+
+        private static BlockVision Check(Func<Bitmap> load, bool textAllowed, Func<bool> current)
+        {
+            Current(current);
             if (Interlocked.CompareExchange(ref scanning, 1, 0) != 0) throw new InvalidOperationException("The previous image is still being checked. Try again in a moment.");
             Bitmap image = null;
             try
             {
-                image = Read(file);
+                image = load();
+                Current(current);
                 List<VisionBox> boxes = new List<VisionBox>();
-                bool text = Ocr.Ready;
+                bool text = textAllowed && Ocr.Ready;
                 if (text) boxes.AddRange(Words(image));
+                Current(current);
                 bool objects = true;
                 try { boxes.AddRange(Objects(image)); }
                 catch (ExternalException) { objects = false; }
@@ -66,6 +85,7 @@ namespace CapriDesktop
                 catch (InvalidCastException) { objects = false; }
                 catch (InvalidOperationException) { objects = false; }
                 catch (IOException) { objects = false; }
+                Current(current);
                 BlockVision result = new BlockVision(image, boxes, objects, text);
                 image = null;
                 return result;
@@ -77,11 +97,31 @@ namespace CapriDesktop
             }
         }
 
+        private static void Current(Func<bool> current) { if (!current()) throw new OperationCanceledException(); }
+
+        internal static string Draft(BlockVision inspection)
+        {
+            if (inspection == null || !inspection.ObjectsReady) return null;
+            List<string> guesses = new List<string>();
+            foreach (VisionBox box in inspection.Boxes)
+            {
+                if (box.Word || Array.IndexOf(Names, box.Label) < 0 || float.IsNaN(box.Score) || box.Score < 0 || box.Score > 1) continue;
+                RectangleF rect = box.Bounds;
+                float x = (rect.Left + rect.Width / 2) / inspection.Image.Width, y = (rect.Top + rect.Height / 2) / inspection.Image.Height;
+                string across = x < .33 ? "left" : x > .67 ? "right" : "centre";
+                string down = y < .33 ? "upper " : y > .67 ? "lower " : "";
+                guesses.Add(box.Label + " (" + box.Score.ToString("P0", CultureInfo.InvariantCulture) + " score, " + down + across + ")");
+                if (guesses.Count == 8) break;
+            }
+            if (guesses.Count == 0) return null;
+            return "Help me interpret these tentative local object detections: " + string.Join(", ", guesses.ToArray()) + ". The labels and scores are model estimates and could be wrong.";
+        }
+
         internal static Bitmap Read(string file)
         {
             try
             {
-                using (FileStream stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (FileStream stream = File.Open(LocalFile(file), FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     if (stream.Length > FileMost) throw new FormatException("Choose a PNG or JPEG up to 20 MB.");
                     int a = stream.ReadByte(), b = stream.ReadByte(), c = stream.ReadByte(), d = stream.ReadByte();
@@ -94,26 +134,44 @@ namespace CapriDesktop
                             throw new FormatException("Choose a PNG or JPEG image.");
                         if (original.Width < 2 || original.Height < 2 || original.Width > ImageMost || original.Height > ImageMost || (long)original.Width * original.Height > PixelsMost)
                             throw new FormatException("Choose an image from 2 pixels per side up to 8,000 pixels per side and 24 megapixels.");
-                        double factor = Math.Min(1, (double)Wide / Math.Max(original.Width, original.Height));
-                        Bitmap copy = new Bitmap(Math.Max(2, (int)Math.Round(original.Width * factor)), Math.Max(2, (int)Math.Round(original.Height * factor)), PixelFormat.Format32bppArgb);
-                        try
-                        {
-                            using (Graphics draw = Graphics.FromImage(copy))
-                            {
-                                draw.Clear(Color.FromArgb(114, 114, 114));
-                                draw.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                                draw.PixelOffsetMode = PixelOffsetMode.Half;
-                                draw.DrawImage(original, new Rectangle(0, 0, copy.Width, copy.Height), 0, 0, original.Width, original.Height, GraphicsUnit.Pixel);
-                            }
-                            return copy;
-                        }
-                        catch { copy.Dispose(); throw; }
+                        return Sample(original);
                     }
                 }
             }
             catch (ArgumentException) { throw new FormatException("That PNG or JPEG could not be read."); }
             catch (ExternalException) { throw new FormatException("That PNG or JPEG could not be read."); }
             catch (OutOfMemoryException) { throw new FormatException("That PNG or JPEG could not be read."); }
+        }
+
+        private static string LocalFile(string file)
+        {
+            string full = Path.GetFullPath(file), root = Path.GetPathRoot(full);
+            if (root == null || root.Length != 3 || new DriveInfo(root).DriveType == DriveType.Network) throw new FormatException("Choose an image stored on this PC.");
+            string part = root;
+            foreach (string name in full.Substring(root.Length).Split(Path.DirectorySeparatorChar))
+            {
+                part = Path.Combine(part, name);
+                if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0) throw new FormatException("Choose a local copy of that image.");
+            }
+            return full;
+        }
+
+        internal static Bitmap Sample(Image original)
+        {
+            double factor = Math.Min(1, (double)Wide / Math.Max(original.Width, original.Height));
+            Bitmap copy = new Bitmap(Math.Max(2, (int)Math.Round(original.Width * factor)), Math.Max(2, (int)Math.Round(original.Height * factor)), PixelFormat.Format32bppArgb);
+            try
+            {
+                using (Graphics draw = Graphics.FromImage(copy))
+                {
+                    draw.Clear(Color.FromArgb(114, 114, 114));
+                    draw.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    draw.PixelOffsetMode = PixelOffsetMode.Half;
+                    draw.DrawImage(original, new Rectangle(0, 0, copy.Width, copy.Height), 0, 0, original.Width, original.Height, GraphicsUnit.Pixel);
+                }
+                return copy;
+            }
+            catch { copy.Dispose(); throw; }
         }
 
         internal static List<VisionBox> Words(Bitmap image)

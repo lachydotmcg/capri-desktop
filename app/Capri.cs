@@ -4257,6 +4257,7 @@ namespace CapriDesktop
             box.Dismissed += delegate { if (box.Leaving < 0) box.Leaving = clock.Elapsed.TotalSeconds; };
             typer.Submitted += SentChime;
             typer.Submitted += Hear;
+            typer.TypedCommand = LocalVisionTyped;
             callSession.Change(preferences.CallMode);
             mainframe.ShowCallApp();
             if (micMix != null) micMix.Call = CallModeOn;
@@ -16487,8 +16488,17 @@ namespace CapriDesktop
             followUp.Drop();
             StopExplore();
             if (typer.Visible) { typer.Hide(); return; }
-            WakeRest(!SleepBusy);
-            if (!testing) brain.Preconnect();
+            ShowTyper(true);
+        }
+
+        private void ShowTyper(bool preconnect)
+        {
+            typedWindow = Native.GetForegroundWindow();
+            if (preconnect)
+            {
+                WakeRest(!SleepBusy);
+                if (!testing) brain.Preconnect();
+            }
             float s = TalkScale();
             if (HoloShowing)
             {
