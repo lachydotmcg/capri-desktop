@@ -283,6 +283,10 @@ namespace CapriDesktop
 
             surface.Dock = DockStyle.Fill;
             surface.AutoScroll = true;
+            // WinForms reserves its vertical gutter after layout. Dock the page so a
+            // resize never leaves its old width in the horizontal scroll range.
+            content.Dock = DockStyle.Top;
+            content.Margin = Padding.Empty;
             surface.BackColor = content.BackColor = BackColor;
             surface.Controls.Add(content);
             Controls.Add(surface);
@@ -349,7 +353,7 @@ namespace CapriDesktop
         private void Arrange()
         {
             bool compact = ClientSize.Width < 694;
-            int edge = 20, scrollbar = compact || ClientSize.Height < 585 ? SystemInformation.VerticalScrollBarWidth : 0;
+            int edge = 20, scrollbar = compact || ClientSize.Height < 612 ? SystemInformation.VerticalScrollBarWidth : 0;
             int contentWidth = ClientSize.Width - scrollbar;
             int width = Math.Max(270, contentWidth - edge * 2);
             int left = compact ? Math.Min(width, 272) : Math.Min(424, width * 51 / 100);
@@ -368,6 +372,7 @@ namespace CapriDesktop
                 positionLabel.SetBounds(boardX, boardTop - 24, left, 24);
                 board.SetBounds(boardX, boardTop, left, left);
                 int moveButton = (left - 21) / 4, navigationY = boardTop + left + 8;
+                previous.Text = moveButton < 78 ? "Prev" : "Previous";
                 Button[] controls = { first, previous, next, last };
                 for (int at = 0; at < controls.Length; at++) controls[at].SetBounds(boardX + at * (moveButton + 7), navigationY, moveButton, 32);
                 selected.SetBounds(detailX, detailTop - 22, detailWidth, 30);
@@ -380,10 +385,7 @@ namespace CapriDesktop
                 movesLabel.SetBounds(detailX, detailTop + 229, detailWidth / 2, 27);
                 keyMove.SetBounds(detailX + detailWidth - Math.Min(135, detailWidth / 2), detailTop + 226, Math.Min(135, detailWidth / 2), 32);
                 moves.SetBounds(detailX, detailTop + 264, detailWidth, Math.Max(154, Math.Min(254, ClientSize.Height - detailTop - 286)));
-                surface.AutoScroll = false;
-                content.Location = Point.Empty;
-                content.Size = new Size(contentWidth, Math.Max(moves.Bottom + edge, navigationY + 47));
-                surface.AutoScroll = true;
+                content.Height = Math.Max(moves.Bottom + edge, navigationY + 47);
             }
             finally
             {
