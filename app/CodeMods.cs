@@ -1515,7 +1515,7 @@ namespace CapriDesktop
             Func<string, string, bool> answer = delegate(string title, string text)
             {
                 questions.Add(title);
-                return !title.StartsWith("Run code with", StringComparison.Ordinal);
+                return title != Mods.RiskyTitle;
             };
             if (Mods.ApproveRun(seen, "fixture", answer) || questions.Count != 2 || !Mods.Risky(seen).Contains("uses the network"))
                 throw new Exception("A readable code mod with wider access ran after the second question was declined.");

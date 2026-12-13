@@ -474,13 +474,15 @@ namespace CapriDesktop
                 + "File fingerprint (SHA-256):\n" + hash + "\n\nRun this code?";
         }
 
+        internal const string RiskyTitle = "Allow this access?";
+
         internal static bool ApproveRun(ModFile mod, string hash, Func<string, string, bool> ask)
         {
             if (mod.Plugin) return ask("Turn on this plug-in?", Consent(mod, hash));
             if (mod.Recipe != null) return ask("Use this tool mod?", Consent(mod, hash));
             if (!ask("Run this code mod?", Consent(mod, hash))) return false;
             if (mod.AskTwice && !ask("Run code you can't read?", Unclear(mod))) return false;
-            return !mod.AskAgain || ask("Run code with this access?", Risky(mod));
+            return !mod.AskAgain || ask(RiskyTitle, Risky(mod));
         }
 
         internal static string Risky(ModFile mod)

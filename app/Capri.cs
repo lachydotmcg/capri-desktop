@@ -43464,7 +43464,7 @@ namespace CapriDesktop
                 checks.Add("PASS mod question: exact title and consent text and named keys; a 60-letter name, 40-letter author and every permission fit with nothing clipped at 100%, 125% and 150%, on this screen and on a small one left of it; a long one on a short screen scrolls to its last line and back by End, Home and the wheel with both keys showing and No still focused; saved mod-ask-100, -125, -150, -long-100 and, for an everyday mod, -real-100");
                 ModFile wider = new ModFile { Name = "Neon Clock", Reaches = new[] { "uses the network", "reaches outside her folder" } };
                 foreach (int percent in new[] { 100, 150 })
-                    using (Question q = new Question(Mods.Risky(wider), "Run code with this access?", percent / 100f))
+                    using (Question q = new Question(Mods.Risky(wider), Mods.RiskyTitle, percent / 100f))
                     {
                         q.Lay(shortArea, Rectangle.Empty);
                         if (!q.Fits || !shortArea.Contains(q.Bounds))
