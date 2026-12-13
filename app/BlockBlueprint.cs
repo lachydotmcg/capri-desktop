@@ -177,13 +177,18 @@ namespace CapriDesktop
 
         internal void Save(string file, bool replace)
         {
+            Write(file, replace, Json());
+        }
+
+        internal static void Write(string file, bool replace, string content)
+        {
             string target = Path.GetFullPath(file);
             string temp = Path.Combine(Path.GetDirectoryName(target), ".capri-blueprint-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
                 using (FileStream stream = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    byte[] bytes = new UTF8Encoding(false, true).GetBytes(Json());
+                    byte[] bytes = new UTF8Encoding(false, true).GetBytes(content);
                     stream.Write(bytes, 0, bytes.Length);
                     stream.Flush(true);
                 }
