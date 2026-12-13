@@ -101,10 +101,22 @@ namespace CapriDesktop
         internal System.Drawing.Size ClientSize { get { return host == null ? System.Drawing.Size.Empty : new System.Drawing.Size((int)host.ClientSize.Width, (int)host.ClientSize.Height); } }
         internal Avalonia.Controls.Window Shown { get { return host; } }
 
+        internal volatile bool Minimized;
+
         internal FormWindowState WindowState
         {
-            get { return host == null ? FormWindowState.Normal : host.WindowState == Avalonia.Controls.WindowState.Minimized ? FormWindowState.Minimized : FormWindowState.Normal; }
-            set { if (host != null) host.WindowState = value == FormWindowState.Minimized ? Avalonia.Controls.WindowState.Minimized : Avalonia.Controls.WindowState.Normal; }
+            get
+            {
+                if (host == null) return FormWindowState.Normal;
+                if (Dispatcher.UIThread.CheckAccess()) Minimized = host.WindowState == Avalonia.Controls.WindowState.Minimized;
+                return Minimized ? FormWindowState.Minimized : FormWindowState.Normal;
+            }
+            set
+            {
+                if (host == null) return;
+                Minimized = value == FormWindowState.Minimized;
+                host.WindowState = Minimized ? Avalonia.Controls.WindowState.Minimized : Avalonia.Controls.WindowState.Normal;
+            }
         }
 
         internal void Invalidate() { if (host != null && !disposed) host.Redraw(); }
@@ -152,6 +164,7 @@ namespace CapriDesktop
         internal HerComputerHost(HerComputerWindow owner)
         {
             this.owner = owner;
+            PropertyChanged += (s, e) => { if (e.Property == WindowStateProperty) owner.Minimized = WindowState == Avalonia.Controls.WindowState.Minimized; };
             Title = "Capri's computer";
             Width = HerComputer.Width * 3 / 4;
             Height = HerComputer.Height * 3 / 4;
