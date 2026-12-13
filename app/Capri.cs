@@ -4129,7 +4129,7 @@ namespace CapriDesktop
             Takeover.Face = CompanionArt.Face();
             Shown += delegate { ModList.StartCode(Post); };
             mainframe = new Mainframe(this, tray.Icon, ShownVersion(Packaged.Is, false));
-            Shown += delegate { StartRemote(); };
+            Shown += delegate { StartWebsiteChecks(); StartRemote(); };
             playItem.DropDown = mainframe.MiniChoices();
             if (callLook != null) playItem.DropDown.Renderer = callLook;
             playItem.DropDown.Font = menu.Font;
@@ -4545,7 +4545,7 @@ namespace CapriDesktop
             if (!quitting && !testing && !shutdown) Brain.Log("quit", -1, "Her window was closed from outside Capri (" + e.CloseReason + ").");
             // Windows asks before it shuts down, and the shutdown can still be called off, so that doesn't start her quit clock
             // or clear her running marker: WM_ENDSESSION clears it once the shutdown is certain.
-            if (!e.Cancel) { StopWindowPlay(); quitting = true; LeaveHolo(); CloseCameraOutput(); if (!shutdown) ClearMarks(); if (heartbeat != null && !shutdown) heartbeat.Closing(); ClonesOff(); SquadOff(); CheckKeepAwake(); Computer.Close(); CloseHerComputer(); callEars.Stop(); if (fileEditor != null) fileEditor.KeepDrafts(); }
+            if (!e.Cancel) { StopWindowPlay(); quitting = true; LeaveHolo(); CloseCameraOutput(); if (!shutdown) ClearMarks(); if (heartbeat != null && !shutdown) heartbeat.Closing(); ClonesOff(); SquadOff(); CheckKeepAwake(); Computer.Close(); CloseHerComputer(); StopWebsiteChecks(); callEars.Stop(); if (fileEditor != null) fileEditor.KeepDrafts(); }
         }
 
         private void Tick()
@@ -4985,6 +4985,7 @@ namespace CapriDesktop
             if (balloonUpdate) InstallUpdate();
             else if (balloonPage != null) OpenPage(balloonPage);
             else if (balloonMainframe) mainframe.Restore();
+            else WebsiteChecksBalloon();
         }
 
         private void ForgetUpdate()
@@ -50425,6 +50426,7 @@ namespace CapriDesktop
             Section(checks, "SmokeCacheUsage", delegate { SmokeCacheUsage(checks, Path.Combine(output, "cache-usage")); });
             Section(checks, "SmokeRemotePictures", delegate { SmokeRemotePictures(checks); });
             Section(checks, "SmokeRemoteJobs", delegate { SmokeRemoteJobs(checks); });
+            Section(checks, "SmokeWebsiteChecks", delegate { WebsiteChecksSmoke.Run(checks, Path.Combine(output, "website-checks")); });
             Section(checks, "SmokeRemoteCall", delegate { SmokeRemoteCall(checks); });
             Section(checks, "SmokeRoomHost", delegate { SmokeRoomHost(checks); });
             Section(checks, "SmokeSound", delegate { SmokeSound(checks, output); });

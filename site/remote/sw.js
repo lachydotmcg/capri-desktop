@@ -10,12 +10,12 @@ self.addEventListener('push', event => {
   let data = {};
   try { data = event.data ? event.data.json() || {} : {}; } catch (error) { data = {}; }
   if (typeof data !== 'object') data = {};
-  const kind = ['reply', 'ask', 'done', 'reminder', 'test', 'checkin'].includes(data.kind) ? data.kind : '';
+  const kind = ['reply', 'ask', 'done', 'reminder', 'test', 'checkin', 'website-change'].includes(data.kind) ? data.kind : '';
   const job = idOk(data.job) ? data.job : '';
   const grouped = (kind === 'ask' || kind === 'done') && job;
   const options = {
     body: clip(data.body, 200),
-    tag: grouped ? 'job-' + job : idOk(data.id) ? data.id : 'capri',
+    tag: kind === 'website-change' && job ? 'website-' + job : grouped ? 'job-' + job : idOk(data.id) ? data.id : 'capri',
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
     data: { kind, job },
@@ -27,15 +27,19 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const job = event.notification.data && idOk(event.notification.data.job) ? event.notification.data.job : '';
+  const data = event.notification.data || {};
+  const target = idOk(data.job) ? data.job : '';
+  const website = data.kind === 'website-change' ? target : '';
+  const job = website ? '' : target;
   event.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const page = list.find(client => new URL(client.url).pathname.startsWith(new URL(self.registration.scope).pathname));
     if (page) {
-      if (job) page.postMessage({ open: job });
+      if (website) page.postMessage({ website });
+      else if (job) page.postMessage({ open: job });
       try { await page.focus(); } catch (error) {}
       return;
     }
-    await self.clients.openWindow('./' + (job ? '?job=' + encodeURIComponent(job) : ''));
+    await self.clients.openWindow('./' + (website ? '?website=' + encodeURIComponent(website) : job ? '?job=' + encodeURIComponent(job) : ''));
   })());
 });

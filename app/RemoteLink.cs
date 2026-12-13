@@ -689,7 +689,16 @@ namespace CapriDesktop
         // What the next hello-ok will list, for her smoke test.
         internal string[] FeaturesNow { get { lock (gate) return Offered(); } }
 
-        private static bool IsLive(string type) { return type != null && (type.StartsWith("watch.", StringComparison.Ordinal) || type.StartsWith("call.", StringComparison.Ordinal) || type == "job.list" || type == "job.stop" || type == "job.answer"); }
+        private static bool IsLive(string type) { return type != null && (type.StartsWith("watch.", StringComparison.Ordinal) || type.StartsWith("call.", StringComparison.Ordinal) || type == "job.list" || type == "job.stop" || type == "job.answer" || WebsiteCommand(type)); }
+
+        private static bool WebsiteCommand(string type)
+        {
+#if CROSS
+            return false;
+#else
+            return WebsiteRemote.Command(type);
+#endif
+        }
 
         // Job messages (PROTOCOL.md section 8.4) wait in each phone's own queue instead of going straight out: to one phone,
         // or to every phone that's online, one partway through hello too, so a job that ends then still reaches it.

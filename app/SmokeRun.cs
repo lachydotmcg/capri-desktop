@@ -157,7 +157,7 @@ namespace CapriDesktop
             }),
             new KeyValuePair<string, string[]>("Remote", new[]
             {
-                "SmokeRemoteBrains", "SmokeRemote", "SmokeRemotePictures", "SmokeRemoteJobs", "SmokeRemoteCall",
+                "SmokeRemoteBrains", "SmokeRemote", "SmokeRemotePictures", "SmokeRemoteJobs", "SmokeWebsiteChecks", "SmokeRemoteCall",
                 "SmokeRoomHost"
             })
         };
