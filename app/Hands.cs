@@ -1417,6 +1417,7 @@ namespace CapriDesktop
         internal static Func<string, bool> LinuxPressReady = delegate { return false; };
         internal static Func<string, bool> LinuxToolReady = delegate { return false; };
         internal static Func<string, string> WatchAlong = delegate { return "Couldn't start watching together just now."; };
+        internal static Func<string, string, string, string> PcListen = delegate { return "Listening to what's playing isn't ready just now."; };
 
 #endif
         internal static bool CrossSetting(string name)
@@ -1613,6 +1614,10 @@ namespace CapriDesktop
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do with her playlist\",\"enum\":[\"play\",\"skip\",\"stop\",\"remove\",\"add_folder\",\"add_song\"]},\"path\":{\"type\":\"string\",\"description\":\"The folder or file, for add_folder and add_song only\"}},\"required\":[\"action\"]}", "play, skip and manage her folder playlist", "play, skip and manage your folder playlist" },
 #endif
 #if !CROSS
+            { "listen", "Capture PC dialogue and return or translate the words when they ask, suggest or hint at it. start listens from now for 15 seconds by default, after your voice finishes. stop ends a running capture; its original call returns the words so far. It cannot replay earlier sound or identify songs by ear.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"start by default, or stop a running capture\",\"enum\":[\"start\",\"stop\"]},\"seconds\":{\"type\":\"string\",\"description\":\"How many seconds to listen from now; defaults to 15\"},\"focus\":{\"type\":\"string\",\"description\":\"What they want to know or translate, if they said\"}}}", "listen to PC dialogue or stop listening", "hear PC dialogue, translate it or stop listening" },
+#endif
+#if CROSS
             { "listen", "Capture PC dialogue and return or translate the words when they ask, suggest or hint at it. start listens from now for 15 seconds by default, after your voice finishes. stop ends a running capture; its original call returns the words so far. It cannot replay earlier sound or identify songs by ear.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"start by default, or stop a running capture\",\"enum\":[\"start\",\"stop\"]},\"seconds\":{\"type\":\"string\",\"description\":\"How many seconds to listen from now; defaults to 15\"},\"focus\":{\"type\":\"string\",\"description\":\"What they want to know or translate, if they said\"}}}", "listen to PC dialogue or stop listening", "hear PC dialogue, translate it or stop listening" },
 #endif
@@ -2332,6 +2337,7 @@ namespace CapriDesktop
                 if (tool == "mini_player") return Valid(tool, args) ? MiniPlayer(args.Action) : "Couldn't find that mini player action.";
 #if CROSS
                 if (tool == "watch_along") return WatchAlong(args.Action);
+                if (tool == "listen") return Valid(tool, args) ? PcListen(args.Action, args.Seconds, args.Focus) : "Couldn't find that listening action or duration.";
 #endif
 #if !CROSS
                 if (tool == "playlist") { Func<string, string, string> run = Playlist; return run == null ? "No playlist on this PC." : run(args.Action, args.Path ?? args.Name ?? args.Song); }
@@ -4555,6 +4561,9 @@ namespace CapriDesktop
                 tool = "use_computer";
                 args.Name = text.Substring(5); args.Task = said; return true;
             }
+            if (ListenFor(text)) { tool = "listen"; args.Focus = said; return true; }
+#endif
+#if CROSS
             if (ListenFor(text)) { tool = "listen"; args.Focus = said; return true; }
 #endif
             Match chessWeb = Regex.Match(text, @"^(?:open|play chess on|play chess at)\s+(?:https?://)?(?:www\.)?(chess\.com)(?:/)?$", RegexOptions.IgnoreCase);
