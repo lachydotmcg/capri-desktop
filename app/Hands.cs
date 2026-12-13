@@ -1130,6 +1130,11 @@ namespace CapriDesktop
         internal static bool Instant(string tool, ToolArguments args = null, string request = null)
         {
             if (tool == "app_window" && args != null && args.Action == "close" && ExactAppClose(args, request ?? args.Asked)) return true;
+            if (tool == "playlist" && args != null && args.Action == "add_folder")
+            {
+                string folder = PlaylistPath(Asked(request ?? args.Asked));
+                return folder != null && string.Equals(folder, args.Path, StringComparison.Ordinal);
+            }
             // Known websites and file names need no planner to reinterpret them (john_sandevistan, B88).
             if (tool == "website_nickname" || tool == "find_file" || tool == "open_website" && args != null && string.IsNullOrWhiteSpace(args.Search) && Websites != null && Websites.Nickname(args.Site) != null) return true;
             return tool == "media" || tool == "nap" || tool == "clip" || tool == "animate" || tool == "move_yourself" || tool == "remember" || tool == "stopwatch" || tool == "neoni_pad";
@@ -3700,6 +3705,13 @@ namespace CapriDesktop
             + @"\s+(?:to|into|on|in)\s+(?:my\s+|the\s+|her\s+|your\s+)?playlist[\s.!?]*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static string PlaylistPath(string text)
+        {
+            Match match = PlaylistAdd.Match(text);
+            if (!match.Success) match = PlaylistFolder.Match(text);
+            return match.Success ? match.Groups["path"].Value.Trim().Trim('"') : null;
+        }
+
         private static readonly Regex PlaylistDrop = new Regex(
             @"^(?:(?:please|hey|capri|ok|okay)[\s,]+)*(?:remove|delete|drop|take\s+off|get\s+rid\s+of|bin|ditch)\s*"
             + @"(?:this\s+|that\s+|the\s+|current\s+)?(?:song|track|tune|one)(?:\s+(?:from|off)\s+(?:my\s+|the\s+|her\s+)?playlist)?[\s.!?]*$",
@@ -4443,26 +4455,17 @@ namespace CapriDesktop
             ToolArguments forecast = WeatherOn() ? CapriDesktop.Weather.Request(text) : null;
             if (forecast != null) { tool = "weather"; args = forecast; return true; }
 
-            Match asked = PlaylistAdd.Match(text);
-            if (asked.Success && Playlist != null)
-            {
-                tool = "playlist";
-                args.Action = "add_folder";
-                args.Path = asked.Groups["path"].Value.Trim().Trim('"');
-                args.Asked = said;
-                return true;
-            }
-            Match playlistFolder = PlaylistFolder.Match(text);
-            if (playlistFolder.Success && Playlist != null)
-            {
-                tool = "playlist";
-                args.Action = "add_folder";
-                args.Path = playlistFolder.Groups["path"].Value.Trim().Trim('"');
-                args.Asked = said;
-                return true;
-            }
             if (Playlist != null)
             {
+                string folder = PlaylistPath(text);
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    tool = "playlist";
+                    args.Action = "add_folder";
+                    args.Path = folder;
+                    args.Asked = said;
+                    return true;
+                }
                 bool spinning = PlaylistBusy != null && PlaylistBusy();
                 string doing = AskedCommands.IsMatch(text) ? "commands"
                     : PlaylistRepeatOff.IsMatch(text) ? "repeat_off"
