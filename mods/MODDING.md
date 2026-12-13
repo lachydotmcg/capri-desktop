@@ -195,8 +195,10 @@ that Capri sends to it. Offline or switching off Mods' own hosts closes mini-app
 
 The browser can still make some connections. The page request filter and response policy do not provide a
 process-level network boundary for browser activity, including DNS hints, speculative connections and WebRTC.
-The viewer is for local apps you have inspected and trust. The normal Windows and Store builds exclude it.
-Native support on Mac and Linux is out of scope for this experiment.
+Common file chooser paths are discouraged by the page script, and native file chooser isolation still needs
+verification. Use viewed copies from a local fixed drive and keep personal files out of the viewer. Imports reject
+network paths and linked files or folders. The standard Windows, Store, Mac and Linux builds do not recognize
+`.capri-app` files, advertise the tools or include the viewer.
 
 An import starts off and approval applies to its file fingerprint. A changed file requires approval again.
 Use **OPEN** in Mods or ask Capri to open an approved app using the mod tools permission. The `make_app` tool writes
@@ -209,10 +211,19 @@ On Windows with the Evergreen runtime installed, build and test with:
 ./ci/build-windows.ps1 -ExperimentalMiniApps -SmokeTest -Only SmokeMiniApps -SmokeSeconds 160
 ```
 
-This build verifies a pinned Microsoft WebView2 SDK package and embeds the managed SDK and its architecture-specific
-loader. Keep the Microsoft license and notice files beside any experimental build you distribute. Before the viewer
-ships in a standard build, verify OS-level network isolation and the file chooser boundary, package and update
-behavior, and native runs with supported Windows versions and architectures.
+This build verifies a pinned Microsoft WebView2 SDK package and embeds the managed SDK, its architecture-specific
+loaders, license and notice. The checks in `ci/test-mini-app-gating.ps1` can run against either built core without opening
+Capri or WebView2.
+
+Before promoting the viewer from a draft:
+
+- Verify network isolation for the browser and child processes in a disposable Windows test environment using a local
+  fixture and network observation. Cover startup, DNS and speculative requests, WebRTC, and switching Privacy off
+  while a view is open. Treat connection failure and proof of no connection as different results.
+- With harmless fixture files, verify the native file chooser, drag-and-drop, permission prompts and clipboard behavior.
+  Confirm a page cannot read a selected file unless that access is deliberately added and disclosed.
+- Verify separate app profiles and cleanup of abandoned profile directories after a close or crash. Qualify
+  installation and updates on supported Windows versions and architectures.
 
 ## If a mod stops her starting
 

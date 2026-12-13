@@ -1,3 +1,4 @@
+#if EXPERIMENTAL_MINI_APPS
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -125,6 +126,17 @@ capri.onMessage(async function (text) {
                 if (!Set(mod, true, ask) || asked != 3 || !mod.On) throw new Exception("A mini-app put back as it was approved asked again or stayed off.");
                 checks.Add("PASS mini-apps start off, explain browser limits, refuse network declarations, and require new approval after edits");
 
+                Mod queued = mod;
+                Load();
+                mod = All.Find(one => one.File.Id == "smoke-app");
+                if (!queued.On || !Set(mod, false, ask)) throw new Exception("Couldn't set up a stale approved launch.");
+                Func<AppPage, IAppWindow> open = OpenBox;
+                OpenBox = delegate { throw new Exception("A queued mini-app opened after approval was withdrawn."); };
+                try { OpenApp(queued, "discard this queued message"); }
+                finally { OpenBox = open; }
+                if (!Set(mod, true, ask)) throw new Exception("Couldn't restore the approved mini-app for the remaining checks.");
+                checks.Add("PASS queued launches honor the current approval even after Mods reloads its entries");
+
                 string policy = AppPolicy();
                 if (!policy.Contains("default-src 'none'") || !policy.Contains("connect-src 'none'") ||
                     !policy.Contains("worker-src 'none'") || !policy.Contains("frame-src 'none'") ||
@@ -177,7 +189,7 @@ capri.onMessage(async function (text) {
                 finally { NetGate.Offline = offlineWas; NetGate.Set("mod-hosts", modsWere); }
                 checks.Add("PASS Offline and Mods' own hosts both block mini-apps and hide their tools");
 
-                if (live == null || wait == null) checks.Add("LIMIT mini-apps: real WebView2 needs an experimental Windows build");
+                if (live == null || wait == null) checks.Add("LIMIT mini-apps: these headless checks do not start WebView2");
                 else LiveApps(checks, mod, wait, said, output);
             }
             finally
@@ -311,6 +323,56 @@ capri.onMessage(async function (text) {
             openApps[id].Shut();
             wait(delegate { return !openApps.ContainsKey(id); }, 5000);
             checks.Add("PASS mini-apps live: the " + demo.File.Name + " demo goes in off, turns on, opens in a real box with no hosts, asks for its notes over the bridge, takes a message and runs without breaking");
+        }
+    }
+}
+#endif
+
+namespace CapriDesktop
+{
+    internal static class MiniAppGatingChecks
+    {
+        internal static string[] Run(string output)
+        {
+            string data = System.IO.Path.Combine(output, "check-" + System.Guid.NewGuid().ToString("N"));
+            string modFolder = System.IO.Path.Combine(data, "mods");
+            System.IO.Directory.CreateDirectory(modFolder);
+            Mods mods = new Mods(data);
+#if EXPERIMENTAL_MINI_APPS
+            if (!Mods.Importable("fixture.capri-app")) throw new System.Exception("The experimental build doesn't recognize mini-apps.");
+            try
+            {
+                mods.Import(@"\\fixture.invalid\share\demo.capri-app", null);
+                throw new System.Exception("The mini-app import accepted a network path.");
+            }
+            catch (ModException error)
+            {
+                if (!error.Message.Contains("local drive")) throw;
+            }
+            var checks = new System.Collections.Generic.List<string> { "PASS experimental mini-app import rejects network paths before reading" };
+            mods.CheckApps(checks, data, null);
+            return checks.ToArray();
+#else
+            string fake = System.IO.Path.Combine(modFolder, "fixture.capri-app");
+            System.IO.File.WriteAllText(fake, "<!-- capri-app {\"format\":1,\"id\":\"fixture\",\"name\":\"Fixture\",\"description\":\"Test\"} --><p>fixture</p>");
+            mods.Load();
+            if (Mods.Importable(fake) || mods.All.Count != 0 || mods.Problems.Count != 0)
+                throw new System.Exception("The standard build recognized or loaded an experimental app.");
+            try
+            {
+                mods.Import(fake, null);
+                throw new System.Exception("The standard build imported an experimental app.");
+            }
+            catch (ModException error)
+            {
+                if (error.Message != "That isn't a .capri-mod, .capri-code, .capri-skin, .capri-skill, .capri-tool, .capri-plugin or .capri-companion file.") throw;
+            }
+            string tools = Hands.Tools + Hands.Listing + Hands.Note;
+            if (tools.Contains("make_app") || System.Array.Exists(SelfKnow.Topics, topic => (topic.Facts ?? "").Contains(".capri-app"))
+                || Hands.Valid("import_mod", new ToolArguments { Path = fake }))
+                throw new System.Exception("The standard build exposed experimental prompts or tools.");
+            return new[] { "PASS standard mini-app files remain unrecognized, are skipped at load, retain baseline import errors, and expose no tools or prompts" };
+#endif
         }
     }
 }

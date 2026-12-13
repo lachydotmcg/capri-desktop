@@ -14985,12 +14985,14 @@ namespace CapriDesktop
             else Answer(remarkTicket, line, TalkState.Talking);
         }
 
+#if EXPERIMENTAL_MINI_APPS
         // A mini-app's line waits until she's done thinking and talking, so it never takes the place of her own answer.
         private void AppLine(string line)
         {
             if (LineBusy) { ownLines.Enqueue(delegate { AppLine(line); }); return; }
             Remark("(app)", line, true);
         }
+#endif
 
         internal void SetUpFreeVoice(bool told = false)
         {
@@ -26968,7 +26970,11 @@ namespace CapriDesktop
                 { "capri_settings", "{\"action\":\"list\"}" }, { "app_volume", "{\"action\":\"now\"}" }, { "pc_status", "{}" }, { "internet_status", "{}" },
                 { "call_errand", "{\"action\":\"open_app\"}" }, { "call_say", "{\"text\":\"Lachy's on in 15.\"}" },
                 { "game_notes", "{\"action\":\"read\",\"name\":\"The Binding of Isaac\"}" }, { "read_skill", "{\"name\":\"BTD6 strategy\"}" },
-                { "make_tool", "{\"text\":\"{}\"}" }, { "make_app", "{\"text\":\"<!-- capri-app {} -->\"}" }, { "send_gif", "{\"name\":\"party\"}" }, { "import_mod", "{\"path\":\"C:\\\\Mods\\\\drop-tools.capri-plugin\"}" }
+                { "make_tool", "{\"text\":\"{}\"}" },
+#if EXPERIMENTAL_MINI_APPS
+                { "make_app", "{\"text\":\"<!-- capri-app {} -->\"}" },
+#endif
+                { "send_gif", "{\"name\":\"party\"}" }, { "import_mod", "{\"path\":\"C:\\\\Mods\\\\drop-tools.capri-plugin\"}" }
             };
             for (int i = 0; i < Hands.Count; i++)
             {
@@ -50252,6 +50258,7 @@ namespace CapriDesktop
             Section(checks, "SmokeShardLive", delegate { SmokeShardLive(checks, Path.Combine(output, "shard-live")); });
             Section(checks, "SmokeCompanionMaker", delegate { string makerOut = Path.Combine(output, "companion-maker"); Directory.CreateDirectory(makerOut); mainframe.CheckCompanionMaker(checks, makerOut); });
             Section(checks, "SmokeCompanionLeftovers", delegate { CheckCompanionLeftovers(checks, Path.Combine(output, "companion-leftovers")); });
+#if EXPERIMENTAL_MINI_APPS
             Section(checks, "SmokeMiniApps", delegate
             {
                 string appsOut = Path.Combine(output, "mini-apps-test");
@@ -50268,6 +50275,7 @@ namespace CapriDesktop
                     return true;
                 });
             });
+#endif
             Section(checks, "SmokeModsFit", delegate { string fitOut = Path.Combine(output, "mods-fit-test"); Directory.CreateDirectory(fitOut); mainframe.CheckModsFit(checks, fitOut); });
             Section(checks, "SmokeModAsk", delegate { SmokeModAsk(checks, output); });
             Section(checks, "SmokeStartFailure", delegate { SmokeStartFailure(checks, output); });

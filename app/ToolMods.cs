@@ -418,7 +418,9 @@ namespace CapriDesktop
             if (count < StrikesToOff) return false;
             mod.On = false;
             recipes = Array.FindAll(recipes, one => one.File.Id != mod.File.Id);
+#if EXPERIMENTAL_MINI_APPS
             apps = Array.FindAll(apps, one => one.File.Id != mod.File.Id);
+#endif
             try
             {
                 lock (offGate)
@@ -648,9 +650,13 @@ namespace CapriDesktop
 
         private bool TakenByOther(string id, string extension)
         {
-            foreach (string kind in new[] { Extension, CodeExtension, SkinExtension, SkillExtension, ToolExtension, AppExtension })
+            foreach (string kind in new[] { Extension, CodeExtension, SkinExtension, SkillExtension, ToolExtension })
                 if (kind != extension && File.Exists(Path.Combine(folder, id + kind))) return true;
-            return File.Exists(Path.Combine(Drafts, id + AppExtension));
+#if EXPERIMENTAL_MINI_APPS
+            if (extension != AppExtension && File.Exists(Path.Combine(folder, id + AppExtension))) return true;
+            if (File.Exists(Path.Combine(Drafts, id + AppExtension))) return true;
+#endif
+            return false;
         }
 
         // Started with --no-mods, every mod that was in at the start stays off this run, unless they turn it on or import it again.

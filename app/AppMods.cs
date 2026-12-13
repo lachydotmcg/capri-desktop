@@ -1,3 +1,4 @@
+#if EXPERIMENTAL_MINI_APPS
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -140,6 +141,7 @@ namespace CapriDesktop
             byte[] bytes;
             try
             {
+                file = LocalAppFile(file);
                 if (new FileInfo(file).Length > LargestApp) throw new ModException("That mini-app is too big. The limit is " + LargestApp / 1024 + " KB.");
                 bytes = File.ReadAllBytes(file);
             }
@@ -164,6 +166,26 @@ namespace CapriDesktop
             catch (UnauthorizedAccessException error) { throw new ModException("Couldn't save that mini-app: " + error.Message); }
             Load();
             return All.Find(mod => mod.File.Id == read.Id);
+        }
+
+        private static string LocalAppFile(string file)
+        {
+            if (file.StartsWith(@"\\", StringComparison.Ordinal) || file.StartsWith("//", StringComparison.Ordinal))
+                throw new ModException("Import a reviewed mini-app from a local drive.");
+            string path = Path.GetFullPath(file);
+            if (path.Length < 4 || path[1] != ':' || path[2] != Path.DirectorySeparatorChar || path.IndexOf(':', 2) >= 0)
+                throw new ModException("Import a reviewed mini-app from a local drive.");
+            string root = Path.GetPathRoot(path);
+            if (new DriveInfo(root).DriveType != DriveType.Fixed)
+                throw new ModException("Copy the reviewed mini-app to a local drive before importing it.");
+            string item = root;
+            foreach (string part in path.Substring(root.Length).Split(Path.DirectorySeparatorChar))
+            {
+                item = Path.Combine(item, part);
+                if ((File.GetAttributes(item) & FileAttributes.ReparsePoint) != 0)
+                    throw new ModException("Import the reviewed mini-app file directly, without linked files or folders.");
+            }
+            return path;
         }
 
         private bool SetApp(Mod mod, bool on, Func<ModFile, string, bool> ask)
@@ -207,8 +229,17 @@ namespace CapriDesktop
             return mod.Name + " is an experimental mini-app. Only turn it on if you've reviewed the file and trust its author.\n\n"
                 + "It runs in a separate private WebView2 profile. Capri blocks page requests, but the browser can still make some connections. "
                 + "Offline and Mods' own hosts in Privacy can stop it from running.\n\n"
-                + "It can speak through her bubble, store its own notes and read text you ask Capri to send.\n\n"
+                + "It can speak through her bubble, read and store notes for this app ID, and read text you ask Capri to send. "
+                + "Keep personal files out of the viewer.\n\n"
                 + "SHA-256 file fingerprint\n" + hash + "\n\nTurn it on?";
+        }
+
+        internal static string AppAbout(Mod mod)
+        {
+            if (mod.Draft) return "DRAFT. Review the file outside Capri. ";
+            if (mod.Changed) return "CHANGED. Review it again. ";
+            if (mod.File.App.Hosts.Length != 0) return "APP. This experiment requires an empty hosts list. ";
+            return MiniAppsAllowed ? "EXPERIMENTAL APP. " : "APP. Paused in Privacy. ";
         }
 
         // Her tools for the mini-apps that are on, the same shape as tool mods: name, what it does, what its text is for.
@@ -245,7 +276,9 @@ namespace CapriDesktop
         internal void OpenApp(Mod mod, string handed)
         {
             if (!MiniAppsAllowed) { Tell("Mini-apps are paused in Privacy."); return; }
-            if (!mod.On || mod.Draft || mod.File.App == null || mod.File.App.Hosts.Length > 0) return;
+            Mod current = Array.Find(apps, one => one.File.Id == mod.File.Id && one.Hash == mod.Hash);
+            if (current == null || !current.On || current.Draft || current.File.App == null || current.File.App.Hosts.Length > 0) return;
+            mod = current;
             if (!SameAppFile(mod.Path, mod.Hash))
             {
                 ShutApp(mod.File.Id);
@@ -605,3 +638,4 @@ namespace CapriDesktop
         }
     }
 }
+#endif

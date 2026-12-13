@@ -414,7 +414,10 @@ namespace CapriDesktop
                 case "updates": return action == "install" ? Open : -1;
                 // A code mod's tool can do anything its code does, so it has its own toggle, off on Lockdown and Guarded.
                 case "mod": return args != null && Plugins.Owns(args.Name) ? Plugins.Needs(args.Name) : ModTools;
-                case "make_tool": case "make_app": return ModTools;
+#if EXPERIMENTAL_MINI_APPS
+                case "make_app":
+#endif
+                case "make_tool": return ModTools;
                 case "timeline":
                     Deed undoing = Timeline.Target(args);
                     return undoing == null || !undoing.Undoable || undoing.UndoTool == null ? -1 : Needs(undoing.UndoTool, undoing.UndoArguments());
@@ -746,7 +749,9 @@ namespace CapriDesktop
                 case "internet_status": return "check your internet";
                 case "mod": return Plugins.Asking(a.Name, a.Text) ?? "use " + Plain((a.Name ?? "").Replace('_', ' '), "a mod's tool");
                 case "make_tool": return "write a new tool for you to check in Mods";
+#if EXPERIMENTAL_MINI_APPS
                 case "make_app": return "write a mini-app for you to check in Mods";
+#endif
                 case "timeline":
                     Deed undoing = Timeline.Target(a);
                     return undoing == null || undoing.UndoTool == null ? "undo what I did" : Asking(undoing.UndoTool, undoing.UndoArguments());
@@ -928,8 +933,10 @@ namespace CapriDesktop
         internal const string SkillDescription = "Read one of your skills in full, by its title or id: know-how someone wrote that they turned on in Mods. Read one when it fits what they ask or what you're doing.";
         internal const string SkillSchema = "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The skill's title or id\"}},\"required\":[\"name\"]}";
         internal const string MakeToolDescription = "Write a new tool for yourself when they ask you to make one that looks something up on the web. Pass the whole tool as JSON in text, like {\"format\":1,\"id\":\"word-meaning\",\"name\":\"What a word means\",\"description\":\"When to use it\",\"takes\":\"One English word\",\"domains\":[\"api.dictionaryapi.dev\"],\"steps\":[{\"get\":\"https://api.dictionaryapi.dev/api/v2/entries/en/{text}\",\"keep\":{\"meaning\":\"[0].meanings[0].definitions[0].definition\"}}],\"say\":\"{text}: {meaning}\"}. Use 1 to 3 https GET steps, only to hosts in domains, and only free JSON APIs that need no key. It's saved switched off, and they turn it on in Mods. Never make one that sends, posts, buys or needs a password or key.";
+#if EXPERIMENTAL_MINI_APPS
         internal const string MakeAppDescription = "Write a mini-app when they ask for a small app, game or panel of their own. Pass one HTML page in text that starts with its header: <!-- capri-app {\"format\":1,\"id\":\"tip-jar\",\"name\":\"Tip jar\",\"description\":\"When to open it\",\"hosts\":[]} -->. Use inline script and style and leave hosts empty. Photos, media and libraries must be self-contained. The page can call window.capri.say, save, load, close and onMessage. This saves a review-only draft. Only a person can import a reviewed copy.";
         internal const string MakeAppSchema = "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"The whole mini-app: its header, then its HTML page\"}},\"required\":[\"text\"]}";
+#endif
         internal const string MakeToolSchema = "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"The whole tool as JSON\"}},\"required\":[\"text\"]}";
 
 #if CROSS
@@ -2233,11 +2240,16 @@ namespace CapriDesktop
                 if (tool == "mod" && Plugins.Owns(args.Name)) return Plugins.Run(args.Name, args.Text ?? "");
                 if (tool == "mod")
                 {
-                    Func<string, string, string> run = RunModTool, recipe = RunRecipe, app = RunApp;
+                    Func<string, string, string> run = RunModTool, recipe = RunRecipe;
                     string name = args.Name;
+#if EXPERIMENTAL_MINI_APPS
+                    Func<string, string, string> app = RunApp;
                     bool coded = Array.Exists(ToolsFrom(ModTools), one => one[0] == name);
                     string said = recipe == null || coded ? null : recipe(name, args.Text ?? "");
                     if (said == null && app != null && !coded) said = app(name, args.Text ?? "");
+#else
+                    string said = recipe == null || Array.Exists(ToolsFrom(ModTools), one => one[0] == name) ? null : recipe(name, args.Text ?? "");
+#endif
                     if (said != null) return said;
                     return run == null ? "No mod has added that." : run(name, args.Text ?? "");
                 }
@@ -2247,12 +2259,14 @@ namespace CapriDesktop
                     if (!Valid(tool, args)) return "Couldn't make a tool: pass the whole tool as JSON in text.";
                     return make == null ? "Making tools isn't set up here." : make(args.Text);
                 }
+#if EXPERIMENTAL_MINI_APPS
                 if (tool == "make_app")
                 {
                     Func<string, string> make = MakeApp;
                     if (!Valid(tool, args)) return "Couldn't make a mini-app: pass the whole page, header first, in text.";
                     return make == null ? "Making mini-apps isn't set up here." : make(args.Text);
                 }
+#endif
                 if (tool == "open_app") return OpenApp(args.Name, args.Current);
                 if (tool == "open_website") AimBrowser(args, args.Asked);
 #if CROSS
@@ -2601,22 +2615,31 @@ namespace CapriDesktop
         internal static Func<string, string, string> RunRecipe;
         // Saves a tool mod she wrote, switched off, and says what happened.
         internal static Func<string, string> MakeTool;
+#if EXPERIMENTAL_MINI_APPS
         // The tools that open her mini-apps that are on, the way to open one by name (null when none has it), and the way she
         // drafts a new one. All stay null where mini-apps can't open.
         internal static Func<string[][]> AppTools;
         internal static Func<string, string, string> RunApp;
         internal static Func<string, string> MakeApp;
+#endif
         private static readonly string[][] NoModTools = new string[0][];
 
         private static string[][] ModToolsNow()
         {
-            string[][] coded = ToolsFrom(ModTools), recipes = ToolsFrom(RecipeTools), apps = ToolsFrom(AppTools), plugins = Plugins.CatalogOffer();
+            string[][] coded = ToolsFrom(ModTools), recipes = ToolsFrom(RecipeTools), plugins = Plugins.CatalogOffer();
+#if EXPERIMENTAL_MINI_APPS
+            string[][] apps = ToolsFrom(AppTools);
             if (recipes.Length == 0 && apps.Length == 0 && plugins.Length == 0) return coded;
+#else
+            if (recipes.Length == 0 && plugins.Length == 0) return coded;
+#endif
             List<string[]> all = new List<string[]>(coded);
             foreach (string[] recipe in recipes)
                 if (!all.Exists(tool => tool[0] == recipe[0])) all.Add(recipe);
+#if EXPERIMENTAL_MINI_APPS
             foreach (string[] app in apps)
                 if (!all.Exists(tool => tool[0] == app[0])) all.Add(app);
+#endif
             foreach (string[] plugin in plugins)
                 { all.RemoveAll(tool => tool[0] == plugin[0]); all.Add(plugin); }
             return all.ToArray();
@@ -5041,7 +5064,10 @@ namespace CapriDesktop
             if (args == null) return false;
             if (tool == "read_skill") return Named(args.Name);
             if (tool == "mod") return Named(args.Name);
-            if (tool == "make_tool" || tool == "make_app") return !string.IsNullOrWhiteSpace(args.Text);
+            if (tool == "make_tool") return !string.IsNullOrWhiteSpace(args.Text);
+#if EXPERIMENTAL_MINI_APPS
+            if (tool == "make_app") return !string.IsNullOrWhiteSpace(args.Text);
+#endif
             if (tool == "import_mod") return !string.IsNullOrWhiteSpace(args.Path) && args.Path.Length <= 4096 && args.Path.IndexOf('\0') < 0 && Mods.Importable(args.Path.Trim());
             if (tool == "mini_game")
             {
