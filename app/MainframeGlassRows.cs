@@ -193,6 +193,14 @@ namespace CapriDesktop
             row.Step = delegate(int by) { if (by % 2 != 0) row.Flip(); };
         }
 
+        internal static GlassRow WindowNudgeRow(Func<bool> on, Action flip)
+        {
+            GlassRow row = new GlassRow { Id = "seeknudge", Label = "Nudge in hide-and-seek", Kind = "pick",
+                Hint = "A hint can briefly slide an ordinary window aside. Input ends the nudge." };
+            GlassSwitchLogic(row, on, delegate { return true; }, flip);
+            return row;
+        }
+
         private GlassRow GlassSlide(GlassSection section, string id, string name, string kind, bool advanced, string hint, Slider slider, string alias = null)
         {
             slider = GlassFind(section, name, slider, alias);
@@ -607,6 +615,7 @@ namespace CapriDesktop
             GlassSlide(section, "wam", "Watch-along memory", "pick", true, "Lines of PC dialogue held in memory while watching together.", watchMemory);
 
             section = GlassGroup("games", "GAMES", "games", "gd");
+            section.Rows.Add(WindowNudgeRow(delegate { return capri.HideAndSeekNudge; }, capri.ToggleHideAndSeekNudge));
             GlassBand(section, "PLAY...", miniGames, "Mini-games");
             GlassBand(section, "CONTROLS", gameNotes, "Game controls");
             GlassSlide(section, "comments", "Comments", "pick", false, "Game audio and supported game logs can still trigger reactions with Watch off. Chatty adds occasional screen looks when Watch is on.", comments);
