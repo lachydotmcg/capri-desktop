@@ -139,6 +139,7 @@
     <EmbeddedResource Include="../assets/sfx/*.wav" LogicalName="Capri.Sfx.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/pad/*.png;../assets/pad/*.jpg" LogicalName="Capri.Pad.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/her-computer/*.png" LogicalName="Capri.Her.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/holocall/*.png" LogicalName="Capri.Holocall.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/fonts/Barlow-OFL.txt" LogicalName="Capri.Font.Barlow-OFL.txt" />
   </ItemGroup>
   <PropertyGroup>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
@@ -336,6 +337,14 @@ namespace CapriDesktop
                     plate.Face[i] = null;
                 }
             }
+        }
+
+        internal static void ArtChecks(List<string> checks)
+        {
+            foreach (string pose in poseNames)
+                using (Stream stream = typeof(GlassCapri).Assembly.GetManifestResourceStream("Capri.Holocall." + pose + ".png"))
+                    if (stream == null) throw new Exception("Her Holocall picture " + pose + " isn't in this build.");
+            checks.Add("PASS her Holocall pictures are in the Mac and Linux build, so her portrait shows in her Mainframe and calls");
         }
     }
 }
