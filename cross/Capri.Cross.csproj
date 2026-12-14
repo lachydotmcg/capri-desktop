@@ -91,6 +91,7 @@
     <Compile Include="../app/BlockPlacerDrawing.cs" Link="Shared/BlockPlacerDrawing.cs" />
     <Compile Include="../app/BlockStudio.cs" Link="Shared/BlockStudio.cs" />
     <Compile Include="../app/BlockVision.cs" Link="Shared/BlockVision.cs" />
+    <Compile Include="../app/LocalVision.cs" Link="Shared/LocalVision.cs" />
     <Compile Include="../app/CompanionChecks.cs" Link="Shared/CompanionChecks.cs" />
     <Compile Include="../app/RudeWords.cs" Link="Shared/RudeWords.cs" />
     <Compile Include="../app/PluginMods.cs" Link="Shared/PluginMods.cs" />

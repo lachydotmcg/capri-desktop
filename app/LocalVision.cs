@@ -1,7 +1,11 @@
 using System;
 using System.Drawing;
 using System.Threading;
+#if CROSS
+using CapriDesktop.Gdi;
+#else
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -30,6 +34,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         private IntPtr typedWindow;
@@ -133,4 +138,5 @@ namespace CapriDesktop
 
         private void LocalVisionNote(string text) { Notice.Tell(this, text, "Local vision", false); }
     }
+#endif
 }
