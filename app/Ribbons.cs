@@ -1,10 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.IO;
+#if !CROSS
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -15,7 +21,11 @@ namespace CapriDesktop
     // the ball of ribbon to her. Lachy, 10 Nov: "id also like to respect the original work too". The ribbons on the way
     // follow those drawings' look and are drawn by this code, afresh on every frame: no picture is slid across the screen.
     // Hiding and quitting have nowhere to go, so they still shatter.
+#if CROSS
+    internal sealed partial class Ribbons
+#else
     internal sealed class Ribbons : Overlay
+#endif
     {
         // One trip. Every place is in screen pixels and every time is in seconds since she left.
         internal sealed class Trip
@@ -86,6 +96,7 @@ namespace CapriDesktop
         // the ball's middle is this far from the cell's middle, in the cell's pixels, once she's turned to face right.
         internal const float FormInCell = 0.335f, FormSitX = 5.97f, FormSitY = 12.34f;
         private const int Points = 48;
+#if !CROSS
         private readonly Beat ticks = new Beat();
         private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
         private readonly Random random = new Random();
@@ -191,6 +202,8 @@ namespace CapriDesktop
             // where she landed without the rest of her ribbons, and nothing is left on the screen.
             catch (Exception) { Stop(); }
         }
+
+#endif
 
         private static double Clamp(double x) { return Math.Max(0, Math.Min(1, x)); }
 
@@ -435,13 +448,16 @@ namespace CapriDesktop
             return image;
         }
 
+#if !CROSS
         protected override void Dispose(bool disposing)
         {
             if (disposing) { ticks.Dispose(); Drop(); }
             base.Dispose(disposing);
         }
+#endif
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         // The drawings she forms from where her ribbons land: Qewiw's transformation animation, from its ball of ribbon back
@@ -1037,4 +1053,5 @@ namespace CapriDesktop
             checks.Add("PASS ribbons: a teleport turns her into her ribbons, in her hair's red with white flecks and her green; they wind into a ball where she was and stream to where she lands, drawn afresh every frame; there she forms from the transformation animation's own drawings (art: Qewiw), mirrored to the way she faces and lined up with her perch; a hop has her back in " + (Ribbons.Gather + Ribbons.TravelTime(800) + Ribbons.Handoff).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " s; her own window waits until she has formed; a hop called off clears them; hiding and quitting still shatter");
         }
     }
+#endif
 }

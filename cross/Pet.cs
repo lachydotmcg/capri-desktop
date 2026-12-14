@@ -1458,6 +1458,7 @@ namespace CapriDesktop
             if (Saved.PngOnly) { dropAfter = false; ShowLiteStill(); return; }
             Arrivals++;
             Play(arrive);
+            ArriveAs(false);
             dropAfter = true;
             if (!quiet) Sfx.Play(Cue.Arrive);
         }
@@ -5123,7 +5124,7 @@ namespace CapriDesktop
             SetFacing(SitsLeft(x, WorkAt(new PixelPoint(x, spot.Y - 1)), Px(body.Size), FacingLeft), false);
             Move(Seated(x, spot.Y));
             Land(spot);
-            if (seat == spot) Play(perchArrive);
+            if (seat == spot) { Play(perchArrive); ArriveAs(true); }
             else Arrive(true);
         }
 
@@ -5135,16 +5136,19 @@ namespace CapriDesktop
             hanging = false;
             fallTo = null;
             dropAfter = false;
+            CapriDesktop.Gdi.Bitmap self = TravelPicture();
             Play(seat != null ? perchLeave : leave);
             if (!Saved.PngOnly) Sfx.Play(hop ? Cue.Hop : Cue.Leave);
             outro = then;
             outroAt = Saved.PngOnly ? Now : clipStart + (clip.Count + 1) / clip.Fps;
+            if (LeaveAs(self, !away && !quitting)) outroAt = clipStart + Ribbons.Gather;
         }
 
         private void Halt()
         {
             if (outro == null || quitting) return;
             outro = null;
+            CancelTravel();
             if (clip == leave || clip == perchLeave) Play(seat != null ? perch : idle);
         }
 

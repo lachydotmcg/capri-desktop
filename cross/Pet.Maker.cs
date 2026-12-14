@@ -70,9 +70,4 @@ namespace CapriDesktop
             checks.Add("PASS her companion maker on Linux: Pip is drawn into every strip through the shared maker, the pack is written, and the preview steps through poses");
         }
     }
-
-    internal static class Ribbons
-    {
-        internal const int Drawings = 9, Ball = 5;
-    }
 }

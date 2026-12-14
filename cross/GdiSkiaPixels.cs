@@ -163,6 +163,24 @@ namespace CapriDesktop.Gdi
 
         internal SizeF MeasureString(string text, Font font, PointF at, StringFormat format) { return MeasureString(text, font); }
 
+        internal void FillPolygon(Brush brush, PointF[] points, FillMode mode) { FillPolygon(brush, points); }
+
+        internal void DrawImage(Image image, PointF[] corners, RectangleF from, GraphicsUnit unit)
+        {
+            if (image == null || image.Picture == null || corners == null || corners.Length < 3 || from.Width <= 0 || from.Height <= 0) return;
+            SKMatrix place = new SKMatrix
+            {
+                ScaleX = (corners[1].X - corners[0].X) / from.Width, SkewX = (corners[2].X - corners[0].X) / from.Height, TransX = corners[0].X,
+                SkewY = (corners[1].Y - corners[0].Y) / from.Width, ScaleY = (corners[2].Y - corners[0].Y) / from.Height, TransY = corners[0].Y,
+                Persp2 = 1
+            };
+            Canvas.Save();
+            Canvas.Concat(ref place);
+            using (SKPaint paint = new SKPaint { IsAntialias = true, FilterQuality = SKFilterQuality.High })
+                Canvas.DrawBitmap(image.Picture, new SKRect(from.Left, from.Top, from.Right, from.Bottom), new SKRect(0, 0, from.Width, from.Height), paint);
+            Canvas.Restore();
+        }
+
         internal Matrix Transform
         {
             get { return new Matrix { Value = Canvas.TotalMatrix }; }
