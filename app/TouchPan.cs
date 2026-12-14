@@ -260,7 +260,8 @@ namespace CapriDesktop
         {
             Watch();
             lists.Remove(list);
-            lists.Add(list, new TouchPanList(pans, scrollBy));
+            lists.Add(list, new TouchPanList(delegate(Point screen) { return !list.IsDisposed && pans(screen); },
+                delegate(int pixels) { return list.IsDisposed ? 0 : scrollBy(pixels); }));
         }
 
         private static ITouchPannable PannableOf(Control control)
@@ -325,7 +326,6 @@ namespace CapriDesktop
             bool unfinished = tracking || glideTimer.Enabled || gliding != null;
             caught = glideTimer.Enabled;
             glideTimer.Stop();
-            if (gliding != null && gliding.TouchLanded()) caught = true;
             gliding = null;
             tracking = false;
             List<ITouchPannable> found = new List<ITouchPannable>();

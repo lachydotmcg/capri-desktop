@@ -29,7 +29,7 @@ function Get-SuggestedSmokeGroups([string]$repoRoot)
     $rules = @(
         @{ Pattern = '(^|/)(Voice|Ears|MicMix|CableSetup|Dictation|Hearing|Call|Husk|WatchAlong|Play)'; Group = 'Voice' },
         @{ Pattern = '(^|/)(Brain|PlanBrain|Care|Probes|Reminders|Leaks|LeakChecks|Language|RudeWords|Spend|Lite|SelfKnow|BetterModels|MediumChecks|FreeKeyChecks|Personal|Notice|ErrorChecks|ToolChecks|FollowUps|Crisis|Memory|Shard)'; Group = 'Brain' },
-        @{ Pattern = '(^|/)(Mainframe|Talk|Workspace|FileEditor|FileChecks|FirstRun|Onboarding|Minis|Chess|Icons|ChaosScreen|Arrange|TreeEyes|TipChecks|SearchChecks|ArtColors|Neon|Companion|UninstallSettings|FileKeeper|Gifs|Gif|Timeline)'; Group = 'UI' },
+        @{ Pattern = '(^|/)(Mainframe|Talk|Workspace|FileEditor|FileChecks|FirstRun|Onboarding|Minis|Chess|Icons|ChaosScreen|Arrange|TreeEyes|TipChecks|SearchChecks|ArtColors|Neon|Companion|UninstallSettings|FileKeeper|Gifs|Gif|Timeline|Touch)'; Group = 'UI' },
         @{ Pattern = '(^|/)(Emotes|Ribbons|Animations|Ledges|Roam|Chime|Reactions|DoorIntro|ArtIntros)|^assets/(sprites|intros|emotes)/'; Group = 'Animations' },
         @{ Pattern = '(^|/)(Mod|Plugin|Mcp|StarterPlugins|ServiceLogos|Mail|ToolMods|Skin|Skill|SoundsLike)'; Group = 'Mods' },
         @{ Pattern = '(^|/)(Game|Hands|Computer|Ocr|Clip|ScrollForMe|Doomscroll|Weather|FileFinder|Files|Commands|Playlist|Favourites|Websites|Ink|Clones|Squad|Her|Frames|Agent|Mixer|Usage|Network|Presence|Player)'; Group = 'Games' },

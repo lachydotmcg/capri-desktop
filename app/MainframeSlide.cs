@@ -633,6 +633,7 @@ namespace CapriDesktop
 
         bool ITouchPannable.TouchLanded()
         {
+            if (IsDisposed) return false;
             bool gliding = glide.Enabled;
             if (gliding)
             {
@@ -681,7 +682,7 @@ namespace CapriDesktop
 
         void ITouchPannable.TouchDone()
         {
-            if (sliding && !glide.Enabled) EndSlide();
+            if (!IsDisposed && sliding && !glide.Enabled) EndSlide();
         }
 
         private void PassPress(int message, IntPtr wide, IntPtr low)

@@ -11,7 +11,7 @@ namespace CapriDesktop
 {
     internal static class TouchChecks
     {
-        internal static void Run(List<string> checks, Mainframe old)
+        internal static void Run(List<string> checks, Mainframe old, Action<Action> withClicks)
         {
             Gesture(checks);
             Nested(checks);
@@ -20,7 +20,7 @@ namespace CapriDesktop
             if (Environment.GetEnvironmentVariable("CAPRI_TOUCH_INJECT") == "1")
             {
                 GlassSettings.SmokeTouchInjected(checks);
-                old.CheckTouchInjected(checks);
+                old.CheckTouchInjected(checks, withClicks);
             }
         }
 
@@ -95,12 +95,12 @@ namespace CapriDesktop
             do { Application.DoEvents(); System.Threading.Thread.Sleep(2); } while (waited.ElapsedMilliseconds < ms);
         }
 
-        internal static void InjectTap(Form front, Point at)
+        internal static void InjectTap(Form front, Control target, Point at)
         {
             SetForegroundWindow(front.Handle);
             Pump(100);
             Control under = Control.FromChildHandle(WindowFromPoint(at));
-            if (under == null || under.FindForm() != front) throw new Exception("Another window covers " + front.Text + " where the injected tap would land.");
+            if (under == null || (under != target && !target.Contains(under))) throw new Exception("Something covers " + target.GetType().Name + " where the injected tap would land.");
             Inject(at, InjectDown);
             Pump(60);
             Inject(at, InjectUp);
@@ -359,7 +359,7 @@ namespace CapriDesktop
                 window.Redraw();
                 TouchChecks.Pump(400);
                 float unit = window.ClientSize.Width / GlassUi.Page.Width;
-                TouchChecks.InjectTap(window, window.PointToScreen(new Point((int)(400 * unit), (int)((40 + 5 * RowH + 18) * unit))));
+                TouchChecks.InjectTap(window, window, window.PointToScreen(new Point((int)(400 * unit), (int)((40 + 5 * RowH + 18) * unit))));
                 if (state[5] != 1) throw new Exception("An injected touch tap on a glass row button didn't press it.");
                 checks.Add("PASS an injected touch drag reaches a glass window as WM_POINTER and scrolls its list " + Math.Round(scrolled) + " of " + Math.Round(want) + " px, with no click and no window drag, and an injected tap presses a button");
             }
@@ -402,7 +402,7 @@ namespace CapriDesktop
             checks.Add("PASS a touch drag scrolls her old Mainframe's Settings page by the drag distance without dragging her window, a fast swipe flings on PR 147's slide and settles, a tap clicks, a held tap right-clicks and a slider keeps its own touch drag");
         }
 
-        internal void CheckTouchInjected(List<string> checks)
+        internal void CheckTouchInjected(List<string> checks, Action<Action> withClicks)
         {
             FormWindowState wasState = WindowState;
             bool wasPaged = paged;
@@ -420,10 +420,22 @@ namespace CapriDesktop
                 string under;
                 try { under = TouchChecks.InjectDrag(this, PointToScreen(new Point(ClientSize.Width / 2, ClientSize.Height * 2 / 3)), 200); }
                 finally { TopMost = wasTop; }
-                int want = (int)Math.Round(180 / Unit());
-                if (Math.Abs(pageScroll - want) > 2) throw new Exception("An injected 200 px touch drag scrolled her old Mainframe " + pageScroll + " units instead of about " + want + ", on " + under + ".");
+                int want = (int)Math.Round(180 / Unit()), scrolled = pageScroll;
+                if (Math.Abs(scrolled - want) > 2) throw new Exception("An injected 200 px touch drag scrolled her old Mainframe " + pageScroll + " units instead of about " + want + ", on " + under + ".");
                 if (Location != place) throw new Exception("An injected touch drag on her old Mainframe's page moved her window.");
-                checks.Add("PASS an injected touch drag on her old Mainframe's page scrolls it " + pageScroll + " of " + want + " units and leaves her window where it was");
+                ScrollPage(0);
+                Toggle toggle = FindToggle(this);
+                if (toggle == null) throw new Exception("Settings on her old Mainframe had no toggle in sight to tap.");
+                bool wasOn = toggle.Checked;
+                TopMost = true;
+                // The switch's right half turns it on and anything left of that turns it off, so tap the side that changes it.
+                Point side = new Point(wasOn ? 3 : toggle.Width - 3, toggle.Height / 2);
+                try { withClicks(delegate { TouchChecks.InjectTap(this, toggle, toggle.PointToScreen(side)); }); }
+                finally { TopMost = wasTop; }
+                bool flipped = toggle.Checked != wasOn;
+                toggle.Checked = wasOn;
+                if (!flipped) throw new Exception("An injected touch tap on a toggle on her old Mainframe didn't flip it.");
+                checks.Add("PASS an injected touch drag on her old Mainframe's page scrolls it " + scrolled + " of " + want + " units and leaves her window where it was, and an injected tap flips a toggle");
             }
             finally
             {
@@ -486,6 +498,18 @@ namespace CapriDesktop
             if (slider == null) return "Settings on her old Mainframe had no slider to touch.";
             if (filter.Touch(TouchKind.Down, slider.Handle, slider.PointToScreen(new Point(slider.Width / 2, slider.Height / 2)), now))
                 return "Her old Mainframe took a touch on a slider for the page, so the slider couldn't be dragged.";
+            return null;
+        }
+
+        private Toggle FindToggle(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                Toggle toggle = child as Toggle;
+                if (toggle != null && toggle.Visible && toggle.Enabled && ClientRectangle.Contains(RectangleToClient(toggle.RectangleToScreen(toggle.ClientRectangle)))) return toggle;
+                Toggle inside = FindToggle(child);
+                if (inside != null) return inside;
+            }
             return null;
         }
 
