@@ -3313,6 +3313,7 @@ namespace CapriDesktop
             pet.CrisisChecks(checks);
             pet.ErrandChecks(checks);
             pet.EmoteChecks(checks);
+            pet.IntroChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

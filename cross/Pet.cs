@@ -1385,7 +1385,7 @@ namespace CapriDesktop
             }
             PixelRect area = X11Safety.Work(screen);
             Move(new PixelPoint(area.X + (area.Width - Px(body.Size)) / 2, area.Y + (area.Height - Px(body.Size)) / 2));
-            Arrive();
+            if (!HoldForIntro(delegate { Arrive(); })) Arrive();
         }
 
         // With Glitch in at startup off she starts back where she sat, like on Windows, with no glitch or sound. If what she

@@ -13,6 +13,7 @@ namespace CapriDesktop
     {
         private readonly EffectSurface surface = new EffectSurface();
         private bool through, clicks;
+        internal Action Clicked;
 
         internal EffectWindow(string title)
         {
@@ -26,15 +27,29 @@ namespace CapriDesktop
             CanResize = false;
             Focusable = false;
             Content = surface;
+            surface.PointerPressed += delegate { if (clicks) Program.Guard(delegate { Action click = Clicked; if (click != null) click(); }); };
             Opened += delegate { ClickThrough(); };
         }
 
         internal bool Through { get { return through; } }
         internal int Shown { get; private set; }
 
+        internal bool TakesClicks
+        {
+            get { return clicks; }
+            set
+            {
+                if (clicks == value) return;
+                clicks = value;
+                if (!X11Through.Ready || !IsVisible) return;
+                try { X11Through.Through(this, !value); through = !value; }
+                catch (InvalidOperationException) { }
+            }
+        }
+
         private void ClickThrough()
         {
-            if (through || !X11Through.Ready) return;
+            if (clicks || through || !X11Through.Ready) return;
             try { X11Through.Through(this, true); through = true; }
             catch (InvalidOperationException) { }
         }

@@ -647,6 +647,7 @@ namespace CapriDesktop
             Key("Save", 280, 999, 76, 22, () => pet.SetWeatherCity(weatherCity.Box.Text));
             Caption("From Open-Meteo, no key. Only the city you type is sent.", 28, 1024, 328, 14, MainframeTheme.Faint, 34.0 / 3);
             if (OperatingSystem.IsLinux()) BuildScanner(1066);
+            if (OperatingSystem.IsLinux()) BuildIntros(1170);
             Section("DOOMSCROLL", 0, 1642);
             Slider("Scroll limit", ScrollNames, 0, 1666, () => pet.DoomscrollStep, pet.SetDoomscrollStep);
             Caption("Sites are in sys.md. Say \"5 more minutes\" and she gives you five.", 28, 1698, 328, 14, MainframeTheme.Faint, 34.0 / 3);

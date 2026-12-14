@@ -156,6 +156,8 @@
     <Compile Include="../app/Ribbons.cs" Link="Shared/Ribbons.cs" />
     <Compile Include="../app/Crisis.cs" Link="Shared/Crisis.cs" />
     <Compile Include="../app/Emotes.cs" Link="Shared/Emotes.cs" />
+    <Compile Include="../app/ArtIntros.cs" Link="Shared/ArtIntros.cs" />
+    <Compile Include="../app/DoorIntro.cs" Link="Shared/DoorIntro.cs" />
     <EmbeddedResource Include="../assets/sprites/*.png" LogicalName="Capri.Sprite.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/voice/*.wav" LogicalName="Capri.Voice.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/icon-tray.png" LogicalName="Capri.Icon.png" />
@@ -171,6 +173,11 @@
     <EmbeddedResource Include="../assets/her-computer/*.png" LogicalName="Capri.Her.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/blueprints/*" LogicalName="Capri.Blueprints.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/emotes/*.zip" LogicalName="Capri.Emote.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/intros/peek/*.png" LogicalName="Capri.Intro.peek.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/intros/plug/*.png" LogicalName="Capri.Intro.plug.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/intros/up-close/*.png" LogicalName="Capri.Intro.up-close.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/holocall/intro-30.zip" LogicalName="Capri.Holo.intro-30.zip" />
+    <EmbeddedResource Include="../assets/holocall/opening.pcm" LogicalName="Capri.Holo.opening.pcm" />
     <EmbeddedResource Include="../lib/nanodet/nanodet-plus-m-1.5x_416-op9.onnx" LogicalName="Capri.Eyes.NanoDet416.onnx" />
     <EmbeddedResource Include="../lib/nanodet/LICENSE" LogicalName="Capri.Eyes.License" />
     <EmbeddedResource Include="../lib/nanodet/NOTICE.txt" LogicalName="Capri.Eyes.Notice" />

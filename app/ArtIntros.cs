@@ -1,16 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+using Companion = CapriDesktop.Pet;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+#if !CROSS
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
+#endif
 
 namespace CapriDesktop
 {
@@ -22,7 +29,11 @@ namespace CapriDesktop
         internal static string Default { get { return Offered(Plug) ? Plug : Offered(Peek) ? Peek : Classic; } }
 
         // The drawn intros are her, so while a companion is worn only Classic and Door, which play its own strips, are offered.
+#if CROSS
+        internal static bool Offered(string id) { return !IsArt(id) || Pet.ArtHers && ArtIntro.Frames(id) > 0; }
+#else
         internal static bool Offered(string id) { return !IsArt(id) || CompanionArt.Hers && ArtIntro.Frames(id) > 0; }
+#endif
 
         internal static string AtStartup(string pick, bool doorDue) { return doorDue && pick != Plug && pick != Peek && pick != Holocall ? Door : pick; }
 
@@ -82,7 +93,11 @@ namespace CapriDesktop
             fps = Fps(id);
         }
 
+#if CROSS
+        internal static double Fps(string id) { return id == Intros.Holocall ? 30 : id == Intros.Plug ? 60 : id == Intros.Peek ? 30 : 12; }
+#else
         internal static double Fps(string id) { return id == Intros.Holocall ? HoloArt.Fps : id == Intros.Plug ? 60 : id == Intros.Peek ? 30 : 12; }
+#endif
 
         internal static bool Waits(string id) { return id == Intros.Plug; }
 
@@ -437,8 +452,9 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class ArtFrame : IDisposable
+    internal sealed partial class ArtFrame : IDisposable
     {
+#if !CROSS
         private SoftwareBitmap pixels;
         private BitmapBuffer buffer;
         private Windows.Foundation.IMemoryBufferReference reference;
@@ -491,6 +507,7 @@ namespace CapriDesktop
             }
         }
 
+#endif
         internal const int BlackFloor = 10, BlackKnee = 48;
 
         // Her call opening is drawn on solid black (its frames are JPEGs), which is right inside her Holocall window but
@@ -681,6 +698,7 @@ namespace CapriDesktop
             checks.Add("PASS Holocall ClearBlack flood-fill keys out exterior black with soft boundary ramp while keeping interior black opaque");
         }
 
+#if !CROSS
         public void Dispose()
         {
             if (Picture != null) Picture.Dispose();
@@ -692,8 +710,10 @@ namespace CapriDesktop
             if (pixels != null) pixels.Dispose();
             pixels = null;
         }
+#endif
     }
 
+#if !CROSS
     [ComImport, Guid("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal unsafe interface IMemoryBufferByteAccess
     {
@@ -730,4 +750,5 @@ namespace CapriDesktop
             DoorIntro.Frame(graphics, idle, step, size, midX, midY, 1);
         }
     }
+#endif
 }

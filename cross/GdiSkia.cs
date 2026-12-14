@@ -9,9 +9,9 @@ namespace CapriDesktop.Gdi
 {
     internal enum SmoothingMode { Default, AntiAlias, HighQuality, None }
     internal enum InterpolationMode { Default, HighQualityBicubic, HighQualityBilinear, Bilinear, NearestNeighbor }
-    internal enum PixelOffsetMode { Default, HighQuality, Half }
+    internal enum PixelOffsetMode { Default, HighQuality, Half, HighSpeed }
     internal enum TextRenderingHint { SystemDefault, AntiAliasGridFit, AntiAlias, ClearTypeGridFit }
-    internal enum CompositingQuality { Default, HighQuality }
+    internal enum CompositingQuality { Default, HighQuality, HighSpeed }
     internal enum LineCap { Flat, Round, Square }
     internal enum LineJoin { Miter, Round, Bevel }
     internal enum CombineMode { Replace, Intersect }

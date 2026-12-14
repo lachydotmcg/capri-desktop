@@ -2,11 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+using Companion = CapriDesktop.Pet;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.IO;
 using System.Reflection;
+#if !CROSS
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -17,7 +24,7 @@ namespace CapriDesktop
     //
     // Yuno's pop-ups showed three anime screenshots; these are drawn panels instead, so nothing in her download is someone
     // else's picture. A sound in her folder's sounds\intro plays with it, as in Yuno's pack, and without one the door is quiet.
-    internal sealed class DoorIntro : ICapriIntro
+    internal sealed partial class DoorIntro : ICapriIntro
     {
         internal const double Length = 12.6;
         // What her settings remember once the door has played, so it plays again only when her version changes.
@@ -59,7 +66,9 @@ namespace CapriDesktop
         private readonly StringFormat middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
         private readonly List<Popup> popups = new List<Popup>();
         private readonly List<Bitmap> popupArt = new List<Bitmap>();
+#if !CROSS
         private System.Windows.Forms.Timer popupBeat;
+#endif
         private readonly Stopwatch popupClock = new Stopwatch();
 
         // sounds is her sounds\intro folder, or null for none. The smoke test draws it with no pop-ups, since they're windows.
@@ -87,7 +96,9 @@ namespace CapriDesktop
             g.PixelOffsetMode = PixelOffsetMode.HighSpeed;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.Bilinear;
+#if !CROSS
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+#endif
             Door(g, her, at);
         }
 
@@ -204,8 +215,8 @@ namespace CapriDesktop
             }
             // Asleep in the opening, waking as the door goes, then standing as she will once the intro hands over: her own
             // strips, placed the way she draws them, so the last frame is where she already stands.
-            float size = Math.Max(40f, (her.Height - 6) / idle.Height);
-            float midX = her.X + her.Width / 2f - idle.ShiftX * size, midY = her.Y + her.Height / 2f;
+            float size = Math.Max(40f, (her.Height - 6) / (float)idle.Height);
+            float midX = her.X + her.Width / 2f - (float)idle.ShiftX * size, midY = her.Y + her.Height / 2f;
             double asleep = Clamp((at - Asleep) / 1.0);
             double awake = Clamp((at - Wakes) / 0.15);
             double settled = Clamp((at - Settles) / 0.35);
@@ -228,11 +239,15 @@ namespace CapriDesktop
 
         internal static void Under(Graphics g, Clip stand, int index, float size, float midX, float midY, double level, int seed)
         {
+#if CROSS
+            Bitmap strip = Body.Copy(stand.Strip);
+#else
             Bitmap strip = stand.Strip;
+#endif
             if (strip == null || level <= 0 || stand.Count <= 0) return;
             int width = strip.Width / stand.Count;
-            float tall = size * stand.Height, wide = tall * width / strip.Height;
-            RectangleF spot = new RectangleF(midX - wide / 2 + stand.ShiftX * size, midY - tall / 2, wide, tall);
+            float tall = size * (float)stand.Height, wide = tall * width / strip.Height;
+            RectangleF spot = new RectangleF(midX - wide / 2 + (float)stand.ShiftX * size, midY - tall / 2, wide, tall);
             Shatter.Under(g, strip, new Rectangle(Math.Max(0, Math.Min(stand.Count - 1, index)) * width, 0, width, strip.Height), spot, level, seed);
         }
 
@@ -257,11 +272,15 @@ namespace CapriDesktop
         internal static void Frame(Graphics g, Clip clip, int index, float size, float midX, float midY, double shown)
         {
             if (shown <= 0.01 || clip.Count <= 0) return;
+#if CROSS
+            Bitmap strip = Body.Copy(clip.Strip);
+#else
             Bitmap strip = clip.Strip;
+#endif
             if (strip == null) return;
             int width = strip.Width / clip.Count;
-            float tall = size * clip.Height, wide = tall * width / strip.Height;
-            Rectangle spot = Rectangle.Round(new RectangleF(midX - wide / 2 + clip.ShiftX * size, midY - tall / 2, wide, tall));
+            float tall = size * (float)clip.Height, wide = tall * width / strip.Height;
+            Rectangle spot = Rectangle.Round(new RectangleF(midX - wide / 2 + (float)clip.ShiftX * size, midY - tall / 2, wide, tall));
             using (ImageAttributes faded = new ImageAttributes())
             {
                 ColorMatrix matrix = new ColorMatrix();
@@ -290,6 +309,7 @@ namespace CapriDesktop
 
         // ---- Pop-ups: little alert screens landing all over every monitor while the door builds, flashing, then all closing as
         // it opens. On top, never taking focus, and clicks pass straight through to whatever is under them.
+#if !CROSS
         private sealed class Popup : Form
         {
             internal double Born, Closes, Rate, Phase;
@@ -430,6 +450,8 @@ namespace CapriDesktop
         }
 
         // A red panel with black chevrons above and below and the word across a black band.
+#endif
+
         internal static Bitmap Panel(string word)
         {
             Bitmap made = new Bitmap(480, 270);
