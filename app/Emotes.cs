@@ -1,14 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+#if !CROSS
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -240,7 +246,11 @@ namespace CapriDesktop
         }
     }
 
+#if CROSS
+    internal sealed partial class EmoteWindow
+#else
     internal sealed class EmoteWindow : Overlay
+#endif
     {
         // The chair clip as drawn: where the feet of her chair stand, in the clip's own pixels, so the chair goes down where
         // she stands. Its still frames run from 163 to 265; she holds on 230 while she's still answering.
@@ -257,6 +267,7 @@ namespace CapriDesktop
         internal static readonly Rectangle ChairBody = Rectangle.FromLTRB(534, 205, 692, 416);
         internal const int SweepFrom = 4, ChairLeave = 280;
 
+#if !CROSS
         private readonly Beat ticks = new Beat();
         private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
         private EmoteClip clip;
@@ -296,6 +307,7 @@ namespace CapriDesktop
         internal string Name { get { return clip == null ? null : clip.Name; } }
 
         internal int At { get { return clock == null ? -1 : clock.Frame; } }
+#endif
 
         // The chair, with its feet at foot, at her size; mirrored is her on the left of her screen.
         internal static EmotePlace ChairPlace(PointF foot, int size, bool mirrored)
@@ -322,6 +334,7 @@ namespace CapriDesktop
 
         // Plays a clip. busy holds the chair while she's answering; here says she's still where the emote is, and when she
         // isn't (hidden, moved away) it stops; done runs once it's over, however it ended.
+#if !CROSS
         internal void Play(EmoteClip what, EmotePlace where, EmotePlace closeup, Rectangle bounds, int holdAt, Func<bool> answering, Func<bool> still, Action finished, double wait = 0, int leaveAt = -1, Action leaving = null)
         {
             Stop();
@@ -397,6 +410,7 @@ namespace CapriDesktop
             // A screen unplugged, no memory for the picture: the emote ends and nothing is left on the screen.
             catch (Exception problem) { Ended = problem.GetType().Name + ": " + problem.Message; Stop(); }
         }
+#endif
 
         // The part of the screen a frame covers: the close-up, and her over it.
         private static Rectangle Covers(Bitmap picture, Point offset, EmotePlace where, Bitmap closeup, Point closeAt, EmotePlace closeWhere, Rectangle screen)
@@ -412,6 +426,7 @@ namespace CapriDesktop
 
         // One frame on the screen: its pictures, decoded ahead, drawn over the part of the screen they cover, and the window
         // moved there.
+#if !CROSS
         private void Draw(int frame)
         {
             System.Diagnostics.Stopwatch part = System.Diagnostics.Stopwatch.StartNew();
@@ -523,6 +538,7 @@ namespace CapriDesktop
             if (surface != null) surface.Dispose();
             surface = null;
         }
+#endif
 
         internal static void Paint(Graphics graphics, Bitmap picture, Point offset, EmotePlace place, Point shift, bool alone = false)
         {
@@ -561,13 +577,16 @@ namespace CapriDesktop
             return image;
         }
 
+#if !CROSS
         protected override void Dispose(bool disposing)
         {
             if (disposing) { ticks.Dispose(); Stop(); }
             base.Dispose(disposing);
         }
+#endif
     }
 
+#if !CROSS
     // Smoke only, and only when CAPRI_EMOTE_FILM names a folder: a record of her real windows as the app draws them, for a
     // film made afterwards. Every picture a window of hers is given (the same one UpdateLayeredWindow gets) is copied as it's
     // given, with the time and where the window is, and written out on another thread; 30 times a second which of her
@@ -1442,4 +1461,5 @@ namespace CapriDesktop
             });
         }
     }
+#endif
 }

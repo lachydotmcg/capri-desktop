@@ -3697,6 +3697,7 @@ namespace CapriDesktop
         // Her animations by name, like on Windows. Her dance is her Move menu's Dance, on until "stop dancing".
         internal string Animate(string name)
         {
+            if (EmoteName(name)) return PlayEmote(name);
             StopMoves();
             if (name == "stop_dancing")
             {
@@ -6750,6 +6751,7 @@ namespace CapriDesktop
                 if (friend != null) handed = delegate { return friend(Volatile.Read(ref asking)); };
             }
             bool crisis = phone == null && handed == null && CrisisHeard(text, ref handed);
+            if (phone == null) EmoteOnMention(text, fromVoice);
             if (phone == null && handed == null) ScannerHeard(text, ref handed);
             string typed = phone == null ? null : phone.Typed;
             string input = typed ?? text;

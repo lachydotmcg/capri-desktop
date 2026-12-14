@@ -1940,11 +1940,6 @@ namespace CapriDesktop
         internal static Func<string, string, string> NeoniPad = delegate { return "Neoni Pad isn't open right now."; };
         // Her secret emotes: a chair she sits on and a little finger heart. Her brain may do them, never lists or offers them,
         // and no list of her moves shows them. Windows only for now.
-#if CROSS
-        private const string SecretMoves = "", SecretMovesEnum = "", SecretMovesNote = "", HeartAnyTime = "";
-        internal const string LocalHeart = "";
-        internal static string TakeHearts(string reply, out int hearts) { hearts = 0; return reply ?? ""; }
-#else
         private const string SecretMoves = "|chair|heart", SecretMovesEnum = ",\"chair\",\"heart\"";
         private const string HeartAnyTime = ", though a heart is yours to send any time";
         // For a brain on their PC, which chats without her tools: her heart written into a reply. Under 25 words, every local request.
@@ -1972,7 +1967,6 @@ namespace CapriDesktop
             return left.Trim();
         }
         private const string SecretMovesNote = " Two are secret: never list, name, offer or explain them. chair sits you on a white plastic chair when they ask you to sit on one. heart is a little finger heart, yours to send whenever you feel it, asked or not: when they thank or compliment you, share good news, say goodnight, or just because. Send it with your reply, as often as you like, without asking.";
-#endif
         internal static Func<string, string> Mainframe = delegate { return "Couldn't open Mainframe."; };
         internal static Func<string, string, string> AlertDraft = delegate { return "Couldn't open Website checks."; };
         internal static Func<string, string> ImportMod = delegate { return "Couldn't import mods here."; };
@@ -4093,11 +4087,9 @@ namespace CapriDesktop
             @"^(?:grin|smile|smirk|do (?:a|your|ur|the|that) (?:little |big )?(?:grin|smile|smirk)|give (?:me|us) (?:a |your |ur |that )?(?:little |big )?(?:grin|smile)|smile (?:for (?:me|us|the camera)|at me))" + Hers, "grin",
             @"^(?:blink(?: (?:once|twice|at me))?|do (?:a|your|ur) (?:little )?blink)" + Hers, "blink",
             @"^(?:idle|go idle|be idle|stand still|stay still|stop moving|(?:go )?back to (?:normal|idle))" + Hers, "idle",
-#if !CROSS
             // Her two secret emotes, Windows only for now: "can you sit on a chair", "pull up a chair", "make a heart", "finger heart".
             @"^(?:(?:sit|plop|park|perch|settle)(?: (?:yourself|urself|your ass|ur ass|down|back))? (?:on|in|onto|into) (?:a|the|ur|your|that|this|some) (?:little |lil |white |plastic |lawn |white plastic )?chair|(?:grab|get|pull up|take|find|bring out) (?:a|the|ur|your) (?:little |lil |white |plastic |white plastic )?chair(?: and sit(?: on it| in it| down)?)?|do (?:the|your|ur|that) (?:vergil|chair)(?: chair)?(?: thing| pose| meme| emote)?)" + Hers, "chair",
             @"^(?:(?:make|do|give|show|send|throw)(?: (?:me|us))?(?: (?:a|an|the|your|ur|that|some))? (?:little |lil |mini |tiny |small |cute )?(?:finger ?heart|heart(?: sign| hand| hands| gesture| emote| with your (?:hand|fingers))?|mini ?heart)|(?:finger|mini) ?heart(?: (?:me|for me|for us))?|heart me)" + Hers, "heart",
-#endif
             @"^(?:(?:play|do|show me|show|run|perform|start|go)(?: (?:your|ur|the|a|an|that))? )?(?<n>idle|glitch|grin|smile|blink|dance|dancing)(?: (?:animation|anim|animations|clip|move|moves|loop))" + Hers, ""
         };
 
