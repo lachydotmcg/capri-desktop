@@ -158,6 +158,7 @@
     <Compile Include="../app/Emotes.cs" Link="Shared/Emotes.cs" />
     <Compile Include="../app/ArtIntros.cs" Link="Shared/ArtIntros.cs" />
     <Compile Include="../app/DoorIntro.cs" Link="Shared/DoorIntro.cs" />
+    <Compile Include="../app/Squad.cs" Link="Shared/Squad.cs" />
     <EmbeddedResource Include="../assets/sprites/*.png" LogicalName="Capri.Sprite.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/voice/*.wav" LogicalName="Capri.Voice.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/icon-tray.png" LogicalName="Capri.Icon.png" />
