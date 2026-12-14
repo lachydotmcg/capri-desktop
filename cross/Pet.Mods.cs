@@ -1147,39 +1147,62 @@ namespace CapriDesktop
 
             void ICapriSounds.Cue(string cue) { Sound(cue); }
 
-            // Nothing reads the media session on Mac and Linux yet, so Music answers the way Windows does with nothing playing.
             private bool musicHidesPlayer;
-            event Action<CapriTrack> ICapriMusic.Changed { add { Need("music"); } remove { } }
-            event Action<CapriTrack> ICapriMusic.Updated { add { Need("music"); } remove { } }
-            CapriTrack ICapriMusic.Now { get { Need("music"); return null; } }
-            CapriTrack[] ICapriMusic.Sessions { get { Need("music"); return new CapriTrack[0]; } }
-            string ICapriMusic.Following { get { Need("music"); return null; } }
-            void ICapriMusic.Follow(string appId) { Need("music"); }
-            bool ICapriMusic.Play() { Need("music"); return false; }
-            bool ICapriMusic.Pause() { Need("music"); return false; }
-            bool ICapriMusic.Toggle() { Need("music"); return false; }
-            bool ICapriMusic.Next() { Need("music"); return false; }
-            bool ICapriMusic.Previous() { Need("music"); return false; }
-            bool ICapriMusic.Seek(double seconds) { Need("music"); return false; }
-            bool ICapriMusic.SetShuffle(bool on) { Need("music"); return false; }
+            private string musicFollowing;
+            private double musicBefore = 1;
+            internal Action<CapriTrack> musicChanged, musicUpdated;
+            internal string MusicFollowing { get { return musicFollowing; } }
+            private static bool MediaHere { get { return OperatingSystem.IsLinux(); } }
+            private CapriTrack MusicNow { get { return MediaHere ? LinuxMedia.Now(musicFollowing) : null; } }
+            event Action<CapriTrack> ICapriMusic.Changed { add { Need("music"); musicChanged += value; capri.MusicSoon(); } remove { musicChanged -= value; } }
+            event Action<CapriTrack> ICapriMusic.Updated { add { Need("music"); musicUpdated += value; capri.MusicSoon(); } remove { musicUpdated -= value; } }
+            CapriTrack ICapriMusic.Now { get { Need("music"); return MusicNow; } }
+            CapriTrack[] ICapriMusic.Sessions { get { Need("music"); return MediaHere ? LinuxMedia.Sessions() : new CapriTrack[0]; } }
+            string ICapriMusic.Following { get { Need("music"); return musicFollowing; } }
+            void ICapriMusic.Follow(string appId) { Need("music"); musicFollowing = string.IsNullOrWhiteSpace(appId) ? null : appId; capri.MusicSoon(); }
+            bool ICapriMusic.Play() { Need("music"); return LinuxMedia.Call(MusicNow, "Play"); }
+            bool ICapriMusic.Pause() { Need("music"); return LinuxMedia.Call(MusicNow, "Pause"); }
+            bool ICapriMusic.Toggle() { Need("music"); return LinuxMedia.Call(MusicNow, "PlayPause"); }
+            bool ICapriMusic.Next() { Need("music"); return LinuxMedia.Call(MusicNow, "Next"); }
+            bool ICapriMusic.Previous() { Need("music"); return LinuxMedia.Call(MusicNow, "Previous"); }
+            bool ICapriMusic.Seek(double seconds) { Need("music"); return LinuxMedia.Seek(MusicNow, seconds); }
+            bool ICapriMusic.SetShuffle(bool on) { Need("music"); return LinuxMedia.Set(MusicNow, "Shuffle", "variant:boolean:" + (on ? "true" : "false")); }
 
             bool ICapriMusic.SetRepeat(string mode)
             {
                 Need("music");
                 string chosen = (mode ?? "").Trim().ToLowerInvariant();
                 if (chosen != "off" && chosen != "one" && chosen != "all") throw new ArgumentException("Repeat is \"off\", \"one\" or \"all\".");
-                return false;
+                return LinuxMedia.Set(MusicNow, "LoopStatus", "variant:string:" + (chosen == "one" ? "Track" : chosen == "all" ? "Playlist" : "None"));
             }
 
             bool? ICapriMusic.Liked { get { Need("music"); return null; } }
             bool ICapriMusic.Like(bool on) { Need("music"); return false; }
-            byte[] ICapriMusic.Art { get { Need("music"); return null; } }
-            double ICapriMusic.Volume { get { Need("music"); return -1; } set { Need("music"); } }
-            bool ICapriMusic.Muted { get { Need("music"); return false; } set { Need("music"); } }
-            float[] ICapriMusic.Levels(int bands) { Need("music"); return new float[Math.Max(1, Math.Min(512, bands))]; }
-            float ICapriMusic.Loudness { get { Need("music"); return 0; } }
+            byte[] ICapriMusic.Art { get { Need("music"); return LinuxMedia.Art(MusicNow); } }
+
+            double ICapriMusic.Volume
+            {
+                get { Need("music"); return LinuxMedia.Volume(MusicNow); }
+                set { Need("music"); LinuxMedia.Set(MusicNow, "Volume", "variant:double:" + Math.Max(0, Math.Min(1, value)).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)); }
+            }
+
+            bool ICapriMusic.Muted
+            {
+                get { Need("music"); return LinuxMedia.Volume(MusicNow) == 0; }
+                set
+                {
+                    Need("music");
+                    CapriTrack now = MusicNow;
+                    double volume = LinuxMedia.Volume(now);
+                    if (value && volume > 0) musicBefore = volume;
+                    LinuxMedia.Set(now, "Volume", "variant:double:" + (value ? "0" : musicBefore.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
+                }
+            }
+
+            float[] ICapriMusic.Levels(int bands) { Need("music"); return MediaHere ? LinuxMedia.Levels(bands) : new float[Math.Max(1, Math.Min(512, bands))]; }
+            float ICapriMusic.Loudness { get { Need("music"); return MediaHere ? LinuxMedia.Loudness() : 0; } }
             bool ICapriMusic.BuiltInPlayer { get { Need("music"); return !musicHidesPlayer; } set { Need("music"); musicHidesPlayer = !value; } }
-            bool ICapriMusic.Open() { Need("music"); return false; }
+            bool ICapriMusic.Open() { Need("music"); return LinuxMedia.Raise(MusicNow); }
         }
     }
 }

@@ -177,6 +177,7 @@ namespace CapriDesktop
                 pet.BlockChecks(checks, folder);
                 pet.CallModeChecks(checks);
                 pet.DiscordChecks(checks);
+                Pet.ModMusicChecks(checks);
                 Pet.CloneChecks(pet, checks);
                 UnreadableChecks();
                 MacWindows.Checks(checks);
