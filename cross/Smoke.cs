@@ -3311,6 +3311,7 @@ namespace CapriDesktop
             pet.TravelChecks(checks);
             pet.StandInChecks(checks);
             pet.CrisisChecks(checks);
+            pet.ErrandChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

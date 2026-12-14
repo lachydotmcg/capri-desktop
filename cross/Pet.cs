@@ -2542,6 +2542,7 @@ namespace CapriDesktop
 
         internal void CheckNews(long quiet)
         {
+            CheckErrands(quiet);
             newsQuiet = quiet;
             if (!newsPending || !greetTried || newsTicket == asking) return;
             if (NewsBusy(quiet) || !Talk.Quiet || !Talk.Finished) return;

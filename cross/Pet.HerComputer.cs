@@ -24,7 +24,7 @@ namespace CapriDesktop
         internal void ToggleHerComputer()
         {
             Saved.HerComputer = !Saved.HerComputer;
-            if (!Saved.HerComputer) CloseHerComputer();
+            if (!Saved.HerComputer) { CloseHerComputer(); ForgetErrands(); }
             Save();
             NotifySettings();
         }
@@ -73,7 +73,8 @@ namespace CapriDesktop
             string answer = (done.Answer ?? "").Trim();
             if (answer.Length == 0) return;
             Brain.Remember("(Her computer finished: " + HerComputer.Short(done.Task, 200) + ")", answer);
-            Blurt("her computer", HerComputer.Short(answer, 900));
+            if (ErrandNews("done", ErrandNote.First(answer), done.Id)) Brain.Log("her computer", 0, "errand done while away, told the phone");
+            DeliverErrand(done.Id, done.Task, answer, done.Note, done.Suggest);
         }
 
         private bool HerErrandCheckIn(HerJob job, string line)
