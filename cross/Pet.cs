@@ -8722,16 +8722,22 @@ namespace CapriDesktop
             {
                 byte[] mainBytes;
                 byte[] newBytes;
-                using (MemoryStream stream = new MemoryStream())
+                int tried = Saved.MainframeSize;
+                Saved.MainframeSize = KeptForDisk(tried);
+                try
                 {
-                    new DataContractJsonSerializer(typeof(Settings)).WriteObject(stream, Saved);
-                    mainBytes = stream.ToArray();
+                    using (MemoryStream stream = new MemoryStream())
+                    {
+                        new DataContractJsonSerializer(typeof(Settings)).WriteObject(stream, Saved);
+                        mainBytes = stream.ToArray();
+                    }
+                    using (MemoryStream stream = new MemoryStream())
+                    {
+                        new DataContractJsonSerializer(typeof(NewSettings)).WriteObject(stream, Newest(Saved));
+                        newBytes = stream.ToArray();
+                    }
                 }
-                using (MemoryStream stream = new MemoryStream())
-                {
-                    new DataContractJsonSerializer(typeof(NewSettings)).WriteObject(stream, Newest(Saved));
-                    newBytes = stream.ToArray();
-                }
+                finally { Saved.MainframeSize = tried; }
                 lock (SettingsIoGate())
                 {
                     Directory.CreateDirectory(folder);

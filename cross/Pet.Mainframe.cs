@@ -308,7 +308,7 @@ namespace CapriDesktop
         internal void SetSpeechModel(string model) { voice.Model = Saved.SpeechModel = string.IsNullOrEmpty(model) ? null : model; Save(); }
 
         internal static int FrameSize(int size) { return Array.IndexOf(new[] { 0, 100, 125, 150, 175, 200 }, size) >= 0 ? size : 0; }
-        internal void SetMainframeSize(int size) { Saved.MainframeSize = FrameSize(size); Save(); }
+        internal void SetMainframeSize(int size) { TrySizeOf(size); }
         internal void SetMainframeColours(int look)
         {
             if (Saved.MainframeColours == MainframeTheme.ClampLook(look)) return;
