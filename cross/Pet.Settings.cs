@@ -39,6 +39,7 @@ namespace CapriDesktop
             SetUpWorkspace();
             SetUpChaos();
             SetUpHideSeek();
+            StartScanner();
             Hands.CrossSettings = delegate(string name) { return !Hands.OnMac && crossSettings.Contains(name); };
             Hands.LinuxToolReady = delegate(string name) { return !Hands.OnMac && linuxTools.Contains(name); };
             Hands.LinuxClones = delegate { return !Hands.OnMac && X11Through.Ready; };

@@ -161,6 +161,8 @@ namespace CapriDesktop.Gdi
     {
         internal CompositingMode CompositingMode;
 
+        internal SizeF MeasureString(string text, Font font, PointF at, StringFormat format) { return MeasureString(text, font); }
+
         internal Matrix Transform
         {
             get { return new Matrix { Value = Canvas.TotalMatrix }; }
@@ -182,5 +184,15 @@ namespace CapriDesktop.Gdi
                 Canvas.DrawPath(path, paint);
             }
         }
+    }
+
+    internal sealed partial class StringFormat
+    {
+        internal static StringFormat GenericTypographic { get { return new StringFormat(); } }
+    }
+
+    internal sealed partial class Font
+    {
+        internal float GetHeight() { return Height; }
     }
 }

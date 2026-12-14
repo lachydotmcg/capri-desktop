@@ -3305,6 +3305,7 @@ namespace CapriDesktop
             ChessReviewWindow.Checks(checks);
             pet.HideSeekChecks(checks);
             pet.HomeToolChecks(checks);
+            pet.ScannerChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

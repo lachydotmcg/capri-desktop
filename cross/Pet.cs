@@ -6738,6 +6738,7 @@ namespace CapriDesktop
                 Func<int, string> friend = FriendAnswer(text);
                 if (friend != null) handed = delegate { return friend(Volatile.Read(ref asking)); };
             }
+            if (phone == null && handed == null) ScannerHeard(text, ref handed);
             string typed = phone == null ? null : phone.Typed;
             string input = typed ?? text;
             if (phone == null && modSendDepth > 0 && RemoteJobReply(input, true)) return;
@@ -6925,6 +6926,8 @@ namespace CapriDesktop
             int input = inputTurn;
             string callContext = phone == null ? CallContextNow(ticket) : null, callLines = callContext == null ? null : CallLinesNow();
             Func<string> callReply = callContext == null ? null : (Func<string>)delegate { return CallReplyFor(ticket, text); };
+            string scanNote = phone == null && work == null ? TakeScanNote(text) : null;
+            if (scanNote != null) callContext = (callContext ?? "") + scanNote;
             Cloud remote = Brain.Remote;
             if (phone != null) phone.Waiting = true;
             try { ThreadPool.QueueUserWorkItem(delegate

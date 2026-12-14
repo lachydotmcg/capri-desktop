@@ -1,15 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+#if !CROSS
 using System.Windows.Automation;
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -29,7 +35,11 @@ namespace CapriDesktop
         internal bool Read;
         internal int Score;
         // The control itself, so Enter can put focus on it. OCR lines have none.
+#if CROSS
+        internal string Element;
+#else
         internal AutomationElement Element;
+#endif
 
         // The second line on its plate: what it does, or what kind of thing it is, and its shortcut.
         internal string Line
@@ -81,7 +91,7 @@ namespace CapriDesktop
         internal readonly List<string> Words = new List<string>();
     }
 
-    internal static class Scanner
+    internal static partial class Scanner
     {
         internal const int Most = 12;
         // Let go sooner than this and it was a tap, which keeps the tags up.
@@ -111,6 +121,7 @@ namespace CapriDesktop
         // A key she'd take from every app that types a letter on this keyboard, like AltGr + S typing ś on a Polish one.
         internal static string Clash(string key, string typed) { return key + " types " + typed + " on this keyboard.\nPick another Scanner key in KEYS."; }
 
+#if !CROSS
         [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint thread);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
         [DllImport("user32.dll")] private static extern uint MapVirtualKeyEx(uint code, uint type, IntPtr layout);
@@ -159,6 +170,7 @@ namespace CapriDesktop
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int room);
         [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
+#endif
         internal const string Steer = "Tab or a number picks a tag, Enter puts focus on it, Esc clears.";
         internal const string PickFirst = "Tab to a tag first, or type its number.";
         // How long a 1 waits for a second digit when there are 10 or more tags.
@@ -189,6 +201,7 @@ namespace CapriDesktop
             return "button";
         }
 
+#if !CROSS
         // Everything taggable in the window, from its accessibility tree, plus its text for her brain. Runs off her UI thread.
         internal static List<ScanTag> ReadTree(IntPtr window, Rectangle bounds, List<string> words)
         {
@@ -245,6 +258,7 @@ namespace CapriDesktop
             }
             return found;
         }
+#endif
 
         // How useful a tag is: what has focus first, then anything that says what it does or has a shortcut, then the
         // controls people press, then links and list rows. The title bar's own buttons go last.
@@ -325,8 +339,13 @@ namespace CapriDesktop
             return (long)both.Width * both.Height * 10 > smaller * 6;
         }
 
+#if CROSS
+        internal static Font NameFont(float scale, string text) { return Fonts.Mono(20 * scale, FontStyle.Bold, GraphicsUnit.Pixel); }
+        internal static Font LineFont(float scale, string text) { return Fonts.Mono(15 * scale, FontStyle.Regular, GraphicsUnit.Pixel); }
+#else
         internal static Font NameFont(float scale, string text) { return Look.Mono(20 * scale, FontStyle.Bold, GraphicsUnit.Pixel, text); }
         internal static Font LineFont(float scale, string text) { return Look.Mono(15 * scale, FontStyle.Regular, GraphicsUnit.Pixel, text); }
+#endif
 
         internal static Size PlateSize(Graphics measure, ScanTag tag, float scale, int number)
         {
@@ -499,6 +518,7 @@ namespace CapriDesktop
             return null;
         }
 
+#if !CROSS
         [StructLayout(LayoutKind.Sequential)] private struct Box { internal int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Box box);
 
@@ -507,8 +527,10 @@ namespace CapriDesktop
             Box box;
             return window != IntPtr.Zero && GetWindowRect(window, out box) ? Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom) : Rectangle.Empty;
         }
+#endif
     }
 
+#if !CROSS
     // Her tags on screen: a click-through window over the monitor, with a cyan bracket on each tagged control and a big
     // plate beside it. It never takes focus, so the app under it keeps working.
     internal sealed class ScanWindow : Overlay
@@ -1408,4 +1430,5 @@ namespace CapriDesktop
 
         internal string ScannerShown { get { return scannerSwitch == null ? "missing" : (scannerSwitch.Checked ? "on" : "off") + " | " + scannerNote.Text.Replace("\n", " "); } }
     }
+#endif
 }

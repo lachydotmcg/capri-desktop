@@ -47,6 +47,38 @@ namespace CapriDesktop
 
         internal static List<VisionBox> Words(Bitmap image) { return Read(Tsv(image)); }
 
+        internal static List<ReadWord> Phrases(Bitmap image) { return Lines(Tsv(image)); }
+
+        internal static List<ReadWord> Lines(string tsv)
+        {
+            List<ReadWord> lines = new List<ReadWord>();
+            Dictionary<string, ReadWord> byLine = new Dictionary<string, ReadWord>();
+            foreach (string line in (tsv ?? "").Split('\n'))
+            {
+                string[] fields = line.TrimEnd('\r').Split('\t');
+                if (fields.Length < 12 || fields[0] != "5") continue;
+                string text = fields[11].Trim();
+                double confidence;
+                int left, top, width, height;
+                if (text.Length == 0 || !double.TryParse(fields[10], NumberStyles.Float, CultureInfo.InvariantCulture, out confidence) || confidence < 60) continue;
+                if (!int.TryParse(fields[6], out left) || !int.TryParse(fields[7], out top) || !int.TryParse(fields[8], out width) || !int.TryParse(fields[9], out height) || width <= 0 || height <= 0) continue;
+                string key = fields[1] + "." + fields[2] + "." + fields[3] + "." + fields[4];
+                ReadWord word = new ReadWord { Text = text, Box = new System.Drawing.Rectangle(left, top, width, height) };
+                ReadWord phrase;
+                if (!byLine.TryGetValue(key, out phrase))
+                {
+                    phrase = new ReadWord { Text = text, Box = word.Box, Parts = new List<ReadWord> { word } };
+                    byLine[key] = phrase;
+                    lines.Add(phrase);
+                    continue;
+                }
+                phrase.Text += " " + text;
+                phrase.Box = System.Drawing.Rectangle.Union(phrase.Box, word.Box);
+                phrase.Parts.Add(word);
+            }
+            return lines;
+        }
+
         private static string Tsv(Bitmap image)
         {
             string file = Path.Combine(Path.GetTempPath(), "capri-words-" + Guid.NewGuid().ToString("N") + ".png");

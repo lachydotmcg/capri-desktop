@@ -181,7 +181,7 @@ namespace CapriDesktop.Gdi
         public void Dispose() { Path.Dispose(); }
     }
 
-    internal sealed class StringFormat : IDisposable
+    internal sealed partial class StringFormat : IDisposable
     {
         internal StringAlignment Alignment, LineAlignment;
         internal StringTrimming Trimming;
@@ -191,7 +191,7 @@ namespace CapriDesktop.Gdi
         public void Dispose() { }
     }
 
-    internal sealed class Font : IDisposable
+    internal sealed partial class Font : IDisposable
     {
         internal readonly SKTypeface Face;
         internal readonly float Size;
