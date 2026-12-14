@@ -3175,6 +3175,7 @@ namespace CapriDesktop
             help.Items.Add(copyErrors);
             help.Items.Add(helpPage);
             help.Items.Add(discord);
+            help.Items.Add(PrivacyMenu());
             help.Items.Add(update);
             MenuItem quit = Tipped(new MenuItem { Header = "Quit Capri" }, "Close her until you start her again");
             quit.Click += Guarded(delegate { Quit(); });

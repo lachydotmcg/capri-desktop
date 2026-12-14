@@ -37,22 +37,34 @@ namespace CapriDesktop
             new GlassTool("games", "GAMES", 1, "games", "Chess, Connect four, Tic-tac-toe and RPS with her."),
             new GlassTool("music", "MUSIC", 1, "music", "She plays your music."),
             new GlassTool("clips", "CLIPS", 1, "clips", "Keeps the last two minutes of your game. Say clip that to save it."),
+            new GlassTool("workspace", "WORKSPACE", 2, "code", "Her coding workspace. Needs Claude Code. Beta."),
             new GlassTool("editor", "FILE EDITOR", 2, "files", "Edit who she is and what she knows about you."),
+            new GlassTool("maker", "CHARACTERS", 2, "maker", "Switch characters, make one from a drawing or share a pack for review."),
             new GlassTool("memories", "MEMORIES", 3, "brain", "What she remembers about you."),
+            new GlassTool("blocks", "BLOCK PLACER", 2, "apps", "Build and place a blueprint, or inspect a picture on this PC."),
+            new GlassTool("websites", "WEBSITE CHECKS", 0, "eye", "Watch a topic, page or price and get an alert when it matches."),
+            new GlassTool("litechoices", "CAPRI LITE", 0, "wave", "Choose the features you want, use a still PNG or restore your setup."),
+            new GlassTool("room", "ROOM CAMERA", 0, "room", "She comes into your room through your webcam."),
             new GlassTool("resources", "RESOURCES", 0, "wave", "What Capri and everything else is using on your PC."),
             new GlassTool("spend", "SPEND", 0, "spark", "What her brain cost on your API keys."),
+            new GlassTool("discord", "DISCORD BOT", 0, "call", "Set up Capri's own Discord bot for your server."),
+            new GlassTool("extras", "EXTRAS", 0, "apps", "Her extras, the ones offered on a new install."),
+            new GlassTool("mixer", "VOICE MIXER", 3, "speaker", "Her voice in your mic, for calls."),
+            new GlassTool("callmode", "CALL MODE", 0, "call", "She joins your voice calls and talks in them. Open it again to end call mode."),
             new GlassTool("security", "SECURITY", 0, "keys", "What she may do without asking you first."),
             new GlassTool("report", "REPORT A PROBLEM", 0, "spark", "Tell us about a bug or a bad reply."),
             new GlassTool("errors", "COPY ERRORS", 0, "trash", "Copy her error log to send to us."),
-            new GlassTool("privacy", "PRIVACY", 0, "eye", "What she keeps, and what leaves your PC."),
+            new GlassTool("privacy", "PRIVACY", 0, "eye", "Choose where Capri can connect."),
             new GlassTool("move", "MOVE", 1, "moves", "Sit, hang, sleep, dance, wander or change screen."),
             new GlassTool("rules", "HER RULES", 2, "files", "The rules she follows, like apps she never watches."),
+            new GlassTool("modrules", "MOD RULES", 2, "mods", "What mods may and may not do."),
             new GlassTool("folder", "HER FOLDER", 3, "files", "The folder where she keeps her things."),
             new GlassTool("commands", "COMMANDS", 3, "spark", "Things you can ask her."),
             new GlassTool("gifs", "HER GIFS", 3, "gifs", "Her reaction GIFs."),
             new GlassTool("layers", "VOICE LAYERS", 3, "wave", "Robot, glitch and other effects on her voice."),
             new GlassTool("size", "SIZE", 3, "skin", "How big she is on your screen."),
-            new GlassTool("join", "JOIN DISCORD", 3, "call", "Talk with other people who use Capri.")
+            new GlassTool("join", "JOIN DISCORD", 3, "call", "Talk with other people who use Capri."),
+            new GlassTool("pad", "NEONI PAD", 3, "room", "Her cozy cyber-pad. Watch mini Capri walk around, adopt a cat, name her hens, and feed her!")
         };
 
         internal static Action<MainframeGlass, string> SettingsAt;
@@ -347,13 +359,25 @@ namespace CapriDesktop
                 case "setup": GoSettings(window, "setup"); break;
                 case "motion": window.ToggleMotion(); break;
                 case "editor": capri.OpenFiles(0); break;
+                case "workspace": capri.GlassOpenWorkspace(); break;
+                case "maker": capri.GlassModel.ChooseCharacter(); break;
+                case "websites": capri.GlassModel.OpenWebsites(); break;
+                case "litechoices": capri.GlassModel.OpenLiteFeatures(); break;
+                case "room": capri.GlassCallToggle(3); break;
+                case "pad": window.OpenPad(); break;
+                case "blocks": capri.OpenBlockPlacer(); break;
+                case "callmode": capri.PressCallMode(); break;
+                case "extras": capri.GlassModel.ShowExtras(); break;
+                case "mixer": capri.GlassModel.OpenMix(); break;
+                case "discord": capri.GlassModel.OpenDiscordBot(); break;
+                case "modrules": capri.GlassBrowse("modrules"); break;
                 case "memories": window.OpenSheet("memory"); break;
                 case "resources": window.OpenSheet("resources"); break;
                 case "spend": window.OpenSheet("spend"); break;
                 case "security": window.OpenSheet("security"); break;
                 case "layers": window.OpenSheet("layers"); break;
                 case "report": capri.GlassBrowse("report"); break;
-                case "privacy": capri.GlassBrowse("privacy"); break;
+                case "privacy": capri.GlassModel.OpenPrivacySheet(); break;
                 case "join": capri.GlassBrowse("join"); break;
                 case "support": capri.GlassBrowse("support"); break;
                 case "errors": capri.CopyErrors(); break;

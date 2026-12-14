@@ -488,7 +488,7 @@ namespace CapriDesktop
                 Func<MenuItem, string> menuHeaders = delegate(MenuItem parent) { List<string> headers = new List<string>(); foreach (object row in parent.Items) if (row is MenuItem item) headers.Add(item.Header as string); return string.Join(" | ", headers); };
                 MenuItem moveMenu = menuRow(pet.ContextMenu.Items, "Move"), helpMenu = menuRow(pet.ContextMenu.Items, "Help"), sizeMenu = menuRow(pet.ContextMenu.Items, "Size");
                 MenuItem danceToMusic = moveMenu == null ? null : menuRow(moveMenu.Items, "Dance to music");
-                if (danceToMusic == null || moveMenu.Items.IndexOf(danceToMusic) + 1 != moveMenu.Items.IndexOf(menuRow(moveMenu.Items, "Dance")) || helpMenu == null || menuHeaders(helpMenu) != "Report a problem | Copy error details | Help page | Join the Discord | Check for updates" || sizeMenu == null || menuHeaders(sizeMenu) != string.Join(" | ", Pet.MenuSizeNames) || menuHeaders(sizeMenu) != "Small | Medium | Large | Huge | Giant")
+                if (danceToMusic == null || moveMenu.Items.IndexOf(danceToMusic) + 1 != moveMenu.Items.IndexOf(menuRow(moveMenu.Items, "Dance")) || helpMenu == null || menuHeaders(helpMenu) != "Report a problem | Copy error details | Help page | Join the Discord | Privacy settings | Check for updates" || sizeMenu == null || menuHeaders(sizeMenu) != string.Join(" | ", Pet.MenuSizeNames) || menuHeaders(sizeMenu) != "Small | Medium | Large | Huge | Giant")
                     throw new Exception("Her right-click menu lost a Windows row: Move " + (moveMenu == null ? "missing" : menuHeaders(moveMenu)) + " / Help " + (helpMenu == null ? "missing" : menuHeaders(helpMenu)) + " / Size " + (sizeMenu == null ? "missing" : menuHeaders(sizeMenu)));
                 danceToMusic.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                 bool menuDanceOff = pet.Saved.NoDance;
@@ -3304,6 +3304,7 @@ namespace CapriDesktop
             Mainframe.LinuxRowChecks(pet, checks);
             ChessReviewWindow.Checks(checks);
             pet.HideSeekChecks(checks);
+            pet.HomeToolChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

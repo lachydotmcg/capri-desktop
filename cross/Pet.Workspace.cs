@@ -160,6 +160,8 @@ namespace CapriDesktop
                 throw new Exception("Workspace asked a terminal for the wrong thing.");
             if (!LinuxWorkspace.Home.EndsWith(System.IO.Path.Combine("Capri", "Workspace"), StringComparison.Ordinal)) throw new Exception("Workspace's folder moved.");
             if (Hands.Unable("workspace", new ToolArguments { Action = "open" }) != null && !Hands.OnMac) throw new Exception("Workspace is still Windows-only on Linux.");
+            string status = Hands.Do("workspace", new ToolArguments { Action = "status" });
+            if (!Hands.OnMac && (status == null || status.StartsWith("There's no tool", StringComparison.Ordinal) || status == "Couldn't open Workspace.")) throw new Exception("Her workspace tool doesn't reach Workspace on Linux: " + status);
             checks.Add("PASS Workspace on Linux opens Claude Code in your terminal, in her Workspace folder or yours, with your task as its own argument");
         }
     }

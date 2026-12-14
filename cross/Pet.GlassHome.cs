@@ -7,6 +7,7 @@ namespace CapriDesktop
     {
         internal const string PrivacyPage = "https://capriai.app/privacy/";
         internal const string SupportPage = "https://ko-fi.com/lachysdev";
+        internal const string ModRulesPage = "https://capriai.app/privacy/#mods";
         private bool glassSheetsReady;
 
         internal string GlassHomeBrain { get { return MainframeBrainKindLabel.ToUpperInvariant(); } }
@@ -88,6 +89,7 @@ namespace CapriDesktop
                 case "join": Browse(DiscordPage); break;
                 case "help": Browse(HelpPage); break;
                 case "support": Browse(SupportPage); break;
+                case "modrules": Browse(ModRulesPage); break;
             }
         }
 
