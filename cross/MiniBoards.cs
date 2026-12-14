@@ -292,6 +292,7 @@ namespace CapriDesktop
         private readonly DispatcherTimer ticks = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         private readonly Random dice = new Random();
         private ChessWork work;
+        private ChessReviewWindow review;
         private bool hintWork, hintAfter, dragging;
         private int selected = -1, held = -1, promotionFrom = -1, promotionTo = -1;
         private Point down;
@@ -334,8 +335,8 @@ namespace CapriDesktop
                 if (pressed < 128 && released >= 0 && released < 128 && (moved || pressed != released)) Play(pressed, released, 0);
                 else if (pressed == released) Press(pressed);
             };
-            Window.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) { Close(); e.Handled = true; } };
-            Window.Closed += delegate { Cancel(); ticks.Stop(); if (Closed != null) Closed(); };
+            Window.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) { Close(); e.Handled = true; } else if (e.Key == Key.R && Game.CanReview) { OpenReview(); e.Handled = true; } };
+            Window.Closed += delegate { Cancel(); ticks.Stop(); if (review != null) review.Close(); if (Closed != null) Closed(); };
         }
 
         internal void Open(PixelRect companion, PixelRect area, double scale)
@@ -379,6 +380,19 @@ namespace CapriDesktop
             return -1;
         }
 
+        internal void OpenReview()
+        {
+            if (review != null && review.IsVisible) { review.Activate(); return; }
+            ChessReviewRound round = Game.Review();
+            if (round == null) return;
+            review = new ChessReviewWindow(round);
+            ChessReviewWindow opened = review;
+            opened.Closed += delegate { if (review == opened) review = null; };
+            opened.Show(Window);
+        }
+
+        internal bool Reviewing { get { return review != null; } }
+
         internal void Command(string action, string level, string side)
         {
             if (action == "close") { Close(); return; }
@@ -391,6 +405,7 @@ namespace CapriDesktop
                 return;
             }
             Cancel();
+            if ((action == "undo" || action == "again") && review != null) { review.Close(); review = null; }
             if (action == "undo") Game.Undo();
             else if (action == "resign") Game.Resign();
             else if (action == "level") { if (!string.IsNullOrEmpty(level)) Game.Level = level; Game.Moment = "reset"; }
@@ -484,6 +499,7 @@ namespace CapriDesktop
         internal void Press(int part)
         {
             if (part == 128) { Close(); return; }
+            if (part == 132 && Game.CanReview) { OpenReview(); return; }
             if (part >= 129 && part <= 132) { Command(new[] { "undo", "again", "hint", "resign" }[part - 129], null, null); return; }
             if (part >= 133 && part <= 135) { Command("level", new[] { "easy", "normal", "hard" }[part - 133], null); return; }
             if (part >= 140 && part <= 143 && promotionFrom >= 0) { Play(promotionFrom, promotionTo, new[] { 5, 4, 3, 2 }[part - 140]); return; }
@@ -588,11 +604,11 @@ namespace CapriDesktop
                         BoardInk.Words(context, (game.You == 1 ? 8 - coordinate : coordinate + 1).ToString(), 13, false, MainframeTheme.Faint, new Rect(9, 132 + coordinate * 52, 20, 52), true);
                     }
                     BoardInk.Words(context, string.IsNullOrEmpty(board.note) ? game.Status : board.note, 16, false, game.Result == 2 ? MainframeTheme.Rose : MainframeTheme.White, new Rect(24, 563, 434, 24), false);
-                    string[] buttons = { "UNDO", "NEW GAME", "HINT", "RESIGN" };
+                    string[] buttons = { "UNDO", "NEW GAME", "HINT", game.CanReview ? "REVIEW GAME" : "RESIGN" };
                     for (int action = 0; action < buttons.Length; action++)
                     {
                         BoardInk.Panel(context, Button(129 + action), false);
-                        BoardInk.Words(context, buttons[action], 13, false, action == 3 ? MainframeTheme.Rose : MainframeTheme.Cyan, Button(129 + action), true);
+                        BoardInk.Words(context, buttons[action], 13, false, action == 3 && !game.CanReview ? MainframeTheme.Rose : MainframeTheme.Cyan, Button(129 + action), true);
                     }
                     if (board.promotionFrom >= 0)
                     {
