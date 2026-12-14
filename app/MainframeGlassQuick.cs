@@ -5,7 +5,11 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+#if CROSS
+using Companion = CapriDesktop.Pet;
+#else
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -147,7 +151,11 @@ namespace CapriDesktop
         internal GlassQuickState State;
         internal int Sel, Used = -1;
         internal bool Sticky, Mock, ExternalClock;
+#if CROSS
+        internal Func<int, bool> Held = delegate { return false; };
+#else
         internal Func<int, bool> Held = delegate(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; };
+#endif
         internal GlassQuickPrefs Prefs = new GlassQuickPrefs();
         internal GlassQuickTool[] Tools;
         internal Action Changed, Dismissed;
@@ -878,7 +886,11 @@ namespace CapriDesktop
                     Id = "song", Name = "SKIP SONG", Icon = "music", Hue = GlassHue.Gold,
                     What = "Skips to the next song.",
                     Done = delegate { return "NEXT SONG"; },
+#if CROSS
+                    Why = delegate { return Capri == null ? "NOT READY" : Capri.MusicPlaying() ? null : "NOTHING PLAYING"; },
+#else
                     Why = delegate { return Capri == null ? "NOT READY" : Companion.MusicPlaying() ? null : "NOTHING PLAYING"; },
+#endif
                     Run = delegate { return Capri.QuickSkip(); }
                 },
                 new GlassQuickTool
@@ -918,6 +930,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         internal string QuickFolder { get { return Path.GetDirectoryName(settingsPath); } }
@@ -1100,6 +1113,12 @@ namespace CapriDesktop
         }
     }
 
+#endif
+
+#if CROSS
+    internal sealed partial class GlassQuick
+    {
+#else
     internal sealed partial class GlassQuick : GlassWindow
     {
         internal const int Styles = 0x08000000 | 0x00000080 | 0x00000008;
@@ -1408,6 +1427,7 @@ namespace CapriDesktop
             Window().OpenTools();
         }
 
+#endif
         internal static List<GlassRow> Rows(Companion capri)
         {
             if (capri != null && Bound == null) { Bound = capri; Prefs.Load(capri.QuickFolder); }
