@@ -95,5 +95,17 @@ namespace CapriDesktop
             }
             return restored;
         }
+
+        internal bool Nudge(long address, int dx) => NudgeAsync(address, dx, CancellationToken.None).GetAwaiter().GetResult();
+
+        internal async Task<bool> NudgeAsync(long address, int dx, CancellationToken cancellation)
+        {
+            await EnsureDialect(cancellation).ConfigureAwait(false);
+            HyprlandSnapshot snapshot = await CaptureSnapshotAsync(cancellation).ConfigureAwait(false);
+            HyprlandWindow window = snapshot.Windows.FirstOrDefault(w => w.Address == address);
+            if (window == null || !window.Floating) return false;
+            await Dispatch(lua.Value ? "hl.dsp.window.move({x=" + dx + ",y=0,relative=true,window=\"" + window.Selector + "\"})" : "movewindowpixel " + dx + " 0," + window.Selector, cancellation).ConfigureAwait(false);
+            return true;
+        }
     }
 }

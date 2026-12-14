@@ -170,14 +170,24 @@ namespace CapriDesktop
             bool browser;
             if (page == null || page.Address != offer.Address || OtherAis.Match(page, out browser) != offer.Ai || offer.Browser && page.Title != offer.Title) return "That window or tab changed. I'll leave it.";
             HyprlandDesktop hyprland = HyprlandDesktop.Current;
-            if (hyprland == null) return "I can't reach your windows here. I'll leave it.";
+            if (hyprland == null && DeskHands.Of(Desk) == null) return "I can't reach your windows here. I'll leave it.";
             if (offer.Browser)
             {
-                if (!ArchInput.Available) return "Closing a tab needs my native input helper. I'll leave it.";
-                using (InControl.Hold()) return PressKeys("CTRL+W") ? "Closed that tab." : "Couldn't close that tab. I'll leave it.";
+                if (!KeysReady) return "Closing a tab needs my keyboard. I'll leave it.";
+                using (InControl.Hold()) return AnyKeys("CTRL+W") ? "Closed that tab." : "Couldn't close that tab. I'll leave it.";
             }
+            if (hyprland == null) return DeskHands.CloseById(Desk, page.Address) ? "Asked " + offer.Ai.Name + " to close." : "Couldn't close " + offer.Ai.Name + ". I'll leave it.";
             try { return hyprland.CloseWindow(page.Address) ? "Asked " + offer.Ai.Name + " to close." : "Couldn't close " + offer.Ai.Name + ". I'll leave it."; }
             catch (Exception error) when (error is InvalidOperationException || error is System.IO.IOException || error is OperationCanceledException) { return "Couldn't close " + offer.Ai.Name + ". I'll leave it."; }
+        }
+
+        private static bool KeysReady { get { return ArchInput.Available || Fingers.Problem == null; } }
+
+        private static bool AnyKeys(string keys)
+        {
+            if (ArchInput.Available) return PressKeys(keys);
+            try { return Fingers.Problem == null && Fingers.Keys(keys.ToLowerInvariant()); }
+            catch (Exception error) when (error is InvalidOperationException || error is OperationCanceledException || error is System.IO.IOException) { return false; }
         }
 
         private static bool PressKeys(string keys)

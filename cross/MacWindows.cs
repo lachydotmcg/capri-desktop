@@ -467,9 +467,9 @@ namespace CapriDesktop
                 checks.Add("PASS Mac arranging: quoted titles, relative measures, cancellation, refused bounds and permission guidance use fake commands");
                 Hands.OnMac = false;
                 foreach (string action in Actions)
-                    if (Hands.KitFor().Has("app_window:" + action) || Hands.Unable("app_window", new ToolArguments { Action = action }) != Hands.ArrangeLine) throw new Exception("Linux lost its arranging gap: " + action);
+                    if (!Hands.ArrangeReady() && (Hands.KitFor().Has("app_window:" + action) || Hands.Unable("app_window", new ToolArguments { Action = action }) != Hands.ArrangeLine)) throw new Exception("Linux lost its arranging gap: " + action);
                 foreach (string action in new[] { "pin_on_top", "unpin" })
-                    if (Hands.KitFor().Has("app_window:" + action) || Hands.Unable("app_window", new ToolArguments { Action = action }) != Hands.ArrangeLine) throw new Exception("Linux lost its pinning gap.");
+                    if (!Hands.ArrangeReady() && (Hands.KitFor().Has("app_window:" + action) || Hands.Unable("app_window", new ToolArguments { Action = action }) != Hands.ArrangeLine)) throw new Exception("Linux lost its pinning gap.");
                 checks.Add("PASS Mac arranging: native dispatch is wired, pinning stays missing on Mac, and Linux keeps its existing gaps");
             }
             finally

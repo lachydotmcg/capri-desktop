@@ -12,7 +12,7 @@ namespace CapriDesktop
             Hands.NativeRequest = mac ? Request : LinuxRoutes.Request;
             Hands.NativeWindow = mac ? null : LinuxRoutes.Window;
             Hands.NativeArrange = mac ? null : LinuxRoutes.Arrange;
-            Hands.ArrangeReady = delegate { return !mac && HyprlandDesktop.Current != null; };
+            Hands.ArrangeReady = delegate { return !mac && (HyprlandDesktop.Current != null || DeskHands.Current() != null && DeskHands.Of(DeskHands.Current()) != null); };
             Hands.NativeSystem = mac ? null : LinuxRoutes.System;
             Hands.NativeWebsite = mac ? Website : LinuxRoutes.Website;
         }

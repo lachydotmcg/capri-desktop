@@ -134,7 +134,7 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class NiriDesktop : IDisposable
+    internal sealed partial class NiriDesktop : IDisposable
     {
         internal static NiriDesktop Current { get; private set; }
         private readonly INiriTransport transport;
@@ -867,7 +867,7 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class NiriDesk : Desk
+    internal sealed partial class NiriDesk : Desk
     {
         internal readonly NiriDesktop Desktop;
         internal NiriDesk(NiriDesktop desktop) { Desktop = desktop; }

@@ -159,7 +159,7 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class MacDesk : Desk
+    internal sealed partial class MacDesk : Desk
     {
         private const string Graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
         private const string Foundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
@@ -298,7 +298,7 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class X11Desk : Desk
+    internal sealed partial class X11Desk : Desk
     {
         private const string Library = "libX11.so.6";
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Handler(IntPtr display, IntPtr error);

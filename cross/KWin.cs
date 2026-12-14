@@ -25,7 +25,7 @@ namespace CapriDesktop
     // XWayland apps, like her, can't see native Wayland windows, so on KDE's Wayland a KWin script she loads tells her
     // instead. It calls her over the session bus, at her own unique name, with the whole stack (top first) whenever it
     // changes, and with just the one window while it's being moved, so she can stay seated on it mid-drag.
-    internal static class KWinBridge
+    internal static partial class KWinBridge
     {
         private const string Plugin = "capri-bridge";
         private const string ObjectPath = "/app/capri/KWin";
@@ -302,7 +302,7 @@ all();
     }
 
     // KDE on Wayland: windows come from KWin through the bridge. The mouse is only known while she's held, as on BareDesk.
-    internal sealed class KWinDesk : Desk
+    internal sealed partial class KWinDesk : Desk
     {
         internal Func<PixelPoint?> HeldAt;
         private readonly int own = Environment.ProcessId;

@@ -12372,11 +12372,17 @@ namespace CapriDesktop
                     RemoteRoomPair(bridge.Read(0, ref sequence), id, sat ? "done" : "failed", sat ? "sit" : null);
                     if (moved != before + 1) throw new Exception("A direct sit did not run once without a brain.");
                 }
-                string unable = Hands.Unable("desktop_icons", new ToolArguments { Task = "private-task", Text = "private-argument", Name = "Bridge App", Action = "on" });
-                bridge.Send(0, "room-direct-unable", "remote boundary desktop_icons");
-                RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("room-direct-unable") != null; }, "a direct tool that can't work here");
-                if (unable == null || bridge.Sink.ReplyFor("room-direct-unable").Text("text") != RemoteTurn.Out(unable, 16000) || bridge.Sink.ToolsFor("room-direct-unable").Count != 0
-                    || bridge.Read(0, ref sequence).Exists(row => row.Text("type") == "chat.tool")) throw new Exception("A direct tool that can't work here sent tool progress or lost its reason.");
+                Func<string, bool> toolReady = Hands.LinuxToolReady;
+                Hands.LinuxToolReady = delegate(string name) { return name != "desktop_icons" && toolReady(name); };
+                try
+                {
+                    string unable = Hands.Unable("desktop_icons", new ToolArguments { Task = "private-task", Text = "private-argument", Name = "Bridge App", Action = "on" });
+                    bridge.Send(0, "room-direct-unable", "remote boundary desktop_icons");
+                    RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("room-direct-unable") != null; }, "a direct tool that can't work here");
+                    if (unable == null || bridge.Sink.ReplyFor("room-direct-unable").Text("text") != RemoteTurn.Out(unable, 16000) || bridge.Sink.ToolsFor("room-direct-unable").Count != 0
+                        || bridge.Read(0, ref sequence).Exists(row => row.Text("type") == "chat.tool")) throw new Exception("A direct tool that can't work here sent tool progress or lost its reason.");
+                }
+                finally { Hands.LinuxToolReady = toolReady; }
                 int beforeStale = moved;
                 bool ended = false;
                 Func<string, KeyValuePair<string, ToolArguments>> plan = Hands.Plan;

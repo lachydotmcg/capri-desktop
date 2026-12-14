@@ -77,7 +77,7 @@ namespace CapriDesktop
         internal static string Arrange(OpenWindow window, string label, ToolArguments args)
         {
             HyprlandDesktop desktop = HyprlandDesktop.Current;
-            return desktop == null ? Hands.ArrangeLine : desktop.Arrange(window, label, args);
+            return desktop == null ? DeskHands.Arrange(window, label, args) : desktop.Arrange(window, label, args);
         }
 
         internal static string Website(ToolArguments args)

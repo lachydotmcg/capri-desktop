@@ -186,14 +186,20 @@ namespace CapriDesktop
         private void NabCursor()
         {
             HyprlandDesktop hyprland = HyprlandDesktop.Current;
-            if (hyprland == null) { Note(NoteLines[4]); return; }
+            Desk desk = Desk;
+            if (hyprland == null && !(desk is X11Desk) && Fingers.Problem != null) { Note(NoteLines[4]); return; }
             PixelPoint spot = CloneSpot();
             Note("your mouse is mine");
             Task.Run(async delegate
             {
                 for (int step = 0; step < 8 && chaos; step++)
                 {
-                    try { hyprland.MovePointer(spot.X + step * 12, spot.Y + (step % 2 == 0 ? 6 : -6)); }
+                    try
+                    {
+                        PixelPoint to = new PixelPoint(spot.X + step * 12, spot.Y + (step % 2 == 0 ? 6 : -6));
+                        if (hyprland != null) hyprland.MovePointer(to.X, to.Y);
+                        else if (!DeskHands.Pointer(desk, to)) return;
+                    }
                     catch (Exception) { return; }
                     await Task.Delay(180);
                 }
@@ -203,9 +209,11 @@ namespace CapriDesktop
         private void HaulWindow()
         {
             HyprlandDesktop hyprland = HyprlandDesktop.Current;
-            if (hyprland == null || hyprland.Pranking) { Note(HaulLines[random.Next(HaulLines.Length)]); return; }
+            IDeskHands hands = hyprland == null ? DeskHands.Of(Desk) : null;
             Note(HaulLines[random.Next(HaulLines.Length)]);
+            if (hyprland == null && hands == null || hyprland != null && hyprland.Pranking || hands != null && Scattering) return;
             chaosHauled = true;
+            if (hands != null) { Scatter(Desk, hands, "mess", Desk is X11Desk); return; }
             Task.Run(delegate { try { hyprland.Prank("mess", random); } catch (Exception) { } });
         }
 
@@ -226,7 +234,9 @@ namespace CapriDesktop
             chaosNotes.Clear();
             if (chaosCrash != null) { ChaosCrash crash = chaosCrash; chaosCrash = null; crash.Close(); }
             HyprlandDesktop hyprland = HyprlandDesktop.Current;
+            IDeskHands hands = hyprland == null ? DeskHands.Of(Desk) : null;
             if (chaosHauled && hyprland != null && hyprland.Pranking) Task.Run(delegate { try { hyprland.Prank("back", random); } catch (Exception) { } });
+            if (chaosHauled && hands != null && Scattering) Scatter(Desk, hands, "back", Desk is X11Desk);
             chaosHauled = false;
         }
 
