@@ -489,7 +489,7 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class Body : Control
+    internal sealed partial class Body : Control
     {
         internal bool HologramOn;
         internal readonly HologramArt Hologram = new HologramArt();
@@ -538,7 +538,9 @@ namespace CapriDesktop
             using (context.PushTransform(Pose))
             {
                 Rect place = Place(shown);
-                context.DrawImage(Hologram.Art(shown, FacingLeft, HologramOn), new Rect(Cell * shown.Wide, 0, shown.Wide, shown.Strip.PixelSize.Height), place);
+                Bitmap art = Hologram.Art(shown, FacingLeft, HologramOn);
+                DrawUnder(context, art, shown, place);
+                context.DrawImage(art, new Rect(Cell * shown.Wide, 0, shown.Wide, shown.Strip.PixelSize.Height), place);
                 if (Talking >= 0 && Mouth != null) context.DrawImage(HologramMouth.Art(Mouth, false, HologramOn), new Rect(Talking * Mouth.Wide, 0, Mouth.Wide, Mouth.Strip.PixelSize.Height), place);
             }
             if (Dozing >= 0) Zs(context);
@@ -1907,8 +1909,11 @@ namespace CapriDesktop
                 PixelPoint hip = Hip;
                 SetFacing(SitsLeft(hip.X, WorkAt(new PixelPoint(hip.X, hip.Y - 1)), Px(body.Size), FacingLeft));
             }
+            Clip from = clip;
+            double fromStart = clipStart;
             clip = next;
             clipStart = Now;
+            StandInPlay(from, fromStart, next);
             idleCycle = 0;
             blinkWith = null;
         }
@@ -1978,6 +1983,7 @@ namespace CapriDesktop
                     if (huskMood == "failure" && age < 0.5) body.Tilt += 8 * Math.Sin(age * 50) * (1 - age * 2);
                 }
             }
+            StandIn(ref shown, ref cell, now);
             body.Shown = shown;
             body.Cell = cell;
             body.Mouth = idle.Old ? mouth : idleMouth;

@@ -232,6 +232,65 @@ namespace CapriDesktop
             }
         }
 
+        internal const float UnderReach = 34;
+
+        internal static void Under(Graphics graphics, Bitmap strip, Rectangle cell, RectangleF target, double strength, int seed)
+        {
+            if (strength <= 0) return;
+            Random pick = new Random(seed);
+            float unit = target.Height / 384f;
+            float shift = (float)((3 + 5 * strength) * unit);
+            int w = Math.Max(1, (int)Math.Ceiling(target.Width)), h = Math.Max(1, (int)Math.Ceiling(target.Height));
+            Bitmap own = new Bitmap(w, h), green = null, violet = null;
+            try
+            {
+                Rectangle whole = new Rectangle(0, 0, w, h);
+                using (Graphics paper = Graphics.FromImage(own))
+                {
+                    paper.Clear(Color.Transparent);
+                    paper.CompositingMode = CompositingMode.SourceCopy;
+                    paper.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    paper.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    paper.DrawImage(strip, new RectangleF(0, 0, target.Width, target.Height), cell, GraphicsUnit.Pixel);
+                }
+                green = new Bitmap(w, h);
+                violet = new Bitmap(w, h);
+                using (ImageAttributes tint = Tint(Mint, 0.15 + 0.75 * strength))
+                using (Graphics paper = Graphics.FromImage(green)) { paper.Clear(Color.Transparent); paper.DrawImage(own, whole, 0, 0, w, h, GraphicsUnit.Pixel, tint); }
+                using (ImageAttributes tint = Tint(Violet, 0.15 + 0.75 * strength))
+                using (Graphics paper = Graphics.FromImage(violet)) { paper.Clear(Color.Transparent); paper.DrawImage(own, whole, 0, 0, w, h, GraphicsUnit.Pixel, tint); }
+                GraphicsState kept = graphics.Save();
+                graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+                graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                float left = (float)Math.Round(target.X), high = (float)Math.Round(target.Y);
+                for (int top = 0; top < h; )
+                {
+                    int tall = Math.Min(h - top, Math.Max(3, (int)(h * (0.03 + pick.NextDouble() * 0.13))));
+                    float off = pick.Next(3) == 0 ? (float)((pick.NextDouble() * 2 - 1) * 22 * unit * strength) : 0;
+                    Rectangle from = new Rectangle(0, top, w, tall);
+                    foreach (KeyValuePair<Bitmap, float> layer in new[] { new KeyValuePair<Bitmap, float>(green, off - shift), new KeyValuePair<Bitmap, float>(violet, off + shift), new KeyValuePair<Bitmap, float>(off != 0 ? own : null, off) })
+                        if (layer.Key != null) graphics.DrawImage(layer.Key, new RectangleF(left + (float)Math.Round(layer.Value), high + top, w, tall), from, GraphicsUnit.Pixel);
+                    top += tall;
+                }
+                graphics.Restore(kept);
+            }
+            finally
+            {
+                own.Dispose();
+                if (green != null) green.Dispose();
+                if (violet != null) violet.Dispose();
+            }
+            Color[] bars = { Color.White, Mint, Red, Violet };
+            float middle = target.X + target.Width / 2, room = target.Width / 2 + (UnderReach - 2) * unit;
+            for (int i = 0, count = (int)Math.Round(5 * strength); i < count; i++)
+            {
+                float y = target.Y + target.Height * (float)(0.1 + pick.NextDouble() * 0.8);
+                float width = Math.Min(room * 2, target.Width * (float)(0.3 + pick.NextDouble() * 0.6));
+                float x = Math.Max(middle - room, Math.Min(middle + room - width, middle + target.Width * (float)((pick.NextDouble() - 0.5) * 0.6) - width / 2));
+                using (Brush bar = new SolidBrush(Color.FromArgb((int)(40 + 180 * strength), bars[pick.Next(bars.Length)]))) graphics.FillRectangle(bar, x, y, width, Math.Max(1.5f, (1 + pick.Next(3)) * 1.3f * unit));
+            }
+        }
+
         private static ImageAttributes Tint(Color colour, double alpha)
         {
             ImageAttributes tint = new ImageAttributes();

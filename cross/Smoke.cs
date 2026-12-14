@@ -3309,6 +3309,7 @@ namespace CapriDesktop
             GlassQuick.Smoke(checks);
             GlassQuick.LinuxChecks(pet, checks);
             pet.TravelChecks(checks);
+            pet.StandInChecks(checks);
         }
 
         private sealed class NewsDesk : Desk

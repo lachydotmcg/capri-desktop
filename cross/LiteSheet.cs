@@ -90,7 +90,8 @@ namespace CapriDesktop
 
         private void ShowLiteStill()
         {
-            if (body.Shown == idle && body.Cell == 0 && !body.FacingLeft && body.Breathe == 0 && body.Tilt == 0 && body.Talking == -1 && body.Dozing == -1) return;
+            if (body.Shown == idle && body.Cell == 0 && !body.FacingLeft && body.Breathe == 0 && body.Tilt == 0 && body.Talking == -1 && body.Dozing == -1 && body.UnderLevel == 0) return;
+            body.UnderLevel = 0;
             body.Shown = idle;
             body.Cell = 0;
             body.FacingLeft = false;

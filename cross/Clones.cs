@@ -595,6 +595,7 @@ namespace CapriDesktop
                 pet.body.Talking = -1;
                 pet.body.Breathe = pet.body.Tilt = 0;
                 pet.body.Dozing = -1;
+                pet.body.UnderLevel = 0;
                 pet.body.FacingLeft = false;
                 PixelSize size = new PixelSize((int)Math.Ceiling(pet.body.Bounds.Width), (int)Math.Ceiling(pet.body.Bounds.Height));
                 Func<int[]> pixels = () =>
