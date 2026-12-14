@@ -164,7 +164,7 @@ namespace CapriDesktop
                 bool was = EndWatchAlong();
                 return wasScrolling ? "Done scrolling. that was a lot of videos." : was ? "Done watching with you." : "I wasn't watching anything with you.";
             }
-            if (holoCall != null && Saved.CallMode) return "Turn call mode off before watching PC audio with me.";
+            if (CallModeOn) return "Turn call mode off before watching PC audio with me.";
             if (action == "scroll") return ScrollForThem();
             if (watchAlong != null) return "I'm watching with you.";
             StopExplore();

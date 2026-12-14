@@ -2671,7 +2671,6 @@ namespace CapriDesktop
             if (session != null) request.Headers["x-opencode-session"] = session;
         }
 
-#if !CROSS
         internal void CallTools(string text, List<KeyValuePair<string, ToolArguments>> calls)
         {
             Hands.Kit kit = Hands.CallKit(Kit(Blind));
@@ -2759,7 +2758,6 @@ namespace CapriDesktop
             }
             return "";
         }
-#endif
 
         internal string Ask(string text, string typed = null) { string after; return Ask(text, false, out after, typed: typed); }
 
@@ -2773,9 +2771,7 @@ namespace CapriDesktop
 #endif
 
         internal string Ask(string text, bool followUps, out string followLine, string callContext = null
-#if !CROSS
             , Func<string> callReply = null, string callLines = null
-#endif
             , string typed = null, RemotePicture photo = null, HolocallTurn pose = null)
         {
             // A message goes before a memories rewrite. On a brain on their PC the rewrite holds up her reply, so it's called off and
@@ -2791,9 +2787,7 @@ namespace CapriDesktop
 #endif
                     ) folder.Cancel();
                 return Answer(text, followUps, out followLine, callContext
-#if !CROSS
                     , callReply, callLines
-#endif
                     , typed, photo, pose);
             }
             finally
@@ -2805,9 +2799,7 @@ namespace CapriDesktop
         }
 
         private string Answer(string text, bool followUps, out string followLine, string callContext
-#if !CROSS
             , Func<string> callReply, string callLines
-#endif
             , string typed, RemotePicture photo, HolocallTurn pose)
         {
             followLine = "";
@@ -2837,11 +2829,7 @@ namespace CapriDesktop
             List<ChatMessage> messages = new List<ChatMessage>();
             string secondThought = followUps ? Replies.Instruction : "";
             string steady = Character + (Cues ? Cueing : "") + secondThought + WrittenDown();
-#if !CROSS
             callContext = CallSession.Tools + callContext;
-#else
-            string callLines = null;
-#endif
             // What changes every turn, the time, what she saw lately and the call's newest lines, goes in a note at the start of their
             // message. Her system prompt then stays the same from one message to the next, so a brain on their PC reuses it instead of
             // reading it all again (Mirit0, #226).
@@ -3169,10 +3157,10 @@ namespace CapriDesktop
 #if !CROSS
                 // A job they stopped is over: her brain would only guess at what "Dropped it." meant.
                 stopped = results.Exists(Computer.Stopped);
+#endif
                 if (callReply != null) spoken = callReply();
                 if (spoken != null) raw = spoken;
                 else
-#endif
                 if (calls.Exists(fileCall => fileCall.Key == "read_file"))
                 {
                     List<ChatMessage> fileMessages = new List<ChatMessage>();

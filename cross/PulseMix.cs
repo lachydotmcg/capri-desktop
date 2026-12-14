@@ -18,6 +18,15 @@ namespace CapriDesktop
 
         internal static bool On { get { lock (gate) return loaded.Count > 0; } }
 
+        internal static string RealMic;
+
+        internal static string CallMic()
+        {
+            string mic = (Run("pactl", new[] { "get-default-source" }) ?? "").Trim();
+            if (mic == Source || mic.StartsWith(Sink, StringComparison.Ordinal) || mic.StartsWith(Ears, StringComparison.Ordinal)) mic = RealMic;
+            return string.IsNullOrEmpty(mic) ? null : mic;
+        }
+
         internal static string Start()
         {
             lock (gate)
@@ -27,6 +36,7 @@ namespace CapriDesktop
                 Clear(Ours);
                 string mic = (Run("pactl", new[] { "get-default-source" }) ?? "").Trim();
                 if (mic.Length == 0 || mic == Source || mic.StartsWith(Sink, StringComparison.Ordinal)) mic = null;
+                RealMic = mic;
                 List<string[]> steps = new List<string[]>();
                 steps.Add(new[] { "load-module", "module-null-sink", "sink_name=" + Sink, "sink_properties=device.description=Capri-Mix" });
                 if (mic != null) steps.Add(new[] { "load-module", "module-loopback", "source=" + mic, "sink=" + Sink, "latency_msec=20", "source_dont_move=true", "sink_dont_move=true" });

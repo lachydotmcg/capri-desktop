@@ -92,6 +92,10 @@
     <Compile Include="../app/BlockStudio.cs" Link="Shared/BlockStudio.cs" />
     <Compile Include="../app/BlockVision.cs" Link="Shared/BlockVision.cs" />
     <Compile Include="../app/LocalVision.cs" Link="Shared/LocalVision.cs" />
+    <Compile Include="../app/CallMode.cs" Link="Shared/CallMode.cs" />
+    <Compile Include="../app/CallEars.cs" Link="Shared/CallEars.cs" />
+    <Compile Include="../app/DiscordCompanion.cs" Link="Shared/DiscordCompanion.cs" />
+    <Compile Include="../app/DiscordBotProcess.cs" Link="Shared/DiscordBotProcess.cs" />
     <Compile Include="../app/CompanionChecks.cs" Link="Shared/CompanionChecks.cs" />
     <Compile Include="../app/RudeWords.cs" Link="Shared/RudeWords.cs" />
     <Compile Include="../app/PluginMods.cs" Link="Shared/PluginMods.cs" />
@@ -164,6 +168,7 @@
     <EmbeddedResource Include="../lib/nanodet/nanodet-plus-m-1.5x_416-op9.onnx" LogicalName="Capri.Eyes.NanoDet416.onnx" />
     <EmbeddedResource Include="../lib/nanodet/LICENSE" LogicalName="Capri.Eyes.License" />
     <EmbeddedResource Include="../lib/nanodet/NOTICE.txt" LogicalName="Capri.Eyes.Notice" />
+    <EmbeddedResource Include="../discord-companion/companion.mjs;../discord-companion/package.json;../discord-companion/package-lock.json" LogicalName="Capri.Discord.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/holocall/*.png" LogicalName="Capri.Holocall.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/fonts/Barlow-OFL.txt" LogicalName="Capri.Font.Barlow-OFL.txt" />
   </ItemGroup>

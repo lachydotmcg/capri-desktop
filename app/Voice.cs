@@ -2469,11 +2469,11 @@ namespace CapriDesktop
         }
     }
 
-#if !CROSS
     // Their own voice for her HD voice: a clip of them talking becomes the reference it clones, reference.wav in its folder.
     // Kokoro's styles and ElevenLabs can't use it: Kokoro's voices are fixed, and ElevenLabs clones voices on its own site.
     internal static class YourVoice
     {
+#if !CROSS
         internal const int Rate = 24000;
         internal const int Shortest = 5;
         internal const int Longest = 30;
@@ -2513,6 +2513,7 @@ namespace CapriDesktop
             return rate == Rate ? pcm : VoiceFx.Resample(pcm, rate / (double)Rate);
         }
 
+#endif
         // A WAV's sound mixed down to mono: 8, 16, 24 or 32-bit PCM, or 32-bit float. Null for any other coding.
         internal static float[] Wav(byte[] wav, out int rate)
         {
@@ -2557,6 +2558,7 @@ namespace CapriDesktop
             return null;
         }
 
+#if !CROSS
         // Streams rather than files, so their clip isn't left locked once it's read.
         private static byte[] Decode(string path)
         {
@@ -2636,8 +2638,10 @@ namespace CapriDesktop
             if (File.Exists(to)) File.Delete(to);
             File.Move(from, to);
         }
+#endif
     }
 
+#if !CROSS
     // Which scripts each language is written in, so she can tell a line her English free voice can't read and which language
     // it is, and the line in that language about adding a voice for it.
     internal static class VoiceLanguage

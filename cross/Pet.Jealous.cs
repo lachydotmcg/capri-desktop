@@ -124,7 +124,7 @@ namespace CapriDesktop
             Save();
         }
 
-        private bool JealousFree { get { return Saved.JealousAIs && holoCall == null && !Saved.CallMode && !Talk.Aloud && !SpeechAudio.Busy && !fullScreenNow && !Hushed && !away && !quitting && !dragging && !pressed && !Talk.Typing && !JobActive && Talk.Quiet; } }
+        private bool JealousFree { get { return Saved.JealousAIs && holoCall == null && !CallModeOn && !Talk.Aloud && !SpeechAudio.Busy && !fullScreenNow && !Hushed && !away && !quitting && !dragging && !pressed && !Talk.Typing && !JobActive && Talk.Quiet; } }
 
         private void CheckJealous()
         {

@@ -63,9 +63,15 @@ namespace CapriDesktop
             new CallApp("Browser (Google Meet, web calls)", "Browser", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "MicrosoftEdge", "MicrosoftEdgeCP")
         };
         internal static readonly string[] Choices = MakeChoices();
+#if CROSS
+        internal static Func<List<CallProcess>> Processes = LinuxCallSounds.Processes;
+        internal static Func<List<AppSound>> Sounds = LinuxCallSounds.Look;
+        internal static Func<int, string> Everyday = LinuxCallSounds.AppName;
+#else
         internal static Func<List<CallProcess>> Processes = Scan;
         internal static Func<List<AppSound>> Sounds = Mixer.Sounds;
         internal static Func<int, string> Everyday = AppName;
+#endif
         // The other apps her last look at Windows' volume mixer found, for the Call app menu to show at once.
         internal static volatile CallApp[] Last = new CallApp[0];
         private static readonly object gate = new object();
@@ -148,12 +154,17 @@ namespace CapriDesktop
             if (name.Length == 0) name = fallback;
             foreach (CallApp app in Apps) if (string.Equals(name, app.Name, StringComparison.OrdinalIgnoreCase)) { name = fallback; break; }
             foreach (string taken in new[] { "Auto", "You", "Capri" }) if (string.Equals(name, taken, StringComparison.OrdinalIgnoreCase)) { name = fallback; break; }
-            if (CallPanel.NameFits(name)) return name;
+#if CROSS
+            Func<string, bool> fits = LinuxCallSounds.NameFits;
+#else
+            Func<string, bool> fits = CallPanel.NameFits;
+#endif
+            if (fits(name)) return name;
             int keep = 0, high = name.Length;
             while (keep < high)
             {
                 int middle = (keep + high + 1) / 2;
-                if (CallPanel.NameFits(name.Substring(0, middle).TrimEnd() + "...")) keep = middle;
+                if (fits(name.Substring(0, middle).TrimEnd() + "...")) keep = middle;
                 else high = middle - 1;
             }
             if (keep > 0 && char.IsHighSurrogate(name[keep - 1])) keep--;
@@ -169,12 +180,14 @@ namespace CapriDesktop
             return false;
         }
 
+#if !CROSS
         // The name Windows' volume mixer shows: the exe's description, like "Roblox" for RobloxPlayerBeta.exe.
         private static string AppName(int pid)
         {
             string path = GameFinder.PathOf(pid);
             return path.Length == 0 ? null : FileVersionInfo.GetVersionInfo(path).FileDescription;
         }
+#endif
 
         // Every sound in Windows' volume mixer, playing or not, and the other apps among them, each exe once, never her own.
         // Reading the mixer and exe files can stall, so it never runs on the UI thread: her call ears do it every second on a
@@ -350,6 +363,7 @@ namespace CapriDesktop
             return found == null ? null : new CallPick { App = app, Id = found.Id };
         }
 
+#if !CROSS
         // Start times from the last look, by process: they never change, and asking Windows again for every browser tab each second adds up.
         private static Dictionary<int, CallProcess> starts = new Dictionary<int, CallProcess>();
         private static readonly object scanGate = new object();
@@ -402,12 +416,14 @@ namespace CapriDesktop
             internal int Module, Threads, Parent, Priority, Flags;
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] internal string File;
         }
+#endif
     }
 
     // The people on your call: Discord's own sound, which Windows hands her apart from everything else the PC plays (the
     // per-app capture OBS's Application Audio Capture uses), so in call mode she hears them as well as you (Lachy, 3 Nov:
     // "I don't think what they say is picked up rn"). Her voice reaches the call through your mic, and Discord never plays
     // your own mic back to you, so she doesn't hear herself in it.
+#if !CROSS
     internal sealed class CallEars : IDisposable
     {
         internal const string NotOpen = "Discord isn't open.";
@@ -1182,6 +1198,7 @@ namespace CapriDesktop
         }
     }
 
+#endif
     internal enum CallSource { Quiet, User, Discord, Both }
 
     internal sealed class CallChunk
@@ -1496,6 +1513,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     // IActivateAudioInterfaceCompletionHandler, which she gives Windows. Imported, not just visible: Windows asks her callback
     // for it and for IAgileObject by id, and her assembly isn't COM-visible, so only imported interfaces answer (0x8000000E).
     [ComImport, Guid("41D949AB-9862-444A-80F6-C261334DA5EB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -1539,4 +1557,5 @@ namespace CapriDesktop
             }
         }
     }
+#endif
 }

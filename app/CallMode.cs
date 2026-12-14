@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+#if !CROSS
 using System.Drawing;
+#endif
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -9,7 +11,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+#if !CROSS
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -295,6 +299,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         private readonly CallSession callSession = new CallSession();
@@ -1848,5 +1853,5 @@ namespace CapriDesktop
             return 0;
         }
     }
-
+#endif
 }

@@ -37,7 +37,7 @@ namespace CapriDesktop
             int wanted = 15;
             if (!string.IsNullOrEmpty(seconds) && (!int.TryParse(seconds, out wanted) || wanted <= 0)) return "How many seconds should I listen?";
             wanted = Math.Min(wanted, 120);
-            if (holoCall != null && Saved.CallMode) return "Turn call mode off before I listen to PC sound.";
+            if (CallModeOn) return "Turn call mode off before I listen to PC sound.";
             if (!HearingInstalled()) return LinuxWatchAlong.NoEars;
             for (int waited = 0; waited < 300 && SpeechAudio.Busy; waited++) Thread.Sleep(100);
             short[] sound = CapturePc(wanted, out double heardFor, out bool anything);

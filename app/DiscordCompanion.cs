@@ -101,6 +101,7 @@ namespace CapriDesktop
         internal string VoiceSession { get { lock (gate) return active == null ? null : active.SessionId; } }
         internal bool Linked { get { lock (gate) return active != null || File.Exists(saved); } }
 
+#if !CROSS
         internal void ReadHoloVoice(string session, HoloView view)
         {
             lock (gate)
@@ -117,6 +118,7 @@ namespace CapriDesktop
             }
         }
 
+#endif
         internal static bool SavedToken(string data) { return File.Exists(Path.Combine(data, DataFolder, TokenFile)); }
 
         private void VoiceChanged()
@@ -159,7 +161,11 @@ namespace CapriDesktop
             {
                 if (active != null) return;
                 string token = (typed ?? "").Trim();
+#if CROSS
+                try { if (token.Length == 0 && File.Exists(saved)) token = SecretFile.Read(saved) ?? ""; }
+#else
                 try { if (token.Length == 0 && File.Exists(saved)) token = Voice.Unprotect(File.ReadAllText(saved)) ?? ""; }
+#endif
                 catch (IOException) { Set("Capri could not read the saved bot token. Paste it again.", true); return; }
                 catch (UnauthorizedAccessException) { Set("Capri could not read the saved bot token. Paste it again.", true); return; }
                 if (!Regex.IsMatch(token, @"\A[A-Za-z0-9._-]{20,256}\z"))
@@ -258,8 +264,13 @@ namespace CapriDesktop
                 {
                     try { File.Delete(saved); File.Delete(saved + ".new"); }
                     catch (DirectoryNotFoundException) { }
+#if CROSS
+                    catch (IOException) { Set("The bot stopped. Capri could not remove its saved token.", true); }
+                    catch (UnauthorizedAccessException) { Set("The bot stopped. Capri could not remove its saved token.", true); }
+#else
                     catch (IOException) { Set("The bot stopped. Windows could not remove its saved token.", true); }
                     catch (UnauthorizedAccessException) { Set("The bot stopped. Windows could not remove its saved token.", true); }
+#endif
                 }
             }
             if (run != null && run.SessionId != null) VoiceChanged();
@@ -295,13 +306,21 @@ namespace CapriDesktop
                     run.Ready = true;
                     try
                     {
+#if CROSS
+                        if (!SecretFile.Write(saved, run.Token, "Discord bot token")) throw new IOException("The token wasn't saved.");
+#else
                         string temp = saved + ".new";
                         File.WriteAllText(temp, Voice.Protect(run.Token), Utf8);
                         if (File.Exists(saved)) File.Replace(temp, saved, null);
                         else File.Move(temp, saved);
+#endif
                         Set(run.Name + " is online. Say “join my Discord call” or use /capri join.", false);
                     }
+#if CROSS
+                    catch (Exception) { Set(run.Name + " is online. Capri could not save the token.", true); }
+#else
                     catch (Exception) { Set(run.Name + " is online. Windows could not save the token.", true); }
+#endif
                     finally { run.Token = null; }
                     if (run.JoinId != null) SendOwnerJoin(run);
                 }
@@ -580,6 +599,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         private DiscordCompanion discordCompanion;
@@ -638,4 +658,5 @@ namespace CapriDesktop
             return Voiced(chosen, free, words, out problem, false);
         }
     }
+#endif
 }

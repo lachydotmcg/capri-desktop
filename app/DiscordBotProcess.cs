@@ -30,6 +30,49 @@ namespace CapriDesktop
             return start;
         }
 
+#if CROSS
+        private string FindNode(Run run)
+        {
+            HashSet<string> checkedPaths = new HashSet<string>(StringComparer.Ordinal);
+            string portable = null;
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            List<string> folders = new List<string>((Environment.GetEnvironmentVariable("PATH") ?? "").Split(':'));
+            folders.Add("/usr/local/bin");
+            folders.Add("/usr/bin");
+            string nvm = Path.Combine(home, ".nvm", "versions", "node");
+            if (Directory.Exists(nvm)) foreach (string version in Directory.GetDirectories(nvm)) folders.Add(Path.Combine(version, "bin"));
+            foreach (string folder in folders)
+            {
+                if (active != run) return null;
+                if (folder.Length == 0 || folder[0] != '/') continue;
+                try
+                {
+                    string node = Path.Combine(folder, "node");
+                    if (!checkedPaths.Add(node) || !File.Exists(node)) continue;
+                    string versionLine = null;
+                    Version version;
+                    if (!Tool(run, Command(node, "--version", folder), 6000, delegate(object sender, DataReceivedEventArgs e)
+                        { if (e.Data != null) versionLine = e.Data; })
+                        || !Version.TryParse((versionLine ?? "").TrimStart('v'), out version) || version < new Version(22, 12))
+                        continue;
+                    if (File.Exists(NpmPath(node))) return node;
+                    if (portable == null) portable = node;
+                }
+                catch (ArgumentException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+            return portable;
+        }
+
+        private static string NpmPath(string node)
+        {
+            string real = node;
+            try { FileSystemInfo target = File.ResolveLinkTarget(node, true); if (target != null) real = target.FullName; }
+            catch (IOException) { }
+            string beside = Path.Combine(Path.GetDirectoryName(real), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
+            return File.Exists(beside) ? Path.GetFullPath(beside) : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(node), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"));
+        }
+#else
         private string FindNode(Run run)
         {
             string program = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -66,6 +109,7 @@ namespace CapriDesktop
         {
             return Path.Combine(Path.GetDirectoryName(node), "node_modules", "npm", "bin", "npm-cli.js");
         }
+#endif
 
         private static byte[] Resource(string name)
         {
@@ -88,7 +132,11 @@ namespace CapriDesktop
                 child.ErrorDataReceived += delegate { };
                 try
                 {
+#if CROSS
+                    if (!child.Start()) throw new IOException("Capri could not start the Discord helper.");
+#else
                     if (!child.Start()) throw new IOException("Windows could not start the Discord helper.");
+#endif
                     run.Child = child;
                     run.IsBot = bot;
                     child.BeginOutputReadLine();
@@ -166,7 +214,11 @@ namespace CapriDesktop
             }
             string npm = NpmPath(node);
             if (!File.Exists(npm)) throw new IOException("Install Node.js with npm included, then reconnect.");
+#if CROSS
+            if (!Tool(run, Command(node, "\"" + npm + "\" ci --ignore-scripts --no-audit --no-fund", where), 240000, delegate { }) ||
+#else
             if (!Tool(run, Command(node, PlanBrain.Quoted(npm) + " ci --ignore-scripts --no-audit --no-fund", where), 240000, delegate { }) ||
+#endif
                 !Tool(run, Command(node, "companion.mjs --check", where), 12000, delegate { }))
                 throw new IOException("The voice helper could not install or load its audio dependencies. Check your connection and try again.");
             File.WriteAllText(verified, "", Utf8);

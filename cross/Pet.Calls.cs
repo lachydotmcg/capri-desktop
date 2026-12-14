@@ -22,7 +22,7 @@ namespace CapriDesktop
         private bool callPaused, wasListening;
         private string callNote;
 
-        internal bool GlassCallMode { get { return Saved.CallMode; } }
+        internal bool GlassCallMode { get { return CallModeOn; } }
 
         internal bool GlassVoiceInMic { get { return Saved.VoiceInMic && PulseMix.On; } }
 
@@ -74,7 +74,6 @@ namespace CapriDesktop
             holoCall = window;
             callSince = DateTime.UtcNow;
             callPaused = false;
-            if (Saved.CallMode) HearCall(true);
             window.Show();
             if (callLoop == null)
             {
@@ -102,7 +101,6 @@ namespace CapriDesktop
         {
             if (callLoop != null) callLoop.Stop();
             wasListening = false;
-            HearCall(false);
         }
 
         internal void EndHolocall()
@@ -112,13 +110,6 @@ namespace CapriDesktop
             StopCallLoop();
             if (StopListening()) Talk.Dismiss();
             if (window != null) window.Close();
-        }
-
-        private void HearCall(bool on)
-        {
-            if (!on) { PulseMix.StopEars(); return; }
-            string problem = PulseMix.StartEars();
-            if (problem != null) { callNote = problem; Talk.Answer("(call mode)", problem); }
         }
 
         private void ToggleRoom()
@@ -159,12 +150,7 @@ namespace CapriDesktop
             if (camera != null) camera.Dispose();
         }
 
-        internal void GlassToggleCallMode()
-        {
-            Saved.CallMode = !Saved.CallMode;
-            Save();
-            if (holoCall != null) HearCall(Saved.CallMode);
-        }
+        internal void GlassToggleCallMode() { PressCallMode(); }
 
         internal void GlassToggleVoiceInMic()
         {
@@ -178,7 +164,7 @@ namespace CapriDesktop
 
         private void SetUpCalls()
         {
-            Ears.Device = delegate { return holoCall != null && Saved.CallMode ? PulseMix.EarsDevice : null; };
+            SetUpCallMode();
             if (Saved.VoiceInMic && Program.Smoke == null && PulseMix.Start() != null) Saved.VoiceInMic = false;
         }
 
@@ -192,6 +178,8 @@ namespace CapriDesktop
             if (roomCamera != null) roomCamera.Dispose();
             StopCapriCamera();
             PulseMix.StopEars();
+            StopCallMode();
+            StopDiscordBot();
             PulseMix.Stop();
         }
 

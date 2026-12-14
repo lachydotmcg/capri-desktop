@@ -15,7 +15,7 @@ namespace CapriDesktop
 {
     internal sealed class Ears
     {
-        private const int Rate = 16000;
+        internal const int Rate = 16000, Chunk = Rate / 10;
         private const int Frame = Rate / 50;
         private const uint SpeechWindow = (1u << 15) - 1;
         private const uint CloseOnExec = 1;

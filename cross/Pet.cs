@@ -6731,6 +6731,12 @@ namespace CapriDesktop
             if (phone == null && JealousAnswer(text)) return;
             if (phone == null && HideSeekHeard(text)) return;
             if (fromTyped && phone == null && LocalVisionTyped(text)) return;
+            if (phone == null && handed == null && !Security.FromMod(text) && JoinLinkedDiscord(text)) return;
+            if (phone == null && handed == null && CallModeOn)
+            {
+                Func<int, string> friend = FriendAnswer(text);
+                if (friend != null) handed = delegate { return friend(Volatile.Read(ref asking)); };
+            }
             string typed = phone == null ? null : phone.Typed;
             string input = typed ?? text;
             if (phone == null && modSendDepth > 0 && RemoteJobReply(input, true)) return;
@@ -6916,6 +6922,8 @@ namespace CapriDesktop
             Func<string, string> think = work ?? Think;
             bool follows = FollowUps;
             int input = inputTurn;
+            string callContext = phone == null ? CallContextNow(ticket) : null, callLines = callContext == null ? null : CallLinesNow();
+            Func<string> callReply = callContext == null ? null : (Func<string>)delegate { return CallReplyFor(ticket, text); };
             Cloud remote = Brain.Remote;
             if (phone != null) phone.Waiting = true;
             try { ThreadPool.QueueUserWorkItem(delegate
@@ -6937,10 +6945,10 @@ namespace CapriDesktop
                             else if (resumed != null) { said = resumed; if (phone.Typed != null) Brain.Remember(text, said, phone.Typed); }
                             else if (voiceTicket != 0 && think == null)
                             {
-                                using (voiceRecovery.EnterPrimary(voiceTicket, Brain)) said = Brain.Ask(text, follows, out after, typed: phone == null ? null : phone.Typed);
+                                using (voiceRecovery.EnterPrimary(voiceTicket, Brain)) said = Brain.Ask(text, follows, out after, callContext, callReply, callLines, typed: phone == null ? null : phone.Typed);
                                 said = voiceRecovery.Recover(Brain, voiceTicket, text, said);
                             }
-                            else said = think == null ? Brain.Ask(text, follows, out after, typed: phone == null ? null : phone.Typed) : think(text);
+                            else said = think == null ? Brain.Ask(text, follows, out after, callContext, callReply, callLines, typed: phone == null ? null : phone.Typed) : think(text);
                         }
                         catch (BrainException error) { said = error.Message == Brain.Offline ? Offline : error.Told ? error.Message : "My brain couldn't answer. The error is under Mainframe > BRAIN."; problem = error.Told || error.Message == Brain.Offline ? said : error.Message; stuck = Brain.Stalled(error); failed = true; }
                         catch (Exception error)
