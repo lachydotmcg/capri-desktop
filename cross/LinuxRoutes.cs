@@ -44,6 +44,8 @@ namespace CapriDesktop
 
         private static bool Selector(string name) { return Regex.IsMatch(name ?? "", @"^(?:the |my )?(?:current|active|this|last|previous)(?: app| application| window)?$", RegexOptions.IgnoreCase); }
 
+        internal static Action<OpenWindow, ToolArguments> BeforeClose;
+
         internal static string Window(ToolArguments args)
         {
             if (HyprlandDesktop.Current == null || !Selector(args.Name) && args.Action != "force_close") return null;
@@ -70,6 +72,7 @@ namespace CapriDesktop
             OpenWindow target = matches[0];
             if (args.Current != null && !args.Current()) return "The request was cancelled before dispatch.";
             if (HyprlandDesktop.Arranges(args.Action)) return desktop.Arrange(target, string.IsNullOrEmpty(target.Program) ? "that window" : target.Program, args);
+            if (args.Action == "close" && BeforeClose != null) BeforeClose(target, args);
             bool changed = desktop.Steer(target, args.Action == "switch_to" ? "focus" : args.Action);
             return changed ? (args.Action == "force_close" ? "Force closed the exact selected process; unsaved work in that process may be lost." : args.Action == "close" ? "The selected window closed." : args.Action == "minimize" ? "The selected window was minimized." : "The selected window is focused.") : desktop.LastError ?? "The window action was not verified; no retry was made.";
         }

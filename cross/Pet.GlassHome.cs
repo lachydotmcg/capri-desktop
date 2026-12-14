@@ -135,6 +135,14 @@ namespace CapriDesktop
                 string name = names[i];
                 menu.Items.Add(GlassItem(titles[i], delegate { Talk.Answer("(mini game)", MiniTool(new ToolArguments { Name = name, Action = "open" })); }));
             }
+            if (HideSeekDesk)
+            {
+                menu.Items.Add(GlassItem("Hide-and-seek", delegate { string line = StartHideAndSeek(); if (line != null) Talk.Answer("(hide-and-seek)", line); }));
+                MenuItem nudge = GlassItem("Hide-and-seek: Nudge", delegate { SetHideAndSeekNudge(!Saved.HideAndSeekNudge); });
+                nudge.ToggleType = MenuItemToggleType.CheckBox;
+                nudge.IsChecked = Saved.HideAndSeekNudge;
+                menu.Items.Add(nudge);
+            }
             return menu;
         }
 

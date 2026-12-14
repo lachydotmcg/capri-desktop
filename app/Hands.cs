@@ -7392,6 +7392,9 @@ namespace CapriDesktop
                 if (action == "close" && top.Count == 1 && args.CloseShow != null && !args.CloseShow(top[0]))
                     return "Stopped before closing " + wanted + ".";
 #endif
+#if CROSS
+                if (action == "close" && top.Count == 1 && LinuxRoutes.BeforeClose != null) LinuxRoutes.BeforeClose(top[0], args);
+#endif
                 bool all = true;
                 foreach (OpenWindow window in top) all &= Steer(window, action);
                 if (action == "minimize") return all ? "Minimized " + wanted + "." : "Couldn't minimize " + wanted + ": its window is still up.";
