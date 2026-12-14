@@ -120,9 +120,14 @@ namespace CapriDesktop
             {
                 foreach (string each in folders) if (Settled(each) == Settled(want)) return "That folder's already in the playlist.";
                 folders.Add(want);
+                if (!Write())
+                {
+                    folders.Remove(want);
+                    return "Couldn't save that folder to the playlist.";
+                }
             }
-            Write();
             int count = Songs().Count;
+            if (count == 0) return "Saved the folder, but I couldn't find any playable audio in it.";
             return "Added " + want + ". That's " + count + " song" + (count == 1 ? "" : "s") + " now.";
         }
 
@@ -164,9 +169,9 @@ namespace CapriDesktop
             catch (Exception) { return file; }
         }
 
-        internal void Write()
+        internal bool Write()
         {
-            if (path == null) return;
+            if (path == null) return false;
             List<string> roots, ones, gone, dear;
             lock (gate) { roots = new List<string>(folders); ones = new List<string>(added); gone = new List<string>(removed); dear = new List<string>(loved); }
             StringBuilder text = new StringBuilder();
@@ -184,11 +189,10 @@ namespace CapriDesktop
             text.Append("}").Append(Environment.NewLine);
             try
             {
-                string folder = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder)) Directory.CreateDirectory(folder);
-                File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
+                return new WrittenNote(path, "", writing).Save(text.ToString()) == null;
             }
-            catch (Exception) { }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         private static void Lines(StringBuilder text, string name, List<string> items, bool comma)
@@ -232,6 +236,11 @@ namespace CapriDesktop
             {
                 folders.Clear(); added.Clear(); removed.Clear(); loved.Clear();
                 Fill(text, "playlist", folders);
+                if (folders.Count == 0)
+                {
+                    Match old = Regex.Match(text, @"\Aplaylist[ \t]+add[ \t]+""?(?<path>[a-z]:[\\/][^""\r\n]+?)""?[ \t]*(?:\r?\n)?\z", RegexOptions.IgnoreCase);
+                    if (old.Success && Directory.Exists(old.Groups["path"].Value)) folders.Add(old.Groups["path"].Value);
+                }
                 Fill(text, "added", added);
                 Fill(text, "removed", removed);
                 Fill(text, "loved", loved);
@@ -243,13 +252,54 @@ namespace CapriDesktop
 
         private static void Fill(string text, string name, List<string> into)
         {
-            Match block = Regex.Match(text ?? "", "\"" + name + "\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
+            const string item = @"""((?:[^""\\]|\\.)*)""";
+            Match block = Regex.Match(text ?? "", "\"" + name + @"""\s*:\s*\[(\s*(?:" + item + @"\s*,?\s*)*)\]");
             if (!block.Success) return;
-            foreach (Match one in Regex.Matches(block.Groups[1].Value, "\"((?:[^\"\\\\]|\\\\.)*)\""))
+            foreach (Match one in Regex.Matches(block.Groups[1].Value, item))
             {
                 string got = Unescaped(one.Groups[1].Value);
                 if (got.Length > 0 && !into.Contains(got)) into.Add(got);
             }
+        }
+
+        internal static void CheckFolders(List<string> checks, string space)
+        {
+            string root = Path.Combine(space, "playlist-fixture-" + Guid.NewGuid().ToString("N"));
+            string music = Path.Combine(root, "Music [personal]");
+            string nested = Path.Combine(music, "Album");
+            Directory.CreateDirectory(nested);
+            try
+            {
+                File.WriteAllBytes(Path.Combine(music, "first.mp3"), new byte[0]);
+                File.WriteAllBytes(Path.Combine(nested, "second.MP3"), new byte[0]);
+                File.WriteAllText(Path.Combine(nested, "notes.txt"), "ignore");
+                string file = Path.Combine(root, FileName);
+                string ask = "add folder \"" + music + "\" to my playlist";
+                string tool;
+                ToolArguments args;
+                Func<string, string, string> run = Hands.Playlist;
+                Playlist live = new Playlist(file);
+                try
+                {
+                    Hands.Playlist = delegate(string action, string where) { return action == "add_folder" ? live.AddFolder(where) : "Unexpected action."; };
+                    if (!Hands.Heard(ask, out tool, out args, true) || tool != "playlist" || args.Path != music ||
+                        !Hands.Instant(tool, args, ask) || Hands.Instant(tool, args, "add folder \"C:\\Other\" to my playlist") ||
+                        !Hands.Do(tool, args).Contains("2 songs") || new Playlist(file).Songs().Count != 2)
+                        throw new Exception("A quoted music folder was replanned, failed to save or lost its nested songs.");
+                }
+                finally { Hands.Playlist = run; }
+                File.WriteAllText(file, "playlist add " + music + Environment.NewLine);
+                if (new Playlist(file).Songs().Count != 2)
+                    throw new Exception("An older playlist with a literal folder command did not recover its existing songs.");
+                File.WriteAllText(file, "playlist add " + music + Environment.NewLine + "playlist add C:\\Other");
+                if (new Playlist(file).Folders.Count != 0)
+                    throw new Exception("General text was interpreted as a legacy playlist.");
+                Playlist blocked = new Playlist(nested);
+                if (!blocked.AddFolder(music).StartsWith("Couldn't save", StringComparison.Ordinal) || blocked.Folders.Count != 0)
+                    throw new Exception("A playlist claimed to have saved a folder after a failed disk write.");
+            }
+            finally { Directory.Delete(root, true); }
+            checks.Add("PASS playlist folder commands use the local tool, report real saves, preserve nested tracks and recover the older one-line file");
         }
 
         private static string Unescaped(string text)

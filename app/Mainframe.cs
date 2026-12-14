@@ -1132,6 +1132,19 @@ namespace CapriDesktop
             ContextMenuStrip games = Dropdown();
             games.Items.Add(Choice("Music", false, delegate { capri.PlayMyMusic(); }));
             games.Items.Add(new ToolStripSeparator());
+            ContextMenuStrip rounds = Dropdown();
+            rounds.ShowItemToolTips = false;
+            rounds.Font = games.Font;
+            games.FontChanged += delegate { if (!rounds.IsDisposed) rounds.Font = games.Font; };
+            games.Disposed += delegate { if (!rounds.IsDisposed) rounds.Dispose(); };
+            var hideAndSeek = new ToolStripMenuItem("Hide-and-seek") { DropDown = rounds };
+            hideAndSeek.DropDownItems.Add(Choice("Start a round", false, delegate { capri.PlayWindowHideAndSeek(); }));
+            ToolStripMenuItem hint = Choice("Get a hint", false, delegate { capri.HideAndSeekHint(); });
+            ToolStripMenuItem end = Choice("End this round", false, delegate { capri.EndHideAndSeek(); });
+            hideAndSeek.DropDownItems.Add(hint);
+            hideAndSeek.DropDownItems.Add(end);
+            hideAndSeek.DropDownOpening += delegate { hint.Enabled = end.Enabled = capri.HideAndSeekPlaying; };
+            games.Items.Add(hideAndSeek);
             string[] names = { "chess", "connect_four", "tic_tac_toe", "rock_paper_scissors" };
             string[] titles = { "Chess", "Connect four", "Tic-tac-toe", "Rock, paper, scissors" };
             for (int i = 0; i < names.Length; i++)

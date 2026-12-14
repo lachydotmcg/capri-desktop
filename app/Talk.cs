@@ -4191,6 +4191,7 @@ namespace CapriDesktop
     {
         internal event Action<string> Submitted;
         internal event Action CallModeChanged;
+        internal Func<string, bool> TypedCommand;
         private readonly TextBox input;
         private readonly Label prompt;
         private readonly Button callMode;
@@ -4228,7 +4229,7 @@ namespace CapriDesktop
             input.HandleCreated += delegate { Native.SendMessage(input.Handle, 0x1501, new IntPtr(1), jobEdit ? "Edit and press Enter" : "Say something to Capri"); };
             input.KeyDown += delegate(object sender, KeyEventArgs key)
             {
-                if (key.KeyCode == Keys.Enter) { key.SuppressKeyPress = true; Submit(); }
+                if (key.KeyCode == Keys.Enter) { key.SuppressKeyPress = true; Submit(true); }
                 else if (key.KeyCode == Keys.Escape) { key.SuppressKeyPress = true; Hide(); }
             };
             input.GotFocus += delegate { Invalidate(); };
@@ -4346,11 +4347,12 @@ namespace CapriDesktop
             if (Location != target) Location = target;
         }
 
-        private void Submit()
+        private void Submit(bool keyboard = false)
         {
             string text = input.Text.Trim();
             if (text.Length == 0) return;
             input.Text = "";
+            if (keyboard && TypedCommand != null && TypedCommand(text)) return;
             if (Submitted != null) Submitted(text);
         }
 
@@ -4364,7 +4366,7 @@ namespace CapriDesktop
             {
                 GlassLook.Quality(e.Graphics);
                 GlassLook.Ground(e.Graphics, Size, s);
-                GlassLook.Field(e.Graphics, Well(s), s, Color.FromArgb(input.Focused ? 230 : 150, input.Focused ? GlassLook.Cyan : GlassLook.Edge));
+                GlassLook.Field(e.Graphics, Well(s), s, Color.FromArgb(input.Focused ? 230 : 150, input.Focused ? GlassLook.Cyan : GlassLook.Edge), 10);
                 GlassLook.Rim(e.Graphics, Size, s);
                 return;
             }

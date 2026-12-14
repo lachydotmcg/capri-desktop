@@ -21,6 +21,7 @@ namespace CapriDesktop
         private bool sizeOnTrial;
         private int keptFrameSize, keptFrameScale;
         private Timer sizeSettle;
+        private int sizeChangedAt;
         private KeepSizePrompt sizePrompt;
 
         internal KeepSizePrompt SizePrompt { get { return sizePrompt; } }
@@ -32,7 +33,6 @@ namespace CapriDesktop
         {
             StartSizeTrial();
             preferences.MainframeScale = Preferences.GlassScale(percent);
-            SavePreferences();
             TrySize();
         }
 
@@ -49,7 +49,6 @@ namespace CapriDesktop
             StartSizeTrial();
             preferences.MainframeSize = Preferences.FrameSize(size);
             preferences.MainframeScale = 0;
-            SavePreferences();
             TrySize();
         }
 
@@ -63,15 +62,30 @@ namespace CapriDesktop
 
         private void TrySize()
         {
-            if (!sizeOnTrial) return;
+            if (!sizeOnTrial) { SavePreferences(); return; }
+            if (sizeSettle != null) sizeSettle.Stop();
             CloseSizePrompt();
             if (sizeSettle == null)
             {
-                sizeSettle = new Timer { Interval = SizeSettleMs };
-                sizeSettle.Tick += delegate { sizeSettle.Stop(); AskAboutSize(); };
+                sizeSettle = new Timer();
+                sizeSettle.Tick += delegate
+                {
+                    sizeSettle.Stop();
+                    if (!sizeOnTrial || sizePrompt != null) return;
+                    int left = SizeWait(sizeChangedAt, Environment.TickCount);
+                    if (left == 0) AskAboutSize();
+                    else { sizeSettle.Interval = left; sizeSettle.Start(); }
+                };
             }
-            sizeSettle.Stop();
+            sizeChangedAt = Environment.TickCount;
+            sizeSettle.Interval = SizeSettleMs;
             sizeSettle.Start();
+        }
+
+        internal static int SizeWait(int last, int now)
+        {
+            uint elapsed = unchecked((uint)(now - last));
+            return elapsed >= SizeSettleMs ? 0 : SizeSettleMs - (int)elapsed;
         }
 
         private void AskAboutSize()
@@ -171,6 +185,7 @@ namespace CapriDesktop
         private readonly float scale;
         private bool answered, closing;
 
+        internal readonly int CreatedAt = Environment.TickCount;
         internal int SecondsLeft { get; private set; }
         internal string Line { get { return "Going back in " + SecondsLeft + "…"; } }
         internal Button KeepButton { get { return keepButton; } }
@@ -339,16 +354,21 @@ namespace CapriDesktop
                 Directory.CreateDirectory(output);
 
                 int shown = capri.SizePromptsShown;
+                if (Companion.SizeWait(600, 1000) != 600 || Companion.SizeWait(600, 1599) != 1 ||
+                    Companion.SizeWait(600, 1600) != 0 || Companion.SizeWait(int.MaxValue - 99, int.MinValue) != 900)
+                    throw new Exception("A stale timer or clock rollover changed the one-second resize delay.");
                 w.ScaleStep(-1);
-                SmokePump(300);
+                SmokePump(80);
                 w.ScaleStep(-1);
-                SmokePump(300);
+                SmokePump(80);
+                int lastStep = Environment.TickCount;
                 w.ScaleStep(-1);
                 if (Math.Abs(w.Zoom - .7f) > .001f) throw new Exception("Three Ctrl and scroll steps sized the Mainframe to " + w.Zoom + ", not 70%.");
-                SmokePump(300);
-                if (capri.SizePrompt != null) throw new Exception("She asked before the Ctrl and scroll steps settled.");
+                if (capri.SizePrompt != null) throw new Exception("She asked during the last Ctrl and scroll step.");
                 if (capri.SavedFrameScale != 100) throw new Exception("A size on trial was saved: " + capri.SavedFrameScale + ".");
                 WaitForPrompt(capri);
+                int askedAfter = unchecked(capri.SizePrompt.CreatedAt - lastStep);
+                if (askedAfter < Companion.SizeSettleMs) throw new Exception("The size prompt opened after only " + askedAfter + " ms.");
                 if (capri.SizePromptsShown != shown + 1) throw new Exception("A run of Ctrl and scroll steps asked " + (capri.SizePromptsShown - shown) + " times.");
                 if (capri.SizePrompt.Line != "Going back in " + KeepSizePrompt.Seconds + "\u2026") throw new Exception("The prompt said \"" + capri.SizePrompt.Line + "\".");
                 DateTime gone = DateTime.UtcNow.AddMilliseconds(KeepSizePrompt.Seconds * 1000 + 3000);
@@ -357,7 +377,7 @@ namespace CapriDesktop
                 if (Math.Abs(w.Zoom - 1) > .001f || capri.GlassScale != 100) throw new Exception("Doing nothing left the Mainframe at " + w.Zoom + " instead of going back to 100%.");
                 if (capri.SavedFrameScale != 100) throw new Exception("Going back saved " + capri.SavedFrameScale + ".");
                 if (capri.SizePromptsShown != shown + 1) throw new Exception("The run of steps asked again after going back.");
-                checks.Add("PASS keep this size: three Ctrl and scroll steps ask once, a second after they settle, save nothing, and doing nothing for " + KeepSizePrompt.Seconds + " s goes back to the size from before the run");
+                checks.Add("PASS keep this size: three Ctrl and scroll steps ask once after " + askedAfter + " ms, save nothing, and doing nothing for " + KeepSizePrompt.Seconds + " s goes back to the size from before the run");
 
                 w.ScaleStep(1);
                 WaitForPrompt(capri);

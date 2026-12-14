@@ -1069,6 +1069,14 @@ namespace CapriDesktop
 
         private void CheckArtIntros(List<string> checks, string output)
         {
+            double plugRate = ArtIntro.Fps(Intros.Plug);
+            if (!ArtIntro.FillBetweenFrames(true, 3, 120, plugRate)
+                || !ArtIntro.FillBetweenFrames(true, 0, 0, plugRate)
+                || ArtIntro.FillBetweenFrames(false, 3, 120, plugRate)
+                || ArtIntro.FillBetweenFrames(false, 2, 1, plugRate)
+                || !ArtIntro.FillBetweenFrames(false, 3, 1, plugRate))
+                throw new Exception("The startup picker can stall after its key frames or streaming playback lost its decode budget.");
+            checks.Add("PASS buffered intro previews fill every frame even after slow decoding, while streaming playback keeps its timing budget");
             foreach (Size size in new[] { new Size(1090, 1080), new Size(1090, 1200), new Size(1918, 1198), new Size(2560, 1080), new Size(1280, 1024), new Size(3840, 2160), new Size(1080, 1920) })
             {
                 Rectangle screen = new Rectangle(new Point(-size.Width, -120), size);

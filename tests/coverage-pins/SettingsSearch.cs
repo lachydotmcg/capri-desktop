@@ -45,6 +45,8 @@ internal static class SettingsSearch
         new[] { "Listen for Hey Capri", "listen", "wake word", "hey capri" },
         new[] { "Start at login", "startup", "start up", "start with windows", "login" },
         new[] { "Lite mode", "lite mode", "slow", "lag", "laggy" },
+        new[] { "Lite features", "png", "png only", "still image" },
+        new[] { "Website checks", "website", "website changes", "page alerts", "schedule", "topic watch", "background alerts", "stock alert" },
         new[] { "Change", "change brain", "provider", "api key", "key", "no ai", "plan" },
         new[] { "Plug-ins", "email", "plug-ins", "plugins", "plug-in", "plugin" }
     };

@@ -1,5 +1,13 @@
 # Third-party notices
 
+## Block placer and Eyes
+
+Interactive blueprint pages include [YunoTheAlien’s Blueprint engine](https://github.com/YunoTheAlien/capri-abliterated-desktop/blob/d93a5c06dc693db2984c1fd6964359e6cff58442/_Modules/_Shared/src/blueprints/core.js), copyright (c) 2026 YunoTheAlien. The original module is in `assets/blueprints/core.js` with its [MIT licence](assets/blueprints/LICENSE). Each exported page includes the notice and licence.
+
+Capri’s Windows Block placer adapts the whole-block version 1 blueprint format, rotation, sightline and Eyes algorithms from [DesktopNeon by YunoTheAlien](https://github.com/YunoTheAlien/capri-abliterated-desktop/tree/d93a5c06dc693db2984c1fd6964359e6cff58442). The relevant upstream sources are `_Modules/BlockPlacer/src/block-placer-web/js/main.js`, `mesher.js`, `app/SkillsEyes.cs` and `app/SkillsCard.cs`. Capri source adaptations retain the [PolyForm Noncommercial 1.0.0 licence and notices](LICENSE.md).
+
+Image inspection uses [NanoDet-Plus](https://github.com/RangiLyu/nanodet) by RangiLyu, under Apache 2.0, with the Windows ML-compatible ONNX export from DesktopNeon. The original licence and export notice are in `lib/nanodet/` and in the Windows image inspector’s Model notices.
+
 ## Husk mode
 
 Took inspiration from Mochiiwuff's work when it was under an MIT Licence (capri-desktop 0.4.3, commit f839580), exclusively for husk mode.

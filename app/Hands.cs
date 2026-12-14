@@ -36,9 +36,12 @@ namespace CapriDesktop
         [DataMember(Name = "app")] public string App;
         [DataMember(Name = "kind")] public string Kind;
         [DataMember(Name = "task")] public string Task;
+        [DataMember(Name = "ticker", EmitDefaultValue = false)] public string Ticker;
         [DataMember(Name = "folder")] public string Folder;
         [DataMember(Name = "ask")] public string Ask;
         internal string Asked;
+        // Only the local duration parser can set this. A model's JSON cannot mark a reminder as a timer.
+        internal string TimerRequest;
         internal Func<bool> Current;
         internal Action Finished;
         internal bool SongOnly;
@@ -104,6 +107,7 @@ namespace CapriDesktop
         // The job a tool beside it came in for, so one that lands after that job ended never changes the next.
         internal Job Job;
         internal Picture Drawing;
+        internal Func<OpenWindow, bool> CloseShow;
         internal bool DrawingGrid;
         internal List<InkShape> DrawingShapes;
 #endif
@@ -1129,9 +1133,43 @@ namespace CapriDesktop
         internal static bool Instant(string tool, ToolArguments args = null, string request = null)
         {
             if (tool == "app_window" && args != null && args.Action == "close" && ExactAppClose(args, request ?? args.Asked)) return true;
+            if (args != null && !string.IsNullOrWhiteSpace(request))
+            {
+                // Heard can parse the last sentence alone. Never use just that fragment for these shortcuts.
+                if (tool == "remind") return args.TimerRequest == request && string.IsNullOrEmpty(args.Action);
+                if (tool == "power" && args.Action == "lock" && string.IsNullOrEmpty(args.Minutes))
+                {
+                    string delay;
+                    return PowerFor(Asked(request), out delay) == "lock" && delay == null;
+                }
+                if (tool == "open_app") return ExactRunningApp(args.Name, request);
+            }
+            if (tool == "playlist" && args != null && args.Action == "add_folder")
+            {
+                string folder = PlaylistPath(Asked(request ?? args.Asked));
+                return folder != null && string.Equals(folder, args.Path, StringComparison.Ordinal);
+            }
             // Known websites and file names need no planner to reinterpret them (john_sandevistan, B88).
             if (tool == "website_nickname" || tool == "find_file" || tool == "open_website" && args != null && string.IsNullOrWhiteSpace(args.Search) && Websites != null && Websites.Nickname(args.Site) != null) return true;
             return tool == "media" || tool == "nap" || tool == "clip" || tool == "animate" || tool == "move_yourself" || tool == "remember" || tool == "stopwatch" || tool == "neoni_pad";
+        }
+
+        // One exact installed name with a matching program already up. Keep aliases, websites,
+        // choices between installations and instructions inside an app with the planner.
+        private static bool ExactRunningApp(string target, string request)
+        {
+            if (string.IsNullOrWhiteSpace(target) || target.Length > 100 || Favourites.KindOf(target) != null) return false;
+            if (!Regex.IsMatch(Asked(request), @"\A(?:open|launch|start)\s+" + Regex.Escape(target) + @"\z", RegexOptions.IgnoreCase)) return false;
+            try
+            {
+                List<InstalledApp> apps = Apps();
+                List<InstalledApp> exact = apps.FindAll(item => string.Equals(item.Name, target, StringComparison.OrdinalIgnoreCase));
+                if (exact.Count != 1 || WebApp(exact[0])) return false;
+                List<InstalledApp> matches = FindApps(apps, target);
+                return matches.Count == 1 && matches[0] == exact[0]
+                    && Windows().Exists(window => string.Equals(window.Program, target, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception) { return false; }
         }
 
         private static bool ExactAppClose(ToolArguments args, string request)
@@ -1556,8 +1594,8 @@ namespace CapriDesktop
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do in Neoni Pad\",\"enum\":[\"open\",\"move_room\",\"name_cat\",\"name_chicken\",\"pet_cat\",\"check_coop\",\"water_garden\"]},\"name\":{\"type\":\"string\",\"description\":\"Room name for move_room, cat name for name_cat, or chicken name for name_chicken (optional '1:Name', '2:Name', '3:Name')\"}},\"required\":[\"action\"]}", "move around her Neoni Pad and name her cat and chickens", "move around your Neoni Pad and name your cat and chickens" },
 #endif
 #if CROSS
-            { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. This only opens it; they change settings there.",
-              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"security\",\"layers\",\"personality\",\"memories\",\"files\",\"notes\",\"mods\"]}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
+            { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. For recurring public-topic alerts, set name to alerts and task to their watch request in their words. No URL needed. They must press Save & start. This only opens it; they change settings there.",
+              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"security\",\"layers\",\"personality\",\"memories\",\"files\",\"notes\",\"mods\",\"alerts\"]},\"task\":{\"type\":\"string\",\"description\":\"Only for alerts. The public topic and condition to watch for.\"},\"ticker\":{\"type\":\"string\",\"description\":\"Only for a US share price drop alert. Suggest a ticker such as MSFT for review. Never request a key in chat.\"}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
 #endif
             { "draw", Ink.Description, Ink.Schema, "draw and write on your screen", "draw on their screen" },
 #if CROSS
@@ -1610,8 +1648,8 @@ namespace CapriDesktop
 #if !CROSS
             { "workspace", "Open your Workspace window, start a new Claude Code chat there, or check recent chats when they ask. open is the default; a task with no action means start. start needs task in their words; folder is optional and must exist, otherwise it uses your own Workspace folder. New chats use the window's usual mode: Blackwall Mode under the Blackwall preset, Ask me otherwise. Folder trust and tool approvals stay in the window for them to answer. status gives up to three recent chats, whether they are working, waiting for an OK or finished, and their last answer.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"open by default, start a chat, or check status\",\"enum\":[\"open\",\"start\",\"status\"]},\"task\":{\"type\":\"string\",\"description\":\"Required for start: their first message in their words\"},\"folder\":{\"type\":\"string\",\"description\":\"For start: an existing folder; omit for your own Workspace folder\"}}}", "open Workspace, start a chat or check recent chats", "open Workspace, start a chat or check recent chats" },
-            { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. name is an optional page; mixer is the setup for your voice in their mic, for friends in Discord or Roblox to hear you, and mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. This only opens it; keys, brains, voice services, SECURITY and memories are changed there by them.",
-              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"points\",\"calls\",\"help\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"clips\",\"security\",\"extras\",\"layers\",\"mixer\",\"personality\",\"memories\",\"workspace\",\"mods\"]}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
+            { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. name is an optional page; mixer is the setup for your voice in their mic, for friends in Discord or Roblox to hear you, and mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. For recurring public-topic alerts, set name to alerts and task to their watch request in their words. No URL needed. They must press Save & start. This only opens it; keys, brains, voice services, SECURITY and memories are changed there by them.",
+              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"points\",\"calls\",\"help\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"clips\",\"security\",\"extras\",\"layers\",\"mixer\",\"personality\",\"memories\",\"workspace\",\"mods\",\"alerts\"]},\"task\":{\"type\":\"string\",\"description\":\"Only for alerts. The public topic and condition to watch for.\"},\"ticker\":{\"type\":\"string\",\"description\":\"Only for a US share price drop alert. Suggest a ticker such as MSFT for review. Never request a key in chat.\"}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
 #endif
 #if CROSS
             { "workspace", "Open your Workspace window, start a new Claude Code chat there, or check recent chats when they ask. open is the default; a task with no action means start. start needs task in their words; folder is optional and must exist, otherwise it uses your own Workspace folder. New chats use the window's usual mode: Blackwall Mode under the Blackwall preset, Ask me otherwise. Folder trust and tool approvals stay in the window for them to answer. status gives up to three recent chats, whether they are working, waiting for an OK or finished, and their last answer.",
@@ -1936,6 +1974,7 @@ namespace CapriDesktop
         private const string SecretMovesNote = " Two are secret: never list, name, offer or explain them. chair sits you on a white plastic chair when they ask you to sit on one. heart is a little finger heart, yours to send whenever you feel it, asked or not: when they thank or compliment you, share good news, say goodnight, or just because. Send it with your reply, as often as you like, without asking.";
 #endif
         internal static Func<string, string> Mainframe = delegate { return "Couldn't open Mainframe."; };
+        internal static Func<string, string, string> AlertDraft = delegate { return "Couldn't open Website checks."; };
         internal static Func<string, string> ImportMod = delegate { return "Couldn't import mods here."; };
 #if CROSS
         internal const string CrashKind = "fake crash screen";
@@ -2329,7 +2368,11 @@ namespace CapriDesktop
                 if (tool == "list_windows") return ListWindows(args.Name);
                 if (tool == "check_app") return CheckApp(args.Name);
                 if (tool == "capri_settings") return Settings(args);
-                if (tool == "mainframe") return Valid(tool, args) ? Mainframe(args.Name) : "Couldn't find that Mainframe page.";
+                if (tool == "mainframe")
+                {
+                    if (!Valid(tool, args)) return "Couldn't find that Mainframe page.";
+                    return args.Name == "alerts" ? AlertDraft(args.Task, WebsiteAlerts.ProposedTicker(args.Task, args.Ticker)) : Mainframe(args.Name);
+                }
                 if (tool == "speech") return Valid(tool, args) ? StopSpeech() : "Couldn't find that speech action.";
                 if (tool == "job_control") return Valid(tool, args) ? JobControl(args) : "Couldn't find that job instruction.";
                 if (tool == "quit") return Valid(tool, args) ? Quit(args) : "Couldn't find that quit action.";
@@ -2347,9 +2390,7 @@ namespace CapriDesktop
                 if (tool == "app_volume") return AppVolume(args);
                 if (tool == "pc_status") return PcStatus(args.Name);
                 if (tool == "desktop_icons") return Icons(args.Action);
-                if (tool == "workspace") return Valid(tool, args) ? Workspace(args) : "Couldn't find that Workspace action or task.";
                 if (tool == "voice_chat") return Valid(tool, args) ? VoiceChat(args) : "Couldn't find that voice chat action.";
-                if (tool == "desktop_icons") return Icons(args.Action);
                 if (tool == "workspace") return Valid(tool, args) ? Workspace(args) : "Couldn't find that Workspace action or task.";
 #endif
                 if (tool == "mini_player") return Valid(tool, args) ? MiniPlayer(args.Action) : "Couldn't find that mini player action.";
@@ -2357,6 +2398,8 @@ namespace CapriDesktop
                 if (tool == "watch_along") return WatchAlong(args.Action);
                 if (tool == "listen") return Valid(tool, args) ? PcListen(args.Action, args.Seconds, args.Focus) : "Couldn't find that listening action or duration.";
                 if (tool == "voice_chat") return Valid(tool, args) ? VoiceChat(args) : "Couldn't find that voice chat action.";
+                if (tool == "desktop_icons") return Icons(args.Action);
+                if (tool == "workspace") return Valid(tool, args) ? Workspace(args) : "Couldn't find that Workspace action or task.";
 #endif
 #if !CROSS
                 if (tool == "playlist") { Func<string, string, string> run = Playlist; return run == null ? "No playlist on this PC." : run(args.Action, args.Path ?? args.Name ?? args.Song); }
@@ -3743,6 +3786,13 @@ namespace CapriDesktop
             + @"\s+(?:to|into|on|in)\s+(?:my\s+|the\s+|her\s+|your\s+)?playlist[\s.!?]*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static string PlaylistPath(string text)
+        {
+            Match match = PlaylistAdd.Match(text);
+            if (!match.Success) match = PlaylistFolder.Match(text);
+            return match.Success ? match.Groups["path"].Value.Trim().Trim('"') : null;
+        }
+
         private static readonly Regex PlaylistDrop = new Regex(
             @"^(?:(?:please|hey|capri|ok|okay)[\s,]+)*(?:remove|delete|drop|take\s+off|get\s+rid\s+of|bin|ditch)\s*"
             + @"(?:this\s+|that\s+|the\s+|current\s+)?(?:song|track|tune|one)(?:\s+(?:from|off)\s+(?:my\s+|the\s+|her\s+)?playlist)?[\s.!?]*$",
@@ -4483,29 +4533,27 @@ namespace CapriDesktop
 #endif
             if (Moon.IsMatch(said ?? "")) { tool = "play_music"; args.Song = MoonSong; args.Kind = "song"; return true; }
             string text = Asked(said);
+            if (WebsiteAlerts.Request(said))
+            {
+                tool = "mainframe";
+                args.Name = "alerts";
+                args.Task = said;
+                return true;
+            }
             ToolArguments forecast = WeatherOn() ? CapriDesktop.Weather.Request(text) : null;
             if (forecast != null) { tool = "weather"; args = forecast; return true; }
 
-            Match asked = PlaylistAdd.Match(text);
-            if (asked.Success && Playlist != null)
-            {
-                tool = "playlist";
-                args.Action = "add_folder";
-                args.Path = asked.Groups["path"].Value.Trim().Trim('"');
-                args.Asked = said;
-                return true;
-            }
-            Match playlistFolder = PlaylistFolder.Match(text);
-            if (playlistFolder.Success && Playlist != null)
-            {
-                tool = "playlist";
-                args.Action = "add_folder";
-                args.Path = playlistFolder.Groups["path"].Value.Trim().Trim('"');
-                args.Asked = said;
-                return true;
-            }
             if (Playlist != null)
             {
+                string folder = PlaylistPath(text);
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    tool = "playlist";
+                    args.Action = "add_folder";
+                    args.Path = folder;
+                    args.Asked = said;
+                    return true;
+                }
                 bool spinning = PlaylistBusy != null && PlaylistBusy();
                 string doing = AskedCommands.IsMatch(text) ? "commands"
                     : PlaylistRepeatOff.IsMatch(text) ? "repeat_off"
@@ -5032,9 +5080,9 @@ namespace CapriDesktop
             if (tool == "terminal_job") return args != null && !string.IsNullOrEmpty(args.JobId) && (args.Offset == null || args.Offset >= 0) && (args.Action == "status" || args.Action == "read" || args.Action == "stop");
 #endif
 #if CROSS
-            if (tool == "mainframe") return args != null && (string.IsNullOrEmpty(args.Name) || Regex.IsMatch(args.Name, @"\A(main|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|files|notes|mods|plugins)\z"));
+            if (tool == "mainframe") return args != null && (string.IsNullOrEmpty(args.Name) || Regex.IsMatch(args.Name, @"\A(main|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|files|notes|mods|plugins|alerts)\z"));
 #else
-            if (tool == "mainframe") return args != null && (string.IsNullOrEmpty(args.Name) || Regex.IsMatch(args.Name, @"\A(main|points|calls|help|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|workspace|mods|plugins)\z"));
+            if (tool == "mainframe") return args != null && (string.IsNullOrEmpty(args.Name) || Regex.IsMatch(args.Name, @"\A(main|points|calls|help|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|workspace|mods|plugins|alerts)\z"));
             if (tool == "call_errand") return args != null && Regex.IsMatch(args.Action ?? "", @"\A(open_app|play_song|cancel)\z");
             if (tool == "call_say") return args != null && Named(args.Text);
 #endif
@@ -7340,6 +7388,10 @@ namespace CapriDesktop
                 return Steer(top[0], "close_tab") ? "Closed the " + wanted + " tab." : "Couldn't reach the " + wanted + " tab to close it.";
             if (action == "minimize" || action == "close")
             {
+#if !CROSS
+                if (action == "close" && top.Count == 1 && args.CloseShow != null && !args.CloseShow(top[0]))
+                    return "Stopped before closing " + wanted + ".";
+#endif
                 bool all = true;
                 foreach (OpenWindow window in top) all &= Steer(window, action);
                 if (action == "minimize") return all ? "Minimized " + wanted + "." : "Couldn't minimize " + wanted + ": its window is still up.";

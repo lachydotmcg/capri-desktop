@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'sha256-@@JSHASH@@'; style-src 'sha256-@@CSSHASH@@'">
+<meta id="project" name="capri-blueprint" content="@@DATA@@">
+<title>Interactive blueprint · Capri</title>
+<style id="skin">@@STYLE@@</style>
+</head>
+<body>
+<header>
+  <div class="identity"><svg aria-hidden="true" viewBox="0 0 36 37"><path d="M18 2 33 10 18 18 3 10Z M3 14 16 21 16 35 3 28Z M33 14 20 21 20 35 33 28Z" fill="currentColor"/></svg><h1 id="title">Interactive blueprint</h1></div>
+  <div class="files"><button id="open">Open JSON</button><input type="file" hidden id="pick" accept=".json,application/json"><button id="save">Save JSON</button><button class="primary" id="copy">Save interactive page</button></div>
+</header>
+<main>
+  <section class="view" aria-label="Build preview">
+    <div class="scene">
+      <div class="facts"><span id="blocks"></span><span id="dims"></span></div>
+      <button id="reset" aria-label="Reset view" title="Reset view"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9a8 8 0 1 1 1 8 M4 4v5h5"/></svg></button>
+      <canvas id="stage" role="button" aria-label="Play tap actions" aria-describedby="help" tabindex="0"></canvas>
+      <p id="help">Drag to orbit · Tap to play</p>
+    </div>
+    <div class="transport"><button id="play" class="primary">Play</button><button id="stop" disabled>Stop</button><output id="now" aria-live="polite">Ready</output></div>
+  </section>
+  <section class="editor" aria-labelledby="heading">
+    <h2 id="heading">Actions</h2>
+    <div class="events" role="group" aria-label="When to play">
+      <button id="start" aria-pressed="true">On open</button><button id="tap" aria-pressed="false">On tap</button>
+    </div>
+    <ol id="steps" aria-label="Action sequence"></ol>
+    <div class="add"><label for="kind">Add action</label><div><select id="kind"><option value="turn">Turn</option><option value="jump">Jump</option><option value="glow">Light up</option><option value="build">Assemble</option><option value="wait">Wait</option></select><button id="plus">+ Add</button></div></div>
+    <p id="notice" role="status"></p>
+  </section>
+</main>
+<footer><span>Capri · Offline blueprint</span><details><summary>Engine by YunoTheAlien</summary><pre>@@LICENSE@@</pre></details></footer>
+<noscript>Allow JavaScript for this file to preview and edit the blueprint. It runs offline.</noscript>
+<script type="module" id="engine">@@CODE@@</script>
+</body>
+</html>

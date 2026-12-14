@@ -90,7 +90,7 @@ namespace CapriDesktop
             new KeyValuePair<string, string[]>("UI", new[]
             {
                 "SmokeBrainLayout", "HologramChecks", "SmokeVault", "SmokeResources", "SmokeSpend", "SmokeSheetScale",
-                "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeMainframeWheel", "SmokeMainframeFit",
+                "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeBlockPlacer", "SmokeMainframeWheel", "SmokeMainframeFit",
                 "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
                 "SmokeMainframeColours", "SmokeGlassPalette", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeSwitcherPerch", "SmokeNoteEditor",
                 "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
@@ -135,7 +135,7 @@ namespace CapriDesktop
                 "SmokeCallErrands", "SmokeCallFriends", "SmokeCallModeUi", "SmokeHusk", "SmokeCallDisplay", "SmokeHolo",
                 "SmokeCallJob", "SmokeCallRestart", "SmokeListen", "SmokeTalkLogic", "SmokeTalkSettings",
                 "SmokeTalkBrain", "SmokeVoiceDetails", "SmokeHearingReasons", "SmokeCallHearing", "SmokeCallNoise",
-                "SmokeVoiceCredit", "SmokeMusicApp", "SmokeHonestMusic", "SmokeLooseCalls"
+                "SmokeVoiceCredit", "SmokeMusicApp", "SmokePlaylistFolders", "SmokeHonestMusic", "SmokeLooseCalls"
             }),
             new KeyValuePair<string, string[]>("Mods", new[]
             {
@@ -157,7 +157,7 @@ namespace CapriDesktop
             }),
             new KeyValuePair<string, string[]>("Remote", new[]
             {
-                "SmokeRemoteBrains", "SmokeRemote", "SmokeRemotePictures", "SmokeRemoteJobs", "SmokeRemoteCall",
+                "SmokeRemoteBrains", "SmokeRemote", "SmokeRemotePictures", "SmokeRemoteJobs", "SmokeWebsiteChecks", "SmokeRemoteCall",
                 "SmokeRoomHost"
             })
         };

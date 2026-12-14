@@ -1462,6 +1462,7 @@ namespace CapriDesktop
             bool keepingWas = Brain.Keeping;
             Func<string> openWas = Computer.GameOpen;
             Func<List<InstalledApp>> catalogWas = Hands.Catalog;
+            Func<List<OpenWindow>> windowsWas = Hands.Windows;
             Func<string, string> says = delegate(string text) { return "{\"message\":{\"role\":\"assistant\",\"content\":" + Voice.Quote(text) + "},\"done\":true}"; };
             Func<string, string, string> calls = delegate(string name, string json) { return "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"" + name + "\",\"arguments\":" + json + "}}]},\"done\":true}"; };
             List<string> asked = new List<string>(), did = new List<string>(), problems = new List<string>();
@@ -1484,6 +1485,7 @@ namespace CapriDesktop
                 Brain.Keeping = false;
                 Computer.GameOpen = delegate { return null; };
                 Hands.Catalog = delegate { return new List<InstalledApp> { new InstalledApp("Discord", "discord") }; };
+                Hands.Windows = delegate { return new List<OpenWindow>(); };
                 Hands.Forget();
                 Func<string, ToolArguments, string> act = delegate(string name, ToolArguments args) { lock (did) did.Add(name + ":" + (args.Song ?? args.Name)); return name == "play_music" ? "Playing lofi beats." : "Opened " + args.Name + "."; };
                 Brain local = new Brain { Model = "local-test", OwnSteps = true, Act = act };
@@ -1502,7 +1504,7 @@ namespace CapriDesktop
                 lock (asked) if (asked.Count != 4 || tooled(1) || !tooled(2) || !tooled(3)) problems.Add("a job her brain named didn't go to its tools: " + asked.Count + " calls");
                 if (did.Count != 1 || did[0] != "play_music:lofi beats" || played != "Put some lofi on, choom.") problems.Add("her brain's own pick didn't run as it picked it: [" + string.Join(", ", did.ToArray()) + "] " + played);
 
-                // A plain ask goes straight to her tools, and the open shortcut waits for her brain.
+                // An installed app without a running window still goes to her brain.
                 string opened = new Brain { Model = "local-test", OwnSteps = true, Act = act }.Ask("open discord");
                 lock (asked) if (asked.Count != 6 || !tooled(4) || !tooled(5)) problems.Add("a plain ask didn't go straight to her tools: " + asked.Count + " calls");
                 if (did.Count != 2 || did[1] != "open_app:Discord" || opened != "Discord's up.") problems.Add("a plain ask ran wrong: [" + string.Join(", ", did.ToArray()) + "] " + opened);
@@ -1521,6 +1523,7 @@ namespace CapriDesktop
                 Brain.Keeping = keepingWas;
                 Computer.GameOpen = openWas;
                 Hands.Catalog = catalogWas;
+                Hands.Windows = windowsWas;
                 Hands.Forget();
             }
             if (problems.Count > 0) throw new Exception("Her local brain's tools went wrong: " + string.Join("; ", problems.ToArray()));

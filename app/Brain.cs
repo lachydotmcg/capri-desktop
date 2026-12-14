@@ -14,31 +14,26 @@ namespace CapriDesktop
     // fixed text she shows without a brain all read it, so the next release only edits these lines.
     internal static class News
     {
+        internal const string Version = "1.0.3";
 #if CROSS
-        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
-            + "Points: earn them from daily missions, follows and milestones, opt in to Double or Nothing, and spend them on Max passes, Mainframe titles and a gold frame. Open them from Mainframe > Points.\n"
-            + "Lite mode: she rests her local brain and pauses Watch my screen. The Resources panel has a Why slow? check that explains what she can measure.\n"
-            + "Custom endpoints: connect an OpenAI-compatible server from the brain picker, with a URL, optional key and a model.\n"
-            + "Spend: see tracked token use and estimated API costs by model in Mainframe.\n"
-            + "Chimes: choose a sound set and volume for her alerts.\n"
-            + "Favourites: tell her which music app or browser you prefer.\n"
-            + "Provider help: she gives more specific messages for key, rate limit and connection errors."
-            + (OperatingSystem.IsLinux() ? "\nPlasma: fixed the handoff to computer controls on Wayland when uinput is available." : "");
-        internal static readonly string Line = "I just updated to " + Version + ": I have Lite mode, a Spend panel and support for your own chat server. Ask me what's new.";
+            + "Turn my brain off or back on directly in Mainframe. Your saved provider stays in place.\n"
+            + "Open Lite features in Settings to choose what stays running. PNG only keeps a still character. My setup brings back your choices.\n"
+            + "Privacy has an Offline switch and individual controls for Points, updates, voice and other services.\n"
+            + "Ask me to keep an eye on a topic. Under Website checks, review it and press Save & start for background alerts while I’m running.\n"
+            + "Use your signed-in Claude Code installation as a brain. The Claude plan option needs the local CLI.";
+        internal static readonly string Line = "I'm on " + Version + ". Try Lite features for a still version of me, or set me a website to check.";
 #else
-        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
-            + "Neoni Pad: click NEONI PAD right at the top of HOME to watch mini Capri walk around her painted apartment, pet her, adopt an Alley Cat to raise together, let Capri name the cat and her Backyard Coop chickens, and unlock the Mini Fridge, Cozy Lamp, Garden Plot and Backyard Coop.\n"
-            + "Treats: spend Points in the new TREATS tab on snacks (8 to 28 PTS), gifts (25 to 120 PTS, including the Pet Rock) and Pad upgrades, with crunch and chime sounds and new reactions.\n"
-            + "Glass Mainframe: a new translucent Mainframe with HOME, CALLS, MODS and SETTINGS, lower idle CPU use on Windows 10 and multi-GPU setups, and a Ko-fi support banner on HOME.\n"
-            + "Points: earn points from daily and one-time missions (including Follow lachysdev on Ko-fi for +50 PTS), opt in to Double or Nothing on mission payouts, and swap points for Claude Max passes, limited-time Meta Ember 1.1 promo passes (15 or 45 PTS until Dec 15), treats, Pad upgrades and cosmetics.\n"
-            + "Quick tools: hold Alt+Q over games or desktop to pick tools without leaving what you're doing.\n"
-            + "Call sigil: hover over her for the radial TYPE, TALK, CALL and MORE ring, with Peek mode (Hide > PEEK), live call timer and mic bars.\n"
-            + "Mods and Holocall: one-click mod publish from MODS and cleaner Holocall startup transparency.\n"
-            + "Help: Settings > Help shows live status lights, crash report IDs, what to try and a scrubbed Copy for Discord helpers summary.\n"
-            + "Startup: Plug in is my default startup intro, and you can pick another in Settings > MOVES.";
-        internal static readonly string Line = "I just updated to " + Version + ": I have my own Neoni Pad apartment and a Treats Shop where you can feed me snacks and buy me a Pet Rock. Ask me what's new.";
+            + "Turn my brain off or back on with one click on Home. Privacy lets you go Offline or switch off individual services, including Points.\n"
+            + "Open Capri Lite to choose what runs. PNG only keeps a still character. My setup brings back your choices.\n"
+            + "Open Characters to preview, switch or make a companion from a drawing. Share prepares a public pull request for your approval.\n"
+            + "Block Placer turns a picture into a mosaic. Build, rotate and save blueprints, or inspect an image locally for text and possible objects.\n"
+            + "Ask me to keep an eye on a topic. Under Website checks, review it and press Save & start for background alerts while I’m running.\n"
+            + "After chess, review each move and see missed wins and suggested lines.\n"
+            + "Try Nudge in hide-and-seek under Games. I can also climb up to close a window you asked me to close.\n"
+            + "Glass Mainframe respects more theme colours, rests when idle and lets you undo a resize. Quick Tools releases the mouse when dismissed.";
+        internal static readonly string Line = "I'm on " + Version + ". Try Characters, turn a picture into a block mosaic or set me a website to check. Ask me what's new.";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 
@@ -2923,7 +2918,7 @@ namespace CapriDesktop
             // once it says a message is a job: the whole tool list on every message would slow each reply by seconds on a graphics
             // card and by minutes without one.
             bool planning = act != null && !fileChat && WorksOut(), planned = false;
-            bool exactClose = false;
+            bool directResult = false;
             bool chatFirst = planning && OnThisPc;
             string planText = null;
             List<string> results = new List<string>();
@@ -2972,14 +2967,18 @@ namespace CapriDesktop
                 calls.Add(new KeyValuePair<string, ToolArguments>("remember", new ToolArguments { Text = input }));
             else if (act != null && Hands.Heard(request, out direct, out directArgs, true) && !(picture && direct == "look_at_screen") && (!planning || Hands.Instant(direct, directArgs, request)) && (rest == null || kit.Unable(direct, directArgs) == null))
             {
-                exactClose = planning && direct == "app_window" && directArgs.Action == "close";
+                // Keep the same action and SECURITY path. These unambiguous commands can use
+                // the actual result, including a refusal or approval request, without a model rewrite.
+                directResult = planning && (direct == "app_window" && directArgs.Action == "close"
+                    || direct == "power" || direct == "remind" || direct == "open_app");
+                if (directResult) unable = kit.Unable(direct, directArgs);
                 // "Remember that" saves what they said just before, unless that was a question or one of her own glances.
                 if (direct == "remember" && directArgs.Action != "forget" && Hands.Back(request))
                 {
                     if (previousPicture && before.Length == 0) directArgs.Text = "";
                     else if (string.IsNullOrEmpty(directArgs.Text) && before.Length > 0 && !before.StartsWith("(", StringComparison.Ordinal) && !Regex.IsMatch(before, @"\?\s*$")) directArgs.Text = before;
                 }
-                calls.Add(new KeyValuePair<string, ToolArguments>(direct, directArgs));
+                if (unable == null) calls.Add(new KeyValuePair<string, ToolArguments>(direct, directArgs));
             }
             // Her brain on their PC goes straight to its tools for a yes to her asking, a follow-up, a game that's open or a plain ask.
             else if (pictureMessages != null && (asksAboutPicture || !Hands.Requested(request) && !Hands.Wants(request))) act = null;
@@ -3164,7 +3163,7 @@ namespace CapriDesktop
                 done = held ?? Hands.Shown(string.Join(" ", deeds.ToArray()));
                 namedWebsite = calls.Count == 1 && calls[0].Key == "open_website" && calls[0].Value != null && string.IsNullOrWhiteSpace(calls[0].Value.Search) && Hands.Websites != null && Hands.Websites.Nickname(calls[0].Value.Site) != null;
                 Cloud remote = Remote;
-                string pulled = held ?? (namedWebsite || exactClose ? done : results.Count == 1 ? Hands.Pulled(results[0]) : null);
+                string pulled = held ?? (namedWebsite || directResult ? done : results.Count == 1 ? Hands.Pulled(results[0]) : null);
                 bool teaching = results.Exists(Hands.Diagrammed);
                 bool stopped = false;
 #if !CROSS
@@ -3657,6 +3656,30 @@ namespace CapriDesktop
             return fork;
         }
 #endif
+
+        // A scheduled check gets only its task and bounded public evidence. Never share a
+        // chat, tools, alternate brain, streamed reply or cancellation ticket with it.
+        internal string AssessAlert(string system, string user, System.Threading.CancellationToken stop)
+        {
+            string model = Model;
+            if (Off || string.IsNullOrWhiteSpace(model)) throw new BrainException(Offline);
+            Brain judge = new Brain { Model = model, Remote = Remote, Local = Local, LocalPick = LocalPick };
+#if CROSS
+            judge.Provider = Provider;
+#endif
+            string address, key;
+            GetServer(out address, out key);
+            judge.SetServer(address, key);
+            using (stop.Register(delegate { judge.CancelRequests(); }))
+            {
+                stop.ThrowIfCancellationRequested();
+                string result = judge.Think(model, new List<ChatMessage> { new ChatMessage("system", system), new ChatMessage("user", user) },
+                    false, new List<KeyValuePair<string, ToolArguments>>(), limit: 120, ticket: 0, job: true, plain: true);
+                stop.ThrowIfCancellationRequested();
+                if (Off || model != Model) throw new BrainException(Offline);
+                return Visible(result);
+            }
+        }
 
         // One small call on a brain of its own, so talking to her doesn't cancel it.
         internal string Aside(string system, string user, int limit, bool job = false)
@@ -4919,11 +4942,16 @@ namespace CapriDesktop
             }
         }
 
-        internal void Cancel()
+        private void CancelRequests()
         {
             HttpWebRequest[] open;
             lock (gate) { cancelled++; open = active.ToArray(); }
             foreach (HttpWebRequest request in open) request.Abort();
+        }
+
+        internal void Cancel()
+        {
+            CancelRequests();
 #if CROSS
             if (Provider != null) Provider.Cancel();
 #endif
