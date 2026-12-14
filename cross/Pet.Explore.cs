@@ -32,6 +32,7 @@ namespace CapriDesktop
         private double exploreAt, exploreBegan;
         private string exploreWindow;
         private IDisposable exploreHold;
+        private double exploreOwnAt = double.NegativeInfinity;
 
         internal bool ExploreAway { get { return Saved.ExploreAway; } }
 
@@ -88,13 +89,18 @@ namespace CapriDesktop
 
         private bool ExploreFree()
         {
-            return Saved.ExploreAway && !away && !quitting && !dragging && !pressed && !riding && !Listening && !JobActive && !Talk.Typing && holoCall == null && !Hushed && !fullScreenNow && HyprlandDesktop.Current != null && ArchInput.Available;
+            return Saved.ExploreAway && !away && !quitting && !dragging && !pressed && !riding && !Listening && !JobActive && !Talk.Typing && holoCall == null && !Hushed && !fullScreenNow && ExploreHands;
+        }
+
+        private bool ExploreHands
+        {
+            get { return HyprlandDesktop.Current != null ? ArchInput.Available : Desk is IDeskHands && (Desk is X11Desk || Fingers.Problem == null); }
         }
 
         private ExplorePage FrontPage()
         {
             HyprlandDesktop hyprland = HyprlandDesktop.Current;
-            if (hyprland == null) return null;
+            if (hyprland == null) return DeskHands.Page(DeskHands.Front(Desk));
             try { return ReadPage(hyprland.Query("j/activewindow")); }
             catch (Exception error) when (error is InvalidOperationException || error is System.IO.IOException || error is OperationCanceledException) { return null; }
         }
@@ -104,6 +110,7 @@ namespace CapriDesktop
             if (!Saved.ExploreAway) { StopExplore(); return; }
             double quiet = Idle();
             double now = Now;
+            if (exploring && quiet >= 0 && quiet < ExploreAfter && quiet >= now - exploreOwnAt - 1.5) quiet = ExploreAfter;
             if (quiet >= 0 && quiet < ExploreAfter) exploreTired = false;
             if (exploring && now - exploreBegan >= ExploreFor) exploreTired = true;
             if (exploreTired || quiet < ExploreAfter || !ExploreFree()) { StopExplore(); return; }
@@ -121,6 +128,14 @@ namespace CapriDesktop
             }
             HerPointer.Point(new PixelPoint(x, y));
             if (!HerPointer.IsVisible) { HerPointer.Show(); Look.OnTopAgain(HerPointer); }
+            int amount = 180 + random.Next(240);
+            if (HyprlandDesktop.Current == null && Desk is X11Desk)
+            {
+                bool moved = DeskHands.Pointer(Desk, new PixelPoint(x, y)) && Wheel(Desk, Math.Max(1, amount / 60));
+                exploreOwnAt = Now;
+                if (!moved) StopExplore();
+                return;
+            }
             exploreBusy = true;
             Task.Run(delegate
             {
@@ -131,11 +146,12 @@ namespace CapriDesktop
                     if (hyprland != null && hyprland.MovePointer(x, y))
                     {
                         WaylandIdle.Own();
-                        moved = Scroll(180 + random.Next(240));
+                        moved = Scroll(amount);
                     }
+                    else if (hyprland == null && DeskHands.Pointer(Desk, new PixelPoint(x, y))) moved = Wheel(Desk, Math.Max(1, amount / 60));
                 }
                 catch (Exception) { }
-                Dispatcher.UIThread.Post(delegate { exploreBusy = false; if (!moved) StopExplore(); });
+                Dispatcher.UIThread.Post(delegate { exploreBusy = false; exploreOwnAt = Now; if (!moved) StopExplore(); });
             });
         }
 
@@ -160,6 +176,13 @@ namespace CapriDesktop
                 return helper.ExitCode == 0;
             }
             catch (Exception) { return false; }
+        }
+
+        private static bool Wheel(Desk desk, int notches)
+        {
+            if (desk is X11Desk x11) return x11.Wheel(notches);
+            try { Fingers.Scroll(notches); return true; }
+            catch (Exception error) when (error is InvalidOperationException || error is OperationCanceledException || error is System.IO.IOException) { return false; }
         }
 
         private void StopExplore()

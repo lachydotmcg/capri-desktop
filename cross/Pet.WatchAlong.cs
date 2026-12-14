@@ -213,7 +213,7 @@ namespace CapriDesktop
         {
             ExplorePage page = FrontPage();
             if (page == null || !BrowserApp(page.AppId) || !System.Text.RegularExpressions.Regex.IsMatch(page.Title ?? "", @"tiktok|shorts|reels|instagram", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return LinuxWatchAlong.ScrollNoFeed;
-            if (!ArchInput.Available) return "Scrolling for you needs my native input helper.";
+            if (!KeysReady) return "Scrolling for you needs my keyboard: use Set up mouse and keyboard in Mainframe > Settings > KEYS.";
             if (watchAlong == null)
             {
                 watchAlong = NewWatching();
@@ -325,7 +325,7 @@ namespace CapriDesktop
             ExplorePage page = FrontPage();
             if (page == null || page.Address != watching.Address) { EndWatchAlong(); Blurt("scrolling", LinuxWatchAlong.ScrollFeedGone); return true; }
             if (now < watching.ScrollAt) return false;
-            if (!PressKeys("DOWN")) { EndWatchAlong(); Blurt("scrolling", LinuxWatchAlong.ScrollFeedGone); return true; }
+            if (!AnyKeys("DOWN")) { EndWatchAlong(); Blurt("scrolling", LinuxWatchAlong.ScrollFeedGone); return true; }
             watching.Scrolls++;
             watching.ScrollAt = now + LinuxWatchAlong.ScrollFewest + random.Next(LinuxWatchAlong.ScrollMost - LinuxWatchAlong.ScrollFewest);
             watching.AskAt = now + LinuxWatchAlong.ScrollAskAfter;

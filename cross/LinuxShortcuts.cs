@@ -208,6 +208,9 @@ namespace CapriDesktop
                 }
                 catch (Exception error) when (error is JsonException || error is InvalidOperationException || error is IOException || error is OperationCanceledException) { }
             if (xwayland == false && ArchInput.Available && TypeNative(text)) return "Typed: " + text;
+            if (hyprland == null && Fingers.Problem == null)
+                try { if (Fingers.Type(text)) return "Typed: " + text; }
+                catch (Exception error) when (error is InvalidOperationException || error is OperationCanceledException || error is IOException) { }
             if (Has("wl-copy") || Has("xclip"))
             {
                 if (Has("wl-copy")) Copy("wl-copy", new string[0], text); else Copy("xclip", new[] { "-selection", "clipboard" }, text);

@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Avalonia;
 using SkiaSharp;
 
 namespace CapriDesktop
@@ -54,7 +55,13 @@ namespace CapriDesktop
         internal static LinuxGame Front()
         {
             HyprlandDesktop hyprland = HyprlandDesktop.Current;
-            if (hyprland == null) return null;
+            if (hyprland == null)
+            {
+                FrontWindow front = DeskHands.Front(DeskHands.Current());
+                if (front == null || !IsGame(front.App, front.Title, front.Fullscreen ? 2 : 0)) return null;
+                string named = front.Title.Trim().Length > 0 ? front.Title.Trim() : front.App;
+                return new LinuxGame { Title = named.Length > 60 ? named.Substring(0, 60).TrimEnd() : named, AppId = front.App, Address = front.Window.ToString(System.Globalization.CultureInfo.InvariantCulture), Pid = front.Pid, X = front.Bounds.X, Y = front.Bounds.Y, Width = front.Bounds.Width, Height = front.Bounds.Height };
+            }
             try { return Read(hyprland.Query("j/activewindow")); }
             catch (Exception error) when (error is InvalidOperationException || error is IOException || error is OperationCanceledException) { return null; }
         }
@@ -67,8 +74,29 @@ namespace CapriDesktop
 
         internal static SKBitmap Grab(LinuxGame game, int wide)
         {
+            if (HyprlandDesktop.Current == null) return Cut(game, wide);
             byte[] ppm = ComputerProcess.Bytes("grim", GrabArguments(game, wide), CancellationToken.None, 3000, 16 * 1024 * 1024);
             return Ppm(ppm);
+        }
+
+        internal static SKBitmap Cut(LinuxGame game, int wide)
+        {
+            Desk desk = DeskHands.Current();
+            byte[] shot;
+            try { shot = Eyes.Screenshot(Eyes.QuietTools(OperatingSystem.IsMacOS(), Eyes.Session, Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")), OperatingSystem.IsMacOS()); }
+            catch (InvalidOperationException) { return null; }
+            if (shot == null) return null;
+            using SKBitmap whole = SKBitmap.Decode(shot);
+            if (whole == null) return null;
+            PixelRect all = desk == null ? new PixelRect(0, 0, whole.Width, whole.Height) : DeskHands.Everything(desk);
+            double sx = all.Width > 0 ? whole.Width / (double)all.Width : 1, sy = all.Height > 0 ? whole.Height / (double)all.Height : 1;
+            SKRectI box = new SKRectI((int)Math.Round((game.X - all.X) * sx), (int)Math.Round((game.Y - all.Y) * sy), (int)Math.Round((game.X - all.X + game.Width) * sx), (int)Math.Round((game.Y - all.Y + game.Height) * sy));
+            box.Intersect(new SKRectI(0, 0, whole.Width, whole.Height));
+            if (box.Width <= 0 || box.Height <= 0) return null;
+            double scale = Math.Min(1, wide / (double)box.Width);
+            SKBitmap cut = new SKBitmap(new SKImageInfo(Math.Max(1, (int)(box.Width * scale)), Math.Max(1, (int)(box.Height * scale)), SKColorType.Bgra8888, SKAlphaType.Opaque));
+            using (SKCanvas canvas = new SKCanvas(cut)) canvas.DrawBitmap(whole, box, new SKRect(0, 0, cut.Width, cut.Height));
+            return cut;
         }
 
         internal static SKBitmap Ppm(byte[] data)
