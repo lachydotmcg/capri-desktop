@@ -1,7 +1,9 @@
 using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
+#if !CROSS
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -81,6 +83,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         private double crisisAt = -1;
@@ -99,4 +102,5 @@ namespace CapriDesktop
             tray.ShowBalloonTip(15000, "You don't have to go through it alone", Crisis.Card(Crisis.Region()), ToolTipIcon.Info);
         }
     }
+#endif
 }

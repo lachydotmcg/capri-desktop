@@ -6748,6 +6748,7 @@ namespace CapriDesktop
                 Func<int, string> friend = FriendAnswer(text);
                 if (friend != null) handed = delegate { return friend(Volatile.Read(ref asking)); };
             }
+            bool crisis = phone == null && handed == null && CrisisHeard(text, ref handed);
             if (phone == null && handed == null) ScannerHeard(text, ref handed);
             string typed = phone == null ? null : phone.Typed;
             string input = typed ?? text;

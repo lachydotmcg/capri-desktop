@@ -154,6 +154,7 @@
     <Compile Include="../app/Scanner.cs" Link="Shared/Scanner.cs" />
     <Compile Include="../app/MainframeGlassQuick.cs" Link="Shared/MainframeGlassQuick.cs" />
     <Compile Include="../app/Ribbons.cs" Link="Shared/Ribbons.cs" />
+    <Compile Include="../app/Crisis.cs" Link="Shared/Crisis.cs" />
     <EmbeddedResource Include="../assets/sprites/*.png" LogicalName="Capri.Sprite.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/voice/*.wav" LogicalName="Capri.Voice.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/icon-tray.png" LogicalName="Capri.Icon.png" />
