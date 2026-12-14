@@ -27,6 +27,7 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
   </ItemGroup>
   <ItemGroup>
@@ -86,6 +87,10 @@
     <Compile Include="../app/CompanionBody.cs" Link="Shared/CompanionBody.cs" />
     <Compile Include="../app/CompanionMaker.cs" Link="Shared/CompanionMaker.cs" />
     <Compile Include="../app/CompanionSamples.cs" Link="Shared/CompanionSamples.cs" />
+    <Compile Include="../app/BlockBlueprint.cs" Link="Shared/BlockBlueprint.cs" />
+    <Compile Include="../app/BlockPlacerDrawing.cs" Link="Shared/BlockPlacerDrawing.cs" />
+    <Compile Include="../app/BlockStudio.cs" Link="Shared/BlockStudio.cs" />
+    <Compile Include="../app/BlockVision.cs" Link="Shared/BlockVision.cs" />
     <Compile Include="../app/CompanionChecks.cs" Link="Shared/CompanionChecks.cs" />
     <Compile Include="../app/RudeWords.cs" Link="Shared/RudeWords.cs" />
     <Compile Include="../app/PluginMods.cs" Link="Shared/PluginMods.cs" />
@@ -154,6 +159,10 @@
     <EmbeddedResource Include="../assets/sfx/*.wav" LogicalName="Capri.Sfx.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/pad/*.png;../assets/pad/*.jpg" LogicalName="Capri.Pad.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/her-computer/*.png" LogicalName="Capri.Her.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/blueprints/*" LogicalName="Capri.Blueprints.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../lib/nanodet/nanodet-plus-m-1.5x_416-op9.onnx" LogicalName="Capri.Eyes.NanoDet416.onnx" />
+    <EmbeddedResource Include="../lib/nanodet/LICENSE" LogicalName="Capri.Eyes.License" />
+    <EmbeddedResource Include="../lib/nanodet/NOTICE.txt" LogicalName="Capri.Eyes.Notice" />
     <EmbeddedResource Include="../assets/holocall/*.png" LogicalName="Capri.Holocall.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/fonts/Barlow-OFL.txt" LogicalName="Capri.Font.Barlow-OFL.txt" />
   </ItemGroup>

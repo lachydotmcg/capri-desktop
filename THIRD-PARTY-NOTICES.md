@@ -8,6 +8,8 @@ Capri’s Windows Block placer adapts the whole-block version 1 blueprint format
 
 Image inspection uses [NanoDet-Plus](https://github.com/RangiLyu/nanodet) by RangiLyu, under Apache 2.0, with the Windows ML-compatible ONNX export from DesktopNeon. The original licence and export notice are in `lib/nanodet/` and in the Windows image inspector’s Model notices.
 
+On Mac and Linux the Block placer shares the same blueprint, sightline and Eyes code, and image inspection runs the same NanoDet-Plus export with [ONNX Runtime](https://github.com/microsoft/onnxruntime), copyright (c) Microsoft Corporation, under the MIT licence. The Linux package carries its licence under `licenses/`, and the image inspector’s Model notices show NanoDet-Plus’s. Text in pictures is read by [Tesseract](https://github.com/tesseract-ocr/tesseract) when it is installed; Capri doesn’t ship it.
+
 ## Husk mode
 
 Took inspiration from Mochiiwuff's work when it was under an MIT Licence (capri-desktop 0.4.3, commit f839580), exclusively for husk mode.

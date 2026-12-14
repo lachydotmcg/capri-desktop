@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -55,6 +59,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed class BlockGrid : Control
     {
         private const int Shown = 16;
@@ -273,4 +278,5 @@ namespace CapriDesktop
             if (scale > 7) draw.DrawPolygon(edge, face);
         }
     }
+#endif
 }

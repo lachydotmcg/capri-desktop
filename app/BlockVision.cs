@@ -1,16 +1,24 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+#if !CROSS
 using System.Runtime.InteropServices.WindowsRuntime;
+#endif
 using System.Threading;
+#if !CROSS
 using Windows.AI.MachineLearning;
 using Windows.Storage.Streams;
+#endif
 
 namespace CapriDesktop
 {
@@ -38,7 +46,7 @@ namespace CapriDesktop
         public void Dispose() { Image.Dispose(); }
     }
 
-    internal static class PlacerEyes
+    internal static partial class PlacerEyes
     {
         internal const string Model = "Capri.Eyes.NanoDet416.onnx";
         internal const int Wide = 640, WordsMost = 32, ObjectsMost = 32;
@@ -74,7 +82,11 @@ namespace CapriDesktop
                 image = load();
                 Current(current);
                 List<VisionBox> boxes = new List<VisionBox>();
+#if CROSS
+                bool text = textAllowed && PlacerWords.Ready;
+#else
                 bool text = textAllowed && Ocr.Ready;
+#endif
                 if (text) boxes.AddRange(Words(image));
                 Current(current);
                 bool objects = true;
@@ -128,10 +140,15 @@ namespace CapriDesktop
                     if (!(a == 0x89 && b == 0x50 && c == 0x4e && d == 0x47) && !(a == 0xff && b == 0xd8 && c == 0xff))
                         throw new FormatException("Choose a PNG or JPEG image.");
                     stream.Position = 0;
+#if CROSS
+                    using (Image original = Image.FromStream(stream))
+                    {
+#else
                     using (Image original = Image.FromStream(stream, false, false))
                     {
                         if (original.RawFormat.Guid != ImageFormat.Png.Guid && original.RawFormat.Guid != ImageFormat.Jpeg.Guid)
                             throw new FormatException("Choose a PNG or JPEG image.");
+#endif
                         if (original.Width < 2 || original.Height < 2 || original.Width > ImageMost || original.Height > ImageMost || (long)original.Width * original.Height > PixelsMost)
                             throw new FormatException("Choose an image from 2 pixels per side up to 8,000 pixels per side and 24 megapixels.");
                         return Sample(original, keepAlpha);
@@ -146,7 +163,11 @@ namespace CapriDesktop
         internal static string LocalFile(string file, bool newFile = false)
         {
             string full = Path.GetFullPath(file), root = Path.GetPathRoot(full);
+#if CROSS
+            if (root != "/" || PlacerWords.Remote(full)) throw new FormatException(newFile ? "Choose a folder on this PC." : "Choose an image stored on this PC.");
+#else
             if (root == null || root.Length != 3 || new DriveInfo(root).DriveType == DriveType.Network) throw new FormatException(newFile ? "Choose a folder on this PC." : "Choose an image stored on this PC.");
+#endif
             string part = root;
             foreach (string name in full.Substring(root.Length).Split(Path.DirectorySeparatorChar))
             {
@@ -178,6 +199,7 @@ namespace CapriDesktop
             catch { copy.Dispose(); throw; }
         }
 
+#if !CROSS
         internal static List<VisionBox> Words(Bitmap image)
         {
             List<ReadWord> words = Ocr.Words(image, 2, 2500);
@@ -190,6 +212,7 @@ namespace CapriDesktop
             return boxes;
         }
 
+#endif
         internal static List<VisionBox> Objects(Bitmap image)
         {
             double fit = Math.Min((double)Square / image.Width, (double)Square / image.Height);
@@ -197,6 +220,9 @@ namespace CapriDesktop
             int left = (Square - width) / 2, top = (Square - height) / 2;
             float[] data = Fill(image, width, height, left, top);
             List<float[]> boxes;
+#if CROSS
+            boxes = Infer(data);
+#else
             using (Stream carried = typeof(PlacerEyes).Assembly.GetManifestResourceStream(Model))
             using (InMemoryRandomAccessStream memory = new InMemoryRandomAccessStream())
             {
@@ -228,6 +254,7 @@ namespace CapriDesktop
                     finally { binding.Clear(); }
                 }
             }
+#endif
             List<VisionBox> found = new List<VisionBox>();
             RectangleF visible = new RectangleF(0, 0, image.Width, image.Height);
             foreach (float[] box in boxes)
