@@ -26,7 +26,7 @@ namespace CapriDesktop.Gdi
     internal enum LinearGradientMode { Horizontal, Vertical }
     internal enum DashStyle { Solid, Dash, Dot }
 
-    internal class Image : IDisposable
+    internal partial class Image : IDisposable
     {
         internal SKBitmap Picture;
         internal Image(SKBitmap picture) { Picture = picture; }
@@ -42,7 +42,7 @@ namespace CapriDesktop.Gdi
         public void Dispose() { if (Picture != null) Picture.Dispose(); Picture = null; }
     }
 
-    internal sealed class Bitmap : Image
+    internal sealed partial class Bitmap : Image
     {
         internal Bitmap(SKBitmap picture) : base(picture) { }
         internal Bitmap(int width, int height) : base(new SKBitmap(Math.Max(1, width), Math.Max(1, height), SKColorType.Bgra8888, SKAlphaType.Premul)) { }
@@ -243,7 +243,7 @@ namespace CapriDesktop.Gdi
         internal float Matrix33 { get { return Rows[3][3]; } set { Rows[3][3] = value; } }
     }
 
-    internal sealed class ImageAttributes : IDisposable
+    internal sealed partial class ImageAttributes : IDisposable
     {
         internal SKColorFilter Filter;
         internal void SetColorMatrix(ColorMatrix matrix)
@@ -262,7 +262,7 @@ namespace CapriDesktop.Gdi
     internal sealed class Region { internal int Count; }
     internal sealed class GraphicsState { internal int Count; }
 
-    internal sealed class Graphics : IDisposable
+    internal sealed partial class Graphics : IDisposable
     {
         internal readonly SKCanvas Canvas;
         private readonly SKCanvas owned;
@@ -297,6 +297,7 @@ namespace CapriDesktop.Gdi
         {
             SKPaint paint = new SKPaint { IsAntialias = SmoothingMode != SmoothingMode.None, Style = SKPaintStyle.Fill };
             brush.Apply(paint);
+            if (CompositingMode == CompositingMode.SourceCopy) paint.BlendMode = SKBlendMode.Src;
             return paint;
         }
 
@@ -354,6 +355,7 @@ namespace CapriDesktop.Gdi
             SKPaint paint = new SKPaint { IsAntialias = true, FilterQuality = InterpolationMode == InterpolationMode.NearestNeighbor ? SKFilterQuality.None : SKFilterQuality.High };
             if (alpha < 1) paint.Color = new SKColor(255, 255, 255, (byte)Math.Max(0, Math.Min(255, alpha * 255)));
             if (attributes != null && attributes.Filter != null) paint.ColorFilter = attributes.Filter;
+            if (CompositingMode == CompositingMode.SourceCopy) paint.BlendMode = SKBlendMode.Src;
             return paint;
         }
 

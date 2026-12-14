@@ -83,6 +83,9 @@
     <Compile Include="../app/SkinMods.cs" Link="Shared/SkinMods.cs" />
     <Compile Include="../app/SkillMods.cs" Link="Shared/SkillMods.cs" />
     <Compile Include="../app/CompanionPacks.cs" Link="Shared/CompanionPacks.cs" />
+    <Compile Include="../app/CompanionBody.cs" Link="Shared/CompanionBody.cs" />
+    <Compile Include="../app/CompanionMaker.cs" Link="Shared/CompanionMaker.cs" />
+    <Compile Include="../app/CompanionSamples.cs" Link="Shared/CompanionSamples.cs" />
     <Compile Include="../app/CompanionChecks.cs" Link="Shared/CompanionChecks.cs" />
     <Compile Include="../app/RudeWords.cs" Link="Shared/RudeWords.cs" />
     <Compile Include="../app/PluginMods.cs" Link="Shared/PluginMods.cs" />

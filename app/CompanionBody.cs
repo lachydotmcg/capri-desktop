@@ -1,8 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+using Companion = CapriDesktop.Pet;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;

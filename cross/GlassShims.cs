@@ -171,7 +171,7 @@ namespace CapriDesktop
     }
 
     internal enum GlassCapriCrop { Card, Portrait }
-    internal enum RotateFlipType { RotateNoneFlipX = 4 }
+    internal enum RotateFlipType { RotateNoneFlipNone = 0, Rotate90FlipNone = 1, Rotate180FlipNone = 2, Rotate270FlipNone = 3, RotateNoneFlipX = 4 }
 
     internal sealed class HoloCallView
     {

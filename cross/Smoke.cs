@@ -173,6 +173,7 @@ namespace CapriDesktop
                 MainframeGuardChecks();
                 CompanionAllowlistCheck();
                 FirstRunChecks();
+                pet.MakerChecks(checks, folder);
                 Pet.CloneChecks(pet, checks);
                 UnreadableChecks();
                 MacWindows.Checks(checks);

@@ -572,9 +572,9 @@ namespace CapriDesktop
         internal const double PerchTop = 0.17;
         internal const double PerchRight = 0.69;
         private const int BlinkFrom = 9;
-        private const int IdleBlinkFrom = 24;
+        internal const int IdleBlinkFrom = 24;
         // Her perch blinks where her artist drew it: loop frames 29 to 36 (index 28 on).
-        private const int PerchBlinkFrom = 28;
+        internal const int PerchBlinkFrom = 28;
         // her artist's perch: 60 frames at 30 fps in cells cut to her outline, 26 px left of her square's middle and 36 px down it in 384 px art.
         private const double PerchShiftX = -26.0 / 384, PerchShiftY = 36.0 / 384;
         private const double StandX = 0.35;

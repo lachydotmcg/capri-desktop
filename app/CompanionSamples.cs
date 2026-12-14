@@ -1,7 +1,11 @@
 using System;
 using System.Drawing;
+#if CROSS
+using CapriDesktop.Gdi;
+#else
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 
 namespace CapriDesktop
 {
