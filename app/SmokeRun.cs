@@ -91,7 +91,7 @@ namespace CapriDesktop
             {
                 "SmokeBrainLayout", "HologramChecks", "SmokeVault", "SmokeResources", "SmokeSpend", "SmokeSheetScale",
                 "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeBlockPlacer", "SmokeMainframeWheel", "SmokeMainframeFit",
-                "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
+                "SmokeMainframeSlide", "SmokeTouch", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
                 "SmokeMainframeColours", "SmokeGlassPalette", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeSwitcherPerch", "SmokeNoteEditor",
                 "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
                 "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",

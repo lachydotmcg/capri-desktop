@@ -387,7 +387,7 @@ namespace CapriDesktop
         public bool Moving(double now)
         {
             if (Shut) return false;
-            return Anim.Moving(now) || Body.Moving(now) || Down;
+            return Anim.Moving(now) || Body.Moving(now) || Down || Ui.TouchGliding;
         }
 
         private GlassPath Panel(float k)
@@ -648,6 +648,8 @@ namespace CapriDesktop
         }
 
         protected override int HitTest(PointF point) { return view.Dragging(point) ? 2 : 1; }
+
+        protected override GlassUi TouchUi { get { return view.Ui; } }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {

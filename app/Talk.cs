@@ -3709,6 +3709,7 @@ namespace CapriDesktop
         private Point lastFeet;
         private Rectangle lastArea;
         private int firstLine, visibleLines, totalLines;
+        private float rowPixels = 19, touchCarry;
         private string scrollReply;
         private RectangleF pages;
         private bool copied;
@@ -3798,7 +3799,32 @@ namespace CapriDesktop
         private const int Columns = 34;
         private static string Speaker { get { return CompanionPack.Name.ToUpperInvariant() + ": "; } }
 
-        internal SpeechBox() : base("Capri says") { Look.UsePointer(this); }
+        internal SpeechBox() : base("Capri says")
+        {
+            Look.UsePointer(this);
+            TouchPanFilter.Pan(this, TouchPans, TouchScrollBy);
+        }
+
+        private bool TouchPans(Point screen)
+        {
+            touchCarry = 0;
+            return Scrollable && panelOnScreen.Contains(screen);
+        }
+
+        // A finger moves her words a whole line at a time, keeping the part of a line it has moved so far.
+        private int TouchScrollBy(int pixels)
+        {
+            touchCarry += pixels;
+            int rows = (int)(touchCarry / rowPixels);
+            if (rows == 0) return pixels;
+            int was = firstLine;
+            ScrollRows(-rows);
+            int moved = was - firstLine;
+            touchCarry -= rows * rowPixels;
+            if (moved == rows) return pixels;
+            touchCarry = 0;
+            return (int)(moved * rowPixels);
+        }
 
         internal Rectangle PanelOnScreen { get { return panelOnScreen; } }
         internal bool Scrollable { get { return totalLines > visibleLines; } }
@@ -3910,6 +3936,7 @@ namespace CapriDesktop
             {
                 float cw = Look.CharWidth(text);
                 float line = 19 * s;
+                rowPixels = line;
                 float margin = 12 * s;
                 float top = 10 * s;
                 float tail = 16 * s;
