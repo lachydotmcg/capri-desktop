@@ -11097,6 +11097,7 @@ namespace CapriDesktop
             RemoteLink.SmokeJobs(checks);
             RemotePush.Smoke(checks);
             RemoteLink.SmokePush(checks);
+            RemoteLink.SmokeChatSeed(checks);
             checks.AddRange(WebsiteChecksTests.Run(folder));
             WebsiteAlertsChecks.Run(checks, Path.Combine(folder, "watch-fixture"), (service, id, file) =>
             {
@@ -11286,6 +11287,12 @@ namespace CapriDesktop
             byte[] later = new byte[16]; later[0] = 1;
             RemoteKeys fresh = wire.Hello(phone, later);
             if (RemoteVectors.Hex(fresh.PhoneToPc.Enc) == RemoteVectors.Hex(keys.PhoneToPc.Enc)) throw new Exception("Remote reused session keys.");
+            wire.Send(phone, fresh, 0, "{\"type\":\"chat.seed\",\"id\":\"unoffered\",\"turns\":[]}");
+            wire.Pump();
+            byte[] noSeed = wire.BinaryFrames[wire.BinaryFrames.Count - 1];
+            plain = RemoteCrypto.Open(fresh.PcToPhone, RemoteCrypto.KindSession, RemoteCrypto.PcToPhone, 0, noSeed, 16, noSeed.Length - 16, out why);
+            RemoteJson.Map unoffered = plain == null ? null : RemoteJson.Message(plain);
+            if (unoffered == null || unoffered.Text("type") != "error" || unoffered.Text("code") != "not-allowed" || unoffered.Text("re") != "unoffered") throw new Exception("The cross core did not refuse unoffered chat.seed.");
             wire.Text(new RemoteJson.Writer().Text("t", "left").Text("device", phone.Id).ToString());
             if (wire.Link.HasSession(phone.Id) || wire.Link.IsOnline(phone.Id)) throw new Exception("Remote kept a departed session.");
             fresh = wire.Hello(phone, later);
@@ -14041,6 +14048,7 @@ namespace CapriDesktop
                 }
                 if (turns != 0 || checker.Most != 1) throw new Exception("A brain key reached chat or another key check.");
                 checks.Add("PASS cross key privacy: all decrypted frames omit each key and its last four characters, even after a refusal that repeated them; fake provider logs, crash text and errors are scrubbed; every smoke data file except the Mainframe key stores is free of phone key text, including chat, notes, memories, logs and transcripts; no chat brain call");
+                RemoteChatSeedChecks(bridge, data, received, heard);
             }
             finally
             {
@@ -14056,6 +14064,208 @@ namespace CapriDesktop
                 foreach (string field in fields) RemoteWire.Set(pet, field, before[field]);
                 pet.Talk.Dismiss(); pet.NotifySettings();
                 if (ticking) timer.Start();
+            }
+        }
+
+        private void RemoteChatSeedChecks(RemoteBridgeFake bridge, string data, Dictionary<string, uint> received, List<string> heard)
+        {
+            if (Array.IndexOf(bridge.Wire.Link.FeaturesNow, RemoteMessages.ChatSeedFeature) < 0) throw new Exception("The cross host did not offer chat-seed.");
+            string seedRoot = Path.Combine(data, "chat-seed");
+            string seedTranscript = Path.Combine(seedRoot, "transcripts");
+            string seedMemories = Path.Combine(seedRoot, "memories.md");
+            string seedChat = Path.Combine(seedRoot, "chat.json");
+            Directory.CreateDirectory(seedRoot);
+            bool keepingWas = Brain.Keeping, noAiWas = pet.Saved.NoAi, offWas = Brain.Off, offlineWas = NetGate.Offline, brainNetWas = NetGate.On("brain");
+            Func<string, string> thinkWas = pet.Think;
+            Func<string, ToolArguments, string> actWas = pet.Brain.Act;
+            IBrainProvider providerWas = pet.Brain.Provider;
+            Cloud remoteWas = pet.Brain.Remote;
+            string modelWas = pet.Brain.Model, chatWas = pet.Brain.ChatPath, transcriptWas = Brain.TranscriptPath, memoriesWas = Brain.MemoriesPath;
+            Func<ProcessStartInfo, Process> launchWas = Bridge.Launch;
+            string claudeOverrideWas = ClaudePlanBrain.ClaudeOverride, claudeFolderWas = ClaudePlanBrain.FolderOverride;
+            Func<List<RemoteJson.Map>> read = delegate { Dispatcher.UIThread.RunJobs(); return bridge.ReadBrains(received, heard); };
+            Action<string> sendSeed = delegate(string json) { bridge.SendJson(0, "seed-msg", json); };
+            Action<string> assertNoSeedInTranscript = delegate(string forbidden)
+            {
+                if (File.Exists(seedMemories) && File.ReadAllText(seedMemories).Contains(forbidden)) throw new Exception("A seeded turn reached memories.md: " + forbidden);
+                if (!Directory.Exists(seedTranscript)) return;
+                foreach (string file in Directory.GetFiles(seedTranscript, "*", SearchOption.AllDirectories))
+                    if (File.ReadAllText(file).Contains(forbidden)) throw new Exception("A seeded turn reached TranscriptPath: " + forbidden);
+            };
+            try
+            {
+                pet.Saved.NoAi = false; Brain.Off = false; pet.Brain.Remote = null; pet.Brain.Provider = null; pet.Brain.Model = "their-local-model";
+                Brain.Keeping = true; Brain.TranscriptPath = null; Brain.MemoriesPath = seedMemories; pet.Brain.ChatPath = seedChat;
+                pet.Brain.Remember("old pc question", "old pc reply", "old pc typed");
+                Brain.TranscriptPath = seedTranscript;
+                string seedNote = Path.Combine(seedRoot, "note.txt");
+                File.WriteAllText(seedNote, "attached note");
+                pet.Brain.Attachments.Next("read \"" + seedNote + "\"", null);
+                pet.Brain.Attachments.Read(seedNote, null);
+                if (!pet.Brain.Attachments.Has) throw new Exception("Test fixture failed to attach file.");
+                sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-1\",\"turns\":[{\"role\":\"user\",\"text\":\"Phone q1 \\ud83d\\ude00\"},{\"role\":\"assistant\",\"text\":\"Phone a1\"}]}");
+                List<RemoteJson.Map> rows = read();
+                if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-1" || rows[0].Text("device") != bridge.Phones[0].Id)
+                    throw new Exception("chat.seed did not return chat.seeded to the asking phone.");
+                List<ChatMessage> seeded = pet.Brain.History;
+                if (seeded.Count != 2 || seeded[0].Role != "user" || seeded[0].Content != "Phone q1 \uD83D\uDE00" || seeded[0].Typed != null || seeded[1].Role != "assistant" || seeded[1].Content != "Phone a1" || seeded[1].Typed != null || pet.Brain.Attachments.Has)
+                    throw new Exception("chat.seed did not replace Brain.history cleanly.");
+                if (Directory.Exists(seedTranscript) || File.Exists(seedMemories)) throw new Exception("chat.seed wrote to TranscriptPath or MemoriesPath.");
+
+                List<ChatMessage> seenBeforeFifo = null;
+                pet.Think = delegate
+                {
+                    seenBeforeFifo = pet.Brain.History;
+                    return "Fifo reply.";
+                };
+                bridge.Sink.Clear();
+                sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-fifo\",\"turns\":[{\"role\":\"user\",\"text\":\"fifo seed u\"},{\"role\":\"assistant\",\"text\":\"fifo seed a\"}]}");
+                bridge.Send(0, "msg-fifo", "after fifo seed");
+                rows = read();
+                RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("msg-fifo") != null; }, "fifo chat.send after chat.seed");
+                if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-fifo") throw new Exception("FIFO chat.seed lost its chat.seeded ack.");
+                if (seenBeforeFifo == null || seenBeforeFifo.Count != 2 || seenBeforeFifo[0].Content != "fifo seed u" || seenBeforeFifo[1].Content != "fifo seed a")
+                    throw new Exception("chat.seed did not complete before subsequent chat.send ran.");
+
+                sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-fifo\",\"turns\":[{\"role\":\"user\",\"text\":\"stale replay\"}]}");
+                rows = read();
+                if (rows.Count != 0 || pet.Brain.History.Count != 2 || pet.Brain.History[0].Content != "fifo seed u")
+                    throw new Exception("Duplicate chat.seed id was not ignored.");
+
+                sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-empty\",\"turns\":[]}");
+                rows = read();
+                if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-empty" || pet.Brain.History.Count != 0)
+                    throw new Exception("Empty chat.seed did not forget Brain.history.");
+
+                string exactUtf8 = new string('\u00e9', 8171);
+                StringBuilder eightTurns = new StringBuilder("{\"type\":\"chat.seed\",\"id\":\"seed-eight\",\"turns\":[");
+                int exactBytes = Encoding.UTF8.GetByteCount(exactUtf8);
+                for (int i = 0; i < 8; i++)
+                {
+                    if (i > 0) eightTurns.Append(',');
+                    string piece = i == 0 ? exactUtf8 : "turn-" + i;
+                    if (i > 0) exactBytes += Encoding.UTF8.GetByteCount(piece);
+                    eightTurns.Append("{\"role\":\"").Append(i % 2 == 0 ? "user" : "assistant").Append("\",\"text\":\"").Append(piece).Append("\"}");
+                }
+                eightTurns.Append("]}");
+                if (exactBytes != 16384) throw new Exception("Test fixture setup failed UTF-8 byte count: " + exactBytes);
+                sendSeed(eightTurns.ToString());
+                rows = read();
+                if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-eight" || pet.Brain.History.Count != 8)
+                    throw new Exception("Exact 8-turn 16384 UTF-8 byte boundary chat.seed failed.");
+
+                string nineTurns = "{\"type\":\"chat.seed\",\"id\":\"bad-9\",\"turns\":[{\"role\":\"user\",\"text\":\"1\"},{\"role\":\"assistant\",\"text\":\"2\"},{\"role\":\"user\",\"text\":\"3\"},{\"role\":\"assistant\",\"text\":\"4\"},{\"role\":\"user\",\"text\":\"5\"},{\"role\":\"assistant\",\"text\":\"6\"},{\"role\":\"user\",\"text\":\"7\"},{\"role\":\"assistant\",\"text\":\"8\"},{\"role\":\"user\",\"text\":\"9\"}]}";
+                string tooManyAscii = "{\"type\":\"chat.seed\",\"id\":\"bad-ascii\",\"turns\":[{\"role\":\"user\",\"text\":\"" + new string('a', 16385) + "\"}]}";
+                string tooManyUtf8 = "{\"type\":\"chat.seed\",\"id\":\"bad-utf8\",\"turns\":[{\"role\":\"user\",\"text\":\"" + new string('\u00e9', 8192) + "a\"}]}";
+                string paddedTooBig = "{\"type\":\"chat.seed\",\"id\":\"bad-frame\",\"turns\":[{\"role\":\"user\",\"text\":\"ok\"}],\"pad\":\"" + new string('p', 60000) + "\"}";
+                KeyValuePair<string, string>[] badSeeds = {
+                    new KeyValuePair<string, string>("{\"type\":\"chat.seed\",\"turns\":[]}", null),
+                    new KeyValuePair<string, string>("{\"type\":\"chat.seed\",\"id\":\"bad id\",\"turns\":[]}", null),
+                    new KeyValuePair<string, string>("{\"type\":\"chat.seed\",\"id\":\"bad-missing\"}", "bad-missing"),
+                    new KeyValuePair<string, string>("{\"type\":\"chat.seed\",\"id\":\"bad-type\",\"turns\":\"nope\"}", "bad-type"),
+                    new KeyValuePair<string, string>(nineTurns, "bad-9"),
+                    new KeyValuePair<string, string>(tooManyAscii, "bad-ascii"),
+                    new KeyValuePair<string, string>(tooManyUtf8, "bad-utf8"),
+                    new KeyValuePair<string, string>("{\"type\":\"chat.seed\",\"id\":\"bad-role\",\"turns\":[{\"role\":\"system\",\"text\":\"hi\"}]}", "bad-role"),
+                    new KeyValuePair<string, string>("{\"type\":\"chat.seed\",\"id\":\"bad-empty\",\"turns\":[{\"role\":\"user\",\"text\":\"   \"}]}", "bad-empty"),
+                    new KeyValuePair<string, string>("{\"type\":\"chat.seed\",\"id\":\"bad-ctrl\",\"turns\":[{\"role\":\"user\",\"text\":\"\\u202e\\u200b\"}]}", "bad-ctrl"),
+                    new KeyValuePair<string, string>("{\"type\":\"chat.seed\",\"id\":\"bad-item\",\"turns\":[\"hello\"]}", "bad-item"),
+                    new KeyValuePair<string, string>(paddedTooBig, "bad-frame")
+                };
+                foreach (KeyValuePair<string, string> bad in badSeeds)
+                {
+                    sendSeed(bad.Key);
+                    rows = read();
+                    if (rows.Count != 1 || rows[0].Text("type") != "error" || rows[0].Text("code") != "bad-message" || rows[0].Text("re") != bad.Value)
+                        throw new Exception("Malformed chat.seed missed bad-message for re=" + (bad.Value ?? "null") + ".");
+                    if (pet.Brain.History.Count != 8 || pet.Brain.History[7].Content != "turn-7")
+                        throw new Exception("Malformed chat.seed wiped Brain.history.");
+                }
+
+                if (TerminalJobs.Supported)
+                {
+                    NetGate.Offline = false;
+                    NetGate.Set("brain", true);
+                    pet.Think = null;
+
+                    string planAccount = Path.Combine(seedRoot, "plan-account"), planRequest = Path.Combine(seedRoot, "plan-request.json");
+                    Directory.CreateDirectory(planAccount, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    string planActive = Path.Combine(planAccount, "active.json");
+                    File.WriteAllText(planActive, "{\"account\":\"" + new string('a', 64) + "\"}");
+                    File.SetUnixFileMode(planActive, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    string planAnswer = "Plan seeded reply.";
+                    string planDelta = System.Text.Json.JsonSerializer.Serialize(new { @event = "delta", text = planAnswer });
+                    string planDone = System.Text.Json.JsonSerializer.Serialize(new { @event = "done", text = planAnswer });
+                    Bridge.Launch = start => Process.Start(ComputerProcess.Start("/bin/sh", new[] { "-c", "cat > " + MacNative.ShellWord(planRequest) + "; printf '%s\\n' " + MacNative.ShellWord(planDelta + "\n" + planDone) }));
+                    pet.Brain.Provider = new PlanBrain("/bin/sh", planAccount, "fake-plan-model", null, null, null, null, null);
+                    pet.Brain.Model = "fake-plan-model";
+                    sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-plan\",\"turns\":[{\"role\":\"user\",\"text\":\"plan seed q\"},{\"role\":\"assistant\",\"text\":\"plan seed a\"}]}");
+                    rows = read();
+                    if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-plan") throw new Exception("PlanBrain chat.seed failed.");
+                    bridge.Sink.Clear();
+                    bridge.Send(0, "msg-plan", "plan next");
+                    RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("msg-plan") != null; }, "PlanBrain seeded reply");
+                    string planPayload = File.ReadAllText(planRequest);
+                    if (!planPayload.Contains("plan seed q") || !planPayload.Contains("plan seed a") || bridge.Sink.ReplyFor("msg-plan").Text("text") != planAnswer)
+                        throw new Exception("PlanBrain did not receive seeded conversation history.");
+
+                    string claudeRoot = Path.Combine(seedRoot, "claude-plan"), claudeRuns = Path.Combine(claudeRoot, "runs"), claudeBin = Path.Combine(claudeRoot, "claude");
+                    Directory.CreateDirectory(claudeRuns);
+                    string claudeStdin = Path.Combine(claudeRoot, "stdin.txt");
+                    string claudeReply = System.Text.Json.JsonSerializer.Serialize(new { type = "result", result = "Claude seeded reply.", is_error = false });
+                    File.WriteAllText(claudeBin, "#!/bin/sh\ncat > " + MacNative.ShellWord(claudeStdin) + "\nprintf '%s\\n' " + MacNative.ShellWord(claudeReply) + "\n");
+                    File.SetUnixFileMode(claudeBin, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    ClaudePlanBrain.ClaudeOverride = claudeBin;
+                    ClaudePlanBrain.FolderOverride = claudeRuns;
+                    pet.Brain.Provider = new ClaudePlanBrain("sonnet");
+                    pet.Brain.Model = "sonnet";
+                    sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-claude\",\"turns\":[{\"role\":\"user\",\"text\":\"claude seed q\"},{\"role\":\"assistant\",\"text\":\"claude seed a\"}]}");
+                    rows = read();
+                    if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-claude") throw new Exception("ClaudePlanBrain chat.seed failed.");
+                    bridge.Sink.Clear();
+                    bridge.Send(0, "msg-claude", "claude next");
+                    RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("msg-claude") != null; }, "ClaudePlanBrain seeded reply");
+                    string claudeInput = File.ReadAllText(claudeStdin);
+                    if (!claudeInput.Contains("Them: claude seed q") || !claudeInput.Contains("Capri: claude seed a") || bridge.Sink.ReplyFor("msg-claude").Text("text") != "Claude seeded reply.")
+                        throw new Exception("ClaudePlanBrain did not receive seeded conversation history.");
+                }
+
+                pet.SetNoAi(true);
+                sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-noai\",\"turns\":[{\"role\":\"user\",\"text\":\"noai seed turn\"}]}");
+                rows = read();
+                if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-noai"
+                    || pet.Brain.History.Count != 1 || pet.Brain.History[0].Content != "noai seed turn" || !pet.Saved.NoAi || !Brain.Off || pet.Brain.Model != null)
+                    throw new Exception("NoAi chat.seed failed or switched NoAi off.");
+                sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-noai-empty\",\"turns\":[]}");
+                rows = read();
+                if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-noai-empty"
+                    || pet.Brain.History.Count != 0 || !pet.Saved.NoAi || !Brain.Off)
+                    throw new Exception("NoAi empty chat.seed failed.");
+
+                foreach (string seededText in new[] { "Phone q1", "Phone a1", "fifo seed u", "fifo seed a", "plan seed q", "plan seed a", "claude seed q", "claude seed a", "noai seed turn" })
+                    assertNoSeedInTranscript(seededText);
+
+                checks.Add("PASS cross chat.seed: feature opt-in, replacement with Typed=null, FIFO ordering before chat.send, duplicate id ignore, empty forget, UTF-8 byte & turn limits without wiping history, PlanBrain, ClaudePlanBrain, NoAi, and zero TranscriptPath/MemoriesPath writes");
+            }
+            finally
+            {
+                Bridge.Launch = launchWas;
+                ClaudePlanBrain.ClaudeOverride = claudeOverrideWas;
+                ClaudePlanBrain.FolderOverride = claudeFolderWas;
+                NetGate.Offline = offlineWas;
+                NetGate.Set("brain", brainNetWas);
+                pet.Think = thinkWas;
+                pet.Brain.Act = actWas;
+                pet.Brain.Provider = providerWas;
+                pet.Brain.Remote = remoteWas;
+                pet.Brain.Model = modelWas;
+                pet.Saved.NoAi = noAiWas;
+                Brain.Off = offWas;
+                pet.Brain.Forget();
+                pet.Brain.ChatPath = chatWas;
+                Brain.TranscriptPath = transcriptWas;
+                Brain.MemoriesPath = memoriesWas;
+                Brain.Keeping = keepingWas;
             }
         }
 

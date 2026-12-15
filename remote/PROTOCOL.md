@@ -597,6 +597,20 @@ An item with `agent: true` uses the selected desktop brain. Phones can view and 
 
 With notifications enabled for the phone, a changed check uses the existing `notify` envelope with `kind: "website-change"` and the check ID in `job`. Tapping it opens Website checks. The notification carries a generic message. The paired management view shows the saved address and excerpts.
 
+### 8.10 Seeding chat history (feature `chat-seed`)
+
+A PC that lists `chat-seed` in `hello-ok.features` accepts `chat.seed` from a paired phone so switching from phone mode to the PC can carry over the visible Remote conversation tail without transferring long-term memory, files, or screen content. A phone must not send `chat.seed` to a PC that does not list `chat-seed`.
+
+| `type` | Sender | Context | Fields |
+|---|---|---|---|
+| `chat.seed` | phone | session | `id` (1 to 64 of `A-Z a-z 0-9 _ -`), `turns` (array of 0 to 8 `{ "role": "user" | "assistant", "text": "<non-empty printable string>" }`) |
+| `chat.seeded` | PC | session | `re` (the `chat.seed` `id`) |
+
+- **Bounds:** `turns` has at most 8 entries (`[]` acts as forget / fresh chat), total UTF-8 byte count across `turns[].text` is at most 16,384 bytes, and the sealed plaintext message is strictly under 60,000 bytes (sections 4.1, 6.3, and 10).
+- **Volatile replacement only:** the PC replaces only its volatile in-memory conversation history (`Typed` cleared, attachments and Go session reset) and never writes `chat.seed` turns to daily transcript files or `memories.md`.
+- **Errors and deduplication:** malformed `chat.seed` frames (`id`, non-array or `>8` `turns`, invalid `role`, empty or non-printable `text`, total UTF-8 `> 16384`, or plaintext `>= 60000` bytes) return `error` `bad-message` (with `re` when `id` is valid) without clearing existing PC history. A duplicate `id` seen within 10 minutes is ignored so reconnect replays do not re-wipe newer turns. A PC that did not offer `chat-seed` answers `error` `not-allowed`.
+- **Ordering:** `chat.seed` is queued per phone alongside `chat.send` and dispatched to the PC's main thread in arrival order, then acknowledged with `chat.seeded`, so seeding completes strictly before any later `chat.send` turn runs.
+
 ## 9. Rules for each side
 
 ### PC (`app/`)

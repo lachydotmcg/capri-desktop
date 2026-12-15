@@ -12,6 +12,11 @@ namespace CapriDesktop
     // envelopes. This file is the PC's protocol plumbing with no window or brain in it, so app/RemoteTests can run it on its
     // own against the real relay: JSON, the messages and what's kept in settings. The connection is app/RemoteLink.cs.
 
+    internal sealed class RemoteSeedTurn
+    {
+        internal string Role, Text;
+    }
+
     internal sealed class RemotePicture
     {
         internal readonly string Mime;
@@ -396,6 +401,8 @@ namespace CapriDesktop
     internal static class RemoteMessages
     {
         internal const int Protocol = 1;
+        internal const string ChatSeedFeature = "chat-seed";
+        internal const int ChatSeedMaxTurns = 8, ChatSeedMaxBytes = 16384;
         // Sent byte for byte: any other spelling still gets a pong, but wakes the relay's room (PROTOCOL.md 4.2).
         internal const string Ping = "{\"t\":\"ping\"}";
         internal const string Pong = "{\"t\":\"pong\"}";
@@ -451,6 +458,8 @@ namespace CapriDesktop
             if (re != null) reply.Text("re", re);
             return reply.Text("text", text).Flag("done", done).ToString();
         }
+
+        internal static string ChatSeeded(string re) { return Typed("chat.seeded").Text("re", re).ToString(); }
 
         internal static string ToolMove(string tool, string action, string name)
         {
