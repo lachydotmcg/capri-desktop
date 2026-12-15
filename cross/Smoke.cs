@@ -169,6 +169,7 @@ namespace CapriDesktop
                 NewsChecks();
                 GuardChecks();
                 CompanionGuardExpiryCheck();
+                InkShared.Checks(checks);
                 Ink.Check(checks);
                 MainframeGuardChecks();
                 CompanionAllowlistCheck();
