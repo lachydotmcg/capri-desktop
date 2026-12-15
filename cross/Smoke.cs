@@ -189,6 +189,7 @@ namespace CapriDesktop
                 FakeCrash.WindowChecks(checks);
                 ProviderErrorChecks();
                 Watching.Checks(checks);
+                AnimationsShared.Checks(checks);
                 RemoteCoreChecks();
                 RemoteBridgeChecks();
                 RemoteBrainChecks();
