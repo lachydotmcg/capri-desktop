@@ -10,7 +10,6 @@ namespace CapriDesktop
 {
     internal sealed partial class Companion
     {
-        private const int LongestModLine = 500, LongestModNote = 400, MostModNotes = 10;
         private readonly List<ModHost> modHosts = new List<ModHost>();
         private System.Windows.Forms.Timer modWatch;
         private ToolStripMenuItem modMenu;
@@ -18,30 +17,18 @@ namespace CapriDesktop
         private bool modAloud, modMainframe, modSaved;
         private int modSendDepth;
         // What mods last told her for each message, and when, so a burst of prompts asks them once.
-        private volatile string modContext = "";
-        private double modContextAt = -10;
+        private readonly ModContextCache modContext = new ModContextCache();
         private bool modDragging, modSystemHooked;
         private DateTime modDay;
         private int modBatteryTick, modBattery = -2, nextModKey = 0x7100;
         private bool modCharging;
         private readonly Dictionary<int, KeyValuePair<ModHost, Action>> modKeys = new Dictionary<int, KeyValuePair<ModHost, Action>>();
 
-        private ModHost[] LiveHosts() { lock (modHosts) return modHosts.ToArray(); }
+        private ModHost[] LiveHosts() { return ModsShared.LiveHosts(modHosts); }
 
-        private bool ModsListen(Func<ModHost, bool> wants)
-        {
-            lock (modHosts) foreach (ModHost host in modHosts) if (wants(host)) return true;
-            return false;
-        }
+        private bool ModsListen(Func<ModHost, bool> wants) { return ModsShared.Listen(modHosts, wants); }
 
-        private void ModsFire(Action<ModHost> fire)
-        {
-            foreach (ModHost host in LiveHosts())
-            {
-                try { fire(host); }
-                catch (Exception error) { host.Failed(error); }
-            }
-        }
+        private void ModsFire(Action<ModHost> fire) { ModsShared.Fire(LiveHosts(), fire); }
 
         // Runs on her window's thread, now or soon.
         private void OnWindow(Action action)
@@ -144,59 +131,27 @@ namespace CapriDesktop
 
         private void ModsSaved() { modSaved = true; }
 
-        internal bool ModRunningNow(string id)
-        {
-            foreach (ModHost host in LiveHosts()) if (host.Id == id) return true;
-            return false;
-        }
+        internal bool ModRunningNow(string id) { return ModsShared.RunningNow(LiveHosts(), id); }
 
         // Runs on her window's thread and waits for it, but only so long: a window that's busy, or waiting on this thread, gets
         // the fallback instead of locking up.
         private T WithinTime<T>(Func<T> read, int wait, T fallback)
         {
-            if (!InvokeRequired) return read();
-            if (IsDisposed || !IsHandleCreated) return fallback;
-            object gate = new object();
-            bool late = false, got = false;
-            T value = fallback;
-            ManualResetEvent done = new ManualResetEvent(false);
-            try
-            {
-                BeginInvoke((MethodInvoker)delegate
-                {
-                    try
-                    {
-                        T made = read();
-                        lock (gate) { if (!late) { value = made; got = true; } }
-                    }
-                    catch (Exception error) { Brain.Log("mods", -1, error.ToString()); }
-                    finally { done.Set(); }
-                });
-            }
-            catch (InvalidOperationException) { return fallback; }
-            done.WaitOne(wait);
-            lock (gate) { late = true; return got ? value : fallback; }
+            return ModsShared.WithinTime(!InvokeRequired, !IsDisposed && IsHandleCreated, delegate(Action run) { BeginInvoke((MethodInvoker)delegate { run(); }); }, read, wait, fallback);
         }
 
         // A mod's ToolUsing can stop a tool before it runs: what her brain is told instead, or null to let it run.
         private string ModsVeto(string tool, ToolArguments args)
         {
             if (!ModsListen(host => host.toolUsing != null)) return null;
-            ToolArguments a = args ?? new ToolArguments();
-            CapriToolCall call = new CapriToolCall { Tool = tool, Doing = Security.Asking(tool, a), Name = a.Name, Action = a.Action, Text = a.Text ?? a.Task ?? a.Song ?? a.Site ?? a.Search };
-            return WithinTime(ModsShared.Veto(call, LiveHosts), 1500, null);
+            return ModsShared.Veto(tool, args, LiveHosts, WithinTime);
         }
 
         // What running mods tell her fresh for this message, asked at most every two seconds.
         private string ModsContext()
         {
             if (!ModsListen(host => host.contexts.Count > 0)) return "";
-            double now = clock.Elapsed.TotalSeconds;
-            if (now - modContextAt < 2) return modContext;
-            string made = WithinTime(ModsShared.Contexts(LiveHosts), 700, modContext);
-            modContext = made;
-            modContextAt = now;
-            return made;
+            return modContext.Get(clock.Elapsed.TotalSeconds, LiveHosts, WithinTime);
         }
 
         // Every tool running mods added, as Hands wants them: name, what it does, and what its text is for.
@@ -210,7 +165,7 @@ namespace CapriDesktop
             return ModsShared.RunTool(name, text, LiveHosts(), delegate(Func<string> read, string fallback) { return WithinTime(read, 15000, fallback); });
         }
 
-        private void ModsMessage(ModHost from, string to, string topic, string data)
+        private void ModsMessage(IModHookHost from, string to, string topic, string data)
         {
             Post(delegate { ModsFire(delegate(ModHost host) { ModsShared.Deliver(from, to, topic, data, host); }); });
         }
@@ -246,11 +201,7 @@ namespace CapriDesktop
 
         private void ModsSystem(string what)
         {
-            ModsFire(delegate(ModHost host)
-            {
-                Action fire = what == "locked" ? host.locked : what == "unlocked" ? host.unlocked : what == "sleeping" ? host.sleeping : what == "woke" ? host.woke : what == "new day" ? host.newDay : null;
-                if (fire != null) fire();
-            });
+            ModsShared.SystemFire(LiveHosts(), what);
         }
 
         private static int BatteryNow(out bool charging)
@@ -265,35 +216,23 @@ namespace CapriDesktop
         // takes a key they type with.
         private static string ReadKeys(string keys, out int mods, out int vk)
         {
-            mods = 0;
-            vk = 0;
-            foreach (string raw in (keys ?? "").Split('+'))
+            int keyCode = 0;
+            string named = ModsShared.ReadKeys(keys, false, delegate(string part, out string name, out bool function)
             {
-                string part = raw.Trim();
-                if (part.Length == 0) return null;
-                switch (part.ToLowerInvariant())
-                {
-                    case "alt": mods |= 1; continue;
-                    case "ctrl": case "control": mods |= 2; continue;
-                    case "shift": mods |= 4; continue;
-                    case "win": case "windows": mods |= 8; continue;
-                }
-                if (vk != 0 || Regex.IsMatch(part, @"^\d{2,}$")) return null;
+                name = null;
+                function = false;
+                if (Regex.IsMatch(part, @"^\d{2,}$")) return false;
                 if (part.Length == 1 && char.IsDigit(part[0])) part = "D" + part;
                 Keys key;
-                if (!Enum.TryParse(part, true, out key) || key == Keys.None || (key & Keys.Modifiers) != 0 || key == Keys.ShiftKey || key == Keys.ControlKey || key == Keys.Menu || key == Keys.LWin || key == Keys.RWin) return null;
-                vk = (int)key;
-            }
-            bool function = vk >= (int)Keys.F1 && vk <= (int)Keys.F24;
-            if (vk == 0 || mods == 0 && !function || mods == 4 && !function) return null;
-            List<string> named = new List<string>();
-            if ((mods & 2) != 0) named.Add("Ctrl");
-            if ((mods & 1) != 0) named.Add("Alt");
-            if ((mods & 4) != 0) named.Add("Shift");
-            if ((mods & 8) != 0) named.Add("Win");
-            string name = ((Keys)vk).ToString();
-            named.Add(Regex.IsMatch(name, @"^D\d$") ? name.Substring(1) : name);
-            return string.Join("+", named.ToArray());
+                if (!Enum.TryParse(part, true, out key) || key == Keys.None || (key & Keys.Modifiers) != 0 || key == Keys.ShiftKey || key == Keys.ControlKey || key == Keys.Menu || key == Keys.LWin || key == Keys.RWin) return false;
+                keyCode = (int)key;
+                function = keyCode >= (int)Keys.F1 && keyCode <= (int)Keys.F24;
+                string raw = key.ToString();
+                name = Regex.IsMatch(raw, @"^D\d$") ? raw.Substring(1) : raw;
+                return true;
+            }, out mods);
+            vk = named == null ? 0 : keyCode;
+            return named;
         }
 
         internal bool ModHotkey(int id)
@@ -433,7 +372,7 @@ namespace CapriDesktop
             lock (modHosts) modHosts.Remove(host);
             if (Disposing || IsDisposed) return;
             DropModKeys(host);
-            modContextAt = -10;
+            modContext.Reset();
             ShowModNotes();
             FillModMenu();
             if (host.drawing != null) Redraw();
@@ -754,125 +693,94 @@ namespace CapriDesktop
             checks.Add("PASS mod hooks: removing a mod takes its brain tools, context, vetoes, hotkeys and page with it");
         }
 
-        private sealed partial class ModHost : ICapriHost, IDisposable, ICapriChat, ICapriMemory, ICapriUi, ICapriMainframe, ICapriScreen, ICapriVoice, ICapriTimers, ICapriPersonality, ICapriSettings, ICapriSkins, ICapriBody, ICapriBrain,
-            ICapriSystem, ICapriMods, ICapriKeys, ICapriSounds, ICapriMusic, IModHookHost
+        private sealed partial class ModHost : ModHostBase, ICapriHost, ICapriUi, ICapriMainframe, ICapriScreen, ICapriVoice, ICapriKeys
         {
-            private const int MostTools = 8, MostContexts = 5;
             private readonly Companion capri;
-            private readonly string id, name;
-            private readonly HashSet<string> allowed;
-            private readonly List<ModTimer> timers = new List<ModTimer>();
-            internal readonly List<string> notes = new List<string>();
             internal readonly List<ToolStripMenuItem> menuItems = new List<ToolStripMenuItem>();
-            internal readonly Dictionary<string, ModTool> tools = new Dictionary<string, ModTool>();
-            internal readonly List<Func<string>> contexts = new List<Func<string>>();
-            internal Action<CapriMessage> sending, replying, replied, speaking;
-            internal Action<string, string> toolUsed;
-            internal Action<CapriToolCall> toolUsing;
-            internal Action<string, bool> heard;
-            internal Action<string> started, stateChanged;
             internal Action<Bitmap> looked;
             internal Action<CapriFrame> drawing;
-            internal Action finished, opened, closed, changed, clicked, patted, dragged;
-            internal Action away, back, locked, unlocked, sleeping, woke, newDay;
-            internal Action<Point> dropped;
-            internal Action<int, bool> batteryChanged;
-            internal Action<string, string, string> received;
-            internal double awayAfter = 5;
-            internal bool wasAway;
             internal string optionsTitle;
             internal Func<Control> optionsMake;
-            private readonly ModStore store;
-            private volatile bool over;
 
-            internal ModHost(Companion owner, string modId)
+            internal ModHost(Companion owner, string modId) : base(owner.ModList, modId)
             {
                 capri = owner;
-                id = modId;
-                Mod mod = owner.ModList.All.Find(each => each.File.Id == modId);
-                name = mod == null ? modId : mod.File.Name;
-                allowed = new HashSet<string>(mod == null || mod.File.Permissions == null ? new string[0] : mod.File.Permissions);
-                store = new ModStore(delegate { return Folder; }, modId);
                 owner.AddModHost(this);
             }
 
             internal Companion Capri { get { return capri; } }
-            internal string Id { get { return id; } }
-            internal string Name { get { return name; } }
-            internal bool Closed { get { return over; } }
 
-            internal void Failed(Exception error)
+            protected override Mods HostModList { get { return capri.ModList; } }
+            protected override void OnWindow(Action action) { capri.OnWindow(action); }
+            protected override void PostUi(Action action) { capri.Post(action); }
+            protected override T FromWindow<T>(Func<T> read) { return capri.FromWindow(read); }
+            protected override IModHookHost[] AllHosts() { return capri.LiveHosts(); }
+            protected override bool HostRunning(string other) { return capri.ModRunningNow(other); }
+            protected override void SendModMessage(string to, string topic, string data) { capri.ModsMessage(this, to, topic, data); }
+            protected override void DropHost() { capri.DropModHost(this); }
+            protected override void OnDisposing() { menuItems.Clear(); optionsMake = null; }
+            protected override void RemarkLine(string text, bool bubble) { capri.Post(delegate { capri.Remark("(mod)", text, bubble); }); }
+            protected override void InvalidateModContext() { capri.modContext.Reset(); }
+            protected override string LastHeardText { get { return capri.ModLastHeard ?? ""; } }
+            protected override string LastReplyText { get { return capri.reply ?? ""; } }
+            protected override bool ChatBusyNow { get { return capri.talkState != TalkState.Off || capri.job != null; } }
+
+            protected override void PostChatMessage(string text)
             {
-                Exception inner = error is System.Reflection.TargetInvocationException && error.InnerException != null ? error.InnerException : error;
-                Brain.Log("mod " + id, -1, inner.ToString());
-            }
-
-            Action<CapriMessage> IModHookHost.sending { get { return sending; } }
-            Action<CapriMessage> IModHookHost.replying { get { return replying; } }
-            Action<CapriMessage> IModHookHost.replied { get { return replied; } }
-            Action<CapriMessage> IModHookHost.speaking { get { return speaking; } }
-            Action<CapriToolCall> IModHookHost.toolUsing { get { return toolUsing; } }
-            List<Func<string>> IModHookHost.contexts { get { return contexts; } }
-            Dictionary<string, ModTool> IModHookHost.tools { get { return tools; } }
-            List<string> IModHookHost.notes { get { return notes; } }
-            Action<string, string, string> IModHookHost.received { get { return received; } }
-            string IModHookHost.Id { get { return id; } }
-            string IModHookHost.Name { get { return name; } }
-            bool IModHookHost.Closed { get { return over; } }
-            void IModHookHost.Failed(Exception error) { Failed(error); }
-            void IModHookHost.Post(Action action) { capri.Post(action); }
-
-            private void Need(string permission)
-            {
-                if (!allowed.Contains(permission)) throw new CapriPermissionException(name + " didn't ask for the " + permission + " permission. Add it to the mod's // permissions: line.");
-            }
-
-            // Stopped, turned off or removed: its timers, menu items, notes, options and drawing go with it.
-            public void Dispose()
-            {
-                if (over) return;
-                over = true;
-                lock (timers) { foreach (ModTimer timer in timers) timer.Cancel(); timers.Clear(); }
-                lock (tools) tools.Clear();
-                notes.Clear();
-                menuItems.Clear();
-                optionsMake = null;
-                capri.OnWindow(delegate { contexts.Clear(); });
-                capri.OnWindow(delegate { capri.DropModHost(this); });
-            }
-
-            public string Folder
-            {
-                get
+                capri.Post(delegate
                 {
-                    string home = Path.Combine(capri.ModList.Folder, id + "-data");
-                    Directory.CreateDirectory(home);
-                    return home;
-                }
+                    capri.modSendDepth++;
+                    try { capri.Hear(text); }
+                    finally { capri.modSendDepth--; }
+                });
             }
 
-            public int Api { get { return Mods.Api; } }
-            public string CapriVersion { get { return System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
-            public bool Has(string permission) { return allowed.Contains(permission); }
+            protected override bool StartModChat(string about) { return capri.ModTalk(about); }
+            protected override void ShowNotesNow() { capri.ShowModNotes(); }
 
-            public void Say(string line)
+            protected override string PersonalityNickname
             {
-                string said = Clean(line, LongestModLine);
-                if (said.Length == 0 || over) return;
-                capri.Post(delegate { capri.Remark("(mod)", said); });
+                get { return capri.Nickname; }
+                set { string typed = value; capri.OnWindow(delegate { capri.CallThem(typed); }); }
             }
 
-            private static string Clean(string text, int longest) { return ModsShared.Clean(text, longest); }
+            protected override void OnSettingsChangedAdded()
+            {
+                capri.OnWindow(delegate { if (capri.modSettings == null) capri.modSettings = capri.ModSettingsNow(); });
+            }
 
-            public void Log(string line) { Brain.Log("mod " + id, -1, line ?? ""); }
+            protected override bool? ReadSettingOn(string setting) { return capri.SettingOn(setting); }
+            protected override void WriteSettingOn(string setting, bool on) { capri.SetSetting(setting, on); }
+            protected override int ReadLevelOf(string setting) { return capri.LevelOf(setting); }
+            protected override void WriteLevelOf(string setting, int step) { capri.SetLevel(setting, step); }
+
+            protected override int CharacterSize
+            {
+                get { return capri.preferences.Size; }
+                set { int size = value; capri.OnWindow(delegate { capri.SetCharacterSize(size); }); }
+            }
+
+            protected override void NotifyModsChanged() { capri.mainframe.ModsChanged(); }
+            protected override Rectangle BodyBounds() { return capri.BodyOnScreen(capri.anchor, capri.Body); }
+            protected override Point BodyHead() { return capri.Head(); }
+            protected override string BodyAnimation() { return capri.clip.Title; }
+            protected override Rectangle BodyScreen() { return Screen.FromPoint(capri.Hip()).WorkingArea; }
+            protected override void BodyMoveTo(Point hip) { capri.OnWindow(delegate { capri.Teleport(hip); }); }
+            protected override string BodySitOn(string named) { return over ? "" : capri.FromWindow(() => capri.MoveSelf("sit_on", named)); }
+            protected override string CurrentBodyState() { return capri.ModState(); }
+            protected override string RunBodyAnimation(string animation) { return capri.Animate(animation); }
+            protected override bool BodyDraggingNow() { return capri.dragging; }
+            protected override string RunBodyMove(string move) { return capri.MoveSelf(move, null); }
+            protected override bool BrainReady { get { return capri.brain.Model != null; } }
+            protected override string AskBrainNow(string system, string asked) { return capri.brain.Quick((system.Length == 0 ? "You answer briefly and plainly." : system) + "\n" + Brain.Safety, asked, 600); }
+            protected override TimeSpan SystemIdleTime() { return TimeSpan.FromMilliseconds(Native.IdleMilliseconds()); }
+            protected override int BatteryPercent(out bool charging) { return BatteryNow(out charging); }
 
             public Bitmap Art(string art)
             {
                 if (art == null || !Regex.IsMatch(art, "^[a-z_]+$")) return null;
                 return CompanionArt.Sprite("Capri.Sprite." + art + ".png");
             }
-
-            public void Sound(string sound) { ModsShared.Sound(sound); }
 
             public void PlayIntro()
             {
@@ -901,139 +809,6 @@ namespace CapriDesktop
             ICapriKeys ICapriHost.Keys { get { return this; } }
             ICapriSounds ICapriHost.Sounds { get { return this; } }
 
-            event Action<CapriMessage> ICapriChat.Sending { add { Need("chat"); sending += value; } remove { sending -= value; } }
-            event Action<CapriMessage> ICapriChat.Replying { add { Need("chat"); replying += value; } remove { replying -= value; } }
-            event Action<CapriMessage> ICapriChat.Replied { add { Need("chat"); replied += value; } remove { replied -= value; } }
-            event Action<string, string> ICapriChat.ToolUsed { add { Need("tools"); toolUsed += value; } remove { toolUsed -= value; } }
-            event Action<CapriToolCall> ICapriChat.ToolUsing { add { Need("tools"); toolUsing += value; } remove { toolUsing -= value; } }
-
-            void ICapriChat.AddContext(Func<string> context)
-            {
-                Need("chat");
-                if (context == null) throw new ArgumentNullException("context");
-                if (contexts.Count >= MostContexts) throw new InvalidOperationException("A mod can add up to " + MostContexts + " contexts.");
-                capri.OnWindow(delegate
-                {
-                    if (over || contexts.Contains(context) || contexts.Count >= MostContexts) return;
-                    contexts.Add(context);
-                    capri.modContextAt = -10;
-                });
-            }
-
-            void ICapriChat.ClearContext()
-            {
-                Need("chat");
-                capri.OnWindow(delegate { contexts.Clear(); capri.modContextAt = -10; });
-            }
-            string ICapriChat.LastHeard { get { Need("chat"); return capri.FromWindow(() => capri.ModLastHeard ?? ""); } }
-            string ICapriChat.LastReply { get { Need("chat"); return capri.FromWindow(() => capri.reply ?? ""); } }
-            bool ICapriChat.Busy { get { return capri.FromWindow(() => capri.talkState != TalkState.Off || capri.job != null); } }
-
-            void ICapriChat.Send(string text)
-            {
-                Need("chat");
-                string said = Clean(text, 4000);
-                if (said.Length == 0 || over) return;
-                capri.Post(delegate
-                {
-                    capri.modSendDepth++;
-                    try { capri.Hear(said); }
-                    finally { capri.modSendDepth--; }
-                });
-            }
-
-            bool ICapriChat.Start(string about)
-            {
-                Need("chat");
-                string asked = Clean(about, LongestModLine);
-                if (asked.Length == 0 || over) return false;
-                return capri.FromWindow(() => capri.ModTalk(asked));
-            }
-
-            string[] ICapriChat.Days()
-            {
-                Need("transcripts");
-                string folder = Brain.TranscriptPath;
-                List<string> days = new List<string>();
-                try
-                {
-                    if (folder != null && Directory.Exists(folder))
-                        foreach (string file in Directory.GetFiles(folder, "????-??-??.md")) days.Add(Path.GetFileNameWithoutExtension(file));
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-                days.Sort(StringComparer.Ordinal);
-                return days.ToArray();
-            }
-
-            string ICapriChat.Transcript(DateTime day)
-            {
-                Need("transcripts");
-                string folder = Brain.TranscriptPath;
-                if (folder == null) return "";
-                string file = Path.Combine(folder, day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".md");
-                try { return File.Exists(file) ? File.ReadAllText(file) : ""; }
-                catch (IOException) { return ""; }
-                catch (UnauthorizedAccessException) { return ""; }
-            }
-
-            string[] ICapriMemory.Notes
-            {
-                get
-                {
-                    Need("memory");
-                    List<string> kept = new List<string>();
-                    foreach (string line in Note(false).Text.Split('\n'))
-                    {
-                        string text = line.Trim();
-                        if (text.Length > 0 && !text.StartsWith("#", StringComparison.Ordinal) && !text.StartsWith(">", StringComparison.Ordinal)) kept.Add(text.TrimStart('-', ' '));
-                    }
-                    return kept.ToArray();
-                }
-            }
-
-            private static WrittenNote Note(bool memories) { return ModsShared.Note(memories); }
-
-            string ICapriMemory.Remember(string fact) { Need("memory"); return Brain.Note(fact); }
-            string ICapriMemory.Forget(string about) { Need("memory"); return Brain.Unnote(about); }
-            void ICapriMemory.Set(string label, string value)
-            {
-                Need("memory");
-                string clean = Clean(label, 40).Trim(':', '-', ' ');
-                if (clean.Length == 0) throw new ArgumentException("A note needs a label.");
-                string problem = Brain.Jot(clean, value);
-                if (problem != null) throw new InvalidOperationException(problem);
-            }
-
-            bool ICapriMemory.Update(string oldText, string newText)
-            {
-                Need("memory");
-                string was = (oldText ?? "").Trim(), now = Regex.Replace((newText ?? "").Trim(), @"\s+", " ");
-                if (was.Length == 0 || now.Length == 0) return false;
-                if (now.Length > 200) now = now.Substring(0, 200);
-                WrittenNote note = Note(false);
-                string[] lines = note.Text.Split('\n');
-                for (int i = 0; i < lines.Length; i++)
-                {
-                    string text = lines[i].Trim();
-                    if (!text.StartsWith("- ", StringComparison.Ordinal) || text.IndexOf(was, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    lines[i] = "- " + now;
-                    return note.Save(string.Join("\n", lines)) == null;
-                }
-                return false;
-            }
-
-            string ICapriMemory.Memories { get { Need("memory"); return Note(true).Text; } }
-
-            bool ICapriMemory.WriteMemories(string text)
-            {
-                Need("memory");
-                string body = (text ?? "").Replace("\r\n", "\n");
-                if (body.Length > 64 * 1024) return false;
-                if (!body.StartsWith("#", StringComparison.Ordinal)) body = Brain.MemoriesHead + body;
-                return Note(true).Save(body.EndsWith("\n", StringComparison.Ordinal) ? body : body + "\n") == null;
-            }
-
             event Action<CapriFrame> ICapriUi.Drawing { add { drawing += value; capri.OnWindow(capri.Redraw); } remove { drawing -= value; capri.OnWindow(capri.Redraw); } }
             void ICapriUi.Redraw() { if (!over) capri.OnWindow(capri.Redraw); }
 
@@ -1061,13 +836,7 @@ namespace CapriDesktop
                 capri.OnWindow(delegate { capri.mainframe.ModsChanged(); });
             }
 
-            void ICapriUi.Bubble(string text)
-            {
-                string said = Clean(text, LongestModLine);
-                if (said.Length == 0 || over) return;
-                capri.Post(delegate { capri.Remark("(mod)", said, true); });
-            }
-
+            void ICapriUi.Bubble(string text) { BubbleLine(text); }
             Form ICapriUi.Window { get { return capri; } }
 
             event Action ICapriMainframe.Opened { add { opened += value; } remove { opened -= value; } }
@@ -1109,341 +878,6 @@ namespace CapriDesktop
             bool ICapriVoice.Talking { get { return capri.FromWindow(() => capri.voice.Busy || capri.clock.Elapsed.TotalSeconds < capri.voiceUntil); } }
             void ICapriVoice.Speak(string text) { Say(text); }
             void ICapriVoice.Stop() { capri.OnWindow(delegate { capri.CloseTalk(); }); }
-
-            private ICapriTimer Keep(ModTimer timer)
-            {
-                lock (timers)
-                {
-                    timers.RemoveAll(each => !each.Running);
-                    if (over) timer.Cancel(); else timers.Add(timer);
-                }
-                return timer;
-            }
-
-            ICapriTimer ICapriTimers.After(double seconds, Action run)
-            {
-                if (run == null) throw new ArgumentNullException("run");
-                return Keep(new ModTimer(this, run, Math.Max(0, seconds), 0, DateTime.MinValue));
-            }
-
-            ICapriTimer ICapriTimers.Every(double seconds, Action run)
-            {
-                if (run == null) throw new ArgumentNullException("run");
-                double gap = Math.Max(0.1, seconds);
-                return Keep(new ModTimer(this, run, gap, gap, DateTime.MinValue));
-            }
-
-            ICapriTimer ICapriTimers.At(DateTime when, Action run)
-            {
-                if (run == null) throw new ArgumentNullException("run");
-                return Keep(new ModTimer(this, run, Math.Max(0, (when - DateTime.Now).TotalSeconds), 0, when));
-            }
-
-            string[] ICapriPersonality.Notes { get { Need("personality"); return notes.ToArray(); } }
-
-            void ICapriPersonality.Add(string note)
-            {
-                Need("personality");
-                string text = Regex.Replace(Clean(note, LongestModNote), @"\s+", " ");
-                if (text.Length == 0 || over) return;
-                capri.OnWindow(delegate
-                {
-                    if (over || notes.Contains(text)) return;
-                    if (notes.Count >= MostModNotes) notes.RemoveAt(0);
-                    notes.Add(text);
-                    capri.ShowModNotes();
-                });
-            }
-
-            void ICapriPersonality.Remove(string note)
-            {
-                Need("personality");
-                string text = Regex.Replace(Clean(note, LongestModNote), @"\s+", " ");
-                capri.OnWindow(delegate { if (notes.Remove(text)) capri.ShowModNotes(); });
-            }
-
-            void ICapriPersonality.Clear()
-            {
-                Need("personality");
-                capri.OnWindow(delegate { notes.Clear(); capri.ShowModNotes(); });
-            }
-
-            string ICapriPersonality.Nickname
-            {
-                get { Need("personality"); return capri.Nickname; }
-                set { Need("personality"); string typed = Clean(value, 40); capri.OnWindow(delegate { capri.CallThem(typed); }); }
-            }
-
-            event Action ICapriSettings.Changed
-            {
-                add
-                {
-                    Need("settings");
-                    changed += value;
-                    capri.OnWindow(delegate { if (capri.modSettings == null) capri.modSettings = capri.ModSettingsNow(); });
-                }
-                remove { changed -= value; }
-            }
-
-            string[] ICapriSettings.Switches
-            {
-                get
-                {
-                    Need("settings");
-                    string[] names = new string[Hands.OwnSwitches.GetLength(0)];
-                    for (int i = 0; i < names.Length; i++) names[i] = Hands.OwnSwitches[i, 0];
-                    return names;
-                }
-            }
-
-            string[] ICapriSettings.Sliders
-            {
-                get
-                {
-                    Need("settings");
-                    string[] names = new string[Hands.OwnLevels.GetLength(0)];
-                    for (int i = 0; i < names.Length; i++) names[i] = Hands.OwnLevels[i, 0];
-                    return names;
-                }
-            }
-
-            bool? ICapriSettings.IsOn(string setting) { Need("settings"); return capri.FromWindow(() => capri.SettingOn(setting ?? "")); }
-
-            bool ICapriSettings.Turn(string setting, bool on)
-            {
-                Need("settings");
-                if (!IsSwitch(setting)) return false;
-                return capri.FromWindow(() =>
-                {
-                    capri.SetSetting(setting, on);
-                    return capri.SettingOn(setting) == on;
-                });
-            }
-
-            private static bool IsSwitch(string setting) { return ModsShared.IsSwitch(setting); }
-
-            int ICapriSettings.Level(string setting) { Need("settings"); return capri.FromWindow(() => capri.LevelOf(setting ?? "")); }
-
-            string[] ICapriSettings.Steps(string setting)
-            {
-                Need("settings");
-                string[] steps = Hands.StepsOf(setting ?? "");
-                return steps == null ? new string[0] : (string[])steps.Clone();
-            }
-
-            bool ICapriSettings.SetLevel(string setting, int step)
-            {
-                Need("settings");
-                string[] steps = Hands.StepsOf(setting ?? "");
-                if (steps == null) return false;
-                int want = Math.Max(0, Math.Min(steps.Length - 1, step));
-                return capri.FromWindow(() =>
-                {
-                    capri.SetLevel(setting, want);
-                    return capri.LevelOf(setting) == want;
-                });
-            }
-
-            int ICapriSettings.Size
-            {
-                get { Need("settings"); return capri.preferences.Size; }
-                set { Need("settings"); int size = value; capri.OnWindow(delegate { capri.SetCharacterSize(size); }); }
-            }
-
-            private Mod SkinMod(string skin)
-            {
-                return capri.ModList.All.Find(mod => mod.Skin && mod.File.Id == skin);
-            }
-
-            string[] ICapriSkins.Installed
-            {
-                get
-                {
-                    Need("skins");
-                    return capri.FromWindow(() => capri.ModList.All.FindAll(mod => mod.Skin).ConvertAll(mod => mod.File.Id).ToArray());
-                }
-            }
-
-            string ICapriSkins.Current
-            {
-                get
-                {
-                    Need("skins");
-                    return capri.FromWindow(() => { Mod on = capri.ModList.All.Find(mod => mod.Skin && mod.On && !mod.File.Accessory); return on == null ? null : on.File.Id; });
-                }
-            }
-
-            string[] ICapriSkins.Accessories
-            {
-                get
-                {
-                    Need("skins");
-                    return capri.FromWindow(() => capri.ModList.All.FindAll(mod => mod.Skin && mod.On && mod.File.Accessory).ConvertAll(mod => mod.File.Id).ToArray());
-                }
-            }
-
-            bool ICapriSkins.IsAccessory(string skin)
-            {
-                Need("skins");
-                return capri.FromWindow(() => { Mod found = SkinMod(skin); return found != null && found.File.Accessory; });
-            }
-
-            // A skin's id puts it on in place of the one she has on; null takes her skin off. Accessories stay as they are.
-            bool ICapriSkins.Use(string skin)
-            {
-                Need("skins");
-                return capri.FromWindow(() =>
-                {
-                    if (skin == null)
-                    {
-                        foreach (Mod mod in capri.ModList.All.ToArray()) if (mod.Skin && mod.On && !mod.File.Accessory) capri.ModList.Set(mod, false, null);
-                        capri.mainframe.ModsChanged();
-                        return true;
-                    }
-                    Mod found = SkinMod(skin);
-                    if (found == null || found.File.Accessory) return false;
-                    foreach (Mod mod in capri.ModList.All.ToArray()) if (mod != found && mod.Skin && mod.On && !mod.File.Accessory) capri.ModList.Set(mod, false, null);
-                    if (!found.On) capri.ModList.Set(found, true, null);
-                    capri.mainframe.ModsChanged();
-                    return found.On;
-                });
-            }
-
-            bool ICapriSkins.Equip(string skin, bool on)
-            {
-                Need("skins");
-                return capri.FromWindow(() =>
-                {
-                    Mod found = SkinMod(skin);
-                    if (found == null) return false;
-                    if (found.On != on) capri.ModList.Set(found, on, null);
-                    capri.mainframe.ModsChanged();
-                    return found.On == on;
-                });
-            }
-
-            event Action<string> ICapriBody.StateChanged { add { stateChanged += value; } remove { stateChanged -= value; } }
-            event Action ICapriBody.Clicked { add { clicked += value; } remove { clicked -= value; } }
-            event Action ICapriBody.Patted { add { patted += value; } remove { patted -= value; } }
-            Rectangle ICapriBody.Bounds { get { return capri.FromWindow(() => capri.BodyOnScreen(capri.anchor, capri.Body)); } }
-            Point ICapriBody.Head { get { return capri.FromWindow(() => capri.Head()); } }
-            int ICapriBody.Size { get { return capri.preferences.Size; } }
-            string ICapriBody.State { get { return capri.FromWindow(() => capri.ModState()); } }
-            string ICapriBody.Animation { get { return capri.FromWindow(() => capri.clip.Title); } }
-            string ICapriBody.Animate(string animation) { return over ? "" : capri.FromWindow(() => capri.Animate(animation ?? "")); }
-            event Action ICapriBody.Dragged { add { dragged += value; } remove { dragged -= value; } }
-            event Action<Point> ICapriBody.Dropped { add { dropped += value; } remove { dropped -= value; } }
-            bool ICapriBody.Dragging { get { return capri.FromWindow(() => capri.dragging); } }
-            Rectangle ICapriBody.Screen { get { return capri.FromWindow(() => Screen.FromPoint(capri.Hip()).WorkingArea); } }
-
-            // She glitches over with her hip on the point, kept on its screen, and drops onto whatever's under her.
-            void ICapriBody.MoveTo(Point hip) { if (!over) capri.OnWindow(delegate { capri.Teleport(hip); }); }
-
-            // Her move_yourself moves that only move her, by the same names her brain uses.
-            private static readonly string[] Moves = ModsShared.Moves;
-
-            string ICapriBody.Move(string action)
-            {
-                string move = (action ?? "").Trim().ToLowerInvariant().Replace(' ', '_');
-                if (Array.IndexOf(Moves, move) < 0) return "A mod can move her with " + string.Join(", ", Moves) + ".";
-                return over ? "" : capri.FromWindow(() => capri.MoveSelf(move, null));
-            }
-
-            string ICapriBody.SitOn(string window)
-            {
-                string named = Clean(window, 80);
-                if (named.Length == 0) return "Which window?";
-                return over ? "" : capri.FromWindow(() => capri.MoveSelf("sit_on", named));
-            }
-
-            bool ICapriBrain.Ready { get { Need("brain"); return capri.brain.Model != null; } }
-
-            void ICapriBrain.Ask(string instructions, string question, Action<string> answered)
-            {
-                Need("brain");
-                string system = Clean(instructions, 4000), asked = Clean(question, 8000);
-                if (asked.Length == 0 || over) return;
-                ThreadPool.QueueUserWorkItem(delegate
-                {
-                    string said = null;
-                    try { said = capri.brain.Quick((system.Length == 0 ? "You answer briefly and plainly." : system) + "\n" + Brain.Safety, asked, 600); }
-                    catch (Exception error) { Brain.Log("mod " + id, -1, "Her brain didn't answer: " + error.Message); }
-                    if (answered == null) return;
-                    capri.Post(delegate
-                    {
-                        if (over) return;
-                        try { answered(said); }
-                        catch (Exception error) { Failed(error); }
-                    });
-                });
-            }
-
-            // A tool her brain can pick by itself, like her own: its name, what it does and what text it takes, for her brain to
-            // read, and what runs with that text. What it gives back goes to her brain as the tool's result.
-            bool ICapriBrain.AddTool(string tool, string description, string takes, Func<string, string> run)
-            {
-                Need("tools");
-                string named = (tool ?? "").Trim().ToLowerInvariant().Replace(' ', '_').Replace('-', '_');
-                if (!Regex.IsMatch(named, "^[a-z][a-z0-9_]{0,39}$")) throw new ArgumentException("A mod tool's name is 1 to 40 letters, numbers and underscores, starting with a letter.");
-                if (run == null) throw new ArgumentNullException("run");
-                string about = Regex.Replace(Clean(description, 300), @"\s+", " "), text = Regex.Replace(Clean(takes, 150), @"\s+", " ");
-                if (about.Length == 0) throw new ArgumentException("A mod tool needs a description of what it does, for her brain to read.");
-                if (over) return false;
-                foreach (ModHost other in capri.LiveHosts())
-                    if (other != this) lock (other.tools) if (other.tools.ContainsKey(named)) return false;
-                lock (tools)
-                {
-                    if (tools.Count >= MostTools && !tools.ContainsKey(named)) throw new InvalidOperationException("A mod can add up to " + MostTools + " tools.");
-                    tools[named] = new ModTool { Name = named, Description = about, Takes = text, Run = run };
-                }
-                return true;
-            }
-
-            void ICapriBrain.RemoveTool(string tool)
-            {
-                Need("tools");
-                string named = (tool ?? "").Trim().ToLowerInvariant().Replace(' ', '_').Replace('-', '_');
-                lock (tools) tools.Remove(named);
-            }
-
-            string[] ICapriBrain.Tools { get { lock (tools) return new List<string>(tools.Keys).ToArray(); } }
-
-            event Action ICapriSystem.Away { add { Need("system"); away += value; } remove { away -= value; } }
-            event Action ICapriSystem.Back { add { Need("system"); back += value; } remove { back -= value; } }
-            event Action ICapriSystem.Locked { add { Need("system"); locked += value; } remove { locked -= value; } }
-            event Action ICapriSystem.Unlocked { add { Need("system"); unlocked += value; } remove { unlocked -= value; } }
-            event Action ICapriSystem.Sleeping { add { Need("system"); sleeping += value; } remove { sleeping -= value; } }
-            event Action ICapriSystem.Woke { add { Need("system"); woke += value; } remove { woke -= value; } }
-            event Action ICapriSystem.NewDay { add { Need("system"); newDay += value; } remove { newDay -= value; } }
-            event Action<int, bool> ICapriSystem.BatteryChanged { add { Need("system"); batteryChanged += value; } remove { batteryChanged -= value; } }
-            TimeSpan ICapriSystem.IdleFor { get { Need("system"); return TimeSpan.FromMilliseconds(Native.IdleMilliseconds()); } }
-
-            double ICapriSystem.AwayMinutes
-            {
-                get { Need("system"); return awayAfter; }
-                set { Need("system"); awayAfter = Math.Max(0.5, Math.Min(24 * 60, value)); }
-            }
-
-            bool ICapriSystem.IsAway { get { Need("system"); return Native.IdleMilliseconds() >= awayAfter * 60000; } }
-            int ICapriSystem.Battery { get { Need("system"); bool charging; return BatteryNow(out charging); } }
-            bool ICapriSystem.Charging { get { Need("system"); bool charging; BatteryNow(out charging); return charging; } }
-
-            string ICapriMods.Id { get { return id; } }
-
-            string[] ICapriMods.Running
-            {
-                get
-                {
-                    List<string> ids = new List<string>();
-                    foreach (ModHost host in capri.LiveHosts()) if (!ids.Contains(host.Id)) ids.Add(host.Id);
-                    return ids.ToArray();
-                }
-            }
-
-            bool ICapriMods.IsRunning(string other) { return capri.ModRunningNow(other); }
-            void ICapriMods.Send(string topic, string data) { if (!over) capri.ModsMessage(this, null, Clean(topic, 100), data); }
-            void ICapriMods.SendTo(string other, string topic, string data) { if (!over && other != null) capri.ModsMessage(this, other, Clean(topic, 100), data); }
-            event Action<string, string, string> ICapriMods.Received { add { received += value; } remove { received -= value; } }
 
             bool ICapriKeys.Hotkey(string keys, Action pressed)
             {
@@ -1491,27 +925,6 @@ namespace CapriDesktop
                 foreach (KeyValuePair<int, string> entry in keyNames) if (entry.Value == named) return entry.Key;
                 return -1;
             }
-
-            bool ICapriSounds.Play(string file) { return ((ICapriSounds)this).Play(file, 1); }
-
-            // A WAV file, from the mod's folder when the path isn't a whole one, at her own sound volume times this one.
-            bool ICapriSounds.Play(string file, double volume)
-            {
-                if (string.IsNullOrWhiteSpace(file) || over) return false;
-                string path;
-                try { path = Path.IsPathRooted(file) ? file : Path.Combine(Folder, file); }
-                catch (ArgumentException) { return false; }
-                short[] samples = ModSound.ReadWave(path, volume);
-                if (samples == null) return false;
-                capri.OnWindow(delegate
-                {
-                    Action<short[]> output = Sfx.Out;
-                    if (output != null && Sfx.Level > 0 && !over) output(samples);
-                });
-                return true;
-            }
-
-            void ICapriSounds.Cue(string cue) { Sound(cue); }
         }
     }
 }
