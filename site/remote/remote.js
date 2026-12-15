@@ -51,12 +51,30 @@
 
   const hooks = { message: new Set(), state: new Set() };
   let state = 'unpaired';
-  let info = { demo: false, native: false, pc: '', code: '', reason: '', pairedAt: 0 };
+  let info = { demo: false, native: false, pc: '', code: '', reason: '', pairedAt: 0, pcOnline: false, pcReplaced: false, pcState: 'unpaired', pcReason: '', pcFeatures: [] };
   let link = null;
+  let pcLink = null;
+  let pcState = 'unpaired';
+  let pcMeta = { pc: '', pairedAt: 0, features: [], reason: '', online: false, replaced: false };
+  let pcGeneration = 0;
   let pairing = null;
   let pendingPair = null;
   let cancelScan = null;
   let generation = 0;
+
+  const pcSnapshot = () => ({
+    pcOnline: !!pcMeta.online,
+    pcReplaced: !!pcMeta.replaced,
+    pcState,
+    pcReason: pcMeta.reason || '',
+    pcFeatures: pcMeta.features || []
+  });
+  const closePcLink = () => {
+    pcGeneration++;
+    if (pcLink) { try { pcLink.close(); } catch (error) {} pcLink = null; }
+    pcState = 'unpaired';
+    pcMeta = { pc: '', pairedAt: 0, features: [], reason: '', online: false, replaced: false };
+  };
 
   const tell = (set, ...values) => {
     for (const fn of set) {
@@ -124,64 +142,151 @@
     generation++;
     if (pendingPair) { pendingPair.resolve(false); pendingPair = null; }
     cancelScan = null;
-    if (link) { try { link.close(); } catch (error) {} link = null; }
+    if (link && link !== pcLink) { try { link.close(); } catch (error) {} }
+    link = null;
+    closePcLink();
     const wasDemo = pairing && pairing.demo;
     pairing = null;
     write(null);
     if (!wasDemo && window.CapriRelay) window.CapriRelay.clear();
-    setState('unpaired', { demo: false, native: false, pc: '', code: '', reason: reason || '', pairReason: '', viaPhone: false, pairedAt: 0 });
+    setState('unpaired', Object.assign({ demo: false, native: false, pc: '', code: '', reason: reason || '', pairReason: '', viaPhone: false, pairedAt: 0 }, pcSnapshot()));
+  };
+  const revokePassive = () => {
+    closePcLink();
+    write(null);
+    if (window.CapriRelay) window.CapriRelay.clear();
+    if (pairing && pairing.native) {
+      pairing.pc = '';
+      pairing.pairedAt = 0;
+      setState(state, Object.assign({ pc: '', pairedAt: 0 }, pcSnapshot()));
+    }
+  };
+
+  const openPcLink = (value, options = {}) => {
+    closePcLink();
+    const mine = window.CapriRelay.link({ relay: relayUrl(), name: deviceName });
+    pcLink = mine;
+    const myGen = ++pcGeneration;
+    const room = value.scan && value.scan.room;
+    let waiting = !!room;
+    let committing = null;
+    pcState = 'connecting';
+    pcMeta = { pc: value.pc || '', pairedAt: value.pairedAt || 0, features: [], reason: '', online: false, replaced: false };
+    const failed = reason => {
+      if (pcLink !== mine || myGen !== pcGeneration) return;
+      if (link === mine) {
+        cancelScan = null;
+        if (waiting && options.previous) openPairing(options.previous, { pairReason: reason });
+        else forget(reason);
+      } else {
+        revokePassive();
+      }
+    };
+    if (waiting && !options.passive) cancelScan = () => failed('');
+    try {
+      mine.open(value, {
+        state: (next, extra) => {
+          const apply = () => {
+            if (pcLink !== mine || myGen !== pcGeneration) return;
+            pcState = next;
+            const nextInfo = extra || {};
+            if (typeof nextInfo.pc === 'string' && nextInfo.pc) pcMeta.pc = nextInfo.pc;
+            if (Array.isArray(nextInfo.features)) pcMeta.features = nextInfo.features;
+            if (typeof nextInfo.reason === 'string') pcMeta.reason = nextInfo.reason;
+            else if (next === 'connected' || next === 'connecting') pcMeta.reason = '';
+            pcMeta.online = next === 'connected';
+            pcMeta.replaced = next === 'offline' && pcMeta.reason === 'replaced';
+            if (link === mine) {
+              setState(next, Object.assign({}, nextInfo, pcSnapshot()));
+            } else if (pairing && pairing.native) {
+              const patch = pcSnapshot();
+              if (pcMeta.pc) { pairing.pc = pcMeta.pc; patch.pc = pcMeta.pc; }
+              if (pcMeta.pairedAt) { pairing.pairedAt = pcMeta.pairedAt; patch.pairedAt = pcMeta.pairedAt; }
+              setState(state, patch);
+            }
+          };
+          if (committing) committing.then(apply);
+          else apply();
+        },
+        message: message => {
+          if (pcLink !== mine || myGen !== pcGeneration) return;
+          if (link === mine) { deliver(message); return; }
+          if (!message || typeof message !== 'object' || typeof message.type !== 'string') return;
+          if (message.type === 'revoke') { revokePassive(); return; }
+          if (message.type === 'brain.state' || message.type === 'brain.note') tell(hooks.message, message);
+        },
+        forget: failed,
+        paired: pc => {
+          if (pcLink !== mine || myGen !== pcGeneration || !pairing) return;
+          committing = storedDevice().then(record => {
+            if (pcLink !== mine || myGen !== pcGeneration || !pairing) return;
+            if (!record || record.room !== room || options.oldDevice && record.device === options.oldDevice.device) { failed('ended'); return; }
+            waiting = false;
+            cancelScan = null;
+            pairing.pc = pc || pairing.pc;
+            pairing.allowed = true;
+            pairing.pairedAt = record.pairedAt || Date.now();
+            delete pairing.scan;
+            delete pairing.viaPhone;
+            keep(pairing);
+            pcMeta.pc = pairing.pc;
+            pcMeta.pairedAt = pairing.pairedAt;
+            info = Object.assign({}, info, { pc: pairing.pc, pairedAt: pairing.pairedAt });
+          });
+        }
+      });
+    } catch (error) { failed('network'); return null; }
+    return mine;
+  };
+
+  const ensurePassivePcLink = (saved, run) => {
+    if (!saved || saved.demo || !window.CapriRelay || pcLink) return;
+    storedDevice().then(record => {
+      if (run !== generation || !pairing || !pairing.native || pcLink) return;
+      if (!record || !record.room || !record.device || !record.token || !record.key) return;
+      openPcLink({ device: true, pc: record.pc || saved.pc || '', pairedAt: record.pairedAt || saved.pairedAt || 0, allowed: true }, { passive: true });
+    });
   };
 
   const openPairing = (value, options = {}) => {
-    if (link) { try { link.close(); } catch (error) {} link = null; }
+    if (link && link !== pcLink) { try { link.close(); } catch (error) {} }
+    link = null;
     cancelScan = null;
     pairing = value;
     const pairReason = options.pairReason || '';
-    if (!pairing) { setState('unpaired', { demo: false, native: false, pc: '', code: '', reason: '', pairReason, viaPhone: false, pairedAt: 0 }); return false; }
+    if (!pairing) { closePcLink(); setState('unpaired', Object.assign({ demo: false, native: false, pc: '', code: '', reason: '', pairReason, viaPhone: false, pairedAt: 0 }, pcSnapshot())); return false; }
     const native = window.CapriNative;
     // A build without the relay link (the demo preview) can only run the demo.
-    if (!pairing.demo && !pairing.native && !window.CapriRelay) { setState('offline', { pc: options.previous ? options.previous.pc : pairing.pc, reason: 'network', pairReason }); return false; }
-    if (pairing.demo) keep(pairing);
-    info = Object.assign({}, info, { features: [], demo: !!pairing.demo, native: !!pairing.native, pc: pairing.pc || '', pairedAt: pairing.native ? pairing.pairedAt : pairing.pairedAt || Date.now(), code: '', reason: '', pairReason, viaPhone: !!options.viaPhone });
-    link = pairing.native ? native.link() : pairing.demo && window.CapriDemo ? window.CapriDemo.link() : window.CapriRelay.link({ relay: relayUrl(), name: deviceName });
-    const mine = link;
-    const room = pairing.scan && pairing.scan.room;
-    let waiting = !!room;
-    let committing = null;
-    const failed = reason => {
-      if (link !== mine) return;
-      cancelScan = null;
-      if (waiting && options.previous) openPairing(options.previous, { pairReason: reason });
-      else forget(reason);
-    };
-    if (waiting) cancelScan = () => failed('');
-    try { link.open(pairing, {
-      state: (next, extra) => {
-        const show = () => { if (link === mine) setState(next, extra); };
-        if (committing) committing.then(show);
-        else show();
-      },
-      message: message => { if (link === mine) deliver(message); },
-      forget: failed,
-      // The PC said Allow: remember which PC (its keys are the relay link's to keep). The pairing key is already gone.
-      paired: pc => {
-        if (link !== mine || !pairing) return;
-        committing = storedDevice().then(record => {
-          if (link !== mine || !pairing) return;
-          if (!record || record.room !== room || options.oldDevice && record.device === options.oldDevice.device) { failed('ended'); return; }
-          waiting = false;
-          cancelScan = null;
-          pairing.pc = pc || pairing.pc;
-          pairing.allowed = true;
-          pairing.pairedAt = record.pairedAt || Date.now();
-          delete pairing.scan;
-          delete pairing.viaPhone;
-          keep(pairing);
-          info = Object.assign({}, info, { pc: pairing.pc, pairedAt: pairing.pairedAt });
-        });
+    if (!pairing.demo && !pairing.native && !window.CapriRelay) { closePcLink(); setState('offline', Object.assign({ pc: options.previous ? options.previous.pc : pairing.pc, reason: 'network', pairReason }, pcSnapshot())); return false; }
+    if (pairing.demo) { closePcLink(); keep(pairing); }
+    if (!pairing.demo && !pairing.native) {
+      info = Object.assign({}, info, { features: [], demo: false, native: false, pc: pairing.pc || '', pairedAt: pairing.pairedAt || Date.now(), code: '', reason: '', pairReason, viaPhone: !!options.viaPhone }, pcSnapshot());
+      if (pcLink && !pairing.scan) {
+        link = pcLink;
+        if (pcState === 'offline' && pcMeta.reason === 'replaced') {
+          setState('connecting', Object.assign({ pc: pcMeta.pc || pairing.pc || '', pairedAt: pcMeta.pairedAt || pairing.pairedAt || 0, features: [], reason: '' }, pcSnapshot()));
+          pcLink.retry();
+        } else {
+          setState(pcState, Object.assign({ pc: pcMeta.pc || pairing.pc || '', pairedAt: pcMeta.pairedAt || pairing.pairedAt || 0, features: pcMeta.features || [], reason: pcMeta.reason || '' }, pcSnapshot()));
+        }
+        return false;
       }
-    }); } catch (error) { failed('network'); return false; }
-    return waiting;
+      link = openPcLink(pairing, options);
+      return !!(pairing.scan && pairing.scan.room && link);
+    }
+    info = Object.assign({}, info, { features: [], demo: !!pairing.demo, native: !!pairing.native, pc: pairing.pc || '', pairedAt: pairing.native ? pairing.pairedAt : pairing.pairedAt || Date.now(), code: '', reason: '', pairReason, viaPhone: !!options.viaPhone }, pcSnapshot());
+    link = pairing.native ? native.link() : window.CapriDemo.link();
+    const mine = link;
+    try {
+      link.open(pairing, {
+        state: (next, extra) => { if (link === mine) setState(next, Object.assign({}, extra || {}, pcSnapshot())); },
+        message: message => { if (link === mine) deliver(message); },
+        forget: reason => { if (link === mine) forget(reason); },
+        paired: () => {}
+      });
+    } catch (error) { if (link === mine) forget('network'); return false; }
+    if (pairing.native && options.saved) ensurePassivePcLink(options.saved, generation);
+    return false;
   };
 
   const connect = async (options = {}) => {
@@ -200,21 +305,25 @@
       saved = savedPairing(record);
       // A link for another PC asks first. The demo isn't a PC worth keeping.
       if (scanned && saved && !saved.demo && (!record || record.room !== scanned.scan.room)) {
-        if (link) { try { link.close(); } catch (error) {} link = null; }
+        if (link && link !== pcLink) { try { link.close(); } catch (error) {} link = null; }
         cancelScan = null;
         pairing = saved;
         const decision = new Promise(resolve => { pendingPair = { resolve }; });
-        setState('confirming', { features: [], demo: !!saved.demo, native: false, pc: saved.pc || record && record.pc || '', pairedAt: saved.pairedAt || 0, code: '', reason: '', pairReason: '', viaPhone: false });
+        setState('confirming', Object.assign({ features: [], demo: !!saved.demo, native: false, pc: saved.pc || record && record.pc || '', pairedAt: saved.pairedAt || 0, code: '', reason: '', pairReason: '', viaPhone: false }, pcSnapshot()));
         const proceed = await decision;
         if (run !== generation) return false;
-        if (!proceed) { openPairing(saved); return false; }
+        if (!proceed) {
+          const own = window.CapriNative && window.CapriNative.on() ? { native: true, pc: saved.pc || '', pairedAt: saved.pairedAt || 0 } : null;
+          openPairing(own || saved, { saved });
+          return false;
+        }
       }
     }
     const native = window.CapriNative;
     if (native && (scanned || options.demo)) native.use('pc');
     const own = native && native.on() && !scanned && !options.demo ? { native: true, pc: saved && saved.allowed ? saved.pc : '', pairedAt: saved && saved.allowed ? saved.pairedAt : 0 } : null;
     const value = options.demo ? { demo: true, pc: 'Demo PC', pairedAt: Date.now(), allowed: !!options.instant } : scanned || own || saved;
-    return openPairing(value, { previous: scanned ? saved : null, oldDevice: record, pairReason: bad ? 'bad-link' : '', viaPhone: !!(scanned && scanned.viaPhone && !(saved && !saved.demo)) });
+    return openPairing(value, { previous: scanned ? saved : null, oldDevice: record, pairReason: bad ? 'bad-link' : '', viaPhone: !!(scanned && scanned.viaPhone && !(saved && !saved.demo)), saved });
   };
 
   // Unpairing tells the PC to forget this phone too (a revoke from the phone), then forgets it here.
@@ -222,11 +331,12 @@
     // On this phone's own brain, Unpair forgets the PC it was paired with and she stays here.
     if (pairing && pairing.native) {
       const was = read();
+      closePcLink();
       write(null);
       if (window.CapriRelay && !(was && was.demo)) window.CapriRelay.clear();
       pairing.pc = '';
       pairing.pairedAt = 0;
-      setState(state, { pc: '', pairedAt: 0 });
+      setState(state, Object.assign({ pc: '', pairedAt: 0 }, pcSnapshot()));
       return;
     }
     if (link && state === 'connected') { try { link.send({ type: 'revoke' }); } catch (error) {} }
@@ -240,6 +350,7 @@
     cancelPairing: () => { if (cancelScan) cancelScan(); else unpair(); },
     unpair,
     send: (type, body) => state === 'connected' && link ? link.send(Object.assign({}, body, { type })) !== false : false,
+    sendPc: (type, body) => pcLink && pcState === 'connected' ? pcLink.send(Object.assign({}, body, { type })) !== false : false,
     retry: () => { if (link && link.retry) link.retry(); else connect(); },
     // 'phone' runs her on this phone with its own key (native.js), 'pc' goes back to the PC this phone was paired with.
     use: mode => { if (window.CapriNative) window.CapriNative.use(mode); connect(); },
