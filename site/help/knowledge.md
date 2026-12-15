@@ -374,7 +374,7 @@ To find a setting, type what you want to change in the search box at the top of 
   - **Google AI Studio** and **OpenRouter**: each has an inline **Free tier** / **Paid** toggle right on its screen. On OpenRouter **Free tier**, only models ending `:free` are listed; **Paid** lists all models including paid ones.
   - **OpenAI**, **Anthropic** (Claude), **DeepSeek**, **xAI**: paste a key and press Connect directly (with no Move to MAX step).
   - **+ Custom provider**: any OpenAI-compatible server or service with a Name, Address and optional Key.
-  - **Plans**: **Claude plan** (Claude Code on Windows) and **ChatGPT plan** (Codex on Windows, Mac and Linux) run her brain on your own subscription with no API key.
+  - **Plans**: **Claude plan** (Claude Code on Windows, Mac and Linux) and **ChatGPT plan** (Codex on Windows, or your signed-in ChatGPT account on Mac and Linux) run her brain on your own subscription with no API key.
   - **No AI**: "No AI · no brain at all". She stays on your desktop with no brain: nothing is downloaded for it and nothing is sent to any model or service. Your keys and downloaded brain stay saved; pick Local, a cloud provider or a plan in Change her brain to switch a brain back on.
 - Key box on any cloud provider: paste a key and press Connect. Once saved it shows "Key saved, ends XXXX".
 - Get key on NVIDIA, Google AI Studio and OpenRouter opens its key page in your browser.
@@ -382,13 +382,13 @@ To find a setting, type what you want to change in the search box at the top of 
 - Forget removes that provider's saved key.
 - Used HIGHER, MEDIUM INTELLIGENCE or MAX INTELLIGENCE? Saved keys and models stay preserved automatically across updates.
 - Claude plan / ChatGPT plan:
-  - Claude plan runs Claude Code on this PC, and ChatGPT plan runs Codex.
+  - Claude plan runs Claude Code on this PC; ChatGPT plan runs Codex on Windows or uses your signed-in ChatGPT account on Mac and Linux.
   - Install the app and sign in to it with your own account first. For Claude Code, install it from claude.com/claude-code, then run claude and sign in. For Codex, run npm install -g @openai/codex, then codex login.
   - When you pick it, she checks the app is there and signed in. If not, BRAIN says "Install Claude Code and sign in to it first." or "Claude Code isn't signed in. Run claude and sign in."
   - The model menu then lists Haiku (fastest), Sonnet and Opus (smartest, uses your plan fastest) for Claude, or Codex's own model for Codex.
   - She runs the app hidden with none of its own tools, no add-ons and nothing saved, and never touches its sign-in. Her own tools, like opening apps and using your PC, still work.
   - Replies take a few seconds longer than with a key and count toward your plan's limits. When the plan runs out for now she says "Your Claude plan is out of messages for now."
-  - The Claude plan is Windows only for now; the ChatGPT plan works on Mac and Linux too. To stop, pick Local or another provider in Change her brain.
+  - Both the Claude plan and the ChatGPT plan work on Windows, Mac and Linux. To stop, pick Local or another provider in Change her brain.
 - With Local selected, Refresh also looks for local servers. Start your server with a model loaded, then pick it in the model menu. Its name appears on the BRAIN status line.
 
 ### VOICE section
@@ -505,7 +505,7 @@ SOUNDS (0.9.0, under HABITS)
 - Sound set: Glass (default), Shard, Burst, Crush, Pulse or Air. Each step saves at once and plays its heard chime.
 - Chime volume: 10% to 100%. Default 40%. Letting go plays the heard chime at the new volume.
 - Message sent, Heard you, Listening: turn each chime on or off.
-Her ears keep what you say straight after a chime; its echo can't start a line or cut her off. Chimes are Windows only for now.
+Her ears keep what you say straight after a chime; its echo can't start a line or cut her off. Chimes work on Windows, Mac and Linux (on Mac and Linux, Mainframe > Settings has Sound set, Chime volume, Message sent, Heard you and Listening; Linux plays them via pacat or pw-cat).
 
 KEYS (bottom of the left column)
 - Talk, Mute mic, Type, Hide/show and Quiet buttons show her keys. Click one, press new keys, then Confirm. Confirm and Cancel show at the right of KEYS' heading while you pick. Since 0.7.4 any key works, on its own or with any of Ctrl, Alt, Shift and Win: F8, Ctrl + Shift + K and Win + Alt + J all work. Cancel keeps the old key.

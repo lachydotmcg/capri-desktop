@@ -101,7 +101,7 @@ Up to 138 a day, and it resets at midnight. **ONE-TIME** missions add bonuses on
 - **Rewards:** ID card titles (CHOOM, NETRUNNER, EDGERUNNER and LEGEND), a gold frame, coin skins (Gunmetal, Chrome, Gold and Holo) and sigil colours
 - **Quiet payouts:** pick when points pop up over her under Settings > HABITS
 
-Points are Windows only for now.
+Points, Max passes, Double or Nothing, ID card titles and the gold frame also work on Mac and Linux (**Mainframe > Points**); board game missions, coin skins, sigil colours and Quiet payouts remain Windows only.
 
 </details>
 
