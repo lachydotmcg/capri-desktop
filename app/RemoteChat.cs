@@ -1490,11 +1490,21 @@ namespace CapriDesktop
             RemoteLink currentLink = remoteLink;
             RemoteSink currentSink = remoteSink;
             Func<string, string> thinkWas = Think;
-            bool silentWas = preferences.Silent, noAiWas = preferences.NoAi, offWas = Brain.Off, keepingWas = Brain.Keeping;
+            Func<string, ToolArguments, string> actWas = brain.Act;
+            Cloud remoteWas = brain.Remote;
+            Engine localWas = brain.Local;
+            Pick pickWas = brain.LocalPick;
+            ThinkingPick[] picksWas = brain.Picks;
+            bool ownStepsWas = brain.OwnSteps;
+            string serverWas, serverKeyWas;
+            brain.GetServer(out serverWas, out serverKeyWas);
+            Brain keeperWas = Brain.Keeper;
+            bool silentWas = preferences.Silent, followUpsWas = preferences.FollowUps, noAiWas = preferences.NoAi, offWas = Brain.Off, keepingWas = Brain.Keeping;
             string modelWas = brain.Model, chatWas = brain.ChatPath, transcriptWas = Brain.TranscriptPath, memoriesWas = Brain.MemoriesPath;
             string tempRoot = Path.Combine(Path.GetTempPath(), "capri-win-seed-" + Guid.NewGuid().ToString("N"));
-            string tempTranscript = Path.Combine(tempRoot, "transcripts"), tempMemories = Path.Combine(tempRoot, "memories.md");
+            string tempTranscript = Path.Combine(tempRoot, "transcripts"), tempSeedOnlyTranscript = Path.Combine(tempRoot, "transcripts-seed-only"), tempMemories = Path.Combine(tempRoot, "memories.md");
             RemoteLink link = null;
+            System.Net.Sockets.TcpListener server = null;
             try
             {
                 Directory.CreateDirectory(tempRoot);
@@ -1508,7 +1518,15 @@ namespace CapriDesktop
                 link.Said += RemoteHeard;
                 remoteLink = link;
                 remoteSink = tap;
+                Brain.Keeper = null;
+                brain.Act = null;
+                brain.OwnSteps = false;
+                brain.Local = null;
+                brain.LocalPick = null;
+                brain.Picks = null;
+                brain.SetServer(null, null);
                 preferences.Silent = true;
+                preferences.FollowUps = false;
                 preferences.NoAi = false;
                 Brain.Off = false;
                 brain.Model = "seed-smoke-model";
@@ -1527,14 +1545,34 @@ namespace CapriDesktop
                     throw new Exception("Windows chat.seed did not replace volatile history.");
                 if (Directory.Exists(tempTranscript) || File.Exists(tempMemories)) throw new Exception("Windows chat.seed wrote to TranscriptPath or MemoriesPath.");
 
-                Think = delegate { return "Seeded Windows answer."; };
-                RemoteSeeded(phone.Id, "s2", new List<RemoteSeedTurn> { new RemoteSeedTurn { Role = "user", Text = "ordered seed" } });
+                if (Hands.Plan("after seed").Key != null) throw new Exception("The seed test line planned a tool of its own.");
+                List<string> requests = new List<string>();
+                brain.Remote = new Cloud(0, "seed-smoke-model", FakeServer(new[] { LocalReply("Seeded Windows answer.") }, requests, out server));
+                Think = null;
+                RemoteSeeded(phone.Id, "s2", new List<RemoteSeedTurn> { new RemoteSeedTurn { Role = "user", Text = "ordered seed" }, new RemoteSeedTurn { Role = "assistant", Text = "ordered reply" } });
                 RemoteHeard(phone.Id, "m-after", "after seed");
                 WaitVoice(delegate { return reply != null && tap.Count > 0; }, "Windows chat.send after chat.seed got no reply.");
                 if (tap.Take() != "reply " + phone.Id + " m-after done: Seeded Windows answer.") throw new Exception("Windows chat.send after chat.seed lost its reply.");
-                if (brain.History.Count < 2 || brain.History[0].Content != "ordered seed") throw new Exception("Windows chat.seed did not preserve FIFO ordering before RemoteHeard.");
+                if (requests.Count != 1) throw new Exception("Windows chat.send after chat.seed did not ask Brain once.");
+                int seedUserAt = requests[0].IndexOf("ordered seed", StringComparison.Ordinal);
+                int seedReplyAt = requests[0].IndexOf("ordered reply", StringComparison.Ordinal);
+                int followAt = requests[0].IndexOf("after seed", StringComparison.Ordinal);
+                if (seedUserAt < 0 || seedReplyAt <= seedUserAt || followAt <= seedReplyAt || requests[0].IndexOf("from phone", StringComparison.Ordinal) >= 0 || requests[0].IndexOf("on phone", StringComparison.Ordinal) >= 0 || requests[0].IndexOf("old windows", StringComparison.Ordinal) >= 0)
+                    throw new Exception("Windows Brain.Ask after chat.seed missed ordered seed history or leaked old history.");
+                List<ChatMessage> afterFifo = brain.History;
+                if (afterFifo.Count != 4 || afterFifo[0].Role != "user" || afterFifo[0].Content != "ordered seed" || afterFifo[0].Typed != null || afterFifo[1].Role != "assistant" || afterFifo[1].Content != "ordered reply" || afterFifo[1].Typed != null || afterFifo[2].Role != "user" || afterFifo[2].Content != "after seed" || afterFifo[3].Role != "assistant" || afterFifo[3].Content != "Seeded Windows answer.")
+                    throw new Exception("Windows chat.seed did not preserve FIFO ordering before RemoteHeard.");
+                if (Directory.Exists(tempTranscript))
+                    foreach (string file in Directory.GetFiles(tempTranscript, "*", SearchOption.AllDirectories))
+                    {
+                        string written = File.ReadAllText(file);
+                        if (written.Contains("ordered seed") || written.Contains("ordered reply") || written.Contains("from phone") || written.Contains("on phone") || written.Contains("old windows"))
+                            throw new Exception("Windows chat.seed leaked seeded history into TranscriptPath.");
+                    }
+                if (File.Exists(tempMemories)) throw new Exception("Windows chat.seed wrote to MemoriesPath.");
                 CloseTalk();
 
+                Brain.TranscriptPath = tempSeedOnlyTranscript;
                 RemoteSeeded(phone.Id, "s3", new List<RemoteSeedTurn>());
                 drained = false;
                 Post(delegate { drained = true; });
@@ -1550,14 +1588,27 @@ namespace CapriDesktop
                 WaitVoice(delegate { return drained; }, "Windows NoAi chat.seed did not drain.");
                 if (brain.History.Count != 1 || brain.History[0].Content != "noai windows seed" || !preferences.NoAi || !Brain.Off || brain.Model != null)
                     throw new Exception("Windows NoAi chat.seed failed.");
+                if (Directory.Exists(tempSeedOnlyTranscript) || File.Exists(tempMemories))
+                    throw new Exception("Windows empty or NoAi chat.seed wrote to TranscriptPath or MemoriesPath.");
             }
             finally
             {
                 if (link != null) { link.ChatSeeded -= RemoteSeeded; link.Said -= RemoteHeard; link.Stop(); }
+                CloseTalk();
+                brain.Cancel();
+                if (server != null) server.Stop();
                 remoteLink = currentLink;
                 remoteSink = currentSink;
                 Think = thinkWas;
+                brain.Act = actWas;
+                brain.OwnSteps = ownStepsWas;
+                brain.Remote = remoteWas;
+                brain.Local = localWas;
+                brain.LocalPick = pickWas;
+                brain.Picks = picksWas;
+                brain.SetServer(serverWas, serverKeyWas);
                 preferences.Silent = silentWas;
+                preferences.FollowUps = followUpsWas;
                 preferences.NoAi = noAiWas;
                 Brain.Off = offWas;
                 brain.Model = modelWas;
@@ -1566,7 +1617,7 @@ namespace CapriDesktop
                 Brain.TranscriptPath = transcriptWas;
                 Brain.MemoriesPath = memoriesWas;
                 Brain.Keeping = keepingWas;
-                CloseTalk();
+                Brain.Keeper = keeperWas;
                 try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); }
                 catch (IOException) { }
             }
