@@ -14123,7 +14123,8 @@ namespace CapriDesktop
                 bridge.Send(0, "msg-fifo", "after fifo seed");
                 rows = read();
                 RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("msg-fifo") != null; }, "fifo chat.send after chat.seed");
-                if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-fifo") throw new Exception("FIFO chat.seed lost its chat.seeded ack.");
+                if (rows.Count != 2 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-fifo" || rows[1].Text("type") != "chat.typing" || rows[1].Text("re") != "msg-fifo")
+                    throw new Exception("FIFO chat.seed lost its chat.seeded ack or chat.typing receipt.");
                 if (seenBeforeFifo == null || seenBeforeFifo.Count != 2 || seenBeforeFifo[0].Content != "fifo seed u" || seenBeforeFifo[1].Content != "fifo seed a")
                     throw new Exception("chat.seed did not complete before subsequent chat.send ran.");
 
@@ -14205,6 +14206,9 @@ namespace CapriDesktop
                     bridge.Sink.Clear();
                     bridge.Send(0, "msg-plan", "plan next");
                     RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("msg-plan") != null; }, "PlanBrain seeded reply");
+                    rows = read();
+                    if (!rows.Exists(delegate(RemoteJson.Map r) { return r.Text("type") == "chat.typing" && r.Text("re") == "msg-plan"; }))
+                        throw new Exception("PlanBrain chat.send lost its chat.typing receipt.");
                     string planPayload = File.ReadAllText(planRequest);
                     if (!planPayload.Contains("plan seed q") || !planPayload.Contains("plan seed a") || bridge.Sink.ReplyFor("msg-plan").Text("text") != planAnswer)
                         throw new Exception("PlanBrain did not receive seeded conversation history.");
@@ -14225,12 +14229,16 @@ namespace CapriDesktop
                     bridge.Sink.Clear();
                     bridge.Send(0, "msg-claude", "claude next");
                     RemoteBridgeWait(delegate { return bridge.Sink.ReplyFor("msg-claude") != null; }, "ClaudePlanBrain seeded reply");
+                    rows = read();
+                    if (!rows.Exists(delegate(RemoteJson.Map r) { return r.Text("type") == "chat.typing" && r.Text("re") == "msg-claude"; }))
+                        throw new Exception("ClaudePlanBrain chat.send lost its chat.typing receipt.");
                     string claudeInput = File.ReadAllText(claudeStdin);
                     if (!claudeInput.Contains("Them: claude seed q") || !claudeInput.Contains("Capri: claude seed a") || bridge.Sink.ReplyFor("msg-claude").Text("text") != "Claude seeded reply.")
                         throw new Exception("ClaudePlanBrain did not receive seeded conversation history.");
                 }
 
                 pet.SetNoAi(true);
+                read();
                 sendSeed("{\"type\":\"chat.seed\",\"id\":\"seed-noai\",\"turns\":[{\"role\":\"user\",\"text\":\"noai seed turn\"}]}");
                 rows = read();
                 if (rows.Count != 1 || rows[0].Text("type") != "chat.seeded" || rows[0].Text("re") != "seed-noai"
