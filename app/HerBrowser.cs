@@ -378,10 +378,9 @@ namespace CapriDesktop
             try
             {
                 Directory.CreateDirectory(profile);
-                string portFile = Path.Combine(profile, "DevToolsActivePort");
-                if (File.Exists(portFile)) File.Delete(portFile);
                 int ended = HerPipe.EndLeftovers(exe, profile);
                 if (ended > 0) Brain.Log("her browser", -1, "closed " + ended + " of her browsers left running from before");
+                ClearLocks(profile);
                 HerPipe pipe = Launch == null ? null : Launch(exe, Arguments(profile, width, height));
                 if (pipe == null || pipe.Process == null || pipe.FromBrowser == null || pipe.ToBrowser == null)
                 {
@@ -448,6 +447,17 @@ namespace CapriDesktop
                 problem = "I couldn't start my browser.";
                 try { Dispose(); } catch (Exception) { }
                 return false;
+            }
+        }
+
+        private static void ClearLocks(string profile)
+        {
+            foreach (string name in new[] { "DevToolsActivePort", "SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile" })
+            {
+                string path = Path.Combine(profile, name);
+                try { if (File.Exists(path)) File.Delete(path); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }
 
