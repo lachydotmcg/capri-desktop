@@ -219,25 +219,41 @@ namespace CapriDesktop
             return false;
         }
 
-        internal static int Wipe(string local, string keep)
+        internal static int Wipe(string local, params string[] keep)
         {
             int left = 0;
-            foreach (string folder in Folders(local)) left += Wipe(folder, local, keep);
+            foreach (string folder in Folders(local)) left += WipeFolder(folder, local, keep);
             return left;
         }
 
         internal static int Wipe(string folder, string local, string keep)
         {
+            return WipeFolder(folder, local, keep == null ? null : new[] { keep });
+        }
+
+        private static int WipeFolder(string folder, string local, string[] keep)
+        {
             if (!Hers(folder, local)) throw new IOException("Capri won't delete " + folder + ": it isn't one of her folders.");
             folder = Path.GetFullPath(folder).TrimEnd('\\');
             if (!Directory.Exists(folder)) return 0;
-            if (keep != null) keep = Path.GetFullPath(keep);
-            bool keeping = keep != null && keep.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
+            string prefix = CapriSetup.Program.Final(folder).TrimEnd('\\') + "\\";
+            System.Collections.Generic.List<string> kept = new System.Collections.Generic.List<string>();
+            if (keep != null)
+            {
+                foreach (string item in keep)
+                {
+                    if (string.IsNullOrWhiteSpace(item)) continue;
+                    string norm = CapriSetup.Program.Final(item).TrimEnd('\\');
+                    if (norm.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) kept.Add(norm);
+                }
+            }
+            bool keeping = kept.Count > 0;
+            string[] keepingPaths = keeping ? kept.ToArray() : null;
             FreeBrowsers(folder);
             int left = 0;
             for (int pass = 1; pass <= 4; pass++)
             {
-                left = Sweep(new DirectoryInfo(folder), keeping ? keep : null);
+                left = Sweep(new DirectoryInfo(folder), keepingPaths);
                 if (left == 0 && !keeping && !Remove(new DirectoryInfo(folder))) left = 1;
                 if (left == 0 || pass == 4) break;
                 System.Threading.Thread.Sleep(500);
@@ -245,7 +261,7 @@ namespace CapriDesktop
             return left;
         }
 
-        private static int Sweep(DirectoryInfo folder, string keep)
+        private static int Sweep(DirectoryInfo folder, string[] keep)
         {
             FileSystemInfo[] entries;
             try { entries = folder.GetFileSystemInfos(); }
@@ -255,13 +271,26 @@ namespace CapriDesktop
             int left = 0;
             foreach (FileSystemInfo entry in entries)
             {
-                if (keep != null && string.Equals(entry.FullName, keep, StringComparison.OrdinalIgnoreCase)) continue;
-                bool inside = (entry.Attributes & FileAttributes.Directory) != 0 && (entry.Attributes & FileAttributes.ReparsePoint) == 0;
-                if (inside)
+                bool reparse = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
+                bool inside = (entry.Attributes & FileAttributes.Directory) != 0 && !reparse;
+                if (!reparse && keep != null && keep.Length > 0)
                 {
-                    left += Sweep((DirectoryInfo)entry, keep);
-                    if (keep != null && keep.StartsWith(entry.FullName.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+                    string path = CapriSetup.Program.Final(entry.FullName).TrimEnd('\\');
+                    bool matched = false;
+                    foreach (string item in keep)
+                        if (string.Equals(path, item, StringComparison.OrdinalIgnoreCase)) { matched = true; break; }
+                    if (matched) continue;
+                    if (inside)
+                    {
+                        left += Sweep((DirectoryInfo)entry, keep);
+                        bool ancestor = false;
+                        string prefix = path + "\\";
+                        foreach (string item in keep)
+                            if (item.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { ancestor = true; break; }
+                        if (ancestor) continue;
+                    }
                 }
+                else if (inside) left += Sweep((DirectoryInfo)entry, keep);
                 if (!Remove(entry)) left++;
             }
             return left;
@@ -489,17 +518,15 @@ namespace CapriDesktop
 
         internal static bool Starts(string command, string exe)
         {
-            if (string.IsNullOrWhiteSpace(command)) return false;
+            if (string.IsNullOrWhiteSpace(command) || string.IsNullOrWhiteSpace(exe)) return false;
             string path = command.Trim();
             if (path.StartsWith("\"", StringComparison.Ordinal))
             {
                 int end = path.IndexOf('"', 1);
                 path = end > 1 ? path.Substring(1, end - 1) : path.Trim('"');
             }
-            try { return string.Equals(Path.GetFullPath(path), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase); }
-            catch (ArgumentException) { return false; }
-            catch (NotSupportedException) { return false; }
-            catch (IOException) { return false; }
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            return CapriSetup.Program.Same(path, exe);
         }
     }
 }
