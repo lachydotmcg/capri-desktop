@@ -113,17 +113,7 @@ class PlanProvider:
         self.model = None
 
     async def open_browser(self, url):
-        # Browser URL is carried over stdin/D-Bus, never argv, transcript or logs.
-        proc = await asyncio.create_subprocess_exec("/usr/bin/python3", str(Path(__file__).with_name("portal_open.py")),
-                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-        try:
-            await asyncio.wait_for(proc.communicate(url.encode()), 45)
-        finally:
-            if proc.returncode is None:
-                proc.terminate()
-                await proc.wait()
-        if proc.returncode:
-            raise Denied(f"System-browser portal did not open the sign-in (response {proc.returncode})")
+        raise Denied("System-browser portal opening must be handled by the native parent.")
 
     async def sign_in(self, notify):
         if self.pending:
