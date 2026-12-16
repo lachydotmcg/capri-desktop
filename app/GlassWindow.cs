@@ -624,11 +624,130 @@ namespace CapriDesktop
             finally
             {
                 clock.FinishFrame(token, presented, moving, cpu, pace, wakeAt);
+                if (presented && (tapWaiting || parkWaiting) && IsHandleCreated) BeginInvoke((Action)TouchFrameDrawn);
             }
+        }
+
+        private enum TouchUse { None, Waiting, Panning, Dragging, Passing }
+
+        private readonly TouchGesture touch = new TouchGesture();
+        private TouchUse touchUse;
+        private bool touchCaught, tapWaiting, parkWaiting;
+        private int touchFrames;
+        private Point touchDownAt;
+
+        // A window whose scene draws a GlassUi returns it here to take touch: drags scroll its lists, taps click.
+        protected virtual GlassUi TouchUi { get { return null; } }
+
+        // Where Windows should keep a touch for itself, as on a resize grip.
+        protected virtual bool TouchPassesThrough(PointF scene) { return false; }
+
+        private bool Pointer(ref Message message)
+        {
+            TouchKind kind = TouchPointer.Kind(message);
+            if (kind == TouchKind.None || TouchPointer.NonClient(message.Msg)) return false;
+            if (message.Msg == TouchPointer.CaptureChanged)
+            {
+                if (touchUse != TouchUse.None && touchUse != TouchUse.Passing) Touch(TouchKind.Cancel, touchDownAt, GlassClock.Now);
+                return false;
+            }
+            if (!TouchPointer.IsTouch(message)) return false;
+            if (touchUse == TouchUse.Passing)
+            {
+                if (kind == TouchKind.Up || kind == TouchKind.Cancel) touchUse = TouchUse.None;
+                return false;
+            }
+            if (!TouchPointer.Primary(message)) return touchUse != TouchUse.None;
+            return Touch(kind, PointToClient(TouchPointer.Screen(message)), GlassClock.Now);
+        }
+
+        private static MouseEventArgs Pointing(MouseButtons button, Point client)
+        {
+            return new MouseEventArgs(button, button == MouseButtons.None ? 0 : 1, client.X, client.Y, 0);
+        }
+
+        // The finger hovers where it lands first, so the press after it hits what was drawn under it.
+        internal bool Touch(TouchKind kind, Point client, double ms)
+        {
+            GlassUi ui = TouchUi;
+            if (ui == null) return false;
+            float dy;
+            switch (kind)
+            {
+                case TouchKind.Down:
+                    if (TouchPassesThrough(ToScene(client))) { touchUse = TouchUse.Passing; return false; }
+                    touchCaught = ui.TouchLanded();
+                    tapWaiting = parkWaiting = false;
+                    touchUse = TouchUse.Waiting;
+                    touchDownAt = client;
+                    touchFrames = ui.Frames;
+                    touch.Down(client, ms, TouchPointer.Slop(DeviceDpi));
+                    OnMouseMove(Pointing(MouseButtons.None, client));
+                    Redraw();
+                    return true;
+                case TouchKind.Move:
+                    if (touchUse == TouchUse.None) return false;
+                    if (touch.Move(client, ms, out dy) && touchUse == TouchUse.Waiting)
+                    {
+                        if (ui.HotGrabs && !touchCaught) { touchUse = TouchUse.Dragging; OnMouseDown(Pointing(MouseButtons.Left, touchDownAt)); }
+                        else touchUse = TouchUse.Panning;
+                    }
+                    if (touchUse == TouchUse.Dragging) OnMouseMove(Pointing(MouseButtons.Left, client));
+                    else if (touchUse == TouchUse.Panning && dy != 0) { ui.TouchPan(dy / scale); Redraw(); }
+                    return true;
+                case TouchKind.Up:
+                case TouchKind.Cancel:
+                    if (touchUse == TouchUse.None) return false;
+                    TouchUse was = touchUse;
+                    touchUse = TouchUse.None;
+                    if (kind == TouchKind.Up)
+                    {
+                        touch.Move(client, ms, out dy);
+                        if (was == TouchUse.Panning && dy != 0) ui.TouchPan(dy / scale);
+                    }
+                    bool moved = touch.Moved;
+                    float speed = kind == TouchKind.Up ? touch.Up(client, ms) : 0;
+                    touch.Cancel();
+                    if (was == TouchUse.Dragging) OnMouseUp(Pointing(MouseButtons.Left, client));
+                    else if (was == TouchUse.Panning) ui.TouchLift(speed / scale, ms);
+                    else if (kind == TouchKind.Up && !touchCaught && !moved)
+                    {
+                        if (ui.Frames == touchFrames) { tapWaiting = true; Redraw(); return true; }
+                        Tap();
+                    }
+                    parkWaiting = true;
+                    Redraw();
+                    return true;
+            }
+            return false;
+        }
+
+        private void Tap()
+        {
+            OnMouseDown(Pointing(MouseButtons.Left, touchDownAt));
+            OnMouseUp(Pointing(MouseButtons.Left, touchDownAt));
+        }
+
+        // After the frame that saw the press or the lift, the finger stops counting as a pointer over the window.
+        internal void TouchFrameDrawn()
+        {
+            if (touchUse != TouchUse.None) return;
+            if (tapWaiting)
+            {
+                tapWaiting = false;
+                Tap();
+                parkWaiting = true;
+                Redraw();
+                return;
+            }
+            if (!parkWaiting) return;
+            parkWaiting = false;
+            OnMouseLeave(EventArgs.Empty);
         }
 
         protected override void WndProc(ref Message message)
         {
+            if (TouchPointer.IsPointer(message.Msg) && TouchUi != null && Pointer(ref message)) return;
             switch (message.Msg)
             {
                 case FrameMessage:

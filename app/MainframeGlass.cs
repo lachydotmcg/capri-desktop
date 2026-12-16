@@ -870,6 +870,10 @@ namespace CapriDesktop
             if (!shown) { PointsLand = null; pointPayouts.Clear(); }
         }
 
+        protected override GlassUi TouchUi { get { return Ui; } }
+
+        protected override bool TouchPassesThrough(PointF scene) { return InGrip(scene); }
+
         protected override int HitTest(PointF p)
         {
             if (headBox.Contains(p)) return 2;

@@ -1467,6 +1467,8 @@ namespace CapriDesktop
                 TabStop = true;
                 AccessibleName = "Workspace chats";
                 AccessibleRole = AccessibleRole.List;
+                TouchPanFilter.Pan(this, delegate(Point screen) { return Content > Height && PointToClient(screen).X < Width - window.Z(14); },
+                    delegate(int pixels) { int was = offset; Scroll(offset - pixels); return was - offset; });
             }
 
             internal WorkspaceChat Picked { get { return picked; } set { picked = value; Invalidate(); } }
@@ -2288,6 +2290,8 @@ namespace CapriDesktop
             {
                 this.window = window;
                 this.opened = opened;
+                TouchPanFilter.Pan(this, delegate(Point screen) { return Content > Height && PointToClient(screen).X < Width - Z(14); },
+                    delegate(int pixels) { int was = Offset; ScrollTo(Offset - pixels); return was - Offset; });
                 tips = WorkPaint.Tips(delegate { return window.small; });
                 shineClock.Tick += delegate { ShineTick(); };
                 thinkingClock.Tick += delegate { TickThinking(); };
