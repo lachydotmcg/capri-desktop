@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -79,6 +80,17 @@ namespace CapriDesktop
 
         private string AppWeb { get { return appWeb ?? Path.Combine(Path.GetDirectoryName(folder), "app-web"); } }
 
+        private string AppWebFor(string id) { return Path.Combine(AppWeb, id); }
+
+        private static bool IsPublicHost(string host)
+        {
+            if (string.IsNullOrEmpty(host) || !GoodHost.IsMatch(host)) return false;
+            IPAddress ip;
+            if (IPAddress.TryParse(host, out ip)) return false;
+            if (host == "localhost" || host.EndsWith(".localhost", StringComparison.Ordinal) || host.EndsWith(".local", StringComparison.Ordinal) || host.EndsWith(".internal", StringComparison.Ordinal)) return false;
+            return true;
+        }
+
         private Mod LoadApp(string file, HashSet<string> off, bool draft)
         {
             byte[] bytes = File.ReadAllBytes(file);
@@ -128,7 +140,7 @@ namespace CapriDesktop
             foreach (object item in listed)
             {
                 string host = (item as string ?? "").Trim().ToLowerInvariant();
-                if (!GoodHost.IsMatch(host)) throw new ModException("\"" + item + "\" isn't a host name. Write just the host, like api.example.com.");
+                if (!IsPublicHost(host)) throw new ModException("\"" + item + "\" isn't a host name. Write a public host name, like api.example.com.");
                 if (!hosts.Contains(host)) hosts.Add(host);
             }
             return hosts.ToArray();
@@ -185,6 +197,8 @@ namespace CapriDesktop
             byte[] bytes = File.ReadAllBytes(mod.Path);
             if (bytes.Length > LargestApp) throw new ModException("That mini-app is over " + LargestApp / 1024 + " KB.");
             ModFile read = ReadApp(Words(bytes));
+            if (!string.Equals(read.Id, mod.File.Id, StringComparison.OrdinalIgnoreCase))
+                throw new ModException("That mini-app's id changed on disk from " + mod.File.Id + " to " + read.Id + ".");
             read.App.Drafted = mod.Draft;
             string hash = HashOf(bytes), approved = null;
             bool same = !mod.Draft && Approved().TryGetValue(mod.File.Id, out approved) && approved == hash;
@@ -255,6 +269,8 @@ namespace CapriDesktop
             if (why != null) return mod.File.Name + " can't open: " + why;
             string handed = (text ?? "").Trim();
             if (handed.Length > LargestHanded) return "That's too much to hand " + mod.File.Name + ". Keep it under " + LargestHanded / 1024 + " KB.";
+            if (mod.File.App.Hosts.Length > 0 && Brain.HoldsSecret(handed))
+                return "I won't hand that to " + mod.File.Name + " because " + ModFloor.CarriesKey + ".";
             Action<Action> post = OnWindow;
             if (post == null) OpenApp(mod, handed);
             else post(delegate { OpenApp(mod, handed); });
@@ -277,7 +293,7 @@ namespace CapriDesktop
             MiniApp app = mod.File.App;
             bool broke = false;
             IAppWindow window = null;
-            AppPage page = new AppPage { Id = id, Name = mod.File.Name, Html = Wrapped(app), Hosts = app.Hosts, Width = app.Width, Height = app.Height, DataFolder = AppWeb, Canned = AppCanned };
+            AppPage page = new AppPage { Id = id, Name = mod.File.Name, Html = Wrapped(app), Hosts = app.Hosts, Width = app.Width, Height = app.Height, DataFolder = AppWebFor(id), Canned = AppCanned };
             page.Received = delegate(string json) { if (window != null) AppMessage(mod, window, json); };
             page.Opened = delegate
             {
@@ -322,7 +338,7 @@ namespace CapriDesktop
         private string AppStruck(Mod mod, string why)
         {
             if (!Strike(mod, why)) return mod.File.Name + " broke: " + why + ". Only its box closed.";
-            return mod.File.Name + " broke " + StrikesToOff + " times in a row (" + why + "), so Capri switched it off. Turn it back on in Mods once it's fixed.";
+            return mod.File.Name + " broke " + StrikesToOff + " times in a row (" + why + "), so I switched it off. Turn it back on in Mods once it's fixed.";
         }
 
         // One message from a mini-app's page. Anything it doesn't know or that's too big is dropped.
@@ -469,6 +485,13 @@ namespace CapriDesktop
             try { lock (stores) if (File.Exists(StoreFile(mod.File.Id))) File.Delete(StoreFile(mod.File.Id)); }
             catch (IOException error) { Brain.Log("mods", -1, error.Message); }
             catch (UnauthorizedAccessException error) { Brain.Log("mods", -1, error.Message); }
+            try
+            {
+                string web = AppWebFor(mod.File.Id);
+                if (Directory.Exists(web)) Directory.Delete(web, true);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         private static string Message(string type, string text)
@@ -500,7 +523,8 @@ namespace CapriDesktop
             if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) || uri == "about:blank") return true;
             Uri address;
             if (!Uri.TryCreate(uri, UriKind.Absolute, out address) || address.Scheme != Uri.UriSchemeHttps || !address.IsDefaultPort || address.UserInfo.Length > 0) return false;
-            return Array.IndexOf(hosts ?? new string[0], address.Host.ToLowerInvariant()) >= 0;
+            string host = address.Host.ToLowerInvariant();
+            return IsPublicHost(host) && Array.IndexOf(hosts ?? new string[0], host) >= 0;
         }
 
         // Runs before any of the app's own script: window.capri, the only way its page talks to her, and WebRTC taken away,

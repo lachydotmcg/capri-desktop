@@ -132,6 +132,21 @@ namespace CapriDesktop
         void put_IsBuiltInErrorPageEnabled(int on);
     }
 
+    // ICoreWebView2Settings4: inherits ICoreWebView2Settings (18), _2 (2), _3 (2), then password/autofill (4).
+    [ComImport, Guid("cb56846c-4168-4d53-b04f-03b6d6796ff2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IWebSettings4
+    {
+        void Slot1(); void Slot2(); void Slot3(); void Slot4(); void Slot5(); void Slot6(); void Slot7(); void Slot8(); void Slot9(); void Slot10();
+        void Slot11(); void Slot12(); void Slot13(); void Slot14(); void Slot15(); void Slot16(); void Slot17(); void Slot18();
+        void Slot19(); void Slot20();
+        int get_AreBrowserAcceleratorKeysEnabled();
+        void put_AreBrowserAcceleratorKeysEnabled(int on);
+        int get_IsPasswordAutosaveEnabled();
+        void put_IsPasswordAutosaveEnabled(int on);
+        int get_IsGeneralAutofillEnabled();
+        void put_IsGeneralAutofillEnabled(int on);
+    }
+
     [ComImport, Guid("76eceacb-0462-4d94-ac83-423a6793775e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IWebView
     {
@@ -364,7 +379,15 @@ namespace CapriDesktop
                 settings.put_IsStatusBarEnabled(0);
                 settings.put_IsZoomControlEnabled(0);
                 settings.put_AreDefaultScriptDialogsEnabled(0);
+                settings.put_IsBuiltInErrorPageEnabled(0);
                 settings.put_IsWebMessageEnabled(1);
+                IWebSettings4 extra = settings as IWebSettings4;
+                if (extra != null)
+                {
+                    extra.put_AreBrowserAcceleratorKeysEnabled(0);
+                    extra.put_IsPasswordAutosaveEnabled(0);
+                    extra.put_IsGeneralAutofillEnabled(0);
+                }
                 long token;
                 view.add_NavigationStarting(events, out token);
                 view.add_NavigationCompleted(events, out token);

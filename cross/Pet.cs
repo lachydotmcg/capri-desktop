@@ -5643,6 +5643,7 @@ namespace CapriDesktop
         private Action<string, string> remoteChanged;
         private Action<string, string, string> remoteHeard;
         private Action<string, string, string, RemotePicture, Func<bool>, Action> remotePictured;
+        private Action<string, string, List<RemoteSeedTurn>> remoteSeeded;
         private RemoteTurn remoteActive;
         private readonly List<RemoteTurn> remoteQueue = new List<RemoteTurn>();
         private readonly Dictionary<string, RemoteTurn> remoteNewest = new Dictionary<string, RemoteTurn>(StringComparer.Ordinal);
@@ -6190,6 +6191,12 @@ namespace CapriDesktop
                 Dispatcher.UIThread.Post(delegate { RemoteHear(link, generation, session, device, id, text); });
             };
             remotePictured = delegate(string device, string id, string text, RemotePicture picture, Func<bool> current, Action done) { RemotePictureHeard(link, generation, sink, device, id, text, picture, current, done); };
+            remoteSeeded = delegate(string device, string id, List<RemoteSeedTurn> turns)
+            {
+                int session;
+                lock (remoteGate) { if (!RemoteLinkCurrent(link, generation)) return; session = RemoteSession(device); }
+                Dispatcher.UIThread.Post(delegate { RemoteSeed(link, generation, session, device, id, turns); });
+            };
             remoteJobHeard = delegate(string device, RemoteJson.Map message)
             {
                 int session;
@@ -6203,10 +6210,12 @@ namespace CapriDesktop
             link.Happened += remoteChanged;
             link.Said += remoteHeard;
             link.PictureSaid += remotePictured;
+            link.ChatSeeded += remoteSeeded;
             RemoteBrainsOn(link, generation);
             link.LiveHeard += remoteJobHeard;
             link.Offer("pictures");
             link.Offer("jobs");
+            link.Offer(RemoteMessages.ChatSeedFeature);
             if (WebsiteMonitor != null)
             {
                 link.Offer(WebsiteChecks.Feature);
@@ -6232,8 +6241,8 @@ namespace CapriDesktop
                 remoteNewest.Clear(); remoteTickets.Clear(); remoteQueue.Clear(); remoteHolds.Clear(); remoteSessions.Clear();
                 remoteActive = null;
             }
-            if (link != null) { link.Happened -= remoteChanged; link.Said -= remoteHeard; link.PictureSaid -= remotePictured; link.LiveHeard -= remoteJobHeard; }
-            remoteChanged = null; remoteHeard = null; remotePictured = null; remoteJobHeard = null; remoteCode = false;
+            if (link != null) { link.Happened -= remoteChanged; link.Said -= remoteHeard; link.PictureSaid -= remotePictured; link.ChatSeeded -= remoteSeeded; link.LiveHeard -= remoteJobHeard; }
+            remoteChanged = null; remoteHeard = null; remotePictured = null; remoteSeeded = null; remoteJobHeard = null; remoteCode = false;
             if (cancel && !SelfJobs.Active) Brain.Cancel();
             return link;
         }
@@ -6446,6 +6455,23 @@ namespace CapriDesktop
                 });
             }
             catch (Exception) { finish(); }
+        }
+
+        private void RemoteSeed(RemoteLink link, int generation, int session, string device, string id, List<RemoteSeedTurn> turns)
+        {
+            lock (remoteGate)
+            {
+                if (!RemoteLinkCurrent(link, generation) || RemoteSession(device) != session || !link.HasSession(device)) return;
+            }
+            List<ChatMessage> seeded = new List<ChatMessage>();
+            if (turns != null)
+                foreach (RemoteSeedTurn turn in turns)
+                    if (turn != null)
+                    {
+                        string text = RemoteTurn.Input(turn.Text);
+                        if (!string.IsNullOrWhiteSpace(text)) seeded.Add(new ChatMessage(turn.Role, text));
+                    }
+            Brain.Seed(seeded);
         }
 
         private void RemoteHear(RemoteLink link, int generation, int session, string device, string id, string text, string seen = null, Func<bool> current = null, Action done = null)

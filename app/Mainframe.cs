@@ -8673,7 +8673,7 @@ namespace CapriDesktop
         // A row's value, in a box of its own. Up to seven steps it's a selector, ◁ value ▷ with a red dash under the value
         // marking where it is among them; past that, a bar whose red handle slides along under the value. Both step with the
         // arrow keys, and say what they're on to a screen reader.
-        private sealed class Slider : Control, Tinted
+        private sealed class Slider : Control, Tinted, ITouchKeepsDrag
         {
             public void Recolour(Func<Color, Color> swap) { ink = swap(ink); }
 

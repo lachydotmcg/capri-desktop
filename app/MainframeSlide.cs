@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace CapriDesktop
 {
-    internal sealed partial class Mainframe
+    internal sealed partial class Mainframe : ITouchPannable
     {
         private const int ComposedStyle = 0x02000000;
         private const int ExtendedStyle = -20;
@@ -142,6 +142,7 @@ namespace CapriDesktop
 
         private void WireSlide()
         {
+            TouchPanFilter.Watch();
             slideHold.Tick += delegate { EndSlide(); };
             pictureTimer.Tick += delegate { BuildPicture(); };
             pictureForget.Tick += delegate
@@ -624,6 +625,64 @@ namespace CapriDesktop
             pictureQuiet = false;
             Update();
             if (piecesWaiting.Count > 0 || pictureStale) pictureTimer.Start();
+        }
+
+        private double touchExact;
+
+        bool ITouchPannable.TouchPans(Point screen) { return pageView < ScrollTall && capturing == 0 && !IsDisposed; }
+
+        bool ITouchPannable.TouchLanded()
+        {
+            if (IsDisposed) return false;
+            bool gliding = glide.Enabled;
+            if (gliding)
+            {
+                glide.Stop();
+                pumpToken = null;
+            }
+            slideHold.Stop();
+            touchExact = sliding ? slideExact : pageScroll;
+            if (sliding)
+            {
+                slideMiddle = slideExact;
+                glideTo = (int)Math.Round(slideExact);
+            }
+            return gliding;
+        }
+
+        // A finger moves the page picture with it, like a trackpad turn, but at once: no easing between finger and page.
+        int ITouchPannable.TouchScrollBy(int pixels)
+        {
+            float unit = Unit();
+            double to = Math.Max(0, Math.Min(ScrollTall - pageView, touchExact - pixels / unit));
+            if (to == touchExact) return 0;
+            int moved = (int)Math.Round((touchExact - to) * unit);
+            touchExact = to;
+            DismissHint();
+            if (BeginSlide()) ShowSlide(to);
+            else MovePage((int)Math.Round(to));
+            return moved;
+        }
+
+        // The fling coasts on PR 147's slide: the middle eases to where the finger's speed would carry it with Windows' own coast
+        // time, and starts SlideFollowMs ahead of the page so the page leaves the finger at the finger's speed.
+        bool ITouchPannable.TouchGlides(float pixelsPerMs)
+        {
+            if (!sliding) return false;
+            double speed = -pixelsPerMs / Unit(), most = ScrollTall - pageView;
+            slideExact = touchExact;
+            slideMiddle = Math.Max(0, Math.Min(most, touchExact + speed * SlideFollowMs));
+            glideTo = (int)Math.Round(Math.Max(0, Math.Min(most, slideMiddle + speed * TouchGesture.GlideMs)));
+            slideEase = TouchGesture.GlideMs;
+            glideClock.Restart();
+            glide.Start();
+            StartFramePump();
+            return true;
+        }
+
+        void ITouchPannable.TouchDone()
+        {
+            if (!IsDisposed && sliding && !glide.Enabled) EndSlide();
         }
 
         private void PassPress(int message, IntPtr wide, IntPtr low)

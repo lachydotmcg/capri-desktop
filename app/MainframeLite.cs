@@ -175,7 +175,7 @@ namespace CapriDesktop
                 AccessibleRole = AccessibleRole.CheckButton;
                 AutoSize = false;
                 TabStop = true;
-                Cursor = Cursors.Hand;
+                Cursor = Look.Hand;
                 title = Type(10f * zoom, true);
                 note = Type(9.5f * zoom);
                 SetStyle(ControlStyles.UserPaint | ControlStyles.DoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);

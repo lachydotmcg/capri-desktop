@@ -205,6 +205,7 @@
         case 'chat.reply':
         case 'chat.tool':
         case 'chat.typing':
+        case 'chat.seeded':
         case 'job.state':
         case 'job.step':
         case 'job.recent':

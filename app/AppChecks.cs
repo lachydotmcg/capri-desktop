@@ -76,6 +76,9 @@ capri.onMessage(async function (text) {
                 {
                     { "<!DOCTYPE html><p>no header</p>", "starts with its header" },
                     { page.Replace("\"hosts\":[\"api.example.com\"]", "\"hosts\":[\"https://api.example.com\"]"), "isn't a host name" },
+                    { page.Replace("\"hosts\":[\"api.example.com\"]", "\"hosts\":[\"127.0.0.1\"]"), "isn't a host name" },
+                    { page.Replace("\"hosts\":[\"api.example.com\"]", "\"hosts\":[\"169.254.169.254\"]"), "isn't a host name" },
+                    { page.Replace("\"hosts\":[\"api.example.com\"]", "\"hosts\":[\"printer.local\"]"), "isn't a host name" },
                     { page.Replace("\"width\":360", "\"width\":5000"), "width is a whole number" },
                     { page.Replace("\"takes\"", "\"secret\":1,\"takes\""), "isn't a mini-app field" },
                     { page.Replace(",\"description\":\"A mini-app for her checks.\"", ""), "needs a description" },
@@ -126,6 +129,8 @@ capri.onMessage(async function (text) {
                 string[] refused = { "http://api.example.com/x", "https://api.example.com:8443/x", "https://user@api.example.com/x", "https://evil.api.example.com/x", "https://other.example.com/x", "wss://api.example.com/", "file:///C:/Windows/win.ini", "ftp://api.example.com/x", "" };
                 foreach (string address in allowed) if (!AppMayReach(address, listed)) throw new Exception("A mini-app couldn't reach " + address + ".");
                 foreach (string address in refused) if (AppMayReach(address, listed)) throw new Exception("A mini-app could reach " + address + ".");
+                if (AppMayReach("https://127.0.0.1/x", new[] { "127.0.0.1" }) || AppMayReach("https://169.254.169.254/latest", new[] { "169.254.169.254" }) || AppMayReach("https://box.local/x", new[] { "box.local" }))
+                    throw new Exception("A mini-app could reach a loopback, link-local or .local host.");
                 string policy = AppPolicy(listed);
                 if (policy.IndexOf("default-src 'none'", StringComparison.Ordinal) < 0 || policy.IndexOf("connect-src https://api.example.com;", StringComparison.Ordinal) < 0 || policy.IndexOf("unsafe-eval", StringComparison.Ordinal) >= 0 || AppPolicy(new string[0]).IndexOf("connect-src 'none'", StringComparison.Ordinal) < 0)
                     throw new Exception("A mini-app's address rules were wrong: " + policy);
@@ -161,6 +166,12 @@ capri.onMessage(async function (text) {
                 if (!MakeApp(drafting).StartsWith("There's already", StringComparison.Ordinal) || !MakeApp(drafting.Replace("smoke-drafted", "smoke-app")).StartsWith("There's already", StringComparison.Ordinal)) throw new Exception("make_app replaced a mod or draft that was already in.");
                 if (!MakeApp("<p>no header</p>").StartsWith("That mini-app isn't right yet", StringComparison.Ordinal)) throw new Exception("make_app saved a broken mini-app.");
                 string shown = File.ReadAllText(drafted.Path);
+                File.WriteAllText(drafted.Path, drafting.Replace("\"id\":\"smoke-drafted\"", "\"id\":\"smoke-renamed\""));
+                bool renamedRefused = false;
+                try { Set(drafted, true, ask); }
+                catch (ModException) { renamedRefused = true; }
+                if (!renamedRefused || !drafted.Draft || drafted.On) throw new Exception("Turning on a draft whose id changed on disk wasn't refused.");
+                File.WriteAllText(drafted.Path, shown);
                 Func<ModFile, string, bool> swap = delegate(ModFile read, string hash) { File.WriteAllText(drafted.Path, drafting.Replace("\"hosts\":[\"api.example.com\"]", "\"hosts\":[\"evil.example.com\"]")); return read.App.Drafted && read.App.Hosts[0] == "api.example.com"; };
                 if (!Set(drafted, true, swap) || drafted.Draft || !drafted.On || File.Exists(Path.Combine(Drafts, "smoke-drafted" + AppExtension)) || File.ReadAllText(drafted.Path) != shown || drafted.File.App.Hosts[0] != "api.example.com")
                     throw new Exception("Turning on a draft didn't move in exactly what was shown.");

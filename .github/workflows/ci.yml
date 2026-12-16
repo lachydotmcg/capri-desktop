@@ -213,7 +213,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.11'
       - name: Her plan bridge installs from its lock
         run: |
           set -e
@@ -287,7 +287,7 @@ jobs:
         run: |
           set -e
           python3 -m pip --version || { sudo apt-get install -y -q --no-install-recommends python3-pip && python3 -m pip --version; }
-          for lock in kokoro-runtime.lock:3.14 asr-requirements.lock:3.11 plan-requirements.lock:3.13; do
+          for lock in kokoro-runtime.lock:3.11 asr-requirements.lock:3.11 plan-requirements.lock:3.11; do
             python3 -m pip download --quiet --disable-pip-version-check --no-deps --require-hashes --only-binary=:all: \
               --implementation cp --python-version "${lock#*:}" -d "$RUNNER_TEMP/wheels/${lock%%:*}" -r "tools/${lock%%:*}"
           done

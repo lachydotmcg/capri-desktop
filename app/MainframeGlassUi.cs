@@ -53,7 +53,7 @@ namespace CapriDesktop
         {
             internal float Target, Max, View, Content;
             internal RectangleF Box;
-            internal bool Dragging;
+            internal bool Dragging, Snap;
             internal float DragFrom, DragStart;
         }
 
@@ -160,6 +160,12 @@ namespace CapriDesktop
         private readonly List<GlassOverlay> overlays = new List<GlassOverlay>();
         private readonly List<GlassClip> clips = new List<GlassClip>();
         private readonly List<string> scrollStack = new List<string>();
+        private List<string> touchChain = new List<string>(), touchChainNext = new List<string>();
+        private HashSet<string> grabs = new HashSet<string>(StringComparer.Ordinal), lastGrabs = new HashSet<string>(StringComparer.Ordinal);
+        private bool touchLatched, touchLifted, gliding;
+        private int emptyFrames;
+        private float touchPending, glideSpeed, glideShown;
+        private double glideFrom;
         private string nextHot, openMenu, closeMenu, lastFocus;
         private bool nextClickable, dirty, focusChanged;
         private PointF lastMouse = new PointF(-10000, -10000);
@@ -186,6 +192,7 @@ namespace CapriDesktop
         internal MainframeGlass Window;
         internal readonly List<GlassKeyEvent> Events = new List<GlassKeyEvent>();
         internal bool Booting;
+        internal int Frames;
         internal float ScrollAlpha = 1;
         internal Action<string> Sound = GlassSound.Play;
 
@@ -239,6 +246,91 @@ namespace CapriDesktop
             if (Events.Count != 0) KeyboardUsed = true;
             focusChanged = Focus != lastFocus;
             lastFocus = Focus;
+            touchChainNext.Clear();
+            grabs.Clear();
+            MoveByTouch();
+        }
+
+        // Pressed on a slider or a scroll thumb, which drag by themselves, so a finger moving there isn't a page scroll.
+        internal bool HotGrabs { get { return Hot != null && lastGrabs.Contains(Hot); } }
+        internal bool TouchGliding { get { return gliding; } }
+
+        internal void Grabs(string id) { grabs.Add(id); }
+
+        // The finger moved dy down while panning: the lists under where it landed follow it next frame, inner list first.
+        internal void TouchPan(float dy)
+        {
+            touchLatched = true;
+            touchPending += dy;
+            dirty = true;
+        }
+
+        // Returns whether a glide was running, so the touch that stops one doesn't also click.
+        internal bool TouchLanded()
+        {
+            bool was = gliding;
+            gliding = touchLatched = touchLifted = false;
+            touchPending = 0;
+            emptyFrames = 0;
+            touchChain.Clear();
+            return was;
+        }
+
+        internal void TouchLift(float speed, double now)
+        {
+            dirty = true;
+            touchLifted = true;
+            if (speed == 0 || !touchLatched || !Full) return;
+            gliding = true;
+            glideSpeed = speed;
+            glideFrom = now;
+            glideShown = 0;
+        }
+
+        private void MoveByTouch()
+        {
+            if (Wheel != 0) gliding = false;
+            // A finger can move before any frame drew with it on the page, so its drag waits one frame for the lists under it;
+            // if there are none, there is nothing to move.
+            if (touchLatched && touchChain.Count == 0)
+            {
+                if (++emptyFrames <= 1) { dirty = true; return; }
+                gliding = false;
+                touchPending = 0;
+            }
+            else emptyFrames = 0;
+            float move = touchPending;
+            touchPending = 0;
+            if (gliding)
+            {
+                double t = Math.Max(0, Now - glideFrom);
+                float at = TouchGesture.Glided(glideSpeed, t);
+                move += at - glideShown;
+                glideShown = at;
+                if (TouchGesture.GlideOver(glideSpeed, t)) gliding = false;
+            }
+            if (move != 0)
+            {
+                Scrolling = true;
+                if (Math.Abs(PanChain(move)) < .01f && Math.Abs(move) >= .5f) gliding = false;
+            }
+            if (gliding) dirty = true;
+            else if (touchLifted) touchLatched = touchLifted = false;
+        }
+
+        private float PanChain(float move)
+        {
+            float left = -move;
+            for (int i = touchChain.Count - 1; i >= 0 && Math.Abs(left) > .001f; i--)
+            {
+                GlassScrollState list;
+                if (!scrolls.TryGetValue(touchChain[i], out list)) continue;
+                float before = list.Target;
+                list.Target = Math.Max(0, Math.Min(list.Max, before + left));
+                list.Snap = true;
+                left -= list.Target - before;
+            }
+            return -move - left;
         }
 
         internal void End()
@@ -263,10 +355,13 @@ namespace CapriDesktop
             pressSound = Scrolling = false;
             if (nextHot != Hot) dirty = true;
             Hot = nextHot;
-            WantCursor = nextClickable && Hot != null ? Cursors.Hand : null;
+            WantCursor = nextClickable && Hot != null ? Look.Hand : null;
             if (Pressed && Focus != null && (Hot == null || (!kinds.ContainsKey(Hot) && !Hot.StartsWith(Focus + ".", StringComparison.Ordinal)))) Focus = null;
             Pressed = Released = DoubleClick = false;
             Wheel = 0;
+            if (!touchLatched || touchChain.Count == 0) { List<string> swap = touchChain; touchChain = touchChainNext; touchChainNext = swap; }
+            HashSet<string> spareGrabs = lastGrabs; lastGrabs = grabs; grabs = spareGrabs;
+            Frames++;
             Events.Clear();
             KeyDown = Keys.None;
             Typed = null;
@@ -1225,6 +1320,7 @@ namespace CapriDesktop
             if (Interact(id + ".l", left, false, KindButton)) step = -1;
             if (Interact(id + ".r", right, false, KindButton)) step = 1;
             Interact(id + ".t", grab, false, KindButton);
+            Grabs(id + ".t");
             if ((Pressed && (Hot == id + ".l" || Hot == id + ".r" || Hot == id + ".t"))) Focus = id;
             bool dragging = Active == id + ".t" && Down;
             if (dragging)
@@ -1620,8 +1716,10 @@ namespace CapriDesktop
             s.Max = Math.Max(0, contentHeight - box.Height);
             bool inside = clip.Contains(new PointF(Mouse.X + offsetX, Mouse.Y + offsetY)) && box.Contains(Mouse) && openMenu == null;
             if (inside && Wheel != 0) s.Target -= Wheel * 54;
+            if (inside) touchChainNext.Add(id);
             s.Target = Math.Max(0, Math.Min(s.Max, s.Target));
-            float offset = Anim.Value(id + ".sc", s.Target, 140, GlassEase.Out, GlassKind.Move, Now);
+            float offset = Anim.Value(id + ".sc", s.Target, s.Snap ? 0 : 140, GlassEase.Out, GlassKind.Move, Now);
+            s.Snap = false;
             offset = Math.Max(0, Math.Min(s.Max, offset));
             GlassClip c = new GlassClip();
             c.Box = clip;
@@ -1665,6 +1763,7 @@ namespace CapriDesktop
                 RectangleF grab = new RectangleF(s.Box.Right - 12, s.Box.Y, 12, s.View);
                 string gid = "sc:" + id;
                 Interact(gid, grab, false, KindButton);
+                Grabs(gid);
                 if (Pressed && Hot == gid)
                 {
                     if (!thumb.Contains(Mouse)) s.Target = Math.Max(0, Math.Min(s.Max, (Mouse.Y - s.Box.Y - th / 2) / (s.View - th) * s.Max));
@@ -1693,6 +1792,12 @@ namespace CapriDesktop
             }
             dirty = true;
             return more;
+        }
+
+        internal float ScrollTarget(string id)
+        {
+            GlassScrollState s;
+            return scrolls.TryGetValue(id, out s) ? s.Target : 0;
         }
 
         internal void ScrollTo(string id, float y)

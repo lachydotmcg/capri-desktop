@@ -322,7 +322,7 @@ namespace CapriSetup
                 using (process)
                 {
                     bool held;
-                    if (!string.Equals(SetupFiles.FileOf(process, out held), existing, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!Same(SetupFiles.FileOf(process, out held), existing)) continue;
                     if (Gone(process, 3000)) continue;
                     if (!held) throw new SetupProblem("Quit Capri from her tray menu, then install again.");
                     if (quiet) throw new SetupProblem(AdminCopy);
@@ -592,9 +592,7 @@ namespace CapriSetup
 
         internal static bool Installed(string exe)
         {
-            try { return File.Exists(Path.Combine(InstallPath, ".capri-install")) && string.Equals(Path.GetFullPath(exe), Path.Combine(InstallPath, "Capri.exe"), StringComparison.OrdinalIgnoreCase); }
-            catch (ArgumentException) { return false; }
-            catch (NotSupportedException) { return false; }
+            return File.Exists(Path.Combine(InstallPath, ".capri-install")) && Same(exe, Path.Combine(InstallPath, "Capri.exe"));
         }
 
         internal static string Forgotten(int left, string folder)
@@ -663,7 +661,7 @@ namespace CapriSetup
                 SetupFiles.Retire(uninstaller, self);
                 // Under the starter the uninstaller runs from her core in this folder, so it's moved aside the same way.
                 string core = Path.Combine(destination, CoreName), coreAside = null;
-                if (CapriDesktop.Updater.Split && string.Equals(Path.GetFullPath(Self), core, StringComparison.OrdinalIgnoreCase)) coreAside = SetupFiles.SetAside(core);
+                if (CapriDesktop.Updater.Split && Same(Self, core)) coreAside = SetupFiles.SetAside(core);
                 try
                 {
                     SetupFiles.RemoveApp(Path.Combine(destination, "Capri.exe"));
@@ -685,7 +683,7 @@ namespace CapriSetup
                 }
                 Registry.CurrentUser.DeleteSubKeyTree(RegistryPath, false);
                 File.Delete(Path.Combine(destination, ".capri-install"));
-                int left = forget ? Forgetting.Wipe(Local, self ? uninstaller + ".old" : null) : 0;
+                int left = forget ? Forgetting.Wipe(Local, new[] { self ? uninstaller + ".old" : null, coreAside }) : 0;
                 if (!silent && Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Capri Camera")))
                 {
                     try

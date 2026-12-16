@@ -212,11 +212,13 @@ namespace CapriDesktop
             {
                 Mod mod = modFirst + i < mods.Count ? mods[modFirst + i] : null;
                 modNames[i].Visible = modAbouts[i].Visible = modSwitches[i].Visible = modRemoves[i].Visible = modPublishes[i].Visible = mod != null;
-                bool options = mod != null && mod.Code && mod.On && capri.HasModOptions(mod.File.Id);
+                bool options = mod != null && (mod.App ? mod.On && Mods.OpenBox != null : mod.Code && mod.On && capri.HasModOptions(mod.File.Id));
                 modOptions[i].Visible = options;
                 modAbouts[i].Width = Scaled(options ? 180 : 256);
                 if (mod == null) continue;
-                modOptions[i].AccessibleName = "Open " + mod.File.Name + "'s options";
+                modOptions[i].Text = mod.App ? "Open" : "Options";
+                modOptions[i].AccessibleName = mod.App ? "Open " + mod.File.Name : "Open " + mod.File.Name + "'s options";
+                modOptions[i].Invalidate();
                 modNames[i].Text = mod.File.Name + (string.IsNullOrEmpty(mod.File.Version) ? "" : " v" + mod.File.Version);
                 modNames[i].ForeColor = mod.On ? White : Faint;
                 modAbouts[i].Text = ((mod.Changed ? "CHANGED, approve it again. " : mod.Code ? "RUNS CODE. " : mod.App ? (mod.Draft ? "DRAFT SHE WROTE, read it before you turn it on. " : "") + "APP, " + (mod.File.App.Hosts.Length == 0 ? "works offline. " : "reaches " + string.Join(", ", mod.File.App.Hosts) + ". ") : mod.Tool ? "TOOL, reads from " + string.Join(", ", mod.File.Recipe.Domains) + ". " : mod.Skin ? (mod.On && capri.ModList.SkinStack.Count > 1 ? "SKIN, LAYER " + (capri.ModList.SkinStack.IndexOf(mod) + 1) + " OF " + capri.ModList.SkinStack.Count + ". " : "SKIN. ") : mod.Skill ? (mod.Own ? "YOUR SKILL. " : "SKILL. ") : Mods.CompanionLabel(mod)) + (string.IsNullOrEmpty(mod.File.Author) ? "" : "by " + mod.File.Author + ". ") + (mod.File.Description ?? "") + (mod.Code || mod.File.WakeNames.Length == 0 ? "" : " Names: " + string.Join(", ", mod.File.WakeNames)) + (mod.Skill && mod.File.Games.Length > 0 ? " For " + mod.File.Games[0] + "." : mod.Skill && mod.File.Apps != null && mod.File.Apps.Length > 0 ? " For " + mod.File.Apps[0] + "." : "")).Trim();
@@ -431,6 +433,7 @@ namespace CapriDesktop
         {
             Mod mod = ShownMod(row);
             if (mod == null) return;
+            if (mod.App) { capri.ModList.OpenApp(mod, ""); return; }
             Control made;
             string title;
             string problem = capri.MakeModOptions(mod.File.Id, out made, out title);

@@ -1558,7 +1558,7 @@ namespace CapriDesktop
             { "read_skill", SkillDescription, SkillSchema, "read the skills you turned on in Mods", "read one of your skills in full" },
             { "make_tool", MakeToolDescription, MakeToolSchema, "write new look-up tools for yourself, which they turn on in Mods", "make look-up tools" },
             { "make_app", MakeAppDescription, MakeAppSchema, "write mini-apps that open in their own box, which they turn on in Mods", "make mini-apps" },
-            { "import_mod", "Import a mod or plug-in file into your Mods, the same as Mods > Import mod, when they hand you or name a .capri-plugin, .capri-mod, .capri-code, .capri-skin, .capri-skill or .capri-tool file and ask, suggest or hint that you add, install or import it. path is the file's full path. You always ask them first, and code mods, tool mods and plug-ins with tools still show their own box before they go on.",
+            { "import_mod", "Import a mod or plug-in file into your Mods, the same as Mods > Import mod, when they hand you or name a .capri-plugin, .capri-mod, .capri-code, .capri-skin, .capri-skill, .capri-tool or .capri-app file and ask, suggest or hint that you add, install or import it. path is the file's full path. You always ask them first, and code mods, tool mods, mini-apps and plug-ins with tools still show their own box before they go on.",
               "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"The mod or plug-in file's full path\"}},\"required\":[\"path\"]}", "import mod and plug-in files you hand her into her Mods", "import mod and plug-in files they hand you" },
             { "game_notes",
 #if CROSS

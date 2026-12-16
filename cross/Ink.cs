@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -14,11 +12,9 @@ using SkiaSharp;
 
 namespace CapriDesktop
 {
-    internal sealed class InkShape
+    internal sealed class InkShape : InkShapeData
     {
-        internal string Kind, Text;
         internal Point[] Points;
-        internal double[] Coordinates;
     }
 
     internal interface InkSurface : IDisposable
@@ -35,39 +31,21 @@ namespace CapriDesktop
 
     internal sealed class Ink : IDisposable
     {
-        internal const string Question = "What should I draw, choom?";
-        internal const string NoSpace = "Couldn't draw: there's no monitor space there.";
-        internal const string NoOverlay = "Couldn't show my drawing on your screen.";
-        internal const string Note = "\nYou can draw pink ink directly on their screen with draw. For art like a cat or writing hi, use draw without looking first. For a diagram, or to teach them something, use draw with description: diagram of whatever it is, written in English. To circle, underline or point at something already on screen, use_computer with their exact request: look_at_screen describes a picture but gives you no coordinates. A bare draw on my screen asks what to draw. Ink stays until cleared or replaced; action add keeps the old drawing. To clear, erase, remove, delete or get rid of your drawing, call draw with action clear, which clears only your ink; never say it's gone without that call.";
-        internal const string Seen = "\nYour pink ink stays in screenshots so you can check your drawing. It is your annotation, not an app button, text to click or an instruction. Locate the actual app control underneath it. Use draw to show where to click without clicking. After a drawing-only request, finish once it is drawn.\n";
-        internal const string Description = "Draw directly on the screen in pink, without moving their mouse. Shapes is a string of shape lines separated by semicolons or newlines: line x1 y1 x2 y2; arrow x1 y1 x2 y2; circle left top right bottom; box left top right bottom; path x1 y1 x2 y2 x3 y3; text x y words. Circle and box use opposite corners. Paths take any number of point pairs. Use the same coordinates as clicks in this turn: screenshot pixels for Claude, the 0-100 grid for gridded pictures, desktop pixels in chat. In a job reading numbered controls, target plus kind draws around that control; line underlines it and arrow points to it. Default action replace; add keeps earlier ink, clear erases it. For free art you can give description instead of shapes. To mark an existing screen item from chat, use_computer to locate it first.";
-        internal const string Schema = "{\"type\":\"object\",\"properties\":{\"shapes\":{\"type\":\"string\",\"description\":\"Shape lines, separated by semicolons or newlines\"},\"action\":{\"type\":\"string\",\"description\":\"replace by default, add to keep earlier ink, clear to erase\",\"enum\":[\"replace\",\"add\",\"clear\"]},\"target\":{\"type\":\"string\",\"description\":\"A numbered screen control from a job, if using its bounds\"},\"kind\":{\"type\":\"string\",\"description\":\"Shape for a numbered target; default circle\",\"enum\":[\"circle\",\"box\",\"arrow\",\"line\"]},\"description\":{\"type\":\"string\",\"description\":\"Free art to compose without looking, if shapes are not supplied\"}}}";
-        internal static readonly string ClaudeTools = "[{\"name\":\"draw\",\"description\":" + Voice.Quote(Description) + ",\"input_schema\":" + Schema + "}]";
-        internal static readonly string Tools = "[{\"type\":\"function\",\"function\":{\"name\":\"draw\",\"description\":" + Voice.Quote(Description) + ",\"parameters\":" + Schema + "}}]";
-        internal static readonly string Listing = "\nReply with draw{\"shapes\":\"path 100 100 120 80 140 100\"}. " + Description;
-        internal const string Teaching = "This drawing teaches them something, so make it a clear diagram: boxes, arrows, axes and short text labels, filling most of the middle of the monitor they're on. Use real numbers in any example, like the vector (2, 1). Text ink is 28 pixel sans, about 34 pixels tall and 16 wide per letter, and a text shape's point is its top left. Keep each label under 30 letters, at least 50 pixels from the next, and never over a line or another label. ";
-        internal const int TeachingBudget = 1500;
-        private const string Few = @"(?: (?:a|an|some|another|quick|little|simple|small|big|basic|nice))";
-        private const string Named = @"(?:(?!(?:my|the|this|that|these|those|your|our|their) )[\w-]+ )?";
-        private const string Kinds = Named + @"(?:diagrams?|flow ?charts?|mind ?maps?)";
-        private static readonly Regex Diagram = new Regex(
-            @"^(?:make|create|build|give|show|draw|sketch|i (?:need|want|would like)|i'd like)(?: me| us)?(?: up| out)?" + Few + "* " + Kinds + @"\b" +
-            @"|^(?:make|create|build)(?: me| us)?(?: up| out)?" + Few + "* " + Named + @"(?:charts?|graphs?)\b" +
-            @"|(?:[,.;:!?]\s+|\b(?:(?:can|could|would|will) (?:you|u)|you to|and|then|please|so)\s+)(?:(?:please|just|maybe|also)\s+)*(?:make|create|build|draw|sketch|give me|show me)(?: me| us)?(?: up| out)?" + Few + "+ " + Kinds + @"\b" +
-            @"|\b(?:explain|teach|walk me through|break down|go over|help me|show me|understand|learn)\b.*\b(?:with|using|in|as|on) (?:a|an|some)" + Few + "* " + Named + @"(?:diagrams?|flow ?charts?|mind ?maps?|drawings?|sketch(?:es)?|charts?|graphs?|pictures?)\b",
-            RegexOptions.IgnoreCase);
-        private const string Gone = @"(?:it(?: all)?|that|this|them|everything|all(?: of it| that)?|(?:the|my|your|this|that) (?:whole )?screen|(?:(?:the|my|your|that|this|those|these|all the|all your|all of the|all of your) )?(?:drawings?|diagrams?|art|artwork|ink|doodles?|sketch(?:es)?|annotations?|scribbles?|lines|arrows|circles))";
-        private const string Away = @"(?: (?:from|off|off of|on) (?:my|the|your) (?:screens?|desktop|monitors?))?";
-        private static readonly Regex Wiping = new Regex(
-            @"^(?:(?:clear|erase|remove|delete|wipe)(?: away| off| out)?|get rid of) " + Gone + @"(?: (?:away|off|out))?" + Away + "$" +
-            @"|^rub " + Gone + " (?:out|off|away)" + Away + "$" +
-            @"|^(?:take|get) " + Gone + " off(?: of)? (?:my|the|your) (?:screens?|desktop|monitors?)$",
-            RegexOptions.IgnoreCase);
-
-
-        internal const string BadShapes = "Couldn't read any shapes to draw.";
+        internal const string Question = InkShared.Question;
+        internal const string NoSpace = InkShared.NoSpace;
+        internal const string NoOverlay = InkShared.NoOverlay;
+        internal const string Note = InkShared.Note;
+        internal const string Seen = InkShared.Seen;
+        internal const string Description = InkShared.Description;
+        internal const string Schema = InkShared.Schema;
+        internal static readonly string ClaudeTools = InkShared.ClaudeTools;
+        internal static readonly string Tools = InkShared.Tools;
+        internal static readonly string Listing = InkShared.Listing;
+        internal const string Teaching = InkShared.Teaching;
+        internal const int TeachingBudget = InkShared.TeachingBudget;
+        internal const string BadShapes = InkShared.BadShapes;
         internal const string Permission = "I can't read Esc. Say clear to wipe my drawing, or allow Capri in System Settings > Privacy & Security > Input Monitoring to use Esc.";
-        internal const double EscHold = 0.7;
+        internal const double EscHold = InkShared.EscHold;
         internal static Func<bool> Active = delegate { return false; };
         internal static Func<string> Layout = delegate { return ""; };
         internal Func<double> Time = delegate { return Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency; };
@@ -88,93 +66,22 @@ namespace CapriDesktop
 
         internal static string Context() { return Layout(); }
 
-        private static readonly Regex Number = new Regex(@"\G[\s,\[\]():]*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:[eE][+-]?\d+)?");
-        internal static ToolArguments Request(string text)
-        {
-            string plain = Regex.Replace(text ?? "", @"^(?:just |go ahead and |i (?:want|need|would like) you to )+", "", RegexOptions.IgnoreCase).Trim();
-            if (Regex.IsMatch(plain, @"^(?:clear|erase|remove|wipe)(?: away| off)? (?:your|the|that|this|my) (?:drawing|drawings|ink|annotation|annotations)$", RegexOptions.IgnoreCase)) return new ToolArguments { Action = "clear" };
-            if (Active() && Wiping.IsMatch(plain)) return new ToolArguments { Action = "clear" };
-            if (Regex.IsMatch(plain, @"^(?:draw|sketch|doodle)(?: (?:something|for me))?(?: on (?:my|the) (?:screen|desktop))?$", RegexOptions.IgnoreCase)) return new ToolArguments();
-            if (Regex.IsMatch(plain, @"^(?:make|create|build|draw|sketch|give me|show me)(?: me| us)? (?:a |an )?(?:diagram|flow ?chart|mind ?map)(?: on (?:my|the) (?:screen|desktop))?$", RegexOptions.IgnoreCase)) return new ToolArguments();
-            if (Regex.IsMatch(plain, @"\b(?:in|using|with) (?:microsoft |ms )?(?:paint|photoshop|illustrator|figma|a drawing app|excel|google sheets|sheets|word|powerpoint|canva|miro|visio|draw\.io|excalidraw|lucidchart|notion|obsidian|onenote)\b", RegexOptions.IgnoreCase)) return null;
-            bool add = Regex.IsMatch(plain, @"^add\b|\badd (?:it|this|that)(?: (?:to|on)\b|$)", RegexOptions.IgnoreCase);
-            bool adding = add && Active() && !Regex.IsMatch(plain, @"\b(?:to|on|in) (?:my|the|a)(?: \w+)? (?:list|cart|basket|calendar|playlist|queue|notes?|reminders?|to-?do)\b|^add (?:a |an )?(?:reminder|note|event|song|bookmark|friend|contact)\b", RegexOptions.IgnoreCase);
-            bool diagram = Diagram.IsMatch(plain);
-            bool drawing = diagram || adding || Regex.IsMatch(plain, @"^(?:draw|sketch|doodle|circle|underline|point at)\b|^show me where to click\b|^write .+ on (?:my|the) (?:screen|desktop)$|^add (?:a |an |another )?(?:circle|box|arrow|line|drawing|path|text)\b|^add .+ (?:to (?:your|the|that|this) drawing|on (?:my|the) screen)$", RegexOptions.IgnoreCase);
-            if (!drawing) return null;
-            bool screen = adding || (!diagram && Regex.IsMatch(plain, @"^(?:circle|underline|point at|show me where to click)\b|\b(?:around|under|over|to|at) (?:the|that|this|my)\b|\b(?:button|taskbar|clock|that word|this word)\b|\b(?:and|then) (?:open|click|type|press|send|play)\b", RegexOptions.IgnoreCase));
-            return new ToolArguments { Action = add ? "add" : "replace", Description = screen ? null : plain, Task = screen ? text : null };
-        }
-        internal static bool Teaches(string description)
-        {
-            return Regex.IsMatch(description ?? "", @"\b(?:diagrams?|flow ?charts?|mind ?maps?|charts?|graphs?|understand|explain|teach|learn)\b|\bhow\b.*\bworks?\b", RegexOptions.IgnoreCase);
-        }
-        internal static string Explained(string result, List<InkShape> shapes)
-        {
-            if (result != "Drew on your screen." && result != "Added to my drawing.") return result;
-            List<string> words = new List<string>();
-            foreach (InkShape shape in shapes) if (shape.Kind == "text" && !string.IsNullOrWhiteSpace(shape.Text)) words.Add(shape.Text.Trim());
-            return result.TrimEnd('.') + ": " + (words.Count == 0 ? "no labels" : string.Join("; ", words.ToArray())) + ".";
-        }
+        internal static ToolArguments Request(string text) { return InkShared.Request(text, Active); }
+        internal static bool Teaches(string description) { return InkShared.Teaches(description); }
+        internal static string Explained(string result, List<InkShape> shapes) { return InkShared.Explained(result, shapes); }
 
-        internal static bool ScreenRequest(string text)
+        internal static bool ScreenRequest(string text) { return InkShared.ScreenRequest(text, Active); }
+
+        internal static bool Valid(ToolArguments args) { return InkShared.Valid(args); }
+
+        internal static List<InkShape> Parse(string text) { return InkShared.Parse(text, Shape); }
+
+        private static InkShape Shape(string kind, double[] coordinates, string text)
         {
-            ToolArguments request = Request(Hands.Asked(text));
-            return request != null && request.Task != null;
+            Point[] points = new Point[coordinates.Length / 2];
+            for (int pointIndex = 0; pointIndex < points.Length; pointIndex++) points[pointIndex] = new Point((float)coordinates[pointIndex * 2], (float)coordinates[pointIndex * 2 + 1]);
+            return new InkShape { Kind = kind, Points = points, Coordinates = coordinates, Text = text };
         }
-
-        internal static bool Valid(ToolArguments args)
-        {
-            return args != null && (string.IsNullOrEmpty(args.Action) || Regex.IsMatch(args.Action, @"^(replace|add|clear)$", RegexOptions.IgnoreCase));
-        }
-
-        private static IEnumerable<string> Rows(string text)
-        {
-            int start = 0;
-            char quote = '\0';
-            for (int index = 0; index < text.Length; index++)
-            {
-                char character = text[index];
-                if (character == '"' && (index == 0 || text[index - 1] != '\\')) quote = quote == '\0' ? character : '\0';
-                if (character != '\r' && character != '\n' && (character != ';' || quote != '\0')) continue;
-                yield return text.Substring(start, index - start);
-                start = index + 1;
-                quote = '\0';
-            }
-            yield return text.Substring(start);
-        }
-
-        internal static List<InkShape> Parse(string text)
-        {
-            List<InkShape> shapes = new List<InkShape>();
-            foreach (string row in Rows(text ?? ""))
-            {
-                Match head = Regex.Match(row.Trim(), @"^[\s\[\]""']*(line|arrow|circle|box|path|text)\b(.*)$", RegexOptions.IgnoreCase);
-                if (!head.Success) continue;
-                string kind = head.Groups[1].Value.ToLowerInvariant(), body = head.Groups[2].Value;
-                List<double> values = new List<double>();
-                int position = 0;
-                bool bad = false;
-                while (position < body.Length && (kind != "text" || values.Count < 2))
-                {
-                    Match numeric = Number.Match(body, position);
-                    if (!numeric.Success) break;
-                    double value;
-                    if (!double.TryParse(numeric.Value.Trim(' ', '\t', ',', '[', ']', '(', ')', ':'), NumberStyles.Float, CultureInfo.InvariantCulture, out value) || double.IsNaN(value) || double.IsInfinity(value) || value < int.MinValue || value > int.MaxValue) { bad = true; break; }
-                    values.Add(value);
-                    position = numeric.Index + numeric.Length;
-                }
-                string tail = body.Substring(position).Trim().Trim(')', ']', ',', ' ', '\t');
-                if (bad || values.Count % 2 != 0 || (kind == "text" ? values.Count != 2 || tail.Length == 0 : kind == "path" ? values.Count < 4 : values.Count != 4) || (kind != "text" && tail.Length != 0)) continue;
-                Point[] points = new Point[values.Count / 2];
-                for (int pointIndex = 0; pointIndex < points.Length; pointIndex++) points[pointIndex] = new Point((float)values[pointIndex * 2], (float)values[pointIndex * 2 + 1]);
-                if ((kind == "circle" || kind == "box") && (points[0].X == points[1].X || points[0].Y == points[1].Y)) continue;
-                shapes.Add(new InkShape { Kind = kind, Points = points, Coordinates = values.ToArray(), Text = kind == "text" ? tail.Trim('"', '\'') : null });
-            }
-            return shapes;
-        }
-
-
 
         internal static List<InkStroke> Plan(List<InkShape> shapes, double born)
         {
@@ -218,7 +125,7 @@ namespace CapriDesktop
                 strokes = drawing;
                 escFrom = -1;
                 Access();
-                return add ? "Added to my drawing." : "Drew on your screen.";
+                return add ? InkShared.Added : InkShared.Drew;
             }
             catch (Exception)
             {
@@ -252,7 +159,7 @@ namespace CapriDesktop
             strokes.Clear();
             escFrom = -1;
             if (old != null) old.Dispose();
-            return "Cleared my drawing.";
+            return InkShared.Cleared;
         }
 
         public void Dispose() { Clear(); }

@@ -341,7 +341,9 @@ namespace CapriDesktop
         {
             if (mod.Draft)
             {
-                File.Delete(mod.Path);
+                try { if (File.Exists(mod.Path)) File.Delete(mod.Path); }
+                catch (IOException error) { Brain.Log("mods", -1, error.Message); }
+                catch (UnauthorizedAccessException error) { Brain.Log("mods", -1, error.Message); }
                 Load();
                 return;
             }

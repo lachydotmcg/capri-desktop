@@ -58,6 +58,7 @@
   const bannerTitle = $('#banner-title');
   const bannerSub = $('#banner-sub');
   const bannerRetry = $('#banner-retry');
+  const bannerSwitch = $('#banner-switch');
   const gateScreen = $('#gate');
   const gateForm = $('#gate-card');
   const gateField = $('#gate-field');
@@ -82,12 +83,21 @@
   const pasteField = $('#paste-field');
   const pasteLink = $('#paste-link');
   const homeSheet = $('#home');
+  const consentSheet = $('#switch-consent');
+  const consentTitle = $('#switch-title');
+  const consentLead = $('#switch-lead');
+  const consentBounds = $('#switch-bounds');
+  const consentPreview = $('#switch-preview');
 
   let linkState = 'unpaired';
   let linkInfo = {};
   // The early-access gate is up (it covers every screen until the password is right).
   let gateUp = false;
   let confirmHistory = false;
+  let pcBackOnline = false;
+  let pendingSwitch = null;
+  let consentBack = null;
+  let pendingSeed = null;
 
   // ---------- Time labels ----------
   const dayStart = at => { const day = new Date(at); day.setHours(0, 0, 0, 0); return day.getTime(); };
@@ -128,6 +138,7 @@
             if (typeof msg.cut === 'string' && msg.cut) kept.cut = msg.cut.slice(0, 40);
             else if (msg.live) kept.cut = 'SIGNAL LOST';
           }
+          if (msg.pcOnly) kept.pcOnly = true;
           return kept;
         }).filter(msg => msg.role !== 'capri' || msg.text || msg.cut)
       }));
@@ -342,14 +353,24 @@
     toEnd();
     const body = { id: re, text: text.slice(0, 8000) };
     if (picture) { body.picture = picture; CapriAttach.sent(re, input.value, picture); }
-    if (!CapriRemote.send('chat.send', body)) {
-      settleReply(re, 'NOT SENT');
-      if (picture) CapriAttach.failed(re);
-      return false;
+    const dispatch = () => {
+      if (!CapriRemote.send('chat.send', body)) {
+        settleReply(re, 'NOT SENT');
+        if (picture) CapriAttach.failed(re);
+        return false;
+      }
+      CapriBar.grin();
+      saveChats();
+      return true;
+    };
+    if (pendingSeed) {
+      saveChats();
+      waitForSeed().then(() => {
+        if (pending.has(re)) dispatch();
+      });
+      return true;
     }
-    CapriBar.grin();
-    saveChats();
-    return true;
+    return dispatch();
   };
   const send = async () => {
     const text = input.value.trim().slice(0, 8000);
@@ -381,6 +402,23 @@
     toEnd();
     saveChats();
   };
+  const finishSeed = () => {
+    if (!pendingSeed) return;
+    const done = pendingSeed;
+    pendingSeed = null;
+    clearTimeout(done.timer);
+    for (const resolve of done.waiters) resolve();
+  };
+  const flushSeed = () => {
+    if (!pendingSeed || pendingSeed.sent) return;
+    if (linkState !== 'connected' || linkInfo.native) return;
+    const features = Array.isArray(linkInfo.features) ? linkInfo.features : [];
+    if (!features.includes('chat-seed')) { finishSeed(); return; }
+    if (!CapriRemote.send('chat.seed', { id: pendingSeed.id, turns: pendingSeed.turns })) return;
+    pendingSeed.sent = true;
+    pendingSeed.timer = setTimeout(finishSeed, 5000);
+  };
+  const waitForSeed = () => pendingSeed ? new Promise(resolve => pendingSeed.waiters.push(resolve)) : Promise.resolve();
   window.CapriApp = { deliver, heard: heardLine, say: text => say(text) };
 
   CapriRemote.onMessage(message => {
@@ -434,7 +472,10 @@
         if (document.getElementById('app').dataset.host !== 'app') window.CapriRoom?.mumble?.(message.text);
       }
       if (message.done) settleReply(job.key, '');
+    } else if (type === 'chat.seeded') {
+      if (pendingSeed && pendingSeed.sent && message.re === pendingSeed.id) finishSeed();
     } else if (type === 'error') {
+      if (pendingSeed && pendingSeed.sent && message.re === pendingSeed.id) { finishSeed(); return; }
       // Phone-only mode shows its own notice (native.js) and asks for her empty reply to go, so an error is never
       // saved as something she said.
       if (message.quiet) { if (asked) settleReply(asked.key, ''); return; }
@@ -543,6 +584,40 @@
     bannerRetry.hidden = !retry;
     banner.hidden = false;
   };
+  const updateBanner = () => {
+    if (gateUp || app.dataset.screen !== 'chat') {
+      banner.hidden = true;
+      bannerSwitch.hidden = true;
+      return;
+    }
+    if (linkInfo.native) {
+      if (pcBackOnline && linkInfo.pcOnline) {
+        showBanner('PC back online', (clip(linkInfo.pc, 64) || 'Your PC') + ' is ready', 'good', false);
+        bannerSwitch.textContent = 'Use PC';
+        bannerSwitch.hidden = false;
+      } else {
+        banner.hidden = true;
+        bannerSwitch.hidden = true;
+      }
+      return;
+    }
+    if (linkState === 'connecting') {
+      showBanner('Connecting', linkInfo.pc ? 'Reaching ' + linkInfo.pc : 'Reaching your PC', 'wait', false);
+      bannerSwitch.hidden = true;
+    } else if (linkState === 'offline') {
+      showBanner(...offlineWords(linkInfo.reason), 'bad', true);
+      bannerSwitch.textContent = 'Use phone';
+      bannerSwitch.hidden = !window.CapriNative;
+    } else if (linkState === 'connected' && window.CapriNative && CapriNative.pcNoAi && CapriNative.pcNoAi()) {
+      showBanner('PC is set to No AI', 'Pick a brain on your PC so she can reply', 'warn', false);
+      bannerSwitch.textContent = 'Change her brain';
+      bannerSwitch.hidden = false;
+    } else {
+      banner.hidden = true;
+      bannerSwitch.hidden = true;
+    }
+  };
+  if (window.CapriNative && CapriNative.onBrains) CapriNative.onBrains(updateBanner);
   const pairNotes = {
     revoked: 'Removed on your PC',
     denied: 'Your PC said no',
@@ -567,8 +642,11 @@
     const was = linkState;
     const priorPairReason = linkInfo.pairReason;
     const wasNative = !!linkInfo.native;
+    const wasPcOnline = !!linkInfo.pcOnline;
     linkState = state;
     linkInfo = info || {};
+    if (!linkInfo.native || !linkInfo.pcOnline) pcBackOnline = false;
+    else if (!wasPcOnline && linkInfo.pcOnline) pcBackOnline = true;
     // Her brain moved between the PC and this phone (native.js): the starters change with it.
     if (wasNative !== !!linkInfo.native && logIn.querySelector('.starters')) renderChat();
     app.dataset.link = state;
@@ -597,10 +675,14 @@
       $('#wait-words').textContent = linked ? 'Pairing with your PC' : 'Waiting for Allow';
     }
     if (!homeSheet.hidden) renderHome();
-    if (state === 'connecting') showBanner('Connecting', linkInfo.pc ? 'Reaching ' + linkInfo.pc : 'Reaching your PC', 'wait', false);
-    else if (state === 'offline') showBanner(...offlineWords(linkInfo.reason), 'bad', true);
-    else banner.hidden = true;
-    if (gateUp) banner.hidden = true;
+    if (linkInfo.native) finishSeed();
+    else if (state === 'connected') flushSeed();
+    else if (pendingSeed && pendingSeed.sent) {
+      pendingSeed.sent = false;
+      clearTimeout(pendingSeed.timer);
+      for (const resolve of pendingSeed.waiters.splice(0)) resolve();
+    }
+    updateBanner();
     input.placeholder = placeholder();
     updateSend();
     CapriBar.rest(state === 'offline');
@@ -646,9 +728,12 @@
   const renderDrawer = () => {
     const [words, tone] = tones[linkState] || tones.unpaired;
     const status = $('#d-status');
-    status.textContent = linkState === 'offline' ? offlineWords(linkInfo.reason)[0] : words;
-    status.dataset.tone = tone;
-    $('#d-pc').textContent = linkInfo.pc || 'None';
+    status.textContent = linkInfo.native ? 'This phone' : linkState === 'offline' ? offlineWords(linkInfo.reason)[0] : words;
+    status.dataset.tone = linkInfo.native ? 'good' : tone;
+    const pcLabel = linkInfo.pc || 'None';
+    $('#d-pc').textContent = linkInfo.native && linkInfo.pc
+      ? pcLabel + (linkInfo.pcOnline ? ' (online)' : linkInfo.pcReplaced ? ' (open elsewhere)' : ' (offline)')
+      : pcLabel;
     $('#d-device').textContent = device;
     $('#d-paired').textContent = linkState === 'unpaired' || !linkInfo.pairedAt ? 'Not yet' : dayLabel(linkInfo.pairedAt, true);
     unpairButton.disabled = linkState === 'unpaired';
@@ -855,17 +940,138 @@
     $('#home-done').focus({ preventScroll: true });
     if (setUp === true) setUpHome();
   };
+  const hideScrimIfIdle = () => {
+    if (!app.classList.contains('menu') && homeSheet.hidden && consentSheet.hidden && (!$('#brain') || $('#brain').hidden) && (!$('#wake') || $('#wake').hidden)) scrim.hidden = true;
+  };
   const closeHome = () => {
     if (homeSheet.hidden) return;
     homeSheet.hidden = true;
-    if (!app.classList.contains('menu')) scrim.hidden = true;
+    hideScrimIfIdle();
   };
+  const eligibleTail = () => {
+    const chat = current();
+    const msgs = chat && Array.isArray(chat.msgs) ? chat.msgs : [];
+    const enc = new TextEncoder();
+    const picked = [];
+    let bytes = 0;
+    for (let i = msgs.length - 1; i >= 0 && picked.length < 8; i--) {
+      const msg = msgs[i];
+      if (!msg || msg.live || (msg.role !== 'you' && msg.role !== 'capri') || typeof msg.text !== 'string') continue;
+      const text = msg.text;
+      if (!text.trim() || text === '[picture]') continue;
+      const cost = enc.encode(text).length;
+      if (bytes + cost > 16384) break;
+      bytes += cost;
+      picked.unshift({ index: i, role: msg.role === 'you' ? 'user' : 'assistant', text });
+    }
+    while (picked.length && enc.encode(JSON.stringify({ type: 'chat.seed', id: 's'.repeat(32), turns: picked.map(({ role, text }) => ({ role, text })) })).length >= 58000) {
+      bytes -= enc.encode(picked.shift().text).length;
+    }
+    const start = picked.length ? picked[0].index : msgs.length;
+    return { turns: picked.map(({ role, text }) => ({ role, text })), bytes, start };
+  };
+  const markPcOnly = untilIndex => {
+    const chat = current();
+    const msgs = chat && Array.isArray(chat.msgs) ? chat.msgs : [];
+    const end = Math.min(msgs.length, Math.max(0, untilIndex));
+    let changed = false;
+    for (let i = 0; i < end; i++) {
+      if (msgs[i] && !msgs[i].pcOnly) { msgs[i].pcOnly = true; changed = true; }
+    }
+    if (changed) {
+      clearTimeout(saveTimer);
+      try { localStorage.setItem(KEY, JSON.stringify({ chats: chats.slice(0, 40), current: currentId })); } catch (error) {}
+    }
+  };
+  const closeConsent = restoreFocus => {
+    if (consentSheet.hidden) return;
+    consentSheet.hidden = true;
+    pendingSwitch = null;
+    hideScrimIfIdle();
+    const target = consentBack;
+    consentBack = null;
+    if (restoreFocus && target && target.isConnected) target.focus({ preventScroll: true });
+  };
+  const openConsent = next => {
+    closeMenu();
+    closeHome();
+    consentBack = document.activeElement;
+    pendingSwitch = next;
+    const countLabel = next.turns.length === 1 ? '1 message' : next.turns.length + ' messages';
+    const sizeLabel = next.bytes < 1024 ? next.bytes + ' bytes' : (next.bytes / 1024).toFixed(1) + ' KB';
+    consentTitle.textContent = 'Continue this chat?';
+    consentLead.textContent = next.target === 'pc'
+      ? 'Send the last ' + countLabel + ' to ' + (clip(linkInfo.pc, 64) || 'your PC') + '?'
+      : 'Keep the last ' + countLabel + ' on this phone?';
+    consentBounds.textContent = 'Up to 8 messages (16 KB max, ' + sizeLabel + ' selected) from this visible chat only. No memories, files, or screen content.';
+    consentPreview.replaceChildren(...next.turns.map(turn => {
+      const item = make('li', 'switch-turn');
+      item.dataset.role = turn.role;
+      item.append(make('span', 'switch-who', turn.role === 'user' ? 'You' : 'Capri'), make('span', 'switch-text', turn.text));
+      return item;
+    }));
+    consentSheet.hidden = false;
+    scrim.hidden = false;
+    consentSheet.querySelector('.sheet-scroll').scrollTop = 0;
+    $('#switch-continue').focus({ preventScroll: true });
+  };
+  const switchMode = (target, apply) => {
+    const info = CapriRemote.info || {};
+    const currentMode = info.native ? 'phone' : 'pc';
+    if (target === currentMode) {
+      if (apply) apply();
+      CapriRemote.use(target);
+      return;
+    }
+    const paired = !!(info.demo || info.pc || info.pairedAt);
+    if (target === 'pc' && !paired) {
+      finishSeed();
+      if (apply) apply();
+      CapriRemote.use('pc');
+      return;
+    }
+    const { turns, bytes, start } = eligibleTail();
+    if (!turns.length) {
+      if (target === 'phone') markPcOnly(start);
+      finishSeed();
+      if (apply) apply();
+      CapriRemote.use(target);
+      return;
+    }
+    openConsent({ target, turns, bytes, start, apply });
+  };
+  window.CapriApp.switchMode = switchMode;
+  $('#switch-continue').addEventListener('click', () => {
+    const next = pendingSwitch;
+    if (!next) return;
+    closeConsent(false);
+    if (next.apply && next.apply() === false) return;
+    if (next.target === 'phone') markPcOnly(next.start);
+    finishSeed();
+    pendingSeed = next.target === 'pc' ? { id: 's' + newId(), turns: next.turns, sent: false, waiters: [], timer: 0 } : null;
+    CapriRemote.use(next.target);
+    flushSeed();
+  });
+  $('#switch-fresh').addEventListener('click', () => {
+    const next = pendingSwitch;
+    if (!next) return;
+    closeConsent(false);
+    if (next.apply && next.apply() === false) return;
+    startChat();
+    renderChat();
+    finishSeed();
+    pendingSeed = next.target === 'pc' ? { id: 's' + newId(), turns: [], sent: false, waiters: [], timer: 0 } : null;
+    CapriRemote.use(next.target);
+    flushSeed();
+  });
+  $('#switch-cancel').addEventListener('click', () => closeConsent(true));
+  $('#switch-cancel-x').addEventListener('click', () => closeConsent(true));
   $('#f-settings').addEventListener('click', () => { if (window.CapriNative) CapriNative.settings(openHome); else openHome(); });
   // Use her without a PC opens the same SETTINGS before SETTINGS has been pressed, so its home screen button needs the guide too.
   if (window.CapriNative && CapriNative.guide) CapriNative.guide(openHome);
   $('#home-done').addEventListener('click', closeHome);
-  scrim.addEventListener('click', closeHome);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeHome(); });
+  scrim.addEventListener('click', () => { closeHome(); closeConsent(true); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') { closeHome(); closeConsent(true); } });
 
   // ---------- iPhone: pairing in Safari or in the home screen app ----------
   // A code scanned in Safari can pair Safari, or go to the home screen app: Safari copies its link and leaves the code
@@ -995,6 +1201,20 @@
   $('#wait-allow').addEventListener('click', () => CapriRemote.allow());
   $('#wait-cancel').addEventListener('click', () => CapriRemote.cancelPairing());
   bannerRetry.addEventListener('click', () => CapriRemote.retry());
+  bannerSwitch.addEventListener('click', () => {
+    if (linkInfo.native) {
+      switchMode('pc');
+      return;
+    }
+    if (linkState === 'connected' && window.CapriNative && CapriNative.pcNoAi && CapriNative.pcNoAi()) {
+      CapriNative.settings(openHome, 'pc');
+      return;
+    }
+    if (linkState === 'offline' && window.CapriNative) {
+      if (CapriNative.configured && CapriNative.configured()) switchMode('phone');
+      else CapriNative.settings(openHome, 'phone');
+    }
+  });
 
   // ---------- The screen: sized to what's visible, so the bar (and Capri) ride up on the phone's keyboard ----------
   const view = window.visualViewport;

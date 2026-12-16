@@ -226,6 +226,8 @@ test('phone-only mode: her own brain on the phone, with no PC', { skip: !chromeP
     await page.until(`!document.querySelector('#brain').hidden`, 'SETTINGS on the PC');
     await click('.native-modes .nbtn:last-child');
     await click('.native-row .nbtn.solid');
+    await page.until(`!document.querySelector('#switch-consent').hidden`, 'history consent when switching Demo PC -> phone');
+    await click('#switch-continue');
     await page.until(`CapriRemote.info.native === true && document.querySelector('#native-mode').textContent === 'This phone'`, 'this phone again');
     // Back on this phone it counts, and the demo isn't a PC this phone is paired with.
     await say('back on the phone');

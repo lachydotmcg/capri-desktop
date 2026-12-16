@@ -8669,6 +8669,11 @@ namespace CapriDesktop
             if (import == null) throw new Exception("The Mods page's Import mod button wasn't found.");
             using (Plate plate = new Plate())
                 if (!Look.IsWindowsHand(import.Cursor) || !Look.IsWindowsHand(plate.Cursor)) throw new Exception("Her buttons use WinForms' fixed 32 px hand, which shows at half size on a 200% screen.");
+            List<string> anyHand = Look.FixedHands();
+            string ownFallback = typeof(Look).FullName + ".";
+            if (!anyHand.Exists(name => name.StartsWith(ownFallback, StringComparison.Ordinal))) throw new Exception("The fixed-hand scan didn't find Look's own fallback, so it can't be trusted to find any.");
+            List<string> fixedHands = anyHand.FindAll(name => !name.StartsWith(ownFallback, StringComparison.Ordinal));
+            if (fixedHands.Count > 0) throw new Exception("These still use WinForms' fixed 32 px hand, which shows at half size on a 200% screen: " + string.Join(", ", fixedHands.ToArray()) + ". Use Look.Hand.");
             using (Form moved = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None })
             {
                 Look.UsePointer(moved);
@@ -8686,7 +8691,7 @@ namespace CapriDesktop
                 }
                 finally { Marshal.FreeHGlobal(suggested); }
             }
-            checks.Add("PASS her pointer is Windows' cursor size at 96, 144 and 192 DPI and follows a window to another screen's scale, and her buttons use Windows' own hand, not WinForms' fixed 32 px one");
+            checks.Add("PASS her pointer is Windows' cursor size at 96, 144 and 192 DPI and follows a window to another screen's scale, and her buttons use Windows' own hand, not WinForms' fixed 32 px one, which nothing in her build reads, the glass Mainframe included");
         }
 
         private void SmokeMainframeColours(List<string> checks, string output)
@@ -33124,6 +33129,10 @@ namespace CapriDesktop
                 File.WriteAllText(kept, "running");
                 if (Forgetting.Wipe(local, kept) != 0 || !File.Exists(kept) || File.Exists(held) || Directory.Exists(room) || Directory.Exists(Path.Combine(data, "vault"))) throw new Exception("Her wipe didn't clear everything but the running uninstaller.");
                 if (!File.Exists(precious) || File.ReadAllText(precious) != "theirs") throw new Exception("Her wipe followed a link out of her folder and deleted their file.");
+                string keptCore = Path.Combine(data, CapriSetup.Program.CoreName + ".old"), extra = Path.Combine(data, "extra.txt");
+                File.WriteAllText(keptCore, "core");
+                File.WriteAllText(extra, "remove");
+                if (Forgetting.Wipe(local, new[] { kept, keptCore }) != 0 || !File.Exists(kept) || !File.Exists(keptCore) || File.Exists(extra)) throw new Exception("Her wipe didn't keep both running uninstaller files while removing other files.");
                 if (Forgetting.Wipe(local, null) != 0 || Directory.Exists(data) || Directory.Exists(room) || !Directory.Exists(local)) throw new Exception("Her wipe left her folder behind or took the folder around it.");
                 checks.Add("PASS forgetting everything: only her Capri and Capri Room folders can be wiped, read-only files and folders go, a file still in use is counted and found through Windows' Restart Manager, the running uninstaller is left for last, and a junction to their own folder is unlinked without touching what's in it");
                 if (!linked) checks.Add("LIMIT no junction could be made here, so following a link out of her folder wasn't tried");
@@ -50521,6 +50530,16 @@ namespace CapriDesktop
             Section(checks, "SmokeMainframeWheel", delegate { mainframe.CheckWheelStaysHere(checks); });
             Section(checks, "SmokeMainframeFit", delegate { mainframe.CheckFit(checks); });
             Section(checks, "SmokeMainframeSlide", delegate { mainframe.CheckPageSlide(checks); });
+            Section(checks, "SmokeTouch", delegate
+            {
+                // A tap on the old Mainframe goes out as a posted click, which the smoke otherwise keeps out like the user's own.
+                TouchChecks.Run(checks, mainframe, delegate(Action tap)
+                {
+                    if (smokeInput != null) Application.RemoveMessageFilter(smokeInput);
+                    try { tap(); }
+                    finally { if (smokeInput != null) Application.AddMessageFilter(smokeInput); }
+                });
+            });
             Section(checks, "SmokeMainframeKeyboard", delegate { mainframe.CheckKeyboard(checks); });
             Section(checks, "SmokeMainframeKey", delegate { SmokeMainframeKey(checks); });
             Section(checks, "SmokeMods", delegate { string modsOut = Path.Combine(output, "mods-test"); Directory.CreateDirectory(modsOut); mainframe.CheckMods(checks, modsOut); CheckCodeMods(checks, modsOut); ModList.CheckTools(checks, modsOut); CheckSkins(checks, modsOut); mainframe.CheckAnimations(checks, modsOut); CheckSkills(checks, modsOut); CheckOwnSkills(checks); CheckColours(checks, modsOut); Mods.CheckCompanions(ModList, checks, Path.Combine(modsOut, "companions")); Mods.CheckPlugins(ModList, checks, modsOut, delegate(Mod plugin) { mainframe.CheckPluginPanel(checks, plugin); }); mainframe.CheckMailPanel(checks, modsOut); ModFloor.Fresh(); });
@@ -50724,6 +50743,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGlassMods", delegate { GlassMods.Smoke(checks); });
             Section(checks, "SmokeGlassSettings", delegate { GlassSettings.Smoke(checks); });
             Section(checks, "SmokeGlassSheets", delegate { GlassSheet.Smoke(checks); });
+            Section(checks, "SmokeErrorLog", delegate { GlassErrorLogSheet.Smoke(checks, Path.Combine(output, "error-log")); });
             Section(checks, "SmokeGlassQuick", delegate { GlassQuick.Smoke(checks); });
             Section(checks, "SmokeGlassCasino", delegate { GlassCasino.Smoke(checks); });
             Section(checks, "SmokeTreats", delegate { CapriCare.Smoke(checks, Path.Combine(output, "treats")); });
