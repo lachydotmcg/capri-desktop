@@ -807,7 +807,7 @@ namespace CapriDesktop
                 clickable = value;
                 int style = Native.GetWindowLong(Handle, -20);
                 Native.SetWindowLong(Handle, -20, clickable ? style & ~0x00000020 : style | 0x00000020);
-                Cursor = clickable ? Cursors.Hand : Cursors.Default;
+                Cursor = clickable ? Look.Hand : Cursors.Default;
             }
 
             internal void Begin()
