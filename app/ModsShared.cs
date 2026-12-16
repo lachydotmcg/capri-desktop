@@ -389,12 +389,12 @@ namespace CapriDesktop
             return note.Save(body.EndsWith("\n", StringComparison.Ordinal) ? body : body + "\n") == null;
         }
 
-        internal static ICapriTimer KeepTimer(List<ModTimer> timers, bool over, ModTimer timer)
+        internal static ICapriTimer KeepTimer(IModHookHost owner, List<ModTimer> timers, bool over, ModTimer timer)
         {
             lock (timers)
             {
                 timers.RemoveAll(each => !each.Running);
-                if (over) timer.Cancel(); else timers.Add(timer);
+                if (over || (owner != null && owner.Closed)) timer.Cancel(); else timers.Add(timer);
             }
             return timer;
         }
@@ -402,20 +402,20 @@ namespace CapriDesktop
         internal static ICapriTimer AfterTimer(IModHookHost owner, List<ModTimer> timers, bool over, double seconds, Action run)
         {
             if (run == null) throw new ArgumentNullException("run");
-            return KeepTimer(timers, over, new ModTimer(owner, run, Math.Max(0, seconds), 0, DateTime.MinValue));
+            return KeepTimer(owner, timers, over, new ModTimer(owner, run, Math.Max(0, seconds), 0, DateTime.MinValue));
         }
 
         internal static ICapriTimer EveryTimer(IModHookHost owner, List<ModTimer> timers, bool over, double seconds, Action run)
         {
             if (run == null) throw new ArgumentNullException("run");
             double gap = Math.Max(0.1, seconds);
-            return KeepTimer(timers, over, new ModTimer(owner, run, gap, gap, DateTime.MinValue));
+            return KeepTimer(owner, timers, over, new ModTimer(owner, run, gap, gap, DateTime.MinValue));
         }
 
         internal static ICapriTimer AtTimer(IModHookHost owner, List<ModTimer> timers, bool over, DateTime when, Action run)
         {
             if (run == null) throw new ArgumentNullException("run");
-            return KeepTimer(timers, over, new ModTimer(owner, run, Math.Max(0, (when - DateTime.Now).TotalSeconds), 0, when));
+            return KeepTimer(owner, timers, over, new ModTimer(owner, run, Math.Max(0, (when - DateTime.Now).TotalSeconds), 0, when));
         }
 
         internal static string[] SwitchNames()
@@ -474,9 +474,9 @@ namespace CapriDesktop
             lock (tools) return new List<string>(tools.Keys).ToArray();
         }
 
-        internal static bool PlaySound(string file, double volume, string folder, bool over, Action<Action> onWindow)
+        internal static bool PlaySound(string file, double volume, string folder, Func<bool> isOver, Action<Action> onWindow)
         {
-            if (string.IsNullOrWhiteSpace(file) || over) return false;
+            if (string.IsNullOrWhiteSpace(file) || (isOver != null && isOver())) return false;
             string path;
             try { path = Path.IsPathRooted(file) ? file : Path.Combine(folder, file); }
             catch (ArgumentException) { return false; }
@@ -485,7 +485,7 @@ namespace CapriDesktop
             onWindow(delegate
             {
                 Action<short[]> output = Sfx.Out;
-                if (output != null && Sfx.Level > 0 && !over) output(samples);
+                if (output != null && Sfx.Level > 0 && (isOver == null || !isOver())) output(samples);
             });
             return true;
         }
@@ -737,10 +737,29 @@ namespace CapriDesktop
                     File.WriteAllBytes(wavPath, stream.ToArray());
                 }
                 int audioPosted = 0;
-                Check(!PlaySound("", 1, a.Folder, false, delegate { audioPosted++; }), "PlaySound accepted empty path.");
-                Check(!PlaySound("missing.wav", 1, a.Folder, false, delegate { audioPosted++; }), "PlaySound accepted missing wav.");
-                Check(!PlaySound("beep.wav", 1, a.Folder, true, delegate { audioPosted++; }), "PlaySound ran while over.");
-                Check(PlaySound("beep.wav", 0.5, a.Folder, false, delegate { audioPosted++; }) && audioPosted == 1, "PlaySound failed on valid wav.");
+                Check(!PlaySound("", 1, a.Folder, delegate { return false; }, delegate { audioPosted++; }), "PlaySound accepted empty path.");
+                Check(!PlaySound("missing.wav", 1, a.Folder, delegate { return false; }, delegate { audioPosted++; }), "PlaySound accepted missing wav.");
+                Check(!PlaySound("beep.wav", 1, a.Folder, delegate { return true; }, delegate { audioPosted++; }), "PlaySound ran while over.");
+                Check(PlaySound("beep.wav", 0.5, a.Folder, delegate { return false; }, delegate { audioPosted++; }) && audioPosted == 1, "PlaySound failed on valid wav.");
+                bool soundOver = false;
+                Action deferredSound = null;
+                Action<short[]> prevOut = Sfx.Out;
+                var prevLevel = Sfx.Level;
+                int playedAfterDispose = 0;
+                try
+                {
+                    Sfx.Out = delegate { playedAfterDispose++; };
+                    Sfx.Level = 1;
+                    Check(PlaySound("beep.wav", 0.5, a.Folder, delegate { return soundOver; }, delegate(Action run) { deferredSound = run; }) && deferredSound != null, "PlaySound did not defer.");
+                    soundOver = true;
+                    deferredSound();
+                    Check(playedAfterDispose == 0, "PlaySound played after host closed.");
+                }
+                finally
+                {
+                    Sfx.Out = prevOut;
+                    Sfx.Level = prevLevel;
+                }
                 Check(typeof(CheckHookHost).GetField("toolUsing", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) != null && typeof(CheckHookHost).GetField("sending", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) != null, "ModHostBase reflection lookup failed.");
 
                 bool permThrew = false;
@@ -761,19 +780,38 @@ namespace CapriDesktop
 
     internal sealed class ModContextCache
     {
-        private volatile string cached = "";
+        private readonly object gate = new object();
+        private string cached = "";
         private double cachedAt;
         private bool valid;
+        private int generation;
 
-        internal void Reset() { valid = false; }
+        internal void Reset()
+        {
+            lock (gate)
+            {
+                valid = false;
+                generation++;
+            }
+        }
 
         internal string Get(double now, Func<IModHookHost[]> live, Func<Func<string>, int, string, string> within)
         {
-            if (valid && now - cachedAt < 2) return cached;
-            string made = within(ModsShared.Contexts(live), 700, cached);
-            cached = made;
-            cachedAt = now;
-            valid = true;
+            string fallback;
+            int seen;
+            lock (gate)
+            {
+                if (valid && now - cachedAt < 2) return cached;
+                fallback = cached;
+                seen = generation;
+            }
+            string made = within(ModsShared.Contexts(live), 700, fallback);
+            lock (gate)
+            {
+                cached = made;
+                cachedAt = now;
+                if (generation == seen) valid = true;
+            }
             return made;
         }
     }
@@ -1259,7 +1297,7 @@ namespace CapriDesktop
 
         bool ICapriSounds.Play(string file, double volume)
         {
-            return ModsShared.PlaySound(file, volume, Folder, over, delegate(Action action) { OnWindow(action); });
+            return ModsShared.PlaySound(file, volume, Folder, delegate { return over; }, delegate(Action action) { OnWindow(action); });
         }
 
         void ICapriSounds.Cue(string cue) { Sound(cue); }
