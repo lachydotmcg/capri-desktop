@@ -69,7 +69,7 @@ Press **Ctrl + Alt + M** to open it. **Q** and **E** switch tabs.
 - **MODS:** your mods and plug-ins, the mods directory, and the makers. See [Mods](#mods)
 - **SETTINGS:** press **Ctrl + F** and type to find any setting. Simple shows the basics, Advanced shows the rest
 - **Motion:** Auto, Full, Light or Off, plus UI sounds you can turn off
-- **Settings > Help:** live status lights for her brain, mic, voice, hologram and GPU, and **Copy for Discord helpers**, a summary with your keys, chats, names and file paths taken out
+- **Settings > Help:** live status lights for her brain, mic, voice, hologram and GPU, **Status for Discord helpers**, a summary with your keys, chats, names and file paths taken out, and **Show all** under recent errors for her full error log, scrubbed the same way
 - **Legacy UI** at the bottom of HOME brings back the old Mainframe
 
 The Glass Mainframe is Windows only. Mac and Linux keep their own Mainframe.

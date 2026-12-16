@@ -152,6 +152,8 @@ namespace CapriDesktop
 
             protected override int HitTest(PointF point) { return View.Dragging(point) ? 2 : 1; }
 
+            protected override GlassUi TouchUi { get { return View.Ui; } }
+
             protected override void OnLocationChanged(EventArgs e)
             {
                 base.OnLocationChanged(e);
@@ -853,7 +855,7 @@ namespace CapriDesktop
             public bool Moving(double now)
             {
                 if (Shut) return false;
-                return Anim.Moving(now) || Down || Screen == FirstRun.Ears || Screen == FirstRun.Holo || BrainDownloading;
+                return Anim.Moving(now) || Down || Ui.TouchGliding || Screen == FirstRun.Ears || Screen == FirstRun.Holo || BrainDownloading;
             }
 
             private static string Cut(string text, int max)

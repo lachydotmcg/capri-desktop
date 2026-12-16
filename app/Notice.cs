@@ -351,6 +351,8 @@ namespace CapriDesktop
             Controls.Add(title);
             body = new Lines(message, words, s);
             Controls.Add(body);
+            TouchPanFilter.Pan(this, delegate(Point screen) { return Scrolls && body.RectangleToScreen(body.ClientRectangle).Contains(screen); },
+                delegate(int pixels) { int was = body.Offset; body.ScrollBy(-pixels); return was - body.Offset; });
             yes = Key("Yes", Neon.Hot, DialogResult.Yes);
             no = Key("No", Neon.Cyan, DialogResult.No);
             if (glass) { Notice.Glassy(yes, false, GlassLook.Red, s); Notice.Glassy(no, true, null, s); }

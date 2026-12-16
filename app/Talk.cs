@@ -177,6 +177,45 @@ namespace CapriDesktop
             return cursor != null && cursor != Cursors.Hand && cursor.Handle == LoadCursor(IntPtr.Zero, new IntPtr(32649));
         }
 
+        // Every method in her build that reads WinForms' fixed hand, Look's own fallback included. Code that draws its own buttons,
+        // like the glass Mainframe, never reaches a Button a smoke check can hover, so its IL is read instead.
+        internal static List<string> FixedHands()
+        {
+            MethodInfo fixedHand = typeof(Cursors).GetProperty("Hand").GetGetMethod();
+            const BindingFlags every = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+            List<string> found = new List<string>();
+            Type[] types;
+            try { types = typeof(Look).Assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException partial) { types = Array.FindAll(partial.Types, type => type != null); }
+            foreach (Type type in types)
+            {
+                List<MethodBase> methods = new List<MethodBase>(type.GetMethods(every));
+                methods.AddRange(type.GetConstructors(every));
+                foreach (MethodBase method in methods)
+                {
+                    MethodBody body = method.GetMethodBody();
+                    byte[] code = body == null ? null : body.GetILAsByteArray();
+                    if (code == null) continue;
+                    Type[] typeArguments = type.IsGenericType ? type.GetGenericArguments() : null, methodArguments = method.IsGenericMethod ? method.GetGenericArguments() : null;
+                    for (int at = 0; at + 4 < code.Length; at++)
+                    {
+                        if (code[at] != 0x28 && code[at] != 0x6F) continue;
+                        int token = BitConverter.ToInt32(code, at + 1), table = (int)((uint)token >> 24);
+                        if (table != 0x06 && table != 0x0A && table != 0x2B) continue;
+                        MethodBase called;
+                        try { called = type.Module.ResolveMethod(token, typeArguments, methodArguments); }
+                        catch (ArgumentException) { continue; }
+                        catch (TypeLoadException) { continue; }
+                        catch (IOException) { continue; }
+                        catch (BadImageFormatException) { continue; }
+                        catch (MissingMemberException) { continue; }
+                        if (called == fixedHand) { found.Add(type.FullName + "." + method.Name); break; }
+                    }
+                }
+            }
+            return found;
+        }
+
         private static Cursor MakePointer(int size)
         {
             using (Bitmap art = PointerArt(size))
@@ -378,31 +417,13 @@ namespace CapriDesktop
 
         // How many columns a character takes in her mono bubbles: Chinese, Japanese and Korean characters and full-width forms
         // take two, Thai vowel and tone marks (they sit above or below a letter) none, everything else one.
-        internal static int Cells(char c)
-        {
-            if (c == 0x0E31 || (c >= 0x0E34 && c <= 0x0E3A) || (c >= 0x0E47 && c <= 0x0E4E)) return 0;
-            return (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0x303E) || (c >= 0x3041 && c <= 0x33FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF)
-                || (c >= 0xA000 && c <= 0xA4CF) || (c >= 0xA960 && c <= 0xA97F) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE10 && c <= 0xFE19)
-                || (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF60) || (c >= 0xFFE0 && c <= 0xFFE6) ? 2 : 1;
-        }
+        internal static int Cells(char c) { return LookShared.Cells(c); }
 
-        internal static int Cells(string text)
-        {
-            if (Indic(text)) return (int)Math.Ceiling(Span(text) - 0.01);
-            int cells = 0;
-            foreach (char c in text ?? "") cells += Cells(c);
-            return cells;
-        }
+        internal static int Cells(string text) { return LookShared.Cells(text, Span); }
 
         // True when the text has an Indian script in it, Devanagari to Malayalam, or Ethiopic (Amharic), Lao, Khmer, Burmese,
         // Georgian or Armenian.
-        internal static bool Indic(string text)
-        {
-            foreach (char c in text ?? "")
-                if ((c >= 0x0900 && c <= 0x0DFF) || (c >= 0x1200 && c <= 0x139F) || (c >= 0x0E80 && c <= 0x0EFF) || (c >= 0x1780 && c <= 0x17FF) || (c >= 0x19E0 && c <= 0x19FF) || Myanmar(c)
-                    || (c >= 0x10A0 && c <= 0x10FF) || (c >= 0x1C90 && c <= 0x1CBF) || (c >= 0x0530 && c <= 0x058F)) return true;
-            return false;
-        }
+        internal static bool Indic(string text) { return LookShared.Indic(text); }
 
         // True when the text has Burmese in it.
         internal static bool Burmese(string text)
@@ -411,7 +432,7 @@ namespace CapriDesktop
             return false;
         }
 
-        private static bool Myanmar(char c) { return (c >= 0x1000 && c <= 0x109F) || (c >= 0xA9E0 && c <= 0xA9FF) || (c >= 0xAA60 && c <= 0xAA7F); }
+        private static bool Myanmar(char c) { return LookShared.Myanmar(c); }
 
         // Her mono font has no stand-in for Burmese, so GDI+ would draw nothing there. Burmese draws in Myanmar Text instead,
         // on the same baseline as the rest of the line, which stays in her font.
@@ -507,15 +528,7 @@ namespace CapriDesktop
 
         // True when the first letter is Arabic, Urdu, Persian or Hebrew, so the line reads right to left. Digits and
         // punctuation don't decide it.
-        internal static bool RightToLeft(string text)
-        {
-            foreach (char c in text ?? "")
-            {
-                if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFE)) return true;
-                if (char.IsLetter(c)) return false;
-            }
-            return false;
-        }
+        internal static bool RightToLeft(string text) { return LookShared.RightToLeft(text); }
 
         // Right-to-left lines sit against the bubble's right edge and never wrap inside it.
         internal static readonly StringFormat Leftward = Mirrored();
@@ -539,40 +552,13 @@ namespace CapriDesktop
         }
 
         // The longest start of the text that fits in that many columns.
-        internal static string Cut(string text, int columns)
-        {
-            text = text ?? "";
-            if (Indic(text))
-            {
-                // Whole letters with their marks, measured, and only where a line may break between letters.
-                bool[] breaks = Letters(text);
-                int fits = 0;
-                for (int end = 1; end <= text.Length; end++)
-                {
-                    if (end < text.Length && !breaks[end]) continue;
-                    if (Cells(text.Substring(0, end)) > columns) break;
-                    fits = end;
-                }
-                return text.Substring(0, fits);
-            }
-            int cells = 0, length = 0;
-            while (length < text.Length && cells + Cells(text[length]) <= columns) cells += Cells(text[length++]);
-            return text.Substring(0, length);
-        }
+        internal static string Cut(string text, int columns) { return LookShared.Cut(text, columns, Span); }
 
         // True when the text has Thai in it.
-        internal static bool Thai(string text)
-        {
-            foreach (char c in text ?? "") if (c >= 0x0E01 && c <= 0x0E5B) return true;
-            return false;
-        }
+        internal static bool Thai(string text) { return LookShared.Thai(text); }
 
         // True when the text has Thai, Lao, Khmer or Burmese in it, which write no spaces between words.
-        internal static bool Unspaced(string text)
-        {
-            foreach (char c in text ?? "") if ((c >= 0x0E80 && c <= 0x0EFF) || (c >= 0x1780 && c <= 0x17FF) || (c >= 0x19E0 && c <= 0x19FF) || Myanmar(c)) return true;
-            return Thai(text);
-        }
+        internal static bool Unspaced(string text) { return LookShared.Unspaced(text); }
 
         [StructLayout(LayoutKind.Sequential)] private struct ScriptAnalysis { internal ushort Bits; internal ushort State; }
         [StructLayout(LayoutKind.Sequential)] private struct ScriptItem { internal int Start; internal ScriptAnalysis Analysis; }
@@ -636,107 +622,19 @@ namespace CapriDesktop
         // each letter with its marks, and with the next letter after a sign that joins them (a virama, or Khmer's coeng), and
         // a Burmese line never breaks before ါ, ာ or း (newer .NET counts them as letters of their own, like Mac and Linux do)
         // or a letter that ends the syllable before it.
-        internal static bool[] Letters(string word)
-        {
-            bool[] breaks = new bool[word.Length];
-            if (!Thai(word))
-            {
-                foreach (int start in System.Globalization.StringInfo.ParseCombiningCharacters(word))
-                    if (start > 0 && !Joins(word[start - 1]) && !Ends(word, start) && (word[start - 1] < 0x0EC0 || word[start - 1] > 0x0EC4) && "ະາຳໆຯါား".IndexOf(word[start]) < 0) breaks[start] = true;
-                return breaks;
-            }
-            for (int i = 1; i < word.Length; i++)
-                breaks[i] = Cells(word[i]) > 0 && "ฯะาำๅๆ".IndexOf(word[i]) < 0 && (word[i - 1] < 0x0E40 || word[i - 1] > 0x0E44);
-            return breaks;
-        }
-
-        // Signs that join the next letter to the one before: the Indian scripts' and Burmese viramas and Khmer's coeng.
-        private static bool Joins(char c)
-        {
-            return c == '्' || c == '্' || c == '੍' || c == '્' || c == '୍' || c == '்' || c == '్' || c == '್' || c == '്' || c == '្' || c == '္';
-        }
-
-        // True when the Burmese letter there ends the syllable before it: an asat silences it, or a virama stacks the next
-        // letter under it, after a dot below or not.
-        private static bool Ends(string word, int at)
-        {
-            int next = at + 1 < word.Length && word[at + 1] == '့' ? at + 2 : at + 1;
-            return next < word.Length && (word[next] == '်' || word[next] == '္');
-        }
+        internal static bool[] Letters(string word) { return LookShared.Letters(word); }
 
         // The longest start of a word with Thai, Lao, Khmer or Burmese in it that ends where a line may break and fits in that many columns.
-        internal static string Fill(string word, int columns)
-        {
-            bool[] breaks = Breaks(word);
-            int end = 0;
-            for (int i = 1; i <= word.Length; i++)
-            {
-                if (i < word.Length && !breaks[i]) continue;
-                if (Cells(word.Substring(0, i)) > columns) return word.Substring(0, end);
-                end = i;
-            }
-            return word;
-        }
+        internal static string Fill(string word, int columns) { return LookShared.Fill(word, columns, Breaks, Span); }
 
         // Lines by columns, so Chinese, Japanese and Korean fit the bubble too. They have no spaces to break at, so a run of
         // them fills the rest of a line and carries on below, the way they're written. Thai, Lao, Khmer and Burmese do the same
         // between their words. Other words only break when they're longer than a whole line.
-        internal static List<string> Wrap(string text, int columns)
-        {
-            List<string> lines = new List<string>();
-            string line = "";
-            foreach (string piece in (text ?? "").Split(' '))
-            {
-                string word = piece;
-                bool thai = Unspaced(word);
-                if (word.Length > 0 && (Cells(word[0]) == 2 || thai) && line.Length > 0 && Cells(line) + 1 + Cells(word) > columns)
-                {
-                    string start = thai ? Fill(word, columns - Cells(line) - 1) : Kept(word, Cut(word, columns - Cells(line) - 1));
-                    if (start.Length > 0) { line += " " + start; word = word.Substring(start.Length); }
-                    lines.Add(line);
-                    line = "";
-                }
-                while (Cells(word) > columns)
-                {
-                    if (line.Length > 0) { lines.Add(line); line = ""; }
-                    string cut = thai ? Fill(word, columns) : "";
-                    if (cut.Length == 0) cut = Kept(word, Cut(word, columns));
-                    if (cut.Length == 0) cut = word.Substring(0, 1);
-                    lines.Add(cut);
-                    word = word.Substring(cut.Length);
-                }
-                if (line.Length == 0) line = word;
-                else if (Cells(line) + 1 + Cells(word) <= columns) line += " " + word;
-                else { lines.Add(line); line = word; }
-            }
-            if (line.Length > 0 || lines.Count == 0) lines.Add(line);
-            return lines;
-        }
-
-        // Chinese and Japanese never start a line with closing punctuation, so the character before it moves down with it.
-        private const string Closing = "，。、！？：；）」』】〕〉》｝’”…,.!?:;)";
-
-        private static string Kept(string word, string cut)
-        {
-            while (cut.Length > 1 && cut.Length < word.Length && Closing.IndexOf(word[cut.Length]) >= 0) cut = cut.Substring(0, cut.Length - 1);
-            return cut;
-        }
+        internal static List<string> Wrap(string text, int columns) { return LookShared.Wrap(text, columns, Breaks, Span); }
 
         // How much of each line shows once `revealed` characters of the text are out. A break between words used up spaces,
         // which count as revealed too; a word or a run of Chinese broken across lines used none.
-        internal static int[] Takes(List<string> lines, string text, int revealed)
-        {
-            int[] takes = new int[lines.Count];
-            int at = 0;
-            for (int i = 0; i < lines.Count && revealed > 0; i++)
-            {
-                takes[i] = Math.Min(lines[i].Length, revealed);
-                revealed -= takes[i];
-                at += lines[i].Length;
-                while (at < text.Length && text[at] == ' ') { at++; revealed--; }
-            }
-            return takes;
-        }
+        internal static int[] Takes(List<string> lines, string text, int revealed) { return LookShared.Takes(lines, text, revealed); }
     }
 
     // The clock her moves run on: her frames, her teleport's ribbons, her glitch bars and the rest of her overlays. A window timer
@@ -3709,6 +3607,7 @@ namespace CapriDesktop
         private Point lastFeet;
         private Rectangle lastArea;
         private int firstLine, visibleLines, totalLines;
+        private float rowPixels = 19, touchCarry;
         private string scrollReply;
         private RectangleF pages;
         private bool copied;
@@ -3798,7 +3697,32 @@ namespace CapriDesktop
         private const int Columns = 34;
         private static string Speaker { get { return CompanionPack.Name.ToUpperInvariant() + ": "; } }
 
-        internal SpeechBox() : base("Capri says") { Look.UsePointer(this); }
+        internal SpeechBox() : base("Capri says")
+        {
+            Look.UsePointer(this);
+            TouchPanFilter.Pan(this, TouchPans, TouchScrollBy);
+        }
+
+        private bool TouchPans(Point screen)
+        {
+            touchCarry = 0;
+            return Scrollable && panelOnScreen.Contains(screen);
+        }
+
+        // A finger moves her words a whole line at a time, keeping the part of a line it has moved so far.
+        private int TouchScrollBy(int pixels)
+        {
+            touchCarry += pixels;
+            int rows = (int)(touchCarry / rowPixels);
+            if (rows == 0) return pixels;
+            int was = firstLine;
+            ScrollRows(-rows);
+            int moved = was - firstLine;
+            touchCarry -= rows * rowPixels;
+            if (moved == rows) return pixels;
+            touchCarry = 0;
+            return (int)(moved * rowPixels);
+        }
 
         internal Rectangle PanelOnScreen { get { return panelOnScreen; } }
         internal bool Scrollable { get { return totalLines > visibleLines; } }
@@ -3910,6 +3834,7 @@ namespace CapriDesktop
             {
                 float cw = Look.CharWidth(text);
                 float line = 19 * s;
+                rowPixels = line;
                 float margin = 12 * s;
                 float top = 10 * s;
                 float tail = 16 * s;
