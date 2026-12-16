@@ -498,6 +498,11 @@ namespace CapriDesktop
             if (slider == null) return "Settings on her old Mainframe had no slider to touch.";
             if (filter.Touch(TouchKind.Down, slider.Handle, slider.PointToScreen(new Point(slider.Width / 2, slider.Height / 2)), now))
                 return "Her old Mainframe took a touch on a slider for the page, so the slider couldn't be dragged.";
+            finger(TouchKind.Down, middle.Y);
+            finger(TouchKind.Move, middle.Y - slop - 20);
+            Message lost = Message.Create(Handle, TouchPointer.CaptureChanged, IntPtr.Zero, IntPtr.Zero);
+            filter.PreFilterMessage(ref lost);
+            if (filter.Tracking || sliding) return "Losing pointer capture didn't cancel a touch drag on her old Mainframe.";
             return null;
         }
 

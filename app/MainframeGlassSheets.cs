@@ -521,6 +521,7 @@ namespace CapriDesktop
                 case "discord": return new GlassDiscordSheet();
                 case "layers": return new GlassLayersSheet();
                 case "helpers": return new GlassHelpersSheet();
+                case "errors": return new GlassErrorLogSheet();
             }
             return null;
         }
@@ -1926,7 +1927,7 @@ namespace CapriDesktop
             GlassHelpModel sampleHelp = GlassHelpModel.Sample();
             string plain = sampleHelp.PlainText();
             if (sampleHelp.Rows.Count != 8 || plain.Split('\n').Length != 10) throw new Exception("Help summary expected 8 rows and 10 lines.");
-            checks.Add("PASS Discord helpers summary scrubs keys, paths and emails into 10 safe lines");
+            checks.Add("PASS Status for Discord helpers scrubs keys, paths and emails into 10 safe lines");
         }
     }
 
@@ -2106,7 +2107,7 @@ namespace CapriDesktop
         internal override float SheetHeight { get { return 440; } }
         internal override string Spine { get { return "FOR HELPERS"; } }
         internal override string Crumb { get { return "SETTINGS › HELP"; } }
-        internal override string Title { get { return "COPY FOR DISCORD HELPERS"; } }
+        internal override string Title { get { return "STATUS FOR DISCORD HELPERS"; } }
 
         internal override void Demo() { model = GlassHelpModel.Sample(); }
 
@@ -2114,9 +2115,11 @@ namespace CapriDesktop
 
         internal override bool Moving(double now) { return now - flashAt < 350; }
 
+        internal string CopyText() { return model.PlainText(); }
+
         private void CopyNow(GlassUi ui, double now)
         {
-            string text = model.PlainText();
+            string text = CopyText();
             try { Clipboard.SetText(text); }
             catch (Exception) { }
             copied = true;

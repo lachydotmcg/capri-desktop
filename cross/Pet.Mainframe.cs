@@ -897,7 +897,7 @@ namespace CapriDesktop
         private string RemoteBrainProvider()
         {
             if (Saved.NoAi) return null;
-            if (Brain.Provider != null) return "chatgpt-plan";
+            if (Brain.Provider != null) return ClaudePlan ? ClaudePlanBrain.ProviderId : "chatgpt-plan";
             if (Brain.Remote != null) return Brain.Remote.Kind;
             if (MainframeTier > 0) return null;
             if (EndpointIdOf(Saved.BrainProvider) != null) return Saved.BrainProvider;

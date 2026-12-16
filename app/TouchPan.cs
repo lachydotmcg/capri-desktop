@@ -279,7 +279,12 @@ namespace CapriDesktop
             if (!TouchPointer.IsPointer(message.Msg)) return false;
             TouchKind kind = TouchPointer.Kind(message);
             if (kind == TouchKind.None) return false;
-            if (message.Msg == TouchPointer.CaptureChanged || !TouchPointer.IsTouch(message)) return false;
+            if (message.Msg == TouchPointer.CaptureChanged)
+            {
+                if (tracking && message.HWnd == target) Touch(TouchKind.Cancel, message.HWnd, Point.Empty, Now);
+                return false;
+            }
+            if (!TouchPointer.IsTouch(message)) return false;
             if (!TouchPointer.Primary(message)) return tracking;
             return Touch(kind, message.HWnd, TouchPointer.Screen(message), Now);
         }
