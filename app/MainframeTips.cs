@@ -504,7 +504,7 @@ namespace CapriDesktop
                     float half = Math.Max(1, scale) / 2f, cut = 9 * scale;
                     RectangleF box = new RectangleF(half, half, Width - half * 2 - 0.5f, Height - half * 2 - 0.5f);
                     using (System.Drawing.Drawing2D.GraphicsPath edge = GlassLook.Cut(box, 0, cut, 0, 0))
-                    using (Pen line = new Pen(Color.FromArgb(230, GlassLook.Edge), Math.Max(1, scale)))
+                    using (Pen line = new Pen(Color.FromArgb(230, GlassLook.Border), Math.Max(1, scale)))
                         g.DrawPath(line, edge);
                     using (Pen hot = new Pen(GlassLook.Red, 2 * scale))
                         g.DrawLines(hot, new[] { new PointF(box.Right - cut - 18 * scale, box.Top + scale), new PointF(box.Right - cut, box.Top + scale), new PointF(box.Right - scale, box.Top + cut) });

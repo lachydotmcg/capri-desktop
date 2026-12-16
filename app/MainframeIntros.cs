@@ -137,7 +137,7 @@ namespace CapriDesktop
 
         private sealed class IntroSheet : Form, LookWindow
         {
-            private const int Edge = 28, CardWide = 176, Gap = 12, Across = 3, CardsTop = 80, Words = 44, StageWide = 480;
+            private const int Pad = 28, CardWide = 176, Gap = 12, Across = 3, CardsTop = 80, Words = 44, StageWide = 480;
             private const double Tail = 0.8;
             private readonly Mainframe owner;
             internal readonly float Zoom;
@@ -181,14 +181,14 @@ namespace CapriDesktop
                 int thumbHigh = (int)Math.Round(CardWide * stage.Height / (double)stage.Width);
                 int rows = (ids.Count + Across - 1) / Across;
                 int footer = CardsTop + rows * (thumbHigh + Words + Gap) + 4;
-                ClientSize = new Size(Edge * 2 + Across * CardWide + (Across - 1) * Gap, footer + 28 + 24);
+                ClientSize = new Size(Pad * 2 + Across * CardWide + (Across - 1) * Gap, footer + 28 + 24);
                 Heading(this, "STARTUP ANIMATION >", new Point(24, 15), Display(14f), Rose, 0);
                 Key close = Make("", ClientSize.Width - 54, 20, 26, delegate { Close(); });
                 close.Height = 22;
                 close.Glyph = 2;
                 close.AccessibleName = "Close";
                 CancelButton = close;
-                note = new Note { ForeColor = Faint, BackColor = Ground, Bounds = new Rectangle(Edge, 50, ClientSize.Width - Edge * 2, 20) };
+                note = new Note { ForeColor = Faint, BackColor = Ground, Bounds = new Rectangle(Pad, 50, ClientSize.Width - Pad * 2, 20) };
                 Controls.Add(note);
                 for (int i = 0; i < ids.Count; i++)
                 {
@@ -200,7 +200,7 @@ namespace CapriDesktop
                         Title = id == Intros.FromMods ? modName : Intros.NameOf(id),
                         About = id == Intros.FromMods ? "From your mods" : Intros.AboutOf(id),
                         Font = Mainframe.Type(9.5f, true),
-                        Bounds = new Rectangle(Edge + i % Across * (CardWide + Gap), CardsTop + i / Across * (thumbHigh + Words + Gap), CardWide, thumbHigh + Words)
+                        Bounds = new Rectangle(Pad + i % Across * (CardWide + Gap), CardsTop + i / Across * (thumbHigh + Words + Gap), CardWide, thumbHigh + Words)
                     };
                     card.Stage = new Bitmap(stage.Width, stage.Height, PixelFormat.Format32bppPArgb);
                     card.Preview = owner.capri.IntroPreview(id);
@@ -217,11 +217,11 @@ namespace CapriDesktop
                     cards.Add(card);
                     Controls.Add(card);
                 }
-                play = Make("Play on screen", Edge, footer, 220, delegate { PlayPicked(); });
+                play = Make("Play on screen", Pad, footer, 220, delegate { PlayPicked(); });
                 play.Accent = Cyan;
                 play.Loud = true;
                 play.AccessibleName = "Play on screen: she hides, the picked startup animation plays across your screen, and she comes back";
-                Make("Done", ClientSize.Width - Edge - 120, footer, 120, delegate { Close(); });
+                Make("Done", ClientSize.Width - Pad - 120, footer, 120, delegate { Close(); });
                 beat.Tick += delegate { Tick(clock.Elapsed.TotalSeconds); };
                 VisibleChanged += delegate { if (Visible) beat.Start(); else beat.Stop(); };
                 FormClosed += delegate { Free(); };

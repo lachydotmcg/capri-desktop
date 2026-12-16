@@ -151,10 +151,10 @@ namespace CapriDesktop
         }
         internal static readonly PointsFollow[] Follows =
         {
-            new PointsFollow("Join the Capri Discord", DiscordPage, "the Capri Discord server (Dopamine Distributors)", "Joined", 75, ServiceLogo.Discord),
+            new PointsFollow("Join the Capri Discord", DiscordPage, "the Capri Discord server (Dopamine Distributors)", "Joined", 75, ServiceLogo.DiscordIcon),
             new PointsFollow("Follow on TikTok", "https://www.tiktok.com/@lachysdev", "the TikTok profile @lachysdev", "Following", 25, ServiceLogo.TikTok),
             new PointsFollow("Follow on X", "https://x.com/lachysdev", "the X profile @lachysdev", "Following", 25, ServiceLogo.X),
-            new PointsFollow("Follow Yoplaxs on Roblox", "https://www.roblox.com/users/239340982/profile", "the Roblox profile of Yoplaxs", "Following", 25, ServiceLogo.Roblox),
+            new PointsFollow("Follow Yoplaxs on Roblox", "https://www.roblox.com/users/239340982/profile", "the Roblox profile of Yoplaxs", "Following", 25, ServiceLogo.RobloxIcon),
             new PointsFollow("Follow the animator @_0.qewiw.0_", "https://www.tiktok.com/@_0.qewiw.0_", "the TikTok profile @_0.qewiw.0_", "Following", 25, ServiceLogo.TikTok),
             new PointsFollow("Star Capri on GitHub", "https://github.com/lachydotmcg/capri-desktop", "the GitHub repository lachydotmcg/capri-desktop", "Starred", 25, ServiceLogo.GitHub),
             new PointsFollow("Follow lachydotmcg on GitHub", "https://github.com/lachydotmcg", "the GitHub profile lachydotmcg", "Following", 25, ServiceLogo.GitHub),

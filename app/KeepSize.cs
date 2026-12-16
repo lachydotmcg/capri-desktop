@@ -229,7 +229,7 @@ namespace CapriDesktop
 
         private Button MakeButton(string text, bool lead, int x)
         {
-            Color rim = lead ? Tone(GlassLook.Cyan, Neon.Cyan) : Tone(GlassLook.Edge, Neon.Hot);
+            Color rim = lead ? Tone(GlassLook.Cyan, Neon.Cyan) : Tone(GlassLook.Border, Neon.Hot);
             Button button = new Button
             {
                 Text = text,
@@ -305,7 +305,7 @@ namespace CapriDesktop
             GlassLook.Quality(g);
             RectangleF box = new RectangleF(0, 0, Width, Height);
             float stroke = Math.Max(1, 1.5f * scale);
-            using (Pen rim = new Pen(Tone(GlassLook.Edge, Neon.Hot), stroke))
+            using (Pen rim = new Pen(Tone(GlassLook.Border, Neon.Hot), stroke))
                 g.DrawRectangle(rim, stroke / 2, stroke / 2, Width - stroke, Height - stroke);
             using (Brush bar = new SolidBrush(Tone(GlassLook.Red, Neon.Hot))) g.FillRectangle(bar, 0, 0, Width, Px(4));
             GlassLook.Text(g, "KEEP THIS SIZE?", GlassLook.Title(20 * scale), new RectangleF(Px(20), Px(18), box.Width - Px(40), Px(30)), Tone(GlassLook.Ink, Neon.White));

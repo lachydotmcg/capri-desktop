@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace CapriDesktop
 {
-    internal enum GlassQuickState { Closed, Open, Closing, Toast, Edge }
+    internal enum GlassQuickState { Closed, Open, Closing, Toast, DockedEdge }
 
     internal sealed class GlassQuickTool
     {
@@ -294,7 +294,7 @@ namespace CapriDesktop
         internal void ShowEdge(double now)
         {
             anim.ForgetAll("q.");
-            State = GlassQuickState.Edge;
+            State = GlassQuickState.DockedEdge;
             edgeAt = now;
             anim.Play("q.edge", now);
         }
@@ -477,7 +477,7 @@ namespace CapriDesktop
             {
                 if (now - toastAt > ToastHoldMs + ToastFadeMs) State = GlassQuickState.Closed;
             }
-            else if (State == GlassQuickState.Edge)
+            else if (State == GlassQuickState.DockedEdge)
             {
                 if (now - edgeAt > EdgeHoldMs) State = GlassQuickState.Closed;
             }
@@ -604,7 +604,7 @@ namespace CapriDesktop
             if (Mock) DrawMock(g);
             if (State == GlassQuickState.Open || State == GlassQuickState.Closing) DrawMenu(g, now);
             else if (State == GlassQuickState.Toast) DrawToast(g, now);
-            else if (State == GlassQuickState.Edge) DrawEdge(g, now);
+            else if (State == GlassQuickState.DockedEdge) DrawEdge(g, now);
         }
 
         private void DrawMock(GlassCanvas g)
@@ -893,7 +893,7 @@ namespace CapriDesktop
             float c = g.Measure("· QUICK TOOLS", edgeFont, 1000, 1).Width;
             float w = 20 + a + b + c + 12;
             float t = Prog("q.edge", GlassMoves.EdgeDelayMs, GlassMoves.EdgeMs, GlassMoves.ReducedQuickInMs, now);
-            GlassPose pose = Full ? GlassMoves.Edge(t) : new GlassPose(GlassMoves.FadeIn(t));
+            GlassPose pose = Full ? GlassMoves.EdgeSlide(t) : new GlassPose(GlassMoves.FadeIn(t));
             float age = (float)(now - edgeAt);
             if (age > EdgeHoldMs - 300) pose.Opacity *= Math.Max(0, (EdgeHoldMs - age) / 300);
             g.Save();

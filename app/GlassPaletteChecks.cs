@@ -39,7 +39,7 @@ namespace CapriDesktop
                 night[12] = Color.FromArgb(190, 120, 255);
                 UseLookByReflection(0);
                 if (GlassLook.Map(GlassUi.Cyan).ToArgb() == GlassUi.Cyan.ToArgb()) throw new Exception("Changing Cyan didn't move the glass's cyan.");
-                foreach (Color untouched in new[] { GlassUi.Panel, GlassUi.Ink, GlassUi.ButtonRim, GlassUi.CardRim, GlassUi.Dim, GlassUi.Gold, GlassLook.Edge, GlassLook.Faint, GlassLook.Base })
+                foreach (Color untouched in new[] { GlassUi.Panel, GlassUi.Ink, GlassUi.ButtonRim, GlassUi.CardRim, GlassUi.Dim, GlassUi.Gold, GlassLook.Border, GlassLook.Faint, GlassLook.Base })
                     if (GlassLook.Map(untouched).ToArgb() != untouched.ToArgb()) throw new Exception("Changing only Cyan moved " + untouched + " to " + GlassLook.Map(untouched) + ".");
                 night[12] = Neon.NightCityShipped[12];
                 UseLookByReflection(0);

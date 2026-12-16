@@ -14,7 +14,7 @@ namespace CapriDesktop
     internal sealed class CallView
     {
         internal CallApp App = CallApps.Apps[0];
-        internal bool Listening, Muted, Discord, Talking, InMic, Thinking, Ended;
+        internal bool Listening, Muted, CallAudioOn, Talking, InMic, Thinking, Ended;
         internal bool Captions = true, Motion = true;
         internal bool AppSignal, AppDecoded, AppWords;
         internal double You, Call, Her, Mic;
@@ -29,7 +29,7 @@ namespace CapriDesktop
     internal sealed class CallLive
     {
         internal CallView View = new CallView();
-        internal bool You, Discord;
+        internal bool You, CallAudioActive;
         private int youAt, callAt;
         private bool hadYou, hadCall;
         private readonly double[] ripple = new double[3];
@@ -40,21 +40,21 @@ namespace CapriDesktop
         internal void Take(CallView next)
         {
             int now = Environment.TickCount;
-            bool wasYou = You, wasHer = Her, wasCall = Discord;
+            bool wasYou = You, wasHer = Her, wasCall = CallAudioActive;
             View = next;
             if (next.Listening && !next.Muted && next.You >= CallPanel.Talks) { youAt = now; hadYou = true; }
-            if (next.Discord && next.DiscordNote == null && next.Call >= CallPanel.Talks) { callAt = now; hadCall = true; }
+            if (next.CallAudioOn && next.DiscordNote == null && next.Call >= CallPanel.Talks) { callAt = now; hadCall = true; }
             You = !next.Ended && next.Listening && !next.Muted && hadYou && unchecked(now - youAt) < 300;
-            Discord = !next.Ended && next.Discord && next.DiscordNote == null && hadCall && unchecked(now - callAt) < 300;
+            CallAudioActive = !next.Ended && next.CallAudioOn && next.DiscordNote == null && hadCall && unchecked(now - callAt) < 300;
             double time = CallInk.Time;
             if (You && !wasYou) ripple[0] = time;
             if (Her && !wasHer) ripple[1] = time;
-            if (Discord && !wasCall) ripple[2] = time;
+            if (CallAudioActive && !wasCall) ripple[2] = time;
             if (!next.Listening || next.Muted || next.Ended) hadYou = false;
-            if (!next.Discord || next.DiscordNote != null || next.Ended) hadCall = false;
+            if (!next.CallAudioOn || next.DiscordNote != null || next.Ended) hadCall = false;
         }
 
-        internal bool Lit(int index) { return index == 0 ? You : index == 1 ? Her : Discord; }
+        internal bool Lit(int index) { return index == 0 ? You : index == 1 ? Her : CallAudioActive; }
         internal double Level(int index) { return !Lit(index) ? 0 : index == 1 ? CallInk.Unit(View.Her) : CallInk.Loud(index == 0 ? View.You : View.Call); }
         internal float Ripple(int index) { return (float)((CallInk.Time - ripple[index]) % 1.2 / 1.2); }
 
@@ -62,7 +62,7 @@ namespace CapriDesktop
         {
             CallView v = View;
             if (v.Ended) return "ended|" + CallPanel.Clock(v.Length) + "|" + v.Answers;
-            string state = string.Join("|", new object[] { You, Her, Discord, v.Listening, v.Muted, v.Discord, v.DiscordNote != null,
+            string state = string.Join("|", new object[] { You, Her, CallAudioActive, v.Listening, v.Muted, v.CallAudioOn, v.DiscordNote != null,
                 v.Motion, v.App.Name, CallPanel.Clock(v.Length), Step(Level(0)), Step(Level(1)), Step(Level(2)) });
             if (!pill) state += "|" + v.AppSignal + "|" + v.AppDecoded + "|" + v.AppWords + "|" + v.InMic + "|" + v.Thinking + "|" + v.Captions + "|" + v.DiscordNote + "|" + (v.InMic ? Step(CallInk.Loud(v.Mic)) : 0);
             if (v.Captions && (!pill || v.Recent(DateTime.UtcNow)))
@@ -158,19 +158,19 @@ namespace CapriDesktop
             using (Brush ink = new SolidBrush(color)) graphics.DrawString(text ?? "", font, ink, box, centre ? Centre : Left);
         }
 
-        internal static void Round(Graphics graphics, RectangleF box, float radius, Color fill, Color edge, float width)
+        internal static void Round(Graphics graphics, RectangleF box, float radius, Color fill, Color border, float width)
         {
             using (GraphicsPath path = Look.Rounded(box, radius))
             {
                 using (Brush ink = new SolidBrush(fill)) graphics.FillPath(ink, path);
-                if (width > 0) using (Pen line = new Pen(edge, width)) graphics.DrawPath(line, path);
+                if (width > 0) using (Pen line = new Pen(border, width)) graphics.DrawPath(line, path);
             }
         }
 
         internal static string Tip(int kind, CallView view)
         {
             if (kind == 1) return !view.Listening ? "Start listening" : view.Muted ? "Unmute" : "Mute";
-            if (kind == 2) return "Turn " + view.App.Name + (view.Discord ? " off" : " on");
+            if (kind == 2) return "Turn " + view.App.Name + (view.CallAudioOn ? " off" : " on");
             if (kind == 3) return view.Captions ? "Turn captions off" : "Turn captions on";
             return kind == 4 ? "End call" : kind == 5 ? "Minimize" : kind == 6 ? "Call again" : "Expand call";
         }
@@ -182,7 +182,7 @@ namespace CapriDesktop
             Color fill = kind == 4 ? Red : muted && kind == 1 ? Neon.Tone(46, 15, 26) : hover ? Neon.Hover : Neon.Well;
             Color edge = kind == 4 ? Red : kind == 6 ? Neon.Cyan : muted && kind == 1 ? Neon.Hot : hover ? Neon.Cyan : Neon.WellEdge;
             Color ink = kind == 4 ? Color.White : kind == 6 || kind == 7 || kind == 1 && !view.Listening ? Neon.Cyan : kind == 1 && muted ? Neon.Hot
-                : kind == 2 && !view.Discord || kind == 3 && !view.Captions ? Neon.Faint : Neon.Cyan;
+                : kind == 2 && !view.CallAudioOn || kind == 3 && !view.Captions ? Neon.Faint : Neon.Cyan;
             if (kind != 5) Round(graphics, RectangleF.Inflate(box, -s, -s), box.Height / 2 - s, fill, edge, Math.Max(1, s));
             if (kind == 3 || kind == 6) { Text(graphics, kind == 3 ? "CC" : "Call again", fonts.Button, box, ink, true); return; }
             Glyph(graphics, box, kind, view, s, ink, fill);
@@ -200,7 +200,7 @@ namespace CapriDesktop
             }
             if (kind == 6) { GlassLook.Cta(graphics, plate, "CALL AGAIN", fonts.Button, s, hover); return; }
             Color ink = kind == 5 ? (hover ? GlassLook.Red : GlassLook.Ink) : kind == 1 && muted ? GlassLook.Red
-                : kind == 2 && !view.Discord || kind == 3 && !view.Captions ? GlassLook.Dim : kind == 1 && !view.Listening ? GlassLook.Cyan : hover ? GlassLook.Cyan : GlassLook.Ink;
+                : kind == 2 && !view.CallAudioOn || kind == 3 && !view.Captions ? GlassLook.Dim : kind == 1 && !view.Listening ? GlassLook.Cyan : hover ? GlassLook.Cyan : GlassLook.Ink;
             Color well = Color.FromArgb(28, 12, 17);
             if (kind != 5)
             {
@@ -209,7 +209,7 @@ namespace CapriDesktop
                     using (Brush fill = new SolidBrush(kind == 1 && muted ? Color.FromArgb(240, 58, 16, 22) : hover ? Color.FromArgb(240, 44, 20, 28) : Color.FromArgb(235, well)))
                         graphics.FillPath(fill, shape);
                     GlassLook.Stripes(graphics, shape, Color.FromArgb(kind == 1 && muted ? 40 : 22, GlassLook.Red), 2 * s, 7 * s);
-                    Color rim = kind == 1 && muted ? GlassLook.Red : hover ? GlassLook.Cyan : Color.FromArgb(150, GlassLook.Edge);
+                    Color rim = kind == 1 && muted ? GlassLook.Red : hover ? GlassLook.Cyan : Color.FromArgb(150, GlassLook.Border);
                     using (Pen line = new Pen(rim, Math.Max(1, s))) graphics.DrawPath(line, shape);
                 }
                 well = kind == 1 && muted ? Color.FromArgb(58, 16, 22) : hover ? Color.FromArgb(44, 20, 28) : well;
@@ -258,7 +258,7 @@ namespace CapriDesktop
                     else if (kind == 7) path.AddLines(new[] { new PointF(-7, 3), new PointF(0, -4), new PointF(7, 3) });
                     if (kind != 4) graphics.DrawPath(pen, path);
                 }
-                if (kind == 1 && muted || kind == 2 && !view.Discord)
+                if (kind == 1 && muted || kind == 2 && !view.CallAudioOn)
                 {
                     using (Pen back = new Pen(fill, 5)) graphics.DrawLine(back, -12, -12, 12, 12);
                     graphics.DrawLine(pen, -12, -12, 12, 12);
@@ -285,7 +285,7 @@ namespace CapriDesktop
                 graphics.Restore(state);
                 if (dim) using (Brush shade = new SolidBrush(Color.FromArgb(150, GlassLook.On ? GlassLook.Base : Neon.Well))) graphics.FillEllipse(shade, art);
             }
-            Color ringInk = GlassLook.On && !lit ? GlassLook.Edge : Neon.Cyan;
+            Color ringInk = GlassLook.On && !lit ? GlassLook.Border : Neon.Cyan;
             float width = RingWidth(level) * s, glow = (4 + 8 * (float)Unit(level)) * s;
             RectangleF ring = RectangleF.Inflate(art, 2 * s, 2 * s);
             for (int i = 3; i >= 1; i--)
@@ -568,7 +568,7 @@ namespace CapriDesktop
                     shade.Offset(0, 2 * s);
                     CallInk.Round(graphics, shade, shade.Height / 2, Color.FromArgb(5, 0, 0, 0), Color.Transparent, 0);
                 }
-                CallInk.Round(graphics, body, body.Height / 2, Color.FromArgb(250, Neon.Ground), Neon.Edge, 1.2f * s);
+                CallInk.Round(graphics, body, body.Height / 2, Color.FromArgb(250, Neon.Ground), Neon.Border, 1.2f * s);
                 CallView view = live.View;
                 if (view.Ended)
                 {
@@ -583,7 +583,7 @@ namespace CapriDesktop
                     using (GraphicsPath hull = Look.Rounded(body, body.Height / 2)) graphics.SetClip(hull);
                     foreach (int index in new[] { 2, 0, 1 })
                     {
-                        bool dim = index == 0 ? !view.Listening || view.Muted : index == 2 && (!view.Discord || view.DiscordNote != null);
+                        bool dim = index == 0 ? !view.Listening || view.Muted : index == 2 && (!view.CallAudioOn || view.DiscordNote != null);
                         CallInk.Avatar(graphics, face, index, Box(index == 1 ? 24 : index == 0 ? 52 : 80, 19, 38, 38), dim,
                             live.Level(index), live.Lit(index), view.Motion, live.Ripple(index), s * 38 / 84);
                     }
@@ -617,7 +617,7 @@ namespace CapriDesktop
                 using (LinearGradientBrush glass = new LinearGradientBrush(new RectangleF(body.Left, body.Top - 1, body.Width, body.Height + 2), Color.FromArgb(246, 44, 16, 24), Color.FromArgb(250, 22, 10, 14), LinearGradientMode.Vertical))
                     graphics.FillPath(glass, shape);
                 GlassLook.Stripes(graphics, shape, Color.FromArgb(18, GlassLook.Red), 2 * s, 7 * s);
-                using (Pen rim = new Pen(Color.FromArgb(210, GlassLook.Edge), Math.Max(1, 1.2f * s))) graphics.DrawPath(rim, shape);
+                using (Pen rim = new Pen(Color.FromArgb(210, GlassLook.Border), Math.Max(1, 1.2f * s))) graphics.DrawPath(rim, shape);
                 using (Pen hot = new Pen(GlassLook.Red, 3 * s)) graphics.DrawLine(hot, body.Left + 1.5f * s, body.Top + 10 * s, body.Left + 1.5f * s, body.Bottom - 10 * s);
             }
             CallView view = live.View;
@@ -633,12 +633,12 @@ namespace CapriDesktop
             using (GraphicsPath hull = GlassLook.Cut(body, 0, 14 * s, 0, 0)) graphics.SetClip(hull);
             foreach (int index in new[] { 2, 0, 1 })
             {
-                bool dim = index == 0 ? !view.Listening || view.Muted : index == 2 && (!view.Discord || view.DiscordNote != null);
+                bool dim = index == 0 ? !view.Listening || view.Muted : index == 2 && (!view.CallAudioOn || view.DiscordNote != null);
                 CallInk.Avatar(graphics, face, index, Box(index == 1 ? 24 : index == 0 ? 52 : 80, 19, 38, 38), dim,
                     live.Level(index), live.Lit(index), view.Motion, live.Ripple(index), s * 38 / 84);
             }
             graphics.Restore(clipped);
-            bool lit = live.Her || live.You || live.Discord;
+            bool lit = live.Her || live.You || live.CallAudioActive;
             GlassLook.Text(graphics, Talking().ToUpperInvariant(), fonts.Name, Box(132, 16, 162, 22), lit ? GlassLook.Cyan : GlassLook.White, StringAlignment.Near, s);
             using (Brush red = new SolidBrush(Color.FromArgb(CallInk.Dot(view.Motion, CallInk.Time), GlassLook.Red))) graphics.FillRectangle(red, Box(134, 45, 7, 7));
             GlassLook.Text(graphics, CallPanel.Clock(view.Length), fonts.Mono, Box(148, 38, 144, 20), view.Listening && view.Muted ? GlassLook.Red : GlassLook.Dim);
@@ -646,20 +646,20 @@ namespace CapriDesktop
             foreach (int part in new[] { 1, 7, 4 }) CallInk.Button(graphics, ButtonBox(part), part, view, hover == part, s, fonts);
             if (view.Recent(DateTime.UtcNow))
             {
-                GlassLook.Field(graphics, Bubble, s, Color.FromArgb(160, GlassLook.Edge));
+                GlassLook.Field(graphics, Bubble, s, Color.FromArgb(160, GlassLook.Border));
                 caption.Draw(graphics, Bubble, view, fonts, s, 1);
             }
         }
 
-        private string Talking() { return live.Her ? "CAPRI is talking" : live.You ? "YOU are talking" : live.Discord ? Speaker(live.View.App) : "On call"; }
+        private string Talking() { return live.Her ? "CAPRI is talking" : live.You ? "YOU are talking" : live.CallAudioActive ? Speaker(live.View.App) : "On call"; }
 
         internal static string Speaker(CallApp app) { return app.Caption + " audio"; }
 
         private void DrawBars(Graphics graphics)
         {
-            bool lit = live.Her || live.You || live.Discord;
+            bool lit = live.Her || live.You || live.CallAudioActive;
             double level = live.Her ? live.Level(1) : live.You ? live.Level(0) : live.Level(2);
-            using (Pen bar = new Pen(lit ? Neon.Cyan : Color.FromArgb(fonts.Glass ? 110 : 65, fonts.Glass ? GlassLook.Edge : Neon.Faint), 2.2f * s))
+            using (Pen bar = new Pen(lit ? Neon.Cyan : Color.FromArgb(fonts.Glass ? 110 : 65, fonts.Glass ? GlassLook.Border : Neon.Faint), 2.2f * s))
             {
                 bar.StartCap = bar.EndCap = fonts.Glass ? LineCap.Flat : LineCap.Round;
                 for (int i = 0; i < 6; i++)
@@ -750,8 +750,8 @@ namespace CapriDesktop
             CallView[] states =
             {
                 talking,
-                new CallView { Listening = true, Muted = true, Discord = true, Length = TimeSpan.FromSeconds(754) },
-                new CallView { Listening = true, Discord = true, Call = 0.7, Length = TimeSpan.FromSeconds(754), Who = "DISCORD", Said = "Yes, we can hear you.", SaidAt = DateTime.UtcNow },
+                new CallView { Listening = true, Muted = true, CallAudioOn = true, Length = TimeSpan.FromSeconds(754) },
+                new CallView { Listening = true, CallAudioOn = true, Call = 0.7, Length = TimeSpan.FromSeconds(754), Who = "DISCORD", Said = "Yes, we can hear you.", SaidAt = DateTime.UtcNow },
                 new CallView { Ended = true, Answers = 6, Length = TimeSpan.FromSeconds(754) }
             };
             foreach (float scale in new[] { 1f, 1.5f, 2f })
@@ -851,7 +851,7 @@ namespace CapriDesktop
         private readonly CallCaption caption = new CallCaption();
         private readonly Timer ticks = new Timer { Interval = 100 };
         private readonly Timer animation = new Timer { Interval = 33 };
-        private readonly CallButton hide, mic, discord, cc, end, again;
+        private readonly CallButton hide, mic, callAudioButton, cc, end, again;
         private readonly CallTips tips;
         private string drawn;
 
@@ -873,13 +873,13 @@ namespace CapriDesktop
             tips = new CallTips(this, s);
             hide = Press(5, 30, 24);
             mic = Press(1, 46, 46);
-            discord = Press(2, 46, 46);
+            callAudioButton = Press(2, 46, 46);
             cc = Press(3, 46, 46);
             end = Press(4, 92, 46);
             again = Press(6, 128, 38);
             hide.Click += delegate { Minimize(); };
             mic.Click += delegate { if (MicPressed != null) MicPressed(); };
-            discord.Click += delegate { if (DiscordPressed != null) DiscordPressed(); };
+            callAudioButton.Click += delegate { if (DiscordPressed != null) DiscordPressed(); };
             cc.Click += delegate { if (CaptionsPressed != null) CaptionsPressed(); };
             end.Click += delegate { if (EndPressed != null) EndPressed(); };
             again.Click += delegate { if (AgainPressed != null) AgainPressed(); };
@@ -930,10 +930,10 @@ namespace CapriDesktop
             hide.Location = new Point(ClientSize.Width - Px(44), Px(12));
             end.Location = new Point(ClientSize.Width - Px(Inset) - end.Width, Px(row));
             cc.Location = new Point(end.Left - Px(8) - cc.Width, Px(row));
-            discord.Location = new Point(cc.Left - Px(8) - discord.Width, Px(row));
-            mic.Location = new Point(discord.Left - Px(8) - mic.Width, Px(row));
+            callAudioButton.Location = new Point(cc.Left - Px(8) - callAudioButton.Width, Px(row));
+            mic.Location = new Point(callAudioButton.Left - Px(8) - mic.Width, Px(row));
             again.Location = new Point((ClientSize.Width - again.Width) / 2, Px(244));
-            foreach (Control control in new Control[] { mic, discord, cc, end }) control.Visible = !view.Ended;
+            foreach (Control control in new Control[] { mic, callAudioButton, cc, end }) control.Visible = !view.Ended;
             again.Visible = view.Ended;
             if (fonts.Glass) GlassLook.Clip(this, s); else Neon.Clip(this, 16 * s, 6 * s);
         }
@@ -1113,7 +1113,7 @@ namespace CapriDesktop
         internal static string Status(CallView view)
         {
             if (!view.Listening) return "She isn't listening.";
-            if (!view.Discord) return view.Muted ? "Your mic is muted." : "She hears you only.";
+            if (!view.CallAudioOn) return view.Muted ? "Your mic is muted." : "She hears you only.";
             string mic = view.Muted ? "Mic muted. " : "";
             if (view.DiscordNote != null) return mic + view.DiscordNote;
             if (view.AppSignal) return mic + view.App.Said + " audio detected.";
@@ -1156,7 +1156,7 @@ namespace CapriDesktop
             if (live.Lit(index)) return "speaking";
             if (index == 0) return !view.Listening ? "not listening" : view.Muted ? "muted" : "mic on";
             if (index == 1) return view.Thinking ? "thinking" : "listening";
-            return !view.Discord ? "off" : view.DiscordNote != null ? Short(view.DiscordNote) : "friends";
+            return !view.CallAudioOn ? "off" : view.DiscordNote != null ? Short(view.DiscordNote) : "friends";
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -1219,7 +1219,7 @@ namespace CapriDesktop
             using (GraphicsPath shape = GlassLook.Cut(badge, 0, 0, 6 * s, 0))
             {
                 using (Brush fill = new SolidBrush(Color.FromArgb(235, 30, 12, 17))) graphics.FillPath(fill, shape);
-                using (Pen line = new Pen(Color.FromArgb(170, GlassLook.Edge), Math.Max(1, s))) graphics.DrawPath(line, shape);
+                using (Pen line = new Pen(Color.FromArgb(170, GlassLook.Border), Math.Max(1, s))) graphics.DrawPath(line, shape);
             }
             if (!view.Ended)
                 using (Brush red = new SolidBrush(Color.FromArgb(CallInk.Dot(view.Motion, CallInk.Time), GlassLook.Red))) graphics.FillRectangle(red, badge.Left + 10 * s, badge.Top + 10 * s, 7 * s, 7 * s);
@@ -1236,7 +1236,7 @@ namespace CapriDesktop
                 for (int i = 0; i < 3; i++) GlassTile(graphics, i);
                 if (view.Captions)
                 {
-                    GlassLook.Field(graphics, CaptionBox, s, Color.FromArgb(130, GlassLook.Edge));
+                    GlassLook.Field(graphics, CaptionBox, s, Color.FromArgb(130, GlassLook.Border));
                     caption.Draw(graphics, CaptionBox, view, fonts, s, CallInk.Fade(view, DateTime.UtcNow));
                 }
                 Color status = view.Listening && view.Muted ? GlassLook.Red : GlassLook.Dim;
@@ -1249,12 +1249,12 @@ namespace CapriDesktop
         private void GlassTile(Graphics graphics, int index)
         {
             CallView view = live.View;
-            bool lit = live.Lit(index), dim = index == 0 ? !view.Listening || view.Muted : index == 2 && (!view.Discord || view.DiscordNote != null);
+            bool lit = live.Lit(index), dim = index == 0 ? !view.Listening || view.Muted : index == 2 && (!view.CallAudioOn || view.DiscordNote != null);
             GlassLook.Plate(graphics, Tile(index), s, false, lit, 10);
             CallInk.Avatar(graphics, face, index, Art(index), dim, live.Level(index), lit, view.Motion, live.Ripple(index), s);
             if (index == 2) DrawPick(graphics, view.App.Caption);
             else GlassLook.Text(graphics, TileName(graphics, index), fonts.Name, TileWords(index, 132, 20), lit ? GlassLook.Cyan : GlassLook.White, StringAlignment.Center, 1.5f * s);
-            bool hot = index == 0 && view.Listening && view.Muted || index == 2 && view.Discord && view.DiscordNote != null;
+            bool hot = index == 0 && view.Listening && view.Muted || index == 2 && view.CallAudioOn && view.DiscordNote != null;
             Color note = hot ? GlassLook.Red : lit ? GlassLook.Cyan : GlassLook.Dim;
             GlassLook.Text(graphics, Note(index).ToUpperInvariant(), fonts.Tiny, TileWords(index, 154, 18), note, StringAlignment.Center, 1.5f * s);
             if (index != 1) return;
@@ -1266,7 +1266,7 @@ namespace CapriDesktop
         private void DrawTile(Graphics graphics, int index)
         {
             CallView view = live.View;
-            bool lit = live.Lit(index), dim = index == 0 ? !view.Listening || view.Muted : index == 2 && (!view.Discord || view.DiscordNote != null);
+            bool lit = live.Lit(index), dim = index == 0 ? !view.Listening || view.Muted : index == 2 && (!view.CallAudioOn || view.DiscordNote != null);
             RectangleF tile = Tile(index);
             using (GraphicsPath edge = Neon.Cut(tile, 10 * s, 3 * s, 10 * s, 3 * s))
             {
@@ -1276,7 +1276,7 @@ namespace CapriDesktop
             CallInk.Avatar(graphics, face, index, Art(index), dim, live.Level(index), lit, view.Motion, live.Ripple(index), s);
             if (index == 2) DrawPick(graphics, view.App.Caption);
             else CallInk.Text(graphics, TileName(graphics, index), fonts.Name, TileWords(index, 132, 20), Neon.White, true);
-            Color note = index == 0 && view.Listening && view.Muted || index == 2 && view.Discord && view.DiscordNote != null ? Neon.Hot : lit ? Neon.Cyan : Neon.Faint;
+            Color note = index == 0 && view.Listening && view.Muted || index == 2 && view.CallAudioOn && view.DiscordNote != null ? Neon.Hot : lit ? Neon.Cyan : Neon.Faint;
             CallInk.Text(graphics, Note(index), fonts.Note, TileWords(index, 154, 18), note, true);
             if (index != 1) return;
             CallInk.Text(graphics, view.InMic ? "IN YOUR MIC" : "NOT IN YOUR MIC", fonts.Tiny, TileWords(index, 175, 14), view.InMic ? Neon.Cyan : Neon.Faint, true);
@@ -1447,12 +1447,12 @@ namespace CapriDesktop
             DateTime now = DateTime.UtcNow;
             CallView[] states =
             {
-                new CallView { Listening = true, Discord = true, You = 0.6, Length = TimeSpan.FromSeconds(754) },
-                new CallView { Listening = true, Discord = true, Talking = true, Her = 0.95, InMic = true, Mic = 0.68, Who = "CAPRI",
+                new CallView { Listening = true, CallAudioOn = true, You = 0.6, Length = TimeSpan.FromSeconds(754) },
+                new CallView { Listening = true, CallAudioOn = true, Talking = true, Her = 0.95, InMic = true, Mic = 0.68, Who = "CAPRI",
                     Said = "I heard you. Keep talking while I listen to the call, and I'll answer when you're ready. We can stay here a little longer.", SaidAt = now, Length = TimeSpan.FromSeconds(3725) },
-                new CallView { Listening = true, Muted = true, Discord = true, DiscordNote = CallEars.NotOpen, Length = TimeSpan.FromSeconds(42) },
-                new CallView { Discord = false, Captions = false },
-                new CallView { Listening = true, Discord = true, Thinking = true, Who = "DISCORD", Said = "Can you hear the rest of us?", SaidAt = now, Length = TimeSpan.FromSeconds(754) },
+                new CallView { Listening = true, Muted = true, CallAudioOn = true, DiscordNote = CallEars.NotOpen, Length = TimeSpan.FromSeconds(42) },
+                new CallView { CallAudioOn = false, Captions = false },
+                new CallView { Listening = true, CallAudioOn = true, Thinking = true, Who = "DISCORD", Said = "Can you hear the rest of us?", SaidAt = now, Length = TimeSpan.FromSeconds(754) },
                 new CallView { Ended = true, Length = TimeSpan.FromSeconds(754), Answers = 6 }
             };
             Directory.CreateDirectory(folder);
@@ -1521,7 +1521,7 @@ namespace CapriDesktop
                 || Clock(TimeSpan.FromSeconds(3725)) != "1:02:05" || Clock(TimeSpan.FromSeconds(-1)) != "00:00") throw new Exception("The ended call wording or clock changed.");
             if (Short(CallEars.NotOpen) != "not open" || Short("failed") != "can't hear it"
                 || Status(states[2]) != "Mic muted. Discord isn't open." || Status(states[3]) != "She isn't listening.") throw new Exception("Call status or Discord notes changed.");
-            CallView source = new CallView { Listening = true, Muted = true, Discord = true };
+            CallView source = new CallView { Listening = true, Muted = true, CallAudioOn = true };
             if (Status(source) != "Mic muted. Listening to Discord.") throw new Exception("Muting the mic hid the app listener.");
             source.AppSignal = true;
             if (Status(source) != "Mic muted. Discord audio detected.") throw new Exception("App audio was not shown independently of the mic.");

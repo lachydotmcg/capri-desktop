@@ -613,7 +613,7 @@ namespace CapriDesktop
                 if (wanted != scale || paint == null) Build(wanted);
                 Rectangle area = Screen.FromRectangle(bounds).Bounds;
                 float tall = area.Height / 1080f;
-                corner = new Point(area.Left + (int)Math.Round((Inset + placed.X) * tall) - HudPaint.Edge(scale), area.Top + (int)Math.Round((Inset + placed.Y) * tall) - HudPaint.Edge(scale));
+                corner = new Point(area.Left + (int)Math.Round((Inset + placed.X) * tall) - HudPaint.BorderPad(scale), area.Top + (int)Math.Round((Inset + placed.Y) * tall) - HudPaint.BorderPad(scale));
             }
             if (fresh)
             {
@@ -1286,7 +1286,7 @@ namespace CapriDesktop
         internal readonly string Title;
         private readonly HudLook look;
 
-        internal static int Edge(float scale) { return (int)Math.Round(Bleed * scale); }
+        internal static int BorderPad(float scale) { return (int)Math.Round(Bleed * scale); }
 
         internal HudPaint(float scale)
         {

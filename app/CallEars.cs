@@ -1097,7 +1097,7 @@ namespace CapriDesktop
                 short[] sound = Pattern(Ears.Chunk, i + 1), quiet = new short[Ears.Chunk];
                 ears.Add(user ? quiet : sound, Ears.Chunk);
                 chunks[i] = ears.Split(user ? sound : quiet);
-                if (chunks[i].Source != (user ? CallSource.User : CallSource.Discord)) throw new Exception("The call run lost its source at chunk " + i + ".");
+                if (chunks[i].Source != (user ? CallSource.User : CallSource.AppVoice)) throw new Exception("The call run lost its source at chunk " + i + ".");
             }
             if (ears.Split(new short[Ears.Chunk]).Source != CallSource.Quiet) throw new Exception("Quiet call audio gained a speaker.");
             Func<short[], string> runWas = CapriDesktop.Hearing.Run;
@@ -1172,7 +1172,7 @@ namespace CapriDesktop
                     if (spoken.Echo) throw new Exception("Talking over a call leak was taken for its echo at lag " + lag + ".");
                     bool playing = Speaker.Loudness(call, 0, call.Length) >= 0.003;
                     bool copiedSound = Speaker.Loudness(mic, 0, mic.Length) >= 0.003;
-                    if (copied.Source != (playing || copiedSound ? CallSource.Discord : CallSource.Quiet) || Speaker.Loudness(copied.User, 0, copied.User.Length) != 0) throw new Exception("A Discord leak gained user words at lag " + lag + ".");
+                    if (copied.Source != (playing || copiedSound ? CallSource.AppVoice : CallSource.Quiet) || Speaker.Loudness(copied.User, 0, copied.User.Length) != 0) throw new Exception("A Discord leak gained user words at lag " + lag + ".");
                     if (spoken.Source != (playing ? CallSource.Both : CallSource.User) || Speaker.Loudness(spoken.User, 0, spoken.User.Length) < 0.02) throw new Exception("Talking over a Discord leak lost the user at lag " + lag + ".");
                 }
                 leak.Clear();
@@ -1182,27 +1182,27 @@ namespace CapriDesktop
         }
     }
 
-    internal enum CallSource { Quiet, User, Discord, Both }
+    internal enum CallSource { Quiet, User, AppVoice, Both }
 
     internal sealed class CallChunk
     {
-        internal readonly short[] User, Discord, Samples;
+        internal readonly short[] User, CallAudio, Samples;
         internal readonly CallSource Source;
         // Their part here came with the call's echo and wasn't clearly louder than it: it shows as theirs, but it can't wake her or say yes.
         internal readonly bool Echo;
 
         internal readonly bool AppAudio;
 
-        internal CallChunk(short[] user, short[] discord, bool leak = false, bool echo = false)
+        internal CallChunk(short[] user, short[] callAudio, bool leak = false, bool echo = false)
         {
             bool own = Speaker.Loudness(user, 0, user.Length) >= 0.003;
             Echo = own && echo;
-            AppAudio = Speaker.Loudness(discord, 0, discord.Length) >= 0.003;
-            Source = own ? AppAudio ? CallSource.Both : CallSource.User : AppAudio || leak ? CallSource.Discord : CallSource.Quiet;
+            AppAudio = Speaker.Loudness(callAudio, 0, callAudio.Length) >= 0.003;
+            Source = own ? AppAudio ? CallSource.Both : CallSource.User : AppAudio || leak ? CallSource.AppVoice : CallSource.Quiet;
             User = own ? user : new short[user.Length];
-            Discord = AppAudio ? discord : new short[discord.Length];
+            CallAudio = AppAudio ? callAudio : new short[callAudio.Length];
             Samples = new short[user.Length];
-            for (int i = 0; i < Samples.Length; i++) Samples[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, User[i] + Discord[i]));
+            for (int i = 0; i < Samples.Length; i++) Samples[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, User[i] + CallAudio[i]));
         }
     }
 
@@ -1213,13 +1213,13 @@ namespace CapriDesktop
 
         internal void Clear() { Array.Clear(recent, 0, recent.Length); }
 
-        internal CallChunk Split(short[] mic, short[] discord)
+        internal CallChunk Split(short[] mic, short[] callAudio)
         {
             int length = mic.Length;
-            if (length == 0) return new CallChunk(mic, discord);
-            if (length > Ears.Chunk || discord.Length != length) throw new ArgumentException("The call chunk has the wrong length.");
+            if (length == 0) return new CallChunk(mic, callAudio);
+            if (length > Ears.Chunk || callAudio.Length != length) throw new ArgumentException("The call chunk has the wrong length.");
             Array.Copy(recent, length, recent, 0, recent.Length - length);
-            Array.Copy(discord, 0, recent, recent.Length - length, length);
+            Array.Copy(callAudio, 0, recent, recent.Length - length, length);
             int at = recent.Length - length, points = (length + 7) / 8;
             int[] lags = new int[64];
             double[] scores = new double[64];
@@ -1287,7 +1287,7 @@ namespace CapriDesktop
             // One tap never takes all of a room's echo, so what's left only speaks for them when it's well over what came out. An echo
             // too faint to take out, like a room's tail after they stop, gets the same test against what it would have taken.
             bool echo = leak ? left < taken * 4 : score > 0 && micPower - score < score * 4;
-            return new CallChunk(user, (short[])discord.Clone(), leak, echo);
+            return new CallChunk(user, (short[])callAudio.Clone(), leak, echo);
         }
     }
 
@@ -1345,12 +1345,12 @@ namespace CapriDesktop
             return line;
         }
 
-        internal void Words(out string user, out string discord)
+        internal void Words(out string user, out string callText)
         {
             StringBuilder own = new StringBuilder(), call = new StringBuilder();
             foreach (CallPart part in Parts) (part.FromCall ? call : own).Append(part.Words).Append(' ');
             user = own.ToString().Trim();
-            discord = call.ToString().Trim();
+            callText = call.ToString().Trim();
         }
 
         // Their words that can wake her or answer her: none from a stretch where the call's echo was as loud as they were.
@@ -1405,7 +1405,7 @@ namespace CapriDesktop
                     int at = Ears.Rate * 15 / 100;
                     for (int j = first; j < last; j++)
                     {
-                        short[] part = fromCall ? chunks[j].Discord : chunks[j].User;
+                        short[] part = fromCall ? chunks[j].CallAudio : chunks[j].User;
                         Array.Copy(part, 0, samples, at, part.Length);
                         at += part.Length;
                     }

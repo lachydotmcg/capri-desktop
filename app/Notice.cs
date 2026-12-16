@@ -429,7 +429,7 @@ namespace CapriDesktop
                 GlassLook.Behind(g, mark, s);
                 bool lit = mark.Over;
                 float x = mark.Width / 2f, y = mark.Height / 2f;
-                if (lit) using (GraphicsPath slab = GlassLook.Cut(new RectangleF(0, 0, mark.Width - 1, mark.Height - 1), 0, 0, 4 * s, 0)) using (Brush fill = new SolidBrush(Color.FromArgb(70, GlassLook.Edge))) g.FillPath(fill, slab);
+                if (lit) using (GraphicsPath slab = GlassLook.Cut(new RectangleF(0, 0, mark.Width - 1, mark.Height - 1), 0, 0, 4 * s, 0)) using (Brush fill = new SolidBrush(Color.FromArgb(70, GlassLook.Border))) g.FillPath(fill, slab);
                 using (Pen pen = new Pen(lit ? GlassLook.Red : GlassLook.Dim, 1.5f * s))
                 {
                     g.DrawLine(pen, x - 4.5f * s, y - 4.5f * s, x + 4.5f * s, y + 4.5f * s);

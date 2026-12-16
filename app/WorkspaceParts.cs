@@ -118,7 +118,7 @@ namespace CapriDesktop
             int pad = Math.Max(8, font.Height / 2);
             bool glass = GlassLook.On;
             using (Brush ground = new SolidBrush(glass ? GlassLook.Well : Neon.Ground)) graphics.FillRectangle(ground, bounds);
-            using (Pen edge = new Pen(glass ? GlassLook.Edge : Neon.Rule)) graphics.DrawRectangle(edge, bounds.Left, bounds.Top, bounds.Width - 1, bounds.Height - 1);
+            using (Pen edge = new Pen(glass ? GlassLook.Border : Neon.Rule)) graphics.DrawRectangle(edge, bounds.Left, bounds.Top, bounds.Width - 1, bounds.Height - 1);
             TextRenderer.DrawText(graphics, text ?? "", font, new Rectangle(bounds.Left + pad, bounds.Top + pad - 2, bounds.Width - pad * 2, bounds.Height - pad * 2 + 4), glass ? GlassLook.White : Neon.White, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
         }
 
@@ -298,7 +298,7 @@ namespace CapriDesktop
             if (thumb.IsEmpty) return;
             if (glass)
             {
-                using (Brush track = new SolidBrush(Color.FromArgb(75, GlassLook.Edge))) graphics.FillRectangle(track, rail);
+                using (Brush track = new SolidBrush(Color.FromArgb(75, GlassLook.Border))) graphics.FillRectangle(track, rail);
                 using (Brush lit = new SolidBrush(hot ? GlassLook.Cyan : Color.FromArgb(170, GlassLook.Coral))) graphics.FillRectangle(lit, thumb);
                 return;
             }
@@ -516,7 +516,7 @@ namespace CapriDesktop
             else if (Solid) { face = down ? ControlPaint.Dark(Accent, 0.1f) : hot ? ControlPaint.Light(Accent, 0.35f) : Accent; rim = face; ink2 = Neon.OnInk; }
             else if (Accent == Neon.Cyan) { face = down ? Neon.Tone(18, 62, 67) : hot ? Neon.Tone(13, 45, 49) : Neon.Deep; rim = lit ? Neon.Cyan : Neon.Tone(28, 84, 92); ink2 = Neon.Cyan; }
             else if (Accent == Neon.Hot) { face = down ? Neon.Tone(72, 18, 30) : hot ? Neon.Tone(54, 16, 28) : Neon.Tone(34, 12, 22); rim = lit ? Neon.Hot : Neon.Tone(104, 34, 48); ink2 = Neon.Tone(255, 166, 162); }
-            else { face = down ? Neon.Pressed : hot ? Neon.Hover : Neon.Field; rim = lit ? Neon.Hot : Neon.Edge; ink2 = Chevron ? Neon.Cyan : Accent; }
+            else { face = down ? Neon.Pressed : hot ? Neon.Hover : Neon.Field; rim = lit ? Neon.Hot : Neon.Border; ink2 = Chevron ? Neon.Cyan : Accent; }
             WorkPaint.Plate(graphics, box, 5 * s, face, rim, line);
             if (Chevron)
             {
@@ -694,7 +694,7 @@ namespace CapriDesktop
             if (Box.ForeColor != ink) Box.ForeColor = ink;
             WorkPaint.Behind(e.Graphics, this);
             RectangleF box = new RectangleF(line / 2, line / 2, Width - line, Height - line);
-            if (glass) WorkPaint.GlassInput(e.Graphics, box, s, Box.Focused ? GlassLook.Cyan : Color.FromArgb(160, GlassLook.Edge));
+            if (glass) WorkPaint.GlassInput(e.Graphics, box, s, Box.Focused ? GlassLook.Cyan : Color.FromArgb(160, GlassLook.Border));
             else WorkPaint.Plate(e.Graphics, box, 5 * s, Neon.Well, Box.Focused ? Neon.Cyan : Neon.WellEdge, line);
         }
     }

@@ -580,7 +580,7 @@ namespace CapriDesktop
                 {
                     if (link.OperationalStatus != OperationalStatus.Up) continue;
                     string described = (link.Description + " " + link.Name).ToLowerInvariant();
-                    if (described.Contains("virtual") || described.Contains("vpn") || described.Contains("hyper-v") || described.Contains("vmware") || described.Contains("virtualbox") || described.Contains("loopback") || described.Contains("bluetooth")) continue;
+                    if (described.Contains("virtual") || described.Contains("vpn") || described.Contains("hyper-v") || described.Contains("vmnet") || described.Contains("vmxnet") || described.Contains("virtualbox") || described.Contains("loopback") || described.Contains("bluetooth")) continue;
                     string kind = link.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "Wi-Fi" : link.NetworkInterfaceType == NetworkInterfaceType.Ethernet || link.NetworkInterfaceType == NetworkInterfaceType.GigabitEthernet || link.NetworkInterfaceType == NetworkInterfaceType.FastEthernetT ? "Ethernet" : null;
                     if (kind != null && !links.Contains(kind)) links.Add(kind);
                 }

@@ -80,7 +80,7 @@ namespace CapriDesktop
         private static int clippedAt;
         private static Timer ticks;
         private static int ticking;
-        internal static GameLog Log = new GameLog(GameLog.Minecraft);
+        internal static GameLog Log = new GameLog(GameLog.MinecraftLogPath);
         // These are noise until the frames say otherwise, so Events only spaces them out.
         private static readonly string[] Small = { "sound", "noise", "flash", "motion", "scene", "chat" };
         private static readonly Regex Stock = new Regex(@"^(nice|nice (one|shot|job|try|work|move)|wow|whoa|woah|oof|ouch|yikes|damn|dang|haha+|lol|good (one|job|shot|try)|great (job|shot)|well (played|done)|that was (close|crazy|insane|awesome|wild|epic|intense|cool)|close (one|call)|so close|you got this|keep (it up|going)|let'?s go|go go go|what a (play|shot|moment)|unlucky)\b[\s.!,]*(choom\b[\s.!]*)?$", RegexOptions.IgnoreCase);
@@ -435,7 +435,7 @@ namespace CapriDesktop
     // notice them. It only ever reads that one file, and never opens a save.
     internal sealed class GameLog
     {
-        internal static string Minecraft { get { return Path.Combine(Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft"), "logs"), "latest.log"); } }
+        internal static string MinecraftLogPath { get { return Path.Combine(Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft"), "logs"), "latest.log"); } }
         private const int MostRead = 1 << 20;
         private static readonly Regex Head = new Regex(@"^\[[\d:.]+\](?: \[[^\]]*\])+:? (?:\[System\] )?(?<chat>\[CHAT\] )?(?:\[Not Secure\] )?(?<text>.+?)\s*$");
         private static readonly Regex User = new Regex(@"^Setting user: (?<name>\S+)$");

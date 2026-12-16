@@ -8,23 +8,23 @@ namespace CapriDesktop
     // otherwise her drawings, an envelope for email, a page, a checklist, or a plug for the rest.
     internal static class PluginArt
     {
-        internal static void Plate(Graphics graphics, RectangleF box, float s, float cut, Color edge, Color fill, bool glow, int wash)
+        internal static void Plate(Graphics graphics, RectangleF box, float s, float cut, Color border, Color fill, bool glow, int wash)
         {
             float line = Math.Max(1f, 2 * s);
             using (GraphicsPath path = Look.Plate(box, cut, -1, box.Top + box.Height / 2, 0, true))
             {
-                if (glow) using (Pen haze = new Pen(Color.FromArgb(46, edge), 7 * s)) graphics.DrawPath(haze, path);
+                if (glow) using (Pen haze = new Pen(Color.FromArgb(46, border), 7 * s)) graphics.DrawPath(haze, path);
                 using (Brush brush = new SolidBrush(Color.FromArgb(238, fill))) graphics.FillPath(brush, path);
                 GraphicsState state = graphics.Save();
                 graphics.SetClip(path, CombineMode.Intersect);
                 using (Pen scan = new Pen(Color.FromArgb(9, 255, 255, 255), Math.Max(1f, s)))
                     for (float row = box.Top; row < box.Bottom; row += Math.Max(2f, 3 * s)) graphics.DrawLine(scan, box.Left, row, box.Right, row);
-                if (wash > 0) using (Brush lit = new SolidBrush(Color.FromArgb(wash, edge))) graphics.FillPath(lit, path);
+                if (wash > 0) using (Brush lit = new SolidBrush(Color.FromArgb(wash, border))) graphics.FillPath(lit, path);
                 graphics.Restore(state);
             }
             float inset = line / 2;
             using (GraphicsPath rim = Look.Plate(new RectangleF(box.Left + inset, box.Top + inset, box.Width - line, box.Height - line), cut - inset * 0.586f, -1, box.Top + box.Height / 2, 0, true))
-            using (Pen pen = new Pen(edge, line))
+            using (Pen pen = new Pen(border, line))
                 graphics.DrawPath(pen, rim);
         }
 

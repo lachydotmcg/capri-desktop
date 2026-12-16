@@ -643,7 +643,7 @@ namespace CapriDesktop
             GlassBand(section, "OPEN HER MEMORIES", memoriesKey, "Her memories");
             GlassBand(section, "HER GIFS", gifsKey);
             GlassSwitch(section, "startwin", "Start with Windows", false, "She wakes up when your PC does.", startup);
-            GlassSwitch(section, "ondiscord", "Show on Discord", false, "Shows what she's up to on your Discord profile.", discord);
+            GlassSwitch(section, "ondiscord", "Show on Discord", false, "Shows what she's up to on your Discord profile.", discordSwitch);
             GlassSwitch(section, "chats", "Remember our chats", false, "She keeps daily transcripts and memories.md on this PC, never uploaded.", remembering);
             GlassRow points = new GlassRow { Id = "points_rewards", Label = "Points and rewards", Kind = "pick", Hint = "Off: no points, Max passes, titles or designs, and nothing is sent to the points server." };
             points.Dimmed = delegate { return !Enabled; };

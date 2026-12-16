@@ -61,7 +61,7 @@ namespace CapriDesktop
         internal static readonly Color Val = Color.FromArgb(245, 128, 120);
         internal static readonly Color Cyan = Color.FromArgb(94, 240, 246);
         internal static readonly Color Lbl = Color.FromArgb(240, 90, 94);
-        internal static readonly Color Edge = Color.FromArgb(232, 66, 70);
+        internal static readonly Color Border = Color.FromArgb(232, 66, 70);
         internal static readonly Color Dark = Color.FromArgb(22, 10, 14);
 
         internal static GlassFont F(GlassFace face, int weight, float size, float spacing, float line, bool upper)
@@ -188,7 +188,7 @@ namespace CapriDesktop
         {
             Left(g, title, BandT, Red, 0, y + 6);
             if (count != null) Left(g, count, BandN, Cyan, Width(g, title, BandT) + 8, y + 8);
-            g.Fill(R(0, y + 28, width, 1), A(Edge, .45f));
+            g.Fill(R(0, y + 28, width, 1), A(Border, .45f));
         }
 
         internal static void RowLine(GlassCanvas g, float y, float width, float alpha)
@@ -230,7 +230,7 @@ namespace CapriDesktop
 
         internal static bool Key(GlassUi ui, string id, RectangleF r, string text)
         {
-            return Key(ui, id, r, text, Val, A(Edge, .85f), false, 1);
+            return Key(ui, id, r, text, Val, A(Border, .85f), false, 1);
         }
 
         internal static float KeyWidth(GlassCanvas g, string text)
@@ -1377,7 +1377,7 @@ namespace CapriDesktop
             string pair = showing || v.Expired ? "NEW CODE" : "PAIR A PHONE";
             float pw = GlassSheetKit.KeyWidth(g, pair);
             bool canPair = v.On && v.Ready && !asking;
-            if (GlassSheetKit.Key(ui, "sheet.remote.pair", GlassSheetKit.R(360 - pw, 95.2f, pw, 24), pair, GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, canPair ? 1 : .45f) && Live && Capri != null) Capri.RemoteNewCode();
+            if (GlassSheetKit.Key(ui, "sheet.remote.pair", GlassSheetKit.R(360 - pw, 95.2f, pw, 24), pair, GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), false, canPair ? 1 : .45f) && Live && Capri != null) Capri.RemoteNewCode();
             if (asking)
             {
                 GlassSheetKit.Left(g, "ALLOW THIS PHONE?", GlassSheetKit.BandT, GlassSheetKit.Red, 0, 134.2f);
@@ -1393,7 +1393,7 @@ namespace CapriDesktop
                 Qr(g, GlassSheetKit.R(0, 134.2f, 140, 140));
                 GlassSheetKit.Left(g, "SCAN WITH YOUR PHONE", GlassSheetKit.Label, GlassSheetKit.Lbl, 156, 172.9f);
                 GlassSheetKit.Left(g, "EXPIRES " + expires.ToString("HH:mm", CultureInfo.CurrentCulture), GlassSheetKit.Label, GlassSheetKit.Lbl, 156, 188.1f);
-                if (GlassSheetKit.Key(ui, "sheet.remote.here", GlassSheetKit.R(156, 213.4f, 189.1f, 24), "OPEN REMOTE ON THIS PC", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), true, 1) && Live && Capri != null) Capri.RemoteOpenHere();
+                if (GlassSheetKit.Key(ui, "sheet.remote.here", GlassSheetKit.R(156, 213.4f, 189.1f, 24), "OPEN REMOTE ON THIS PC", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), true, 1) && Live && Capri != null) Capri.RemoteOpenHere();
             }
             else
             {
@@ -1407,7 +1407,7 @@ namespace CapriDesktop
             string removeText = arm.Is("*", tick) ? "SURE?" : "REMOVE ALL";
             float rw = GlassSheetKit.KeyWidth(g, removeText);
             bool sure = arm.Is("*", tick);
-            if (GlassSheetKit.Key(ui, "sheet.remote.all", GlassSheetKit.R(360 - rw, 290.2f, rw, 24), removeText, sure ? GlassSheetKit.Cyan : GlassSheetKit.Val, sure ? GlassSheetKit.A(GlassSheetKit.Cyan, .8f) : GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, v.Phones.Count > 0 ? 1 : .45f)) RemoveAll(tick);
+            if (GlassSheetKit.Key(ui, "sheet.remote.all", GlassSheetKit.R(360 - rw, 290.2f, rw, 24), removeText, sure ? GlassSheetKit.Cyan : GlassSheetKit.Val, sure ? GlassSheetKit.A(GlassSheetKit.Cyan, .8f) : GlassSheetKit.A(GlassSheetKit.Border, .85f), false, v.Phones.Count > 0 ? 1 : .45f)) RemoveAll(tick);
             float listHeight = Math.Max(1, v.Phones.Count) * 37;
             float offset = ui.BeginScroll("sheet.remote.phones", GlassSheetKit.R(0, 317.2f, 360, 78), listHeight);
             if (v.Phones.Count == 0) GlassSheetKit.Left(g, "No phones yet", GlassSheetKit.Sub, GlassSheetKit.Dim, 0, 11);
@@ -1420,7 +1420,7 @@ namespace CapriDesktop
                 float at = GlassSheetKit.Width(g, phone.Name ?? "", GlassSheetKit.Pn) + 9;
                 GlassSheetKit.Wrap(g, Added(phone, online), GlassSheetKit.Ps, online ? GlassSheetKit.Cyan : GlassSheetKit.Dim, at, y + 12.5f, 280 - at, 1);
                 bool armed = arm.Is(phone.Id, tick);
-                if (GlassSheetKit.Key(ui, "sheet.remote.revoke." + i, GlassSheetKit.R(294.2f, y + 6, 65.8f, 24), armed ? "SURE?" : "REVOKE", armed ? GlassSheetKit.Cyan : GlassSheetKit.Val, armed ? GlassSheetKit.A(GlassSheetKit.Cyan, .8f) : GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, 1)) Revoke(phone.Id, tick);
+                if (GlassSheetKit.Key(ui, "sheet.remote.revoke." + i, GlassSheetKit.R(294.2f, y + 6, 65.8f, 24), armed ? "SURE?" : "REVOKE", armed ? GlassSheetKit.Cyan : GlassSheetKit.Val, armed ? GlassSheetKit.A(GlassSheetKit.Cyan, .8f) : GlassSheetKit.A(GlassSheetKit.Border, .85f), false, 1)) Revoke(phone.Id, tick);
                 GlassSheetKit.RowLine(g, y + 36, 360, .14f);
             }
             ui.EndScroll();
@@ -1632,7 +1632,7 @@ namespace CapriDesktop
             ui.BeginRise("sheet.in", 1, 1, 18);
             GlassSheetKit.Section(g, "CREATE A BOT", 102.1f);
             GlassSheetKit.Wrap(g, "Create an application, enable Server Install, and copy the token from its Bot tab.", GlassSheetKit.Note, GlassSheetKit.Dim, 0, 135.1f, 360, 2);
-            if (GlassSheetKit.Key(ui, "sheet.discord.portal", GlassSheetKit.R(0, 176.3f, 208.9f, 24), "DISCORD DEVELOPER PORTAL", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), true, 1) && Live) OpenPage(DiscordCompanion.Portal);
+            if (GlassSheetKit.Key(ui, "sheet.discord.portal", GlassSheetKit.R(0, 176.3f, 208.9f, 24), "DISCORD DEVELOPER PORTAL", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), true, 1) && Live) OpenPage(DiscordCompanion.Portal);
             if (GlassSheetKit.Key(ui, "sheet.discord.privacy", GlassSheetKit.R(216.9f, 176.3f, 70.4f, 24), "PRIVACY") && Live) OpenPage(DiscordCompanion.PrivacyPage);
             ui.EndRise();
             ui.BeginRise("sheet.in", 2, 1, 18);
@@ -1672,9 +1672,9 @@ namespace CapriDesktop
             ui.EndRise();
             ui.BeginRise("sheet.in", 4, 1, 18);
             GlassSheetKit.Left(g, v.Running ? "CONNECTED" : "NOT CONNECTED", GlassSheetKit.Stat, v.Running ? (v.Problem ? GlassSheetKit.Red : GlassSheetKit.Cyan) : GlassSheetKit.Dim, 0, 494);
-            if (GlassSheetKit.Key(ui, "sheet.discord.invite", GlassSheetKit.R(114.7f, 488, 114.6f, 24), "ADD TO SERVER", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, v.Invite != null ? 1 : .45f) && Live && Bot != null) OpenPage(Bot.Snapshot().Invite);
-            if (GlassSheetKit.Key(ui, "sheet.discord.stop", GlassSheetKit.R(237.4f, 488, 50.2f, 24), "STOP", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, v.Running ? 1 : .45f) && Live && Bot != null) { Bot.Stop(); Refresh(); }
-            if (GlassSheetKit.Key(ui, "sheet.discord.forget", GlassSheetKit.R(295.5f, 488, 65.1f, 24), "FORGET", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, v.Saved ? 1 : .45f) && Live && Bot != null) { Bot.Stop(true); Refresh(); }
+            if (GlassSheetKit.Key(ui, "sheet.discord.invite", GlassSheetKit.R(114.7f, 488, 114.6f, 24), "ADD TO SERVER", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), false, v.Invite != null ? 1 : .45f) && Live && Bot != null) OpenPage(Bot.Snapshot().Invite);
+            if (GlassSheetKit.Key(ui, "sheet.discord.stop", GlassSheetKit.R(237.4f, 488, 50.2f, 24), "STOP", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), false, v.Running ? 1 : .45f) && Live && Bot != null) { Bot.Stop(); Refresh(); }
+            if (GlassSheetKit.Key(ui, "sheet.discord.forget", GlassSheetKit.R(295.5f, 488, 65.1f, 24), "FORGET", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), false, v.Saved ? 1 : .45f) && Live && Bot != null) { Bot.Stop(true); Refresh(); }
             ui.EndRise();
         }
     }
@@ -1765,7 +1765,7 @@ namespace CapriDesktop
                 capri.SetVoiceLayers(layers.Turned(!layers.On));
                 capri.HearVoiceStyle();
             }
-            if (GlassSheetKit.Key(ui, "sheet.layers.hear", GlassSheetKit.R(0, 87.4f, 90.1f, 24), "HEAR HER", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), true, 1) && Live && capri != null) capri.HearVoiceStyle();
+            if (GlassSheetKit.Key(ui, "sheet.layers.hear", GlassSheetKit.R(0, 87.4f, 90.1f, 24), "HEAR HER", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), true, 1) && Live && capri != null) capri.HearVoiceStyle();
             if (GlassSheetKit.Key(ui, "sheet.layers.defaults", GlassSheetKit.R(98.1f, 87.4f, 80.2f, 24), "DEFAULTS") && Live && capri != null)
             {
                 capri.SetVoiceLayers(new VoiceFx.Layering(layers.On, VoiceFx.Layering.HigherPitch, VoiceFx.Layering.Behind, VoiceFx.Layering.LowerPitch, VoiceFx.Layering.Behind));

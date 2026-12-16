@@ -774,7 +774,7 @@ namespace CapriDesktop
         private static string CallNames(string output, string tag)
         {
             List<string> names = new List<string>();
-            CallView talking = new CallView { Listening = true, Discord = true, Talking = true, Her = 0.9, Who = CallInk.Her, Said = "Hello from the call.", SaidAt = DateTime.UtcNow, Length = TimeSpan.FromSeconds(75) };
+            CallView talking = new CallView { Listening = true, CallAudioOn = true, Talking = true, Her = 0.9, Who = CallInk.Her, Said = "Hello from the call.", SaidAt = DateTime.UtcNow, Length = TimeSpan.FromSeconds(75) };
             using (CallPanel panel = new CallPanel(Takeover.Face, null, 1))
             using (CallFonts fonts = new CallFonts(1))
             {

@@ -264,13 +264,13 @@ namespace CapriDesktop
 
         private static Color Shade(Color color, double amount) { return Color.FromArgb((int)(color.R * amount), (int)(color.G * amount), (int)(color.B * amount)); }
 
-        private static void Face(Graphics draw, SolidBrush brush, Pen edge, Color color, BlockPoint p, BlockPoint across, BlockPoint down, float scale, PointF shift)
+        private static void Face(Graphics draw, SolidBrush brush, Pen outline, Color color, BlockPoint p, BlockPoint across, BlockPoint down, float scale, PointF shift)
         {
             PointF[] face = { Project(p), Project(p.Plus(across)), Project(p.Plus(across).Plus(down)), Project(p.Plus(down)) };
             for (int i = 0; i < face.Length; i++) face[i] = new PointF(face[i].X * scale + shift.X, face[i].Y * scale + shift.Y);
             brush.Color = color;
             draw.FillPolygon(brush, face);
-            if (scale > 7) draw.DrawPolygon(edge, face);
+            if (scale > 7) draw.DrawPolygon(outline, face);
         }
     }
 }

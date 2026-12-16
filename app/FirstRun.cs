@@ -15,7 +15,7 @@ namespace CapriDesktop
     // comes when it's in, wherever they are by then.
     internal static class FirstRun
     {
-        internal const int None = 0, Pick = 1, Key = 2, Online = 3, Voice = 4, Extras = 5, Plan = 6, Wait = 7, Alone = 8, Me = 9, Job = 10, Get = 11, Ears = 12, Discord = 13, Holo = 14, Lite = 15, Done = 16;
+        internal const int None = 0, Pick = 1, Key = 2, Online = 3, Voice = 4, Extras = 5, Plan = 6, Wait = 7, Alone = 8, Me = 9, Job = 10, Get = 11, Ears = 12, DiscordStep = 13, Holo = 14, Lite = 15, Done = 16;
         internal const int Free = 0, Local = 1, Own = 2, NoAi = 3;
         internal const int NoBrain = 0, Coming = 1, Connecting = 2, Ready = 3, Stopped = 4;
 
@@ -393,7 +393,7 @@ namespace CapriDesktop
                     case FirstRun.Me: return "YOU";
                     case FirstRun.Voice: return "VOICE";
                     case FirstRun.Ears: return "EARS";
-                    case FirstRun.Discord: return "DISCORD";
+                    case FirstRun.DiscordStep: return "DISCORD";
                     case FirstRun.Holo: return "HOLO";
                     case FirstRun.Lite: return "LITE";
                     case FirstRun.Extras: return "EXTRAS";
@@ -776,7 +776,7 @@ namespace CapriDesktop
 
             internal void Resume(int screen)
             {
-                if (Picked == FirstRun.Local && capri.BrainModel == null && (screen == FirstRun.Me || screen == FirstRun.Voice || screen == FirstRun.Ears || screen == FirstRun.Discord || screen == FirstRun.Holo || screen == FirstRun.Lite || screen == FirstRun.Extras || screen == FirstRun.Job || screen == FirstRun.Wait)) StartLocal();
+                if (Picked == FirstRun.Local && capri.BrainModel == null && (screen == FirstRun.Me || screen == FirstRun.Voice || screen == FirstRun.Ears || screen == FirstRun.DiscordStep || screen == FirstRun.Holo || screen == FirstRun.Lite || screen == FirstRun.Extras || screen == FirstRun.Job || screen == FirstRun.Wait)) StartLocal();
                 else if (capri.BrainModel != null) Brain = FirstRun.Ready;
                 ExtrasSeen = screen == FirstRun.Wait;
             }
@@ -785,7 +785,7 @@ namespace CapriDesktop
             {
                 if (Finished || Brain == FirstRun.Ready && Screen == FirstRun.Online) return;
                 if (Screen == FirstRun.Wait) returnTo = FirstRun.None;
-                else if (Screen == FirstRun.Voice || Screen == FirstRun.Extras || Screen == FirstRun.Me || Screen == FirstRun.Job || Screen == FirstRun.Ears || Screen == FirstRun.Holo || Screen == FirstRun.Lite || Screen == FirstRun.Discord) returnTo = Screen;
+                else if (Screen == FirstRun.Voice || Screen == FirstRun.Extras || Screen == FirstRun.Me || Screen == FirstRun.Job || Screen == FirstRun.Ears || Screen == FirstRun.Holo || Screen == FirstRun.Lite || Screen == FirstRun.DiscordStep) returnTo = Screen;
                 Brain = FirstRun.Ready;
                 pendingLocal = waitingOllama = false;
                 checking = null;
@@ -837,7 +837,7 @@ namespace CapriDesktop
                     }
                     wasTesting = testing;
                 }
-                if (Screen == FirstRun.Discord && tick % 5 == 0 && capri.DiscordBot != null) bot = capri.DiscordBot.Snapshot();
+                if (Screen == FirstRun.DiscordStep && tick % 5 == 0 && capri.DiscordBot != null) bot = capri.DiscordBot.Snapshot();
                 if (Screen == FirstRun.Lite && !sampling && clock.ElapsedMilliseconds - sampledAt > 2000)
                 {
                     sampling = true;
@@ -888,7 +888,7 @@ namespace CapriDesktop
                     case FirstRun.Me: title = "MAKE HER YOURS"; sub = "All of it changes any time in the Mainframe."; break;
                     case FirstRun.Voice: title = "PICK HER VOICE"; sub = "How she sounds, and where."; break;
                     case FirstRun.Ears: title = "CHECK HER EARS"; sub = "Pick your mic, then say hi."; break;
-                    case FirstRun.Discord: title = "BRING HER TO DISCORD"; sub = "Optional. She joins as your own bot."; break;
+                    case FirstRun.DiscordStep: title = "BRING HER TO DISCORD"; sub = "Optional. She joins as your own bot."; break;
                     case FirstRun.Holo: title = "SHOW HER OFF"; sub = "A hologram of her, on your desktop."; break;
                     case FirstRun.Lite: title = "LIGHTER ON THIS PC"; sub = "For weak PCs. Turn it on any time."; break;
                     case FirstRun.Extras: title = "YOUR PICK"; sub = "These start off. Each costs a little or uses your mic."; break;
@@ -993,7 +993,7 @@ namespace CapriDesktop
                     bool current = i == at && !done, finished = done || i < at;
                     if (ui.Hit(id, box)) Jump(i);
                     float hover = ui.HoverT(id, 140);
-                    Color rim = current ? GlassSheetKit.Cyan : finished ? GlassSheetKit.A(GlassSheetKit.Edge, .9f) : GlassSheetKit.A(GlassSheetKit.Edge, .45f + .4f * hover);
+                    Color rim = current ? GlassSheetKit.Cyan : finished ? GlassSheetKit.A(GlassSheetKit.Border, .9f) : GlassSheetKit.A(GlassSheetKit.Border, .45f + .4f * hover);
                     GlassSheetKit.Card(g, box, 7, Color.FromArgb(current ? 120 : 70, 24, 10, 16), rim);
                     float press = 1 - .12f * ui.PressT(id);
                     float pop = 1;
@@ -1003,7 +1003,7 @@ namespace CapriDesktop
                     g.ScaleAt(press * pop, press * pop, num.X + 10, num.Y + 10);
                     if (finished)
                     {
-                        g.Fill(num, GlassSheetKit.A(GlassSheetKit.Edge, .9f));
+                        g.Fill(num, GlassSheetKit.A(GlassSheetKit.Border, .9f));
                         GlassIcons.Plain(g, "tick", R(num.X + 4, num.Y + 4, 12, 12), GlassSheetKit.Dark);
                     }
                     else
@@ -1031,7 +1031,7 @@ namespace CapriDesktop
                 if (first)
                 {
                     g.PushOpacity(.4f);
-                    GlassSheetKit.Card(g, back, 7, Color.FromArgb(70, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .85f));
+                    GlassSheetKit.Card(g, back, 7, Color.FromArgb(70, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Border, .85f));
                     GlassSheetKit.Centre(g, "BACK", GlassSheetKit.KeyText, GlassSheetKit.Val, back);
                     g.Pop();
                 }
@@ -1094,7 +1094,7 @@ namespace CapriDesktop
                     case FirstRun.Me: used = PageMe(ui); break;
                     case FirstRun.Voice: used = PageVoice(ui); break;
                     case FirstRun.Ears: used = PageEars(ui, now); break;
-                    case FirstRun.Discord: used = PageDiscord(ui); break;
+                    case FirstRun.DiscordStep: used = PageDiscord(ui); break;
                     case FirstRun.Holo: used = PageHolo(ui, now); break;
                     case FirstRun.Lite: used = PageLite(ui); break;
                     case FirstRun.Extras: used = PageExtras(ui); break;
@@ -1180,16 +1180,16 @@ namespace CapriDesktop
                     string id = "fr.src." + i;
                     bool click = ui.Hit(id, row);
                     float hover = ui.HoverT(id, 140);
-                    GlassSheetKit.Card(g, row, 8, Color.FromArgb((int)(60 + 60 * hover), 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .6f + .3f * hover));
+                    GlassSheetKit.Card(g, row, 8, Color.FromArgb((int)(60 + 60 * hover), 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Border, .6f + .3f * hover));
                     GlassSheetKit.Left(g, names[i], GlassSheetKit.Pn, GlassSheetKit.Val, 14, row.Y + 11);
                     GlassSheetKit.Left(g, notes[i], GlassSheetKit.Note, GlassSheetKit.Dim, 14, row.Y + 30);
-                    GlassSheetKit.Key(ui, id + ".open", R(row.Right - 74, row.Y + 15, 62, 24), "OPEN", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, 1);
+                    GlassSheetKit.Key(ui, id + ".open", R(row.Right - 74, row.Y + 15, 62, 24), "OPEN", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), false, 1);
                     if (click && !Mock) capri.FirstRunSite(i);
                 }
                 ui.EndRise();
                 ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
                 Rule(g, "UPDATES", 252);
-                GlassSheetKit.Card(g, R(0, 274, 438, 44), 8, Color.FromArgb(70, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .6f));
+                GlassSheetKit.Card(g, R(0, 274, 438, 44), 8, Color.FromArgb(70, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Border, .6f));
                 GlassSheetKit.Left(g, Mock ? "CAPRI" : "CAPRI " + Companion.ShownVersion(false, true), GlassSheetKit.Pn, GlassSheetKit.Val, 14, 280);
                 GlassSheetKit.Left(g, "She checks for updates by herself.", GlassSheetKit.Note, GlassSheetKit.Dim, 14, 298);
                 if (ui.Button("fr.check", R(0, 328, 188, 30), "CHECK FOR UPDATES", GlassButton.KSmall) && !Mock) capri.CheckUpdates();
@@ -1199,7 +1199,7 @@ namespace CapriDesktop
                 for (int i = 0; i < 3; i++)
                 {
                     RectangleF cell = R(i * 148, 376, 142, 34);
-                    GlassSheetKit.Card(g, cell, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .5f));
+                    GlassSheetKit.Card(g, cell, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Border, .5f));
                     GlassSheetKit.Centre(g, facts[i], GlassSheetKit.Stat, GlassSheetKit.Cyan, cell);
                 }
                 ui.EndRise();
@@ -1295,7 +1295,7 @@ namespace CapriDesktop
                 {
                     ui.BeginRise(playKey, i + 1, dir, GlassMoves.RiseX);
                     RectangleF row = R(0, 50 + 44 * i, 438, 36);
-                    GlassSheetKit.Card(g, row, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .5f));
+                    GlassSheetKit.Card(g, row, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Border, .5f));
                     RectangleF num = R(8, row.Y + 8, 20, 20);
                     g.Inset(num, GlassSheetKit.Cyan, 1);
                     GlassSheetKit.Centre(g, (i + 1).ToString(), fNum, GlassSheetKit.Cyan, num);
@@ -1396,7 +1396,7 @@ namespace CapriDesktop
                     string id = "fr.look." + i;
                     bool click = ui.Hit(id, box);
                     float hover = ui.HoverT(id, 120);
-                    GlassSheetKit.Card(g, box, 8, Color.FromArgb((int)(50 + 50 * hover), 24, 10, 16), i == now ? GlassSheetKit.Cyan : GlassSheetKit.A(GlassSheetKit.Edge, .6f));
+                    GlassSheetKit.Card(g, box, 8, Color.FromArgb((int)(50 + 50 * hover), 24, 10, 16), i == now ? GlassSheetKit.Cyan : GlassSheetKit.A(GlassSheetKit.Border, .6f));
                     string[] colours = Onboarding.Looks[i].Colours ?? ArtColors.Usual;
                     int shown = 0;
                     foreach (string hex in colours)
@@ -1539,7 +1539,7 @@ namespace CapriDesktop
                 {
                     ui.BeginRise(playKey, i + 1, dir, GlassMoves.RiseX);
                     RectangleF row = R(0, 72 + 40 * i, 438, 34);
-                    GlassSheetKit.Card(g, row, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .5f));
+                    GlassSheetKit.Card(g, row, 7, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Border, .5f));
                     RectangleF num = R(8, row.Y + 7, 20, 20);
                     g.Inset(num, GlassSheetKit.Cyan, 1);
                     GlassSheetKit.Centre(g, (i + 1).ToString(), fNum, GlassSheetKit.Cyan, num);
@@ -1547,7 +1547,7 @@ namespace CapriDesktop
                     ui.EndRise();
                 }
                 ui.BeginRise(playKey, 4, dir, GlassMoves.RiseX);
-                if (GlassSheetKit.Key(ui, "fr.portal", R(0, 200, 208, 24), "DISCORD DEVELOPER PORTAL", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), true, 1) && !Mock)
+                if (GlassSheetKit.Key(ui, "fr.portal", R(0, 200, 208, 24), "DISCORD DEVELOPER PORTAL", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), true, 1) && !Mock)
                 {
                     try { McpSignIn.Open(DiscordCompanion.Portal); problem = null; }
                     catch (System.ComponentModel.Win32Exception) { problem = "Windows could not open your browser."; }
@@ -1567,7 +1567,7 @@ namespace CapriDesktop
                 string line = problem ?? v.Status;
                 if (!string.IsNullOrEmpty(line)) Para(g, line, 0, 304, 438, 3, problem != null || v.Problem ? GlassSheetKit.Red : GlassSheetKit.Cyan);
                 GlassSheetKit.Left(g, v.Running ? "CONNECTED" : "NOT CONNECTED", GlassSheetKit.Stat, v.Running ? GlassSheetKit.Cyan : GlassSheetKit.Dim, 0, 360);
-                if (GlassSheetKit.Key(ui, "fr.forget", R(372, 354, 66, 24), "FORGET", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Edge, .85f), false, v.Saved ? 1 : .45f) && !Mock && capri.DiscordBot != null) { capri.DiscordBot.Stop(true); bot = capri.DiscordBot.Snapshot(); }
+                if (GlassSheetKit.Key(ui, "fr.forget", R(372, 354, 66, 24), "FORGET", GlassSheetKit.Val, GlassSheetKit.A(GlassSheetKit.Border, .85f), false, v.Saved ? 1 : .45f) && !Mock && capri.DiscordBot != null) { capri.DiscordBot.Stop(true); bot = capri.DiscordBot.Snapshot(); }
                 ui.EndRise();
                 return 396;
             }
@@ -1641,7 +1641,7 @@ namespace CapriDesktop
                 ui.EndRise();
                 ui.BeginRise(playKey, 2, dir, GlassMoves.RiseX);
                 RectangleF row = R(0, 260, 438, 44);
-                GlassSheetKit.Card(g, row, 8, Color.FromArgb(60, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .6f));
+                GlassSheetKit.Card(g, row, 8, Color.FromArgb(60, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Border, .6f));
                 GlassSheetKit.Left(g, "CAPRI", GlassSheetKit.Pn, GlassSheetKit.Val, 14, 273);
                 if (ui.DotButton("fr.holo", R(300, 266, 126, 32), on ? "HOLOGRAM ON" : "HOLOGRAM OFF", on) && !Mock) capri.ToggleHologram();
                 GlassSheetKit.Left(g, "TRAY", GlassSheetKit.Stat, GlassSheetKit.Dim, 0, 322);
@@ -1752,7 +1752,7 @@ namespace CapriDesktop
                 {
                     ui.BeginRise(playKey, i, dir, GlassMoves.RiseX);
                     RectangleF row = R(0, i * 34, 438, 28);
-                    GlassSheetKit.Card(g, row, 6, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Edge, .5f));
+                    GlassSheetKit.Card(g, row, 6, Color.FromArgb(50, 24, 10, 16), GlassSheetKit.A(GlassSheetKit.Border, .5f));
                     GlassSheetKit.Left(g, names[i], GlassSheetKit.Stat, GlassSheetKit.Dim, 12, row.Y + 8);
                     GlassSheetKit.Right(g, values[i], GlassSheetKit.Mt, GlassSheetKit.Cyan, 426, row.Y + 8);
                     ui.EndRise();
@@ -1772,7 +1772,7 @@ namespace CapriDesktop
             {
                 if (name == null || !name.StartsWith("setup-", StringComparison.OrdinalIgnoreCase)) return null;
                 string tail = name.Substring(6).ToLowerInvariant();
-                int[] screens = { FirstRun.Get, FirstRun.Pick, FirstRun.Me, FirstRun.Voice, FirstRun.Ears, FirstRun.Discord, FirstRun.Holo, FirstRun.Lite, FirstRun.Extras, FirstRun.Job, FirstRun.Done, FirstRun.Key, FirstRun.Plan, FirstRun.Online, FirstRun.Alone, FirstRun.Wait };
+                int[] screens = { FirstRun.Get, FirstRun.Pick, FirstRun.Me, FirstRun.Voice, FirstRun.Ears, FirstRun.DiscordStep, FirstRun.Holo, FirstRun.Lite, FirstRun.Extras, FirstRun.Job, FirstRun.Done, FirstRun.Key, FirstRun.Plan, FirstRun.Online, FirstRun.Alone, FirstRun.Wait };
                 int n;
                 if (!int.TryParse(tail, out n) || n < 1 || n > screens.Length) return null;
                 FirstRunView view = new FirstRunView(null);

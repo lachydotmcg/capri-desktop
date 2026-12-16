@@ -23,7 +23,7 @@ namespace CapriDesktop
         private static List<Card> kept;
         private static int keptAt;
 
-        private static readonly string[] Virtuals = { "virtual", "hyper-v", "vethernet", "vmware", "virtualbox", "vbox", "tap-", "tap ", "wintun", "wireguard", "tailscale", "zerotier", "hamachi", "loopback", "bluetooth", "npcap", "docker", "wsl", "vpn", "teredo", "isatap" };
+        private static readonly string[] Virtuals = { "virtual", "hyper-v", "vethernet", "vmnet", "vmxnet", "virtualbox", "vbox", "tap-", "tap ", "wintun", "wireguard", "tailscale", "zerotier", "hamachi", "loopback", "bluetooth", "npcap", "docker", "wsl", "vpn", "teredo", "isatap" };
 
         internal static List<Card> Cards()
         {

@@ -24,7 +24,7 @@ namespace CapriDesktop
         private static Color Field { get { return Neon.Field; } }
         private static Color Hover { get { return Neon.Hover; } }
         private static Color Pressed { get { return Neon.Pressed; } }
-        private static Color Edge { get { return Neon.Edge; } }
+        private static Color Border { get { return Neon.Border; } }
         private static Color Hot { get { return Neon.Hot; } }
         private static Color Cyan { get { return Neon.Cyan; } }
         private static Color Deep { get { return Neon.Deep; } }
@@ -124,7 +124,7 @@ namespace CapriDesktop
         private readonly Label jealousNote;
         private readonly ContextMenuStrip jealousMenu;
         private readonly Toggle startup;
-        private readonly Toggle discord;
+        private readonly Toggle discordSwitch;
         private readonly Key security;
         private readonly Key talkKeys;
         private readonly Key muteKeys;
@@ -938,7 +938,7 @@ namespace CapriDesktop
             gifsKey.AccessibleName = "Her GIFs: add and name GIFs for her to send";
             vaultKey.Ellipsis = memoriesKey.Ellipsis = gifsKey.Ellipsis = true;
             startup = Switch("Start with Windows", c, 680, delegate { if (!syncing) capri.ToggleStartup(); });
-            discord = Switch("Show on Discord", c, 708, delegate { if (!syncing) capri.ToggleDiscord(); });
+            discordSwitch = Switch("Show on Discord", c, 708, delegate { if (!syncing) capri.ToggleDiscord(); });
             remembering = Switch("Remember our chats", c, 736, delegate { if (!syncing) capri.ToggleRemembering(); });
             remembering.AccessibleName = "Remember our chats. She keeps daily transcripts and memories.md on this PC, never uploaded";
             // SECURITY took Blackwall mode's place (Lachy, 29 Oct): its button opens her SECURITY window, and the line under it
@@ -1108,7 +1108,7 @@ namespace CapriDesktop
                 TextBox game = new TextBox { Text = GameNotes.Name(Hands.GameOpen()), Bounds = new Rectangle(16, 42, 448, 24), BackColor = Field, ForeColor = White, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Game name for controls" };
                 Label note = new Lettering { Text = "She reads these controls before each game job.", Bounds = new Rectangle(16, 78, 448, 30), ForeColor = Faint };
                 Button edit = DialogButton("Edit controls", 16, 122, 128, Cyan);
-                Button close = DialogButton("Close", 364, 122, 100, Edge);
+                Button close = DialogButton("Close", 364, 122, 100, Border);
                 edit.Click += delegate
                 {
                     if (GameNotes.Name(game.Text).Length == 0) { note.Text = "Enter the game's name first."; return; }
@@ -1929,7 +1929,7 @@ namespace CapriDesktop
 
         internal string HabitsStatus { get { return startup.Checked ? "startup" : "-"; } }
 
-        internal bool DiscordShown { get { return discord.Checked; } }
+        internal bool DiscordShown { get { return discordSwitch.Checked; } }
 
         internal bool HeadPatsShown { get { return headPats.Checked; } }
         internal bool UpsetChaosShown { get { return upsetChaos.Checked; } }
@@ -3248,7 +3248,7 @@ namespace CapriDesktop
             onTop.Checked = capri.OnTop;
             newMainframe.Checked = !MainframeGlass.Legacy;
             startup.Checked = capri.StartsWithWindows;
-            discord.Checked = capri.OnDiscord;
+            discordSwitch.Checked = capri.OnDiscord;
             security.Text = "Security: " + Security.PresetName;
             blackwallNote.Text = Security.Short;
             if (guard != null && !guard.IsDisposed) guard.Sync();
@@ -5666,7 +5666,7 @@ namespace CapriDesktop
                 else if (Accent == Cyan) { face = down ? Neon.Tone(18, 62, 67) : hot ? Neon.Tone(13, 45, 49) : Deep; rim = lit ? Cyan : Loud ? DeepEdge : Neon.Tone(28, 84, 92); ink = Cyan; }
                 else if (Accent == Hot) { face = down ? Neon.Tone(72, 18, 30) : hot ? Neon.Tone(54, 16, 28) : Neon.Tone(34, 12, 22); rim = lit ? Neon.Tone(255, 124, 122) : Hot; ink = Neon.Tone(255, 166, 162); }
                 else if (Heart) { face = down ? Pressed : hot ? Neon.Tone(46, 18, 34) : Toward(Neon.Tone(32, 14, 24), Neon.Tone(54, 18, 32), Beat); rim = lit ? Rose : Toward(Neon.Tone(156, 40, 56), Rose, Beat); ink = hot ? Neon.Tone(255, 194, 197) : Neon.Tone(255, 138, 144); }
-                else { face = down ? Pressed : hot ? Hover : Field; rim = lit ? Hot : Edge; ink = Chevron ? Cyan : Accent; }
+                else { face = down ? Pressed : hot ? Hover : Field; rim = lit ? Hot : Border; ink = Chevron ? Cyan : Accent; }
                 using (GraphicsPath plate = Cut(box, 0, 0, 5 * s, 0))
                 {
                     using (Brush brush = new SolidBrush(face)) graphics.FillPath(brush, plate);
@@ -5869,8 +5869,8 @@ namespace CapriDesktop
                 draft = new TextBox { Text = note.Text, Multiline = true, AcceptsReturn = true, AcceptsTab = true, WordWrap = true, ScrollBars = ScrollBars.Vertical, MaxLength = int.MaxValue, Bounds = new Rectangle(16, 44, 548, 324), BorderStyle = BorderStyle.FixedSingle, BackColor = Field, ForeColor = White, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, AccessibleName = title };
                 status = new Lettering { Bounds = new Rectangle(16, 376, 548, 34), ForeColor = Cyan, Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
                 Button save = DialogButton("Save", 16, 414, 100, Cyan);
-                reload = DialogButton("Reload", 124, 414, 164, Edge);
-                close = DialogButton("Close", 464, 414, 100, Edge);
+                reload = DialogButton("Reload", 124, 414, 164, Border);
+                close = DialogButton("Close", 464, 414, 100, Border);
                 save.Anchor = reload.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
                 close.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
                 save.Click += delegate { SaveDraft(); };
@@ -5932,8 +5932,8 @@ namespace CapriDesktop
                 high = new NumericUpDown { Minimum = 1, Maximum = int.MaxValue, Value = capri.PopMax, Bounds = new Rectangle(296, 54, 128, 26), BackColor = Field, ForeColor = White, AccessibleName = "Longest pop-in wait in minutes" };
                 status = new Lettering { Text = "Check in on me still decides whether she visits.", Bounds = new Rectangle(16, 94, 408, 64), ForeColor = Faint };
                 Button save = DialogButton("Save", 16, 168, 96, Cyan);
-                Button preset = DialogButton("Use preset", 120, 168, 128, Edge);
-                Button close = DialogButton("Close", 328, 168, 96, Edge);
+                Button preset = DialogButton("Use preset", 120, 168, 128, Border);
+                Button close = DialogButton("Close", 328, 168, 96, Border);
                 save.Click += delegate { if (Apply()) Close(); };
                 preset.Click += delegate { capri.SetPopPace(capri.PopPace); Close(); };
                 close.Click += delegate { Close(); };
@@ -5974,13 +5974,13 @@ namespace CapriDesktop
             public override Color ImageMarginGradientBegin { get { return Back; } }
             public override Color ImageMarginGradientMiddle { get { return Back; } }
             public override Color ImageMarginGradientEnd { get { return Back; } }
-            public override Color MenuBorder { get { return Edge; } }
+            public override Color MenuBorder { get { return Border; } }
             public override Color MenuItemSelected { get { return Neon.Tone(48, 18, 32); } }
             public override Color MenuItemBorder { get { return Hot; } }
             public override Color CheckBackground { get { return DeepEdge; } }
             public override Color CheckSelectedBackground { get { return Neon.Tone(60, 160, 172); } }
             public override Color CheckPressedBackground { get { return Neon.Tone(60, 160, 172); } }
-            public override Color SeparatorDark { get { return Edge; } }
+            public override Color SeparatorDark { get { return Border; } }
             public override Color SeparatorLight { get { return Back; } }
         }
 
@@ -6006,7 +6006,7 @@ namespace CapriDesktop
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 RectangleF box = new RectangleF(0, 0, size.Width, size.Height);
                 using (GraphicsPath shape = Slab(box, 9 * s))
-                using (Brush line = new SolidBrush(GlassLook.Edge))
+                using (Brush line = new SolidBrush(GlassLook.Border))
                 {
                     box.Inflate(-s, -s);
                     using (GraphicsPath inside = Slab(box, 8.4142f * s)) shape.AddPath(inside, false);
@@ -6382,7 +6382,7 @@ namespace CapriDesktop
             {
                 if (!(e.ToolStrip is ToolStripDropDown) || e.Vertical) { base.OnRenderSeparator(e); return; }
                 float s = Unit(e.ToolStrip);
-                using (Brush line = new SolidBrush(GlassLook.On ? Color.FromArgb(102, GlassLook.Edge) : Edge)) e.Graphics.FillRectangle(line, 10 * s, e.Item.Height / 2, e.Item.Width - 20 * s, Math.Max(1, (int)s));
+                using (Brush line = new SolidBrush(GlassLook.On ? Color.FromArgb(102, GlassLook.Border) : Border)) e.Graphics.FillRectangle(line, 10 * s, e.Item.Height / 2, e.Item.Width - 20 * s, Math.Max(1, (int)s));
             }
         }
 
@@ -8873,7 +8873,7 @@ namespace CapriDesktop
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 float line = Math.Max(1f, s);
                 RectangleF box = new RectangleF(line / 2, line / 2, Width - line, Height - line);
-                Color rim = Focused && ShowFocusCues ? Cyan : hot || sliding ? Neon.Tone(156, 40, 56) : Edge;
+                Color rim = Focused && ShowFocusCues ? Cyan : hot || sliding ? Neon.Tone(156, 40, 56) : Border;
                 // Switched off, like SOUNDS' rows with Chimes off, it greys the way a switch does.
                 bool live = Enabled;
                 Color words = live ? Ink : Neon.Tone(112, 94, 104);

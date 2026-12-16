@@ -48,7 +48,7 @@ namespace CapriDesktop
         internal static Color Field { get { return now[7]; } }
         internal static Color Hover { get { return now[8]; } }
         internal static Color Pressed { get { return now[9]; } }
-        internal static Color Edge { get { return now[10]; } }
+        internal static Color Border { get { return now[10]; } }
         internal static Color Hot { get { return now[11]; } }
         internal static Color Cyan { get { return now[12]; } }
         internal static Color Deep { get { return now[13]; } }
@@ -381,7 +381,7 @@ namespace CapriDesktop
         internal static readonly Color Field = Neon.LookColours(0)[7];
         internal static readonly Color Hover = Neon.LookColours(0)[8];
         internal static readonly Color Pressed = Neon.LookColours(0)[9];
-        internal static readonly Color Edge = Neon.LookColours(0)[10];
+        internal static readonly Color Border = Neon.LookColours(0)[10];
         internal static readonly Color Hot = Neon.LookColours(0)[11];
         internal static readonly Color Cyan = Neon.LookColours(0)[12];
         internal static readonly Color Deep = Neon.LookColours(0)[13];
@@ -457,7 +457,7 @@ namespace CapriDesktop
             else if (Solid) { face = down ? ControlPaint.Dark(Accent, 0.1f) : hot ? ControlPaint.Light(Accent, 0.35f) : Accent; rim = face; ink = Neon.OnInk; }
             else if (Accent == Neon.Cyan) { face = down ? Neon.Tone(18, 62, 67) : hot ? Neon.Tone(13, 45, 49) : Neon.Deep; rim = lit ? Neon.Cyan : Neon.DeepEdge; ink = Neon.Cyan; }
             else if (Accent == Neon.Hot) { face = down ? Neon.Tone(72, 18, 30) : hot ? Neon.Tone(54, 16, 28) : Neon.Tone(34, 12, 22); rim = lit ? Neon.Tone(255, 124, 122) : Neon.Hot; ink = Neon.Tone(255, 166, 162); }
-            else { face = down ? Neon.Pressed : hot ? Neon.Hover : Neon.Field; rim = lit ? Neon.Hot : Neon.Edge; ink = Accent; }
+            else { face = down ? Neon.Pressed : hot ? Neon.Hover : Neon.Field; rim = lit ? Neon.Hot : Neon.Border; ink = Accent; }
             using (GraphicsPath plate = Neon.Cut(box, 0, 0, 6 * s, 0))
             {
                 using (Brush brush = new SolidBrush(face)) graphics.FillPath(brush, plate);

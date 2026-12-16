@@ -378,10 +378,10 @@ namespace CapriDesktop
             float arm = 24 * scale * Ease(reveal);
             RectangleF frame = RectangleF.Inflate(face, 6 * scale, 6 * scale);
             float stroke = Math.Max(1.5f, 2 * scale);
-            Bracket(graphics, frame.Left, frame.Top, 1, 1, arm, stroke, GlassLook.Edge);
-            Bracket(graphics, frame.Right, frame.Top, -1, 1, arm, stroke, GlassLook.Edge);
-            Bracket(graphics, frame.Left, frame.Bottom, 1, -1, arm, stroke, GlassLook.Edge);
-            Bracket(graphics, frame.Right, frame.Bottom, -1, -1, arm, stroke, GlassLook.Edge);
+            Bracket(graphics, frame.Left, frame.Top, 1, 1, arm, stroke, GlassLook.Border);
+            Bracket(graphics, frame.Right, frame.Top, -1, 1, arm, stroke, GlassLook.Border);
+            Bracket(graphics, frame.Left, frame.Bottom, 1, -1, arm, stroke, GlassLook.Border);
+            Bracket(graphics, frame.Right, frame.Bottom, -1, -1, arm, stroke, GlassLook.Border);
             if (arm > 4 * scale)
                 using (Pen hot = new Pen(view.Speaking ? GlassLook.Cyan : GlassLook.Red, stroke))
                 {
@@ -407,7 +407,7 @@ namespace CapriDesktop
             string shownTag = Reveal(tag, reveal * 1.3f - 0.3f);
             if (shownTag.Length > 0)
             {
-                using (Pen bar = new Pen(Color.FromArgb(170, GlassLook.Edge), Math.Max(1, scale)))
+                using (Pen bar = new Pen(Color.FromArgb(170, GlassLook.Border), Math.Max(1, scale)))
                     graphics.DrawLine(bar, x, rowY + 3 * scale, x, rowY + rowH - 3 * scale);
                 GlassLook.Text(graphics, shownTag, label, new RectangleF(x + 8 * scale, rowY, tagW + 4 * scale, rowH), GlassLook.Dim, StringAlignment.Near, track);
             }
@@ -417,7 +417,7 @@ namespace CapriDesktop
             using (SolidBrush hit = new SolidBrush(Color.FromArgb(1, Color.Black))) graphics.FillRectangle(hit, exitBox);
             bool exitHover = scene.Hover == HoloAction.Exit;
             Color exitInk = exitHover ? GlassLook.Red : GlassLook.Ink;
-            Color exitRim = exitHover ? GlassLook.Red : Color.FromArgb(200, GlassLook.Edge);
+            Color exitRim = exitHover ? GlassLook.Red : Color.FromArgb(200, GlassLook.Border);
             RectangleF exitChip = RectangleF.Inflate(exitBox, -1f * scale, -1f * scale);
             using (GraphicsPath shape = GlassLook.Cut(exitChip, 0, 0, 5 * scale, 0))
             {
@@ -443,7 +443,7 @@ namespace CapriDesktop
                 bool hover = scene.Hover == key && available;
                 bool muted = key == HoloAction.Mic && view.Muted;
                 Color ink = !available ? Color.FromArgb(130, GlassLook.Faint) : muted ? GlassLook.Red : lit || hover ? GlassLook.Cyan : GlassLook.Ink;
-                Color rim = !available ? Color.FromArgb(70, GlassLook.Edge) : muted ? GlassLook.Red : lit || hover ? GlassLook.Cyan : Color.FromArgb(200, GlassLook.Edge);
+                Color rim = !available ? Color.FromArgb(70, GlassLook.Border) : muted ? GlassLook.Red : lit || hover ? GlassLook.Cyan : Color.FromArgb(200, GlassLook.Border);
                 RectangleF chip = RectangleF.Inflate(box, -1.5f * scale, -1.5f * scale);
                 using (GraphicsPath shape = GlassLook.Cut(chip, 0, 0, 6 * scale, 0))
                 {
@@ -456,7 +456,7 @@ namespace CapriDesktop
 
         private static void GlassExit(Graphics graphics, RectangleF chip, float unit, int alpha, bool hot)
         {
-            Color rim = hot ? GlassLook.Cyan : GlassLook.Edge;
+            Color rim = hot ? GlassLook.Cyan : GlassLook.Border;
             using (GraphicsPath shape = GlassLook.Cut(chip, 0, 0, 10 * unit, 0))
             {
                 using (SolidBrush fill = new SolidBrush(Color.FromArgb(alpha * (hot ? 235 : 210) / 255, 30, 12, 17))) graphics.FillPath(fill, shape);
@@ -878,10 +878,10 @@ namespace CapriDesktop
             if (!label) return;
             RectangleF frame = RectangleF.Inflate(all, -14 * scale, -14 * scale);
             float stroke = 2.5f * scale * 0.6f, arm = 22 * scale;
-            Bracket(canvas, frame.Left, frame.Top, 1, 1, arm, stroke, glass ? GlassLook.Edge : Rose);
-            Bracket(canvas, frame.Right, frame.Top, -1, 1, arm, stroke, glass ? GlassLook.Edge : Green);
-            Bracket(canvas, frame.Left, frame.Bottom, 1, -1, arm, stroke, glass ? GlassLook.Edge : Green);
-            Bracket(canvas, frame.Right, frame.Bottom, -1, -1, arm, stroke, glass ? GlassLook.Edge : Rose);
+            Bracket(canvas, frame.Left, frame.Top, 1, 1, arm, stroke, glass ? GlassLook.Border : Rose);
+            Bracket(canvas, frame.Right, frame.Top, -1, 1, arm, stroke, glass ? GlassLook.Border : Green);
+            Bracket(canvas, frame.Left, frame.Bottom, 1, -1, arm, stroke, glass ? GlassLook.Border : Green);
+            Bracket(canvas, frame.Right, frame.Bottom, -1, -1, arm, stroke, glass ? GlassLook.Border : Rose);
             if (glass)
             {
                 Font gtitle = GlassLook.Title(11.5f * scale), glabel = GlassLook.Label(9.5f * scale);
@@ -892,7 +892,7 @@ namespace CapriDesktop
                 using (GraphicsPath shape = GlassLook.Cut(plate, 0, 0, 6 * scale, 0))
                 {
                     using (SolidBrush fillGlass = new SolidBrush(Color.FromArgb(215, 24, 9, 13))) canvas.FillPath(fillGlass, shape);
-                    using (Pen line = new Pen(Color.FromArgb(180, GlassLook.Edge), Math.Max(1, scale * 0.8f))) canvas.DrawPath(line, shape);
+                    using (Pen line = new Pen(Color.FromArgb(180, GlassLook.Border), Math.Max(1, scale * 0.8f))) canvas.DrawPath(line, shape);
                 }
                 GlassLook.Text(canvas, gname, gtitle, new RectangleF(gx, gy, nw + 4 * scale, grow), GlassLook.Ink, StringAlignment.Near, scale);
                 GlassLook.Text(canvas, "HOLOCALL", glabel, new RectangleF(gx + nw + 14 * scale, gy, tw + 4 * scale, grow), GlassLook.Dim, StringAlignment.Near, gtrack);

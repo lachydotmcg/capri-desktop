@@ -12,7 +12,7 @@ namespace CapriDesktop
             using (LinearGradientBrush fade = new LinearGradientBrush(new RectangleF(box.Left, box.Top - 1, box.Width, box.Height + 2), Color.FromArgb(244, 34, 14, 20), Color.FromArgb(246, 22, 10, 14), LinearGradientMode.Vertical))
                 g.FillPath(fade, shape);
             GlassLook.Stripes(g, shape, Color.FromArgb(20, GlassLook.Red), 2 * s, 7 * s);
-            using (Pen rim = new Pen(Color.FromArgb(225, GlassLook.Edge), Math.Max(1, 1.5f * s))) g.DrawPath(rim, shape);
+            using (Pen rim = new Pen(Color.FromArgb(225, GlassLook.Border), Math.Max(1, 1.5f * s))) g.DrawPath(rim, shape);
             using (Pen hot = new Pen(BubbleLook.Red, 3 * s))
             {
                 float inset = 1.2f * s;

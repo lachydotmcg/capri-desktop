@@ -29,7 +29,7 @@ namespace CapriDesktop
         internal static readonly Color Base = Color.FromArgb(22, 10, 14);
         internal static readonly Color Wine = Color.FromArgb(34, 14, 20);
         internal static readonly Color Well = Color.FromArgb(28, 12, 17);
-        internal static readonly Color Edge = Color.FromArgb(232, 66, 70);
+        internal static readonly Color Border = Color.FromArgb(232, 66, 70);
         internal static readonly Color Ink = Color.FromArgb(245, 128, 120);
         internal static readonly Color Coral = Color.FromArgb(240, 96, 90);
         internal static readonly Color Red = Color.FromArgb(255, 95, 88);
@@ -159,7 +159,7 @@ namespace CapriDesktop
             float half = Math.Max(1, 1.5f * s) / 2;
             RectangleF box = new RectangleF(half, half, size.Width - half * 2 - 0.5f, size.Height - half * 2 - 0.5f);
             using (GraphicsPath edge = Shape(box, s))
-            using (Pen line = new Pen(Color.FromArgb(210, Edge), Math.Max(1, 1.5f * s)))
+            using (Pen line = new Pen(Color.FromArgb(210, Border), Math.Max(1, 1.5f * s)))
                 g.DrawPath(line, edge);
             using (Pen hot = new Pen(Red, 3 * s))
             {
@@ -206,7 +206,7 @@ namespace CapriDesktop
                     lit ? Color.FromArgb(235, 38, 26, 36) : Color.FromArgb(235, 52, 18, 26), lit ? Color.FromArgb(240, 18, 12, 18) : Color.FromArgb(240, 26, 10, 15), LinearGradientMode.Vertical))
                     g.FillPath(fade, shape);
                 Stripes(g, shape, lit ? Color.FromArgb(20, Cyan) : Color.FromArgb(hot ? 34 : 24, Red), 2 * s, 7 * s);
-                using (Pen rim = new Pen(lit ? Color.FromArgb(220, Cyan) : hot ? Color.FromArgb(230, Coral) : Color.FromArgb(120, Edge), Math.Max(1, s)))
+                using (Pen rim = new Pen(lit ? Color.FromArgb(220, Cyan) : hot ? Color.FromArgb(230, Coral) : Color.FromArgb(120, Border), Math.Max(1, s)))
                     g.DrawPath(rim, shape);
             }
             if (lit) Brackets(g, RectangleF.Inflate(box, 3 * s, 3 * s), Cyan, s);
@@ -261,14 +261,14 @@ namespace CapriDesktop
 
         internal static void Meter(Graphics g, RectangleF box, float value, Color colour)
         {
-            using (Brush track = new SolidBrush(Color.FromArgb(70, Edge))) g.FillRectangle(track, box);
+            using (Brush track = new SolidBrush(Color.FromArgb(70, Border))) g.FillRectangle(track, box);
             float width = box.Width * Math.Max(0, Math.Min(1, value));
             if (width > 0) using (Brush lit = new SolidBrush(colour)) g.FillRectangle(lit, box.Left, box.Top, width, box.Height);
         }
 
         internal static void Rule(Graphics g, float x1, float x2, float y, float s, int alpha = 110)
         {
-            using (Pen line = new Pen(Color.FromArgb(alpha, Edge), Math.Max(1, s))) g.DrawLine(line, x1, y, x2, y);
+            using (Pen line = new Pen(Color.FromArgb(alpha, Border), Math.Max(1, s))) g.DrawLine(line, x1, y, x2, y);
         }
 
         internal static readonly Color Frost = Color.FromArgb(40, 52, 30, 36);

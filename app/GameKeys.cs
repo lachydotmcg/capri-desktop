@@ -9,7 +9,7 @@ using System.Xml;
 namespace CapriDesktop
 {
     // The keys a game is really set to, from the files it writes itself. She only ever reads them.
-    internal static class GameKeys
+    internal static class GameKeybinds
     {
         private static readonly string[,] CyberpunkMoves =
         {
@@ -30,7 +30,7 @@ namespace CapriDesktop
             string name = game ?? "";
             try
             {
-                if (Regex.IsMatch(name, @"\bminecraft\b|\bjavaw\b", RegexOptions.IgnoreCase)) return Minecraft(Path.Combine(roaming, ".minecraft", "options.txt"));
+                if (Regex.IsMatch(name, @"\bminecraft\b|\bjavaw\b", RegexOptions.IgnoreCase)) return MinecraftBindings(Path.Combine(roaming, ".minecraft", "options.txt"));
                 if (Regex.IsMatch(name, @"\bcyberpunk\s*2077\b", RegexOptions.IgnoreCase)) return Cyberpunk(Path.Combine(local, "CD Projekt Red", "Cyberpunk 2077", "UserSettings.json"));
                 if (Regex.IsMatch(name, @"\bfortnite\b", RegexOptions.IgnoreCase)) return Unreal(Path.Combine(local, "FortniteGame", "Saved"));
                 string folder = Regex.Replace(name, @"[^A-Za-z0-9]", "");
@@ -44,7 +44,7 @@ namespace CapriDesktop
             return null;
         }
 
-        private static string Minecraft(string path)
+        private static string MinecraftBindings(string path)
         {
             List<string> keys = new List<string>();
             foreach (string line in Regex.Split(Read(path), "\r?\n"))

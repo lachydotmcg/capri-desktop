@@ -817,7 +817,7 @@ namespace CapriDesktop
                 {
                     float bob = (float)Math.Sin(now * 0.0028 + i * 1.3) * 6f;
                     coinY += bob;
-                    pose = new CoinPose { Height = 1, Edge = 0.04f, Alpha = 1, Front = true, Shine = 1 };
+                    pose = new CoinPose { Height = 1, RimDepth = 0.04f, Alpha = 1, Front = true, Shine = 1 };
                 }
                 else if (State == GlassCasinoState.Spinning && elapsed < LandTimes[i])
                 {
@@ -833,7 +833,7 @@ namespace CapriDesktop
                     pose = new CoinPose
                     {
                         Height = Math.Max(0.05f, (float)Math.Abs(c)),
-                        Edge = (float)(0.10 * Math.Abs(Math.Sin(theta))),
+                        RimDepth = (float)(0.10 * Math.Abs(Math.Sin(theta))),
                         Alpha = 1,
                         Front = c >= 0,
                         Shine = 1
@@ -848,7 +848,7 @@ namespace CapriDesktop
                     pose = new CoinPose
                     {
                         Height = 1,
-                        Edge = 0.03f,
+                        RimDepth = 0.03f,
                         Alpha = 1,
                         Front = isHead,
                         Shine = 1,

@@ -1581,13 +1581,13 @@ namespace CapriDesktop
                 }
                 if (part == "job")
                 {
-                    Sight chrome = new Sight { Window = new IntPtr(9), Title = "New Tab - Google Chrome", Program = "chrome" };
-                    chrome.Targets.Add(new Target { Number = 1, Role = "box", Name = "Address and search bar", Line = true, Focused = true, Box = new Rectangle(100, 40, 600, 24) });
-                    chrome.Targets.Add(new Target { Number = 2, Role = "document", Name = "New Tab", Page = true, Box = new Rectangle(0, 80, 1000, 700) });
-                    chrome.Targets.Add(new Target { Number = 3, Role = "box", Name = "Search", Line = true, Box = new Rectangle(300, 300, 400, 30) });
-                    chrome.Targets.Add(new Target { Number = 4, Role = "box", Name = "", Line = true, Box = new Rectangle(720, 40, 200, 24) });
-                    chrome.Targets.Add(new Target { Number = 5, Role = "box", Name = "Search by location", Line = true, Box = new Rectangle(300, 360, 400, 30) });
-                    Computer.Look = delegate { return chrome; };
+                    Sight browserSight = new Sight { Window = new IntPtr(9), Title = "New Tab - Google Chrome", Program = "chrome" };
+                    browserSight.Targets.Add(new Target { Number = 1, Role = "box", Name = "Address and search bar", Line = true, Focused = true, Box = new Rectangle(100, 40, 600, 24) });
+                    browserSight.Targets.Add(new Target { Number = 2, Role = "document", Name = "New Tab", Page = true, Box = new Rectangle(0, 80, 1000, 700) });
+                    browserSight.Targets.Add(new Target { Number = 3, Role = "box", Name = "Search", Line = true, Box = new Rectangle(300, 300, 400, 30) });
+                    browserSight.Targets.Add(new Target { Number = 4, Role = "box", Name = "", Line = true, Box = new Rectangle(720, 40, 200, 24) });
+                    browserSight.Targets.Add(new Target { Number = 5, Role = "box", Name = "Search by location", Line = true, Box = new Rectangle(300, 360, 400, 30) });
+                    Computer.Look = delegate { return browserSight; };
                     Computer.Front = delegate { return new IntPtr(9); };
                     List<string> acted = new List<string>();
                     string browserUsed = "unset";
@@ -1631,7 +1631,7 @@ namespace CapriDesktop
                     string namedSearch = CursorJob("open_website", new ToolArguments { Site = "youtube", Search = "cats", Browser = "chrome", Asked = "search youtube for cats in chrome" }) ?? "";
                     if (guessedSearch.Length == 0 || guessedSearch.IndexOf("chrome", StringComparison.OrdinalIgnoreCase) >= 0 || namedSearch.IndexOf("browser \"chrome\"", StringComparison.Ordinal) < 0)
                         throw new Exception("Her YouTube search job took a browser they didn't name, or lost one they did: " + guessedSearch + " / " + namedSearch);
-                    if (Computer.AddressBarStep("type", new ToolArguments { Target = "1", Text = "cats" }, chrome, "type cats into the address bar"))
+                    if (Computer.AddressBarStep("type", new ToolArguments { Target = "1", Text = "cats" }, browserSight, "type cats into the address bar"))
                         throw new Exception("A job that asks for the address bar couldn't use it.");
                     Sight seen = new Sight { Window = new IntPtr(9), Title = "New Tab - Google Chrome", Program = "chrome" };
                     Computer.Focus = delegate { return new Target { Name = "Address and search bar", Line = true, Focused = true }; };

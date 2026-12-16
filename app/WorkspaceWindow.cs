@@ -361,7 +361,7 @@ namespace CapriDesktop
         private static Color BodyInk { get { return GlassLook.On ? GlassLook.White : Neon.White; } }
         private static Color DetailInk { get { return GlassLook.On ? GlassLook.Dim : Neon.Faint; } }
         private static Color LinkInk { get { return GlassLook.On ? GlassLook.Ink : Neon.Cyan; } }
-        private static Color RuleInk { get { return GlassLook.On ? Color.FromArgb(110, GlassLook.Edge) : Neon.Rule; } }
+        private static Color RuleInk { get { return GlassLook.On ? Color.FromArgb(110, GlassLook.Border) : Neon.Rule; } }
 
         private void ApplyFonts()
         {
@@ -1770,7 +1770,7 @@ namespace CapriDesktop
                 float s = window.zoom, line = Math.Max(1f, s);
                 RectangleF box = new RectangleF(line / 2, line / 2, Width - line, Height - line);
                 if (GlassLook.On) WorkPaint.GlassInput(graphics, box, s, Input.Focused ? GlassLook.Cyan : RuleInk);
-                else WorkPaint.Plate(graphics, box, 9 * s, Neon.Field, Input.Focused ? Neon.Cyan : Neon.Edge, line);
+                else WorkPaint.Plate(graphics, box, 9 * s, Neon.Field, Input.Focused ? Neon.Cyan : Neon.Border, line);
             }
 
             protected override void OnPaintBackground(PaintEventArgs e) { PaintGround(e.Graphics, ClientRectangle); }
@@ -1786,7 +1786,7 @@ namespace CapriDesktop
                     if (chip.Box.IsEmpty) { extra++; continue; }
                     bool over = hover >= 0 && chips[hover] == chip;
                     if (GlassLook.On) { DrawGlassChip(graphics, chip, over); continue; }
-                    Color rim = chip.Main ? Neon.Tone(28, 84, 92) : chip.Folder ? Neon.Edge : Neon.Tone(70, 40, 58);
+                    Color rim = chip.Main ? Neon.Tone(28, 84, 92) : chip.Folder ? Neon.Border : Neon.Tone(70, 40, 58);
                     WorkPaint.Plate(graphics, chip.Box, 5 * s, over ? Neon.Hover : chip.Main ? Neon.Deep : Neon.Ground, over ? Neon.Hot : rim, line);
                     RectangleF mark = new RectangleF(chip.Box.Left + window.Z(8), chip.Box.Top + window.Z(6), window.Z(13), chip.Box.Height - window.Z(12));
                     Color ink = chip.Sent ? Neon.Faint : chip.Main ? Neon.Cyan : Neon.White;
@@ -1826,7 +1826,7 @@ namespace CapriDesktop
                 float s = window.zoom;
                 Rectangle box = chip.Box;
                 Color ink = over ? GlassLook.Cyan : chip.Sent ? GlassLook.Dim : GlassLook.Ink;
-                GlassLook.Chip(graphics, box, null, window.caption, s, false, over ? GlassLook.Cyan : Color.FromArgb(150, GlassLook.Edge));
+                GlassLook.Chip(graphics, box, null, window.caption, s, false, over ? GlassLook.Cyan : Color.FromArgb(150, GlassLook.Border));
                 RectangleF mark = new RectangleF(box.Left + window.Z(8), box.Top + window.Z(6), window.Z(13), box.Height - window.Z(12));
                 if (chip.Folder) WorkPaint.FolderMark(graphics, mark, ink, s);
                 else WorkPaint.FileMark(graphics, mark, ink, s);
@@ -2599,7 +2599,7 @@ namespace CapriDesktop
             }
 
             private int Inset { get { return Z(8); } }
-            private int Edge { get { return Width - Z(16); } }
+            private int RightBound { get { return Width - Z(16); } }
 
             internal void Arrange(bool force) { Arrange(force, false); }
 
@@ -2629,7 +2629,7 @@ namespace CapriDesktop
                         block.Parts.Clear();
                         block.Segs.Clear();
                         block.Toggle = block.More = block.Head = Rectangle.Empty;
-                        block.Box = new Rectangle(Inset, y, Edge - Inset, 0);
+                        block.Box = new Rectangle(Inset, y, RightBound - Inset, 0);
                         block.LaidWidth = -1;
                         continue;
                     }
@@ -2655,7 +2655,7 @@ namespace CapriDesktop
                 if (thinking)
                 {
                     if (Blocks.Count > 0) y += Z(18);
-                    thinkLine = new Rectangle(Inset, y, Edge - Inset, Z(26));
+                    thinkLine = new Rectangle(Inset, y, RightBound - Inset, Z(26));
                     y = thinkLine.Bottom;
                 }
                 Content = y + Z(6) + slack;
@@ -3746,8 +3746,8 @@ namespace CapriDesktop
                     block.Parts.RemoveRange(block.KeptParts, block.Parts.Count - block.KeptParts);
                     block.Segs.RemoveRange(block.KeptSegs, block.Segs.Count - block.KeptSegs);
                     block.Links.RemoveRange(block.KeptLinks, block.Links.Count - block.KeptLinks);
-                    int bottom = Reply(block, block.Item.Text, Inset + Z(14), y, Edge - Inset - Z(14));
-                    block.Box = new Rectangle(Inset, y, Edge - Inset, bottom - y);
+                    int bottom = Reply(block, block.Item.Text, Inset + Z(14), y, RightBound - Inset - Z(14));
+                    block.Box = new Rectangle(Inset, y, RightBound - Inset, bottom - y);
                     return;
                 }
                 block.KeptWords = 0;
@@ -3758,7 +3758,7 @@ namespace CapriDesktop
                 block.Toggle = block.More = Rectangle.Empty;
                 block.Mark = RectangleF.Empty;
                 WorkspaceItem item = block.Item;
-                int left = Inset, right = Edge, width = right - left, pad = Z(14);
+                int left = Inset, right = RightBound, width = right - left, pad = Z(14);
                 string kind = item.Kind;
                 if (kind == "user")
                 {
@@ -3930,7 +3930,7 @@ namespace CapriDesktop
             {
                 Draw(e.Graphics, e.ClipRectangle);
                 if (Blocks.Count == 0 && Empty.Length > 0)
-                    TextRenderer.DrawText(e.Graphics, Empty, window.note, new Rectangle(Inset + Z(14), Z(14), Edge - Inset - Z(14), Math.Max(Z(60), Height - Z(28))), DetailInk, WorkPaint.Wrap | TextFormatFlags.PathEllipsis);
+                    TextRenderer.DrawText(e.Graphics, Empty, window.note, new Rectangle(Inset + Z(14), Z(14), RightBound - Inset - Z(14), Math.Max(Z(60), Height - Z(28))), DetailInk, WorkPaint.Wrap | TextFormatFlags.PathEllipsis);
                 WorkPaint.Rail(e.Graphics, WorkPaint.Track(ClientRectangle, window.zoom), Height, Content, Offset, dragging || railHot, GlassLook.On);
             }
 

@@ -39,11 +39,11 @@ namespace CapriDesktop
 
         private static readonly string[] LookAlikes = { "a4@*", "b8", "e3*", "g9", "i1!|*", "l1|", "o0*", "s5$", "t7+", "u*" };
 
-        private const string Gap = "[._-]*", Edge = @"(?<![\p{L}\p{N}])", End = @"(?![\p{L}\p{N}])";
+        private const string Gap = "[._-]*", Boundary = @"(?<![\p{L}\p{N}])", End = @"(?![\p{L}\p{N}])";
         private static readonly Regex Spaced = new Regex(@"(?<![\p{L}\p{N}])[^\s._-](?:[\s._-]+[^\s._-])+(?![\p{L}\p{N}])");
         private static readonly Regex Gaps = new Regex(@"[\s._-]+");
         private static readonly Regex Runs = new Regex(@"(.)\1{3,}");
-        private static readonly Regex Ordinary = new Regex(Edge + "(?:" + string.Join("|", Array.ConvertAll(Fine, phrase => Regex.Escape(phrase).Replace(@"\ ", @"[\s._-]*"))) + ")");
+        private static readonly Regex Ordinary = new Regex(Boundary + "(?:" + string.Join("|", Array.ConvertAll(Fine, phrase => Regex.Escape(phrase).Replace(@"\ ", @"[\s._-]*"))) + ")");
         private static readonly Regex Rude = new Regex(Pattern());
 
         internal static bool In(string text)
@@ -73,7 +73,7 @@ namespace CapriDesktop
             List<string> each = new List<string>();
             foreach (string[] words in new[] { Swearing, Slurs, Sexual })
                 foreach (string word in words)
-                    each.Add((word.StartsWith("*", StringComparison.Ordinal) ? "" : Edge) + Letters(word.Trim('*'))
+                    each.Add((word.StartsWith("*", StringComparison.Ordinal) ? "" : Boundary) + Letters(word.Trim('*'))
                         + (word.EndsWith("*", StringComparison.Ordinal) ? "" : "(?:" + Gap + Letters("s") + ")?" + End));
             return string.Join("|", each.ToArray());
         }

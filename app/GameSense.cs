@@ -230,11 +230,11 @@ namespace CapriDesktop
                     if (gray - priorGray > 45) brighter++;
                     counted++;
                     int excess = Math.Max(0, redValue - Math.Max(green, blue));
-                    if (pixelX < width / 10) Edge(0, excess);
-                    if (pixelX >= width - Math.Max(1, width / 10)) Edge(1, excess);
-                    if (pixelY < height / 10) Edge(2, excess);
-                    if (pixelY >= height - Math.Max(1, height / 10)) Edge(3, excess);
-                    if (pixelX >= width / 4 && pixelX < width * 3 / 4 && pixelY >= height / 4 && pixelY < height * 3 / 4) Edge(4, excess);
+                    if (pixelX < width / 10) OnBorder(0, excess);
+                    if (pixelX >= width - Math.Max(1, width / 10)) OnBorder(1, excess);
+                    if (pixelY < height / 10) OnBorder(2, excess);
+                    if (pixelY >= height - Math.Max(1, height / 10)) OnBorder(3, excess);
+                    if (pixelX >= width / 4 && pixelX < width * 3 / 4 && pixelY >= height / 4 && pixelY < height * 3 / 4) OnBorder(4, excess);
                 }
             }
             mean = light / counted;
@@ -258,11 +258,11 @@ namespace CapriDesktop
             return whiteCount >= 32;
         }
 
-        private void Edge(int edge, int excess)
+        private void OnBorder(int side, int excess)
         {
-            red[edge] += excess;
-            samples[edge]++;
-            if (excess > 45) redPixels[edge]++;
+            red[side] += excess;
+            samples[side]++;
+            if (excess > 45) redPixels[side]++;
         }
 
         private bool Similar(byte[] older, byte[] newer, int width, int height)

@@ -977,7 +977,7 @@ namespace CapriDesktop
     {
         internal static Color Background { get { return GlassLook.Map(Color.FromArgb(34, 14, 20)); } }
         private static Color Wine { get { return GlassLook.Map(Color.FromArgb(245, 34, 14, 20)); } }
-        private static Color Edge { get { return GlassLook.Map(Color.FromArgb(232, 66, 70)); } }
+        private static Color Border { get { return GlassLook.Map(Color.FromArgb(232, 66, 70)); } }
         private static Color Ink { get { return GlassLook.Map(Color.FromArgb(245, 128, 120)); } }
         private static Color Dim { get { return GlassLook.Map(Color.FromArgb(181, 112, 107)); } }
         private static Color Coral { get { return GlassLook.Map(Color.FromArgb(240, 96, 90)); } }
@@ -1120,7 +1120,7 @@ namespace CapriDesktop
         {
             RectangleF box = new RectangleF(0, 0, size.Width, size.Height);
             using (GraphicsPath shape = Panel(box, 9 * Scale))
-            using (Brush line = new SolidBrush(Edge))
+            using (Brush line = new SolidBrush(Border))
             {
                 box.Inflate(-Scale, -Scale);
                 using (GraphicsPath inside = Panel(box, 8.4142f * Scale)) shape.AddPath(inside, false);
@@ -1130,7 +1130,7 @@ namespace CapriDesktop
 
         private void Divider(Graphics g, Rectangle area, int width)
         {
-            using (Brush line = new SolidBrush(Color.FromArgb(102, Edge)))
+            using (Brush line = new SolidBrush(Color.FromArgb(102, Border)))
                 g.FillRectangle(line, Px(10) - area.Left, Px(4), width - Px(20), Math.Max(1, Px(1)));
         }
 
@@ -1139,7 +1139,7 @@ namespace CapriDesktop
             hot = hot && row.Enabled;
             Color colour = hot ? Dark : row.Enabled ? Ink : Dim;
             if (hot) GlassCallRow.Fill(g, new RectangleF(PointF.Empty, size), Coral, 255);
-            else if (wash) GlassCallRow.Fill(g, new RectangleF(PointF.Empty, size), Edge, 46);
+            else if (wash) GlassCallRow.Fill(g, new RectangleF(PointF.Empty, size), Border, 46);
             if (keyed && row.Enabled)
                 using (Pen focus = new Pen(GlassLook.Map(Color.FromArgb(94, 240, 246)), Scale))
                     g.DrawRectangle(focus, 2.5f * Scale, 2.5f * Scale, size.Width - 5 * Scale, size.Height - 5 * Scale);

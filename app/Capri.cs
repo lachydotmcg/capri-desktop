@@ -773,6 +773,7 @@ namespace CapriDesktop
         // can take her about 10 s, and a stalled Quit 15 s.
         internal const int Handover = 20000;
         private const string Restarted = "CAPRI_RESTARTED";
+        private static readonly bool NoWatchdog = Environment.GetEnvironmentVariable("CAPRI_NO_WATCHDOG") == "1";
         private readonly Control window;
         private readonly EventWaitHandle reopened;
         private readonly Thread ui;
@@ -842,7 +843,10 @@ namespace CapriDesktop
                 // A PC waking from sleep jumps a long way at once, and the ping waiting counts from then.
                 if (now - last > 5000) Interlocked.Exchange(ref sentAt, now);
                 last = now;
+#if DEBUG
                 if (Debugger.IsAttached) continue;
+#endif
+                if (NoWatchdog) continue;
                 long closing = Interlocked.Read(ref closingAt);
                 if (closing >= 0 && now - closing >= CloseFor)
                 {
@@ -7465,8 +7469,8 @@ namespace CapriDesktop
                 Hands.Chord = delegate(byte[] keys) { lock (did) did.Add("chord " + keys.Length); };
                 Hands.Catalog = delegate { return new System.Collections.Generic.List<InstalledApp> { new InstalledApp("Spotify", "spotify-id") }; };
                 Hands.Forget();
-                OpenWindow discord = new OpenWindow(new IntPtr(9), "#general | Discord", "Discord");
-                Hands.Windows = delegate { return new System.Collections.Generic.List<OpenWindow> { discord }; };
+                OpenWindow chatWin = new OpenWindow(new IntPtr(9), "#general | Discord", "Discord");
+                Hands.Windows = delegate { return new System.Collections.Generic.List<OpenWindow> { chatWin }; };
                 Hands.Steer = delegate(OpenWindow window, string action) { lock (did) did.Add("steer " + action + " " + window.Program); return true; };
                 Hands.Power = delegate(string action, int seconds) { lock (did) did.Add("power " + action); return true; };
                 Hands.Work = delegate(string job, string asked) { lock (did) did.Add("job " + job); return "Did it."; };
@@ -17593,7 +17597,7 @@ namespace CapriDesktop
         private void Gather(short[] chunk, CallChunk callPart)
         {
             double level = callPart == null ? VoiceLevel(chunk) : VoiceLevel(callPart.User);
-            bool appLoud = callPart != null && callPart.AppAudio && VoiceLevel(callPart.Discord) >= QuietWake;
+            bool appLoud = callPart != null && callPart.AppAudio && VoiceLevel(callPart.CallAudio) >= QuietWake;
             bool echo = !earsGate.Voice(level, room < 0 ? WakeLevel : RoomWake());
             if (OverHerLocally(chunk, level, echo)) return;
             if (nameOver && clock.Elapsed.TotalSeconds < voiceUntil && !talkOver.Above(echo ? 0 : level, SpokenLevel(clock.Elapsed.TotalSeconds), room < 0 ? WakeLevel : RoomWake()))
@@ -23951,17 +23955,17 @@ namespace CapriDesktop
             try
             {
                 File.WriteAllText(Path.Combine(minecraftKeys, "options.txt"), "fov:1.0\nkey_key.forward:key.keyboard.w\nkey_key.attack:key.mouse.left\nkey_key.sneak:key.keyboard.left.shift\nkey_key.sprint:key.mouse.4\nkey_key.hotbar.1:key.keyboard.1\nkey_key.drop:key.keyboard.unknown\n");
-                string fromOptions = GameKeys.Summary("Minecraft 26.3 - Singleplayer", keysRoot, keysRoot);
+                string fromOptions = GameKeybinds.Summary("Minecraft 26.3 - Singleplayer", keysRoot, keysRoot);
                 if (fromOptions != "forward w, attack left mouse, sneak left shift, sprint mouse 4") throw new Exception("Minecraft's keys read wrong: " + fromOptions);
                 string settings = Path.Combine(cyberpunkKeys, "UserSettings.json");
                 File.WriteAllText(settings, "{\"version\":2,\"data\":[{\"group_name\":\"/graphics\",\"options\":[{\"name\":\"forward\",\"value\":\"IK_Z\"}]},"
                     + "{\"group_name\":\"/key_bindings/SettingsLocomotion\",\"options\":[{\"name\":\"forward\",\"value\":\"IK_W\"},{\"name\":\"sprintHold\",\"value\":\"IK_RShift\"},{\"name\":\"sprintToggle\",\"value\":\"IK_LShift\"},"
                     + "{\"name\":\"attack\",\"value\":\"IK_LeftMouse\"},{\"name\":\"visionHold\",\"value\":\"IK_Tab\"},{\"name\":\"jump\",\"value\":\"IK_None\"}]},"
                     + "{\"group_name\":\"/key_bindings/SettingsVehicle\",\"options\":[{\"name\":\"callVehicle\",\"value\":\"IK_V\"},{\"name\":\"vehicleAutodrive\",\"value\":\"IK_G\"}]}]}");
-                string fromSettings = GameKeys.Summary("Cyberpunk 2077 (C) 2020 by CD Projekt RED", keysRoot, keysRoot);
+                string fromSettings = GameKeybinds.Summary("Cyberpunk 2077 (C) 2020 by CD Projekt RED", keysRoot, keysRoot);
                 if (fromSettings != "move forward w, sprint left shift, shoot left mouse, scanner tab, call vehicle v, with your weapon put away, hold for 0.7 seconds in a car to auto drive to your waypoint g") throw new Exception("Cyberpunk's keys read wrong: " + fromSettings);
                 File.WriteAllText(settings, "{\"data\":[{");
-                if (GameKeys.Summary("Cyberpunk 2077", keysRoot, keysRoot) != null || GameKeys.Summary("Minecraft", Path.Combine(keysRoot, "nowhere"), keysRoot) != null || GameKeys.Summary("Hades", keysRoot, keysRoot) != null) throw new Exception("A broken or missing keys file made up keys.");
+                if (GameKeybinds.Summary("Cyberpunk 2077", keysRoot, keysRoot) != null || GameKeybinds.Summary("Minecraft", Path.Combine(keysRoot, "nowhere"), keysRoot) != null || GameKeybinds.Summary("Hades", keysRoot, keysRoot) != null) throw new Exception("A broken or missing keys file made up keys.");
                 checks.Add("PASS she reads the keys a game is really set to from its own files: Minecraft's options.txt and Cyberpunk's UserSettings.json, in plain words, and nothing from a file that's broken or missing");
                 string fortniteCloud = Path.Combine(keysRoot, "FortniteGame", "Saved", "Cloud", "abc");
                 Directory.CreateDirectory(fortniteCloud);
@@ -23977,12 +23981,12 @@ namespace CapriDesktop
                     }
                     File.WriteAllBytes(Path.Combine(fortniteCloud, "ClientSettings.Sav"), unrealSave.ToArray());
                 }
-                string fromFortnite = GameKeys.Summary("Fortnite", keysRoot, keysRoot);
+                string fromFortnite = GameKeybinds.Summary("Fortnite", keysRoot, keysRoot);
                 if (fromFortnite != "sprint left ctrl, crouch left shift, interact e") throw new Exception("Fortnite's own keys read wrong, or a default key was taken as theirs: " + fromFortnite);
                 string unrealConfig = Path.Combine(keysRoot, "ReadyOrNot", "Saved", "Config", "Windows");
                 Directory.CreateDirectory(unrealConfig);
                 File.WriteAllText(Path.Combine(unrealConfig, "Input.ini"), "[/Script/Engine.InputSettings]\n+ActionMappings=(ActionName=\"Sprint\",bShift=False,Key=LeftShift)\nActionMappings=(ActionName=\"Crouch\",Key=C)\n+AxisMappings=(AxisName=\"MoveForward\",Scale=1.000000,Key=W)\n+AxisMappings=(AxisName=\"MoveForward\",Scale=-1.000000,Key=S)\n");
-                string fromInput = GameKeys.Summary("Ready Or Not", keysRoot, keysRoot);
+                string fromInput = GameKeybinds.Summary("Ready Or Not", keysRoot, keysRoot);
                 if (fromInput != "move forward w, move back s, sprint left shift, crouch c") throw new Exception("An Unreal game's Input.ini read wrong: " + fromInput);
                 checks.Add("PASS she reads Fortnite's own saved binds, taking what each is set to now rather than its default, and any Unreal game's Input.ini");
                 string paceGame = "paced-" + Guid.NewGuid().ToString("N");
@@ -40031,23 +40035,23 @@ namespace CapriDesktop
                 Computer.Streaming = false;
                 Security.Set(Security.Sends, true);
                 Rectangle bounds = new Rectangle(0, 0, 1280, 800);
-                Sight discord = new Sight { Window = new IntPtr(7), Title = "#general | Capri Fans - Discord", Program = "Discord", Bounds = bounds };
-                discord.Words.Add("Get 30% off Nitro this week");
-                discord.Targets.Add(new Target { Number = 1, Role = "button", Name = "Minimize", Box = new Rectangle(1148, 0, 44, 30) });
-                discord.Targets.Add(new Target { Number = 2, Role = "button", Name = "Maximize", Box = new Rectangle(1192, 0, 44, 30) });
-                discord.Targets.Add(new Target { Number = 3, Role = "button", Name = "Close", Box = new Rectangle(1236, 0, 44, 30) });
-                discord.Targets.Add(new Target { Number = 4, Role = "box", Name = "Message #general", Line = true, Box = new Rectangle(330, 740, 900, 44) });
-                discord.Targets.Add(new Target { Number = 5, Role = "box", Name = "#general | Capri Fans - Discord", Page = true, Box = bounds });
+                Sight chatSight = new Sight { Window = new IntPtr(7), Title = "#general | Capri Fans - Discord", Program = "Discord", Bounds = bounds };
+                chatSight.Words.Add("Get 30% off Nitro this week");
+                chatSight.Targets.Add(new Target { Number = 1, Role = "button", Name = "Minimize", Box = new Rectangle(1148, 0, 44, 30) });
+                chatSight.Targets.Add(new Target { Number = 2, Role = "button", Name = "Maximize", Box = new Rectangle(1192, 0, 44, 30) });
+                chatSight.Targets.Add(new Target { Number = 3, Role = "button", Name = "Close", Box = new Rectangle(1236, 0, 44, 30) });
+                chatSight.Targets.Add(new Target { Number = 4, Role = "box", Name = "Message #general", Line = true, Box = new Rectangle(330, 740, 900, 44) });
+                chatSight.Targets.Add(new Target { Number = 5, Role = "box", Name = "#general | Capri Fans - Discord", Page = true, Box = bounds });
                 const string job = "Type \"hi\" into Discord";
-                Target hint = Computer.PopupWayOut(discord, job);
-                string brief = Computer.Brief(job, new System.Collections.Generic.List<string>(), discord);
+                Target hint = Computer.PopupWayOut(chatSight, job);
+                string brief = Computer.Brief(job, new System.Collections.Generic.List<string>(), chatSight);
                 if (hint != null || brief.IndexOf("A popup is open", StringComparison.Ordinal) >= 0)
                     throw new Exception("The popup hint pointed at Discord's own Close button: " + (hint == null ? brief : hint.Label));
                 Target nitroClose = new Target { Number = 6, Role = "button", Name = "Close", Box = new Rectangle(860, 180, 32, 32) };
-                discord.Targets.Add(nitroClose);
-                Target popupHint = Computer.PopupWayOut(discord, job);
-                discord.Targets.Remove(nitroClose);
-                if (popupHint != nitroClose || !Computer.WindowButton(discord, discord.Targets[2]) || !Computer.WindowButton(discord, discord.Targets[1]) || Computer.WindowButton(discord, nitroClose) || Computer.WindowButton(discord, discord.Targets[3])
+                chatSight.Targets.Add(nitroClose);
+                Target popupHint = Computer.PopupWayOut(chatSight, job);
+                chatSight.Targets.Remove(nitroClose);
+                if (popupHint != nitroClose || !Computer.WindowButton(chatSight, chatSight.Targets[2]) || !Computer.WindowButton(chatSight, chatSight.Targets[1]) || Computer.WindowButton(chatSight, nitroClose) || Computer.WindowButton(chatSight, chatSight.Targets[3])
                     || !Computer.OwnClose(new Sight { Bounds = bounds }, new Target { Role = "button", Name = "Close", Box = new Rectangle(1236, 0, 44, 30) }) || Computer.OwnClose(new Sight { Bounds = bounds }, nitroClose))
                     throw new Exception("A popup's own Close and the window's Close were mixed up: " + (popupHint == null ? "no hint" : popupHint.Label));
                 if (Computer.ClosingKey(job, "alt+F4", false) != "alt+f4" || Computer.ClosingKey(job, "shift+ctrl+w", false) == null || Computer.ClosingKey(job, "ctrl+a", false) != null || Computer.ClosingKey(job, "enter", false) != null
@@ -40055,7 +40059,7 @@ namespace CapriDesktop
                     throw new Exception("Keys that close a window were read wrong.");
                 Brain.LogPath = log;
                 System.Collections.Generic.List<string> acted = new System.Collections.Generic.List<string>();
-                Computer.Look = delegate { return discord; };
+                Computer.Look = delegate { return chatSight; };
                 Computer.Front = delegate { return new IntPtr(7); };
                 Computer.Act = delegate(string name, ToolArguments a, Sight s) { lock (acted) acted.Add(name + " " + (a.Target ?? a.Keys ?? "")); return name == "type" ? "Typed it." : name == "press" ? "Pressed " + a.Keys + "." : "Clicked."; };
                 string[] script = { "click{\"target\": \"3\"}", "press{\"keys\": \"alt+f4\"}", "press{\"keys\": \"ctrl+w\"}", "type{\"target\": \"4\", \"text\": \"hi\"}", "done{\"text\": \"Typed hi in Discord.\"}" };
@@ -40075,7 +40079,7 @@ namespace CapriDesktop
                 if (closed != "Closed Discord." || string.Join(" | ", acted.ToArray()) != "click 3")
                     throw new Exception("A job that asked to close Discord couldn't: " + closed + " / " + string.Join(" | ", acted.ToArray()));
                 System.Collections.Generic.List<string> used = new System.Collections.Generic.List<string>();
-                Sight front = new Sight { Window = new IntPtr(7), Title = discord.Title, Program = "Discord", Bounds = bounds };
+                Sight front = new Sight { Window = new IntPtr(7), Title = chatSight.Title, Program = "Discord", Bounds = bounds };
                 Computer.Look = Computer.Glimpse = delegate { return front; };
                 Computer.Shoot = delegate { return new Picture { Jpeg = new byte[] { 1, 2, 3 }, Size = bounds.Size, Area = bounds }; };
                 Computer.Focus = delegate { return null; };
@@ -54767,7 +54771,7 @@ namespace CapriDesktop
                 Listen(new short[Ears.Chunk]);
                 callEars.Add(new short[Ears.Chunk], Ears.Chunk);
                 Listen(CallEars.Pattern(Ears.Chunk, 167));
-                if (pushed.Count != 8 || pushedCall.Count != 8 || pushedCall[6].Source != CallSource.Discord || pushedCall[7].Source != CallSource.User || pushed[7] != pushedCall[7].Samples) throw new Exception("Push to talk lost its call source labels.");
+                if (pushed.Count != 8 || pushedCall.Count != 8 || pushedCall[6].Source != CallSource.AppVoice || pushedCall[7].Source != CallSource.User || pushed[7] != pushedCall[7].Samples) throw new Exception("Push to talk lost its call source labels.");
                 CallKeep(pushedCall[7]);
                 if (CallLine(new[] { pushed[7] })[0] != pushedCall[7] || CallLine(new[] { new short[Ears.Chunk] })[0].Source != CallSource.Quiet) throw new Exception("A call line lost its chunk identity or trusted unlabelled audio.");
                 pushed = pushWas; pushedCall = pushCallWas;
@@ -55662,7 +55666,7 @@ namespace CapriDesktop
                         using (Graphics graphics = Graphics.FromImage(bitmap))
                         using (CallFonts fonts = new CallFonts(scale))
                         {
-                            CallView shown = new CallView { App = app, Listening = true, Discord = true, Who = app.Caption, Said = "We can hear you.", SaidAt = DateTime.UtcNow };
+                            CallView shown = new CallView { App = app, Listening = true, CallAudioOn = true, Who = app.Caption, Said = "We can hear you.", SaidAt = DateTime.UtcNow };
                             panel.Take(shown);
                             panel.CheckLayout(graphics);
                             if (panel.SourceName != app.Caption) throw new Exception("The call panel lost " + app.Caption + ".");
@@ -56398,7 +56402,7 @@ namespace CapriDesktop
                 {
                     PointsCoinCanvas canvas = new PointsCoinCanvas();
                     CoinPose pose = GlassCoin.Toss(canvas, box, time, win, false, shop.Skin, shop.Sigil);
-                    if (canvas.Coin.IsEmpty || !RectangleF.Inflate(box, .1f, .1f).Contains(canvas.Coin) || pose.Height + pose.Edge > 1.001f)
+                    if (canvas.Coin.IsEmpty || !RectangleF.Inflate(box, .1f, .1f).Contains(canvas.Coin) || pose.Height + pose.RimDepth > 1.001f)
                         throw new Exception("The drawn coin left its box at " + time + " ms.");
                     if (time == 0) ground = canvas.Shadow;
                     if (time > 0 && time <= 1100 && !(canvas.Shadow < ground) || time >= 1400 && Math.Abs(canvas.Shadow - ground) > .1f)
@@ -71700,7 +71704,7 @@ namespace CapriDesktop
                 must(parsed("[12:02:18] [Render thread/INFO]: [System] [CHAT] Alex fell from a high place") == "chat: Alex fell from a high place", "Another player's death wasn't read as chat.");
                 must(parsed("[12:02:19] [Worker-Main-3/INFO]: Connection was killed by the host") == "-", "A log line that reads like a death counted as one.");
                 must(parsed("[12:02:20] [main/INFO]: Loaded 7 advancements") == "-" && parsed("not a log line") == "-", "Log noise counted as an event.");
-                must(GameLog.Minecraft.EndsWith(Path.Combine(Path.Combine(".minecraft", "logs"), "latest.log"), StringComparison.OrdinalIgnoreCase), "She's reading the wrong file: " + GameLog.Minecraft);
+                must(GameLog.MinecraftLogPath.EndsWith(Path.Combine(Path.Combine(".minecraft", "logs"), "latest.log"), StringComparison.OrdinalIgnoreCase), "She's reading the wrong file: " + GameLog.MinecraftLogPath);
                 File.WriteAllText(logFile, "[10:00:00] [Render thread/INFO]: Setting user: Steve_99\n[10:00:10] [Server thread/INFO]: Steve_99 fell from a high place\n");
                 GameLog tail = new GameLog(logFile);
                 must(tail.Read().Count == 0, "An old session was replayed.");

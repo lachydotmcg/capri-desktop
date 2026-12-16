@@ -418,7 +418,7 @@ namespace CapriDesktop
             Near(GlassMoves.QuickGone(.5f), 1 - .251265242, "Quick close fade");
             Near(GlassMoves.Toast(.5f).Y, -18 * (1 - 1.087400670), "Toast overshoot");
             Near(GlassMoves.ToastBar(.5f), .872201748, "Toast bar");
-            Near(GlassMoves.Edge(.5f).X, 30 * (1 - 1.087400670), "Edge overshoot");
+            Near(GlassMoves.EdgeSlide(.5f).X, 30 * (1 - 1.087400670), "Edge overshoot");
             checks.Add("PASS quick tool open, pick, use, close, toast and edge match their keys");
         }
     }
@@ -1020,6 +1020,6 @@ namespace CapriDesktop
         public static float QuickGone(float t) { return 1 - GlassEase.In.At(t); }
         public static GlassPose Toast(float t) { return Enter(GlassEase.Back.At(t), 0, ToastY); }
         public static float ToastBar(float t) { return GlassEase.Out.At(t); }
-        public static GlassPose Edge(float t) { return Enter(GlassEase.Back.At(t), EdgeX, 0); }
+        public static GlassPose EdgeSlide(float t) { return Enter(GlassEase.Back.At(t), EdgeX, 0); }
     }
 }

@@ -8,7 +8,7 @@ namespace CapriDesktop
 {
     internal sealed partial class Companion
     {
-        private enum HoloCallSource { None, Windows, Discord }
+        private enum HoloCallSource { None, Windows, DiscordVoice }
 
         private HoloWindow holoWindow;
         private HoloCallSource holoCallSource;
@@ -41,7 +41,7 @@ namespace CapriDesktop
         private HoloCallSource ActiveHoloCall()
         {
             if (CallModeOn) return HoloCallSource.Windows;
-            if (discordCompanion != null && discordCompanion.InVoice) return HoloCallSource.Discord;
+            if (discordCompanion != null && discordCompanion.InVoice) return HoloCallSource.DiscordVoice;
             return HoloCallSource.None;
         }
 
@@ -213,7 +213,7 @@ namespace CapriDesktop
         private void BindHoloCall(HoloCallSource source)
         {
             holoCallSource = source;
-            holoDiscordSession = source == HoloCallSource.Discord ? discordCompanion.VoiceSession : null;
+            holoDiscordSession = source == HoloCallSource.DiscordVoice ? discordCompanion.VoiceSession : null;
         }
 
         private void CheckHoloCall()
@@ -225,7 +225,7 @@ namespace CapriDesktop
                 return;
             }
             if (holoCallSource == HoloCallSource.Windows && !CallModeOn ||
-                holoCallSource == HoloCallSource.Discord && (holoDiscordSession == null || holoDiscordSession != discordCompanion.VoiceSession))
+                holoCallSource == HoloCallSource.DiscordVoice && (holoDiscordSession == null || holoDiscordSession != discordCompanion.VoiceSession))
             {
                 if (!holoWindow.FullSize || holoReturnToCompact) LeaveHolo();
                 else
@@ -252,7 +252,7 @@ namespace CapriDesktop
                 if (call.Recent(DateTime.UtcNow)) view.Caption = call.Said;
                 else if (typer.Visible && showingReply) view.Caption = reply;
             }
-            else if (holoCallSource == HoloCallSource.Discord && discordCompanion != null)
+            else if (holoCallSource == HoloCallSource.DiscordVoice && discordCompanion != null)
             {
                 discordCompanion.ReadHoloVoice(holoDiscordSession, view);
                 // The type box keeps using desktop chat during a Discord call.
@@ -281,7 +281,7 @@ namespace CapriDesktop
         private void EndHoloCall()
         {
             if (holoCallSource == HoloCallSource.Windows && CallModeOn) ToggleCallMode();
-            else if (holoCallSource == HoloCallSource.Discord && discordCompanion != null)
+            else if (holoCallSource == HoloCallSource.DiscordVoice && discordCompanion != null)
                 discordCompanion.CapricordControl(holoDiscordSession, true);
         }
 
@@ -374,7 +374,7 @@ namespace CapriDesktop
         private void BindHoloCameraCall(HoloCallSource call)
         {
             holoCameraCall = call;
-            holoCameraDiscordSession = call == HoloCallSource.Discord ? discordCompanion.VoiceSession : null;
+            holoCameraDiscordSession = call == HoloCallSource.DiscordVoice ? discordCompanion.VoiceSession : null;
         }
 
         private void FeedHoloCamera()
@@ -382,7 +382,7 @@ namespace CapriDesktop
             if (holoCameraTurn == 0) return;
             if (holoCameraCall == HoloCallSource.None) BindHoloCameraCall(ActiveHoloCall());
             if (holoCameraCall == HoloCallSource.Windows && !CallModeOn ||
-                holoCameraCall == HoloCallSource.Discord && (holoCameraDiscordSession == null || holoCameraDiscordSession != discordCompanion.VoiceSession))
+                holoCameraCall == HoloCallSource.DiscordVoice && (holoCameraDiscordSession == null || holoCameraDiscordSession != discordCompanion.VoiceSession))
             {
                 StopHoloCamera();
                 return;
@@ -415,7 +415,7 @@ namespace CapriDesktop
                 holoCameraTimer.Interval = 66;
             }
             HoloView view = new HoloView { Speaking = TalkingNow, Thinking = talkState == TalkState.Thinking, Expression = HolocallExpression };
-            if (holoCameraCall == HoloCallSource.Discord) discordCompanion.ReadHoloVoice(holoCameraDiscordSession, view);
+            if (holoCameraCall == HoloCallSource.DiscordVoice) discordCompanion.ReadHoloVoice(holoCameraDiscordSession, view);
             int pose = (int)HoloInk.PoseOf(view, now);
             if (pose == holoCameraSent && unchecked(Environment.TickCount - holoCameraSentAt) < 500) return;
             CameraOutput.SendPortrait(holoCameraTurn, holoCameraFrames[pose]);

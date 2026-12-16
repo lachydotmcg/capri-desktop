@@ -208,10 +208,10 @@ namespace CapriDesktop
             List<string> sent = new List<string>();
             byte[] cover = { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3 };
             Tune spotify = new Tune { Title = "Smoke Song", Artist = "Smoke Band", Album = "Smoke Album", App = "Spotify.exe", Playing = true, Music = true, Position = 30, Length = 200, ReadAt = Tunes.Now, CanSeek = true, Shuffle = false, Repeat = "off" };
-            Tune chrome = new Tune { Title = "Smoke Video", Artist = "Smoke Channel", App = "Chrome", Playing = false, Video = true, Position = 5, Length = 60, ReadAt = Tunes.Now };
+            Tune browserVideo = new Tune { Title = "Smoke Video", Artist = "Smoke Channel", App = "Chrome", Playing = false, Video = true, Position = 5, Length = 60, ReadAt = Tunes.Now };
             try
             {
-                Tunes.Sessions = delegate { return new List<Tune> { spotify, chrome }; };
+                Tunes.Sessions = delegate { return new List<Tune> { spotify, browserVideo }; };
                 Tunes.Send = delegate(Tune tune, string what) { lock (sent) sent.Add(tune.App + " " + what); return true; };
                 Tunes.Cover = delegate(Tune tune) { return tune == spotify ? cover : null; };
                 Tunes.Hearted = delegate { return true; };

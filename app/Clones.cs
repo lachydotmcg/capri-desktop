@@ -117,7 +117,7 @@ namespace CapriDesktop
             body.ToY = Between(Margin, Math.Max(Margin + 1, tall - Margin));
         }
 
-        private void Edge(CloneBody body)
+        private void SendToBorder(CloneBody body)
         {
             int side = random.Next(4);
             body.ToX = side == 0 ? -40 : side == 1 ? wide + 40 : Between(Margin, Math.Max(Margin + 1, wide - Margin));
@@ -190,7 +190,7 @@ namespace CapriDesktop
                 {
                     porter.Fetching = true;
                     porter.RestUntil = 0;
-                    Edge(porter);
+                    SendToBorder(porter);
                 }
             }
             Haul(now, hauling);

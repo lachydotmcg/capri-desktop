@@ -814,7 +814,7 @@ namespace CapriDesktop
                 AppDecoded = recent,
                 AppWords = recent && appWordsAt == appAudioAt,
                 Muted = ears.Muted,
-                Discord = !preferences.CallDiscordOff,
+                CallAudioOn = !preferences.CallDiscordOff,
                 DiscordNote = preferences.CallDiscordOff ? null : CallDiscordNote,
                 Talking = on && (talkState == TalkState.Talking || clock.Elapsed.TotalSeconds < voiceUntil),
                 You = on ? callYou : 0,
@@ -882,7 +882,7 @@ namespace CapriDesktop
             {
                 int ticket = asking, audio = audioTurn;
                 if (callOver.Fired && callOverAudio != audio) callOver.Rearm();
-                if (callOver.Heard(part.Discord, VoiceLevel(part.Discord), WakeLevel))
+                if (callOver.Heard(part.CallAudio, VoiceLevel(part.CallAudio), WakeLevel))
                 {
                     callOverAudio = audio;
                     QueueBargeIn(ticket, audio, "call talk-over");

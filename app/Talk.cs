@@ -3523,8 +3523,8 @@ namespace CapriDesktop
                     else if (!earlier) GlassLook.Plate(graphics, plate, s, failed, false, 5);
                     if (!earlier && failed)
                         using (GraphicsPath edge = GlassLook.Cut(plate, 5 * s, 0, 0, 0))
-                        using (Pen rim = new Pen(GlassLook.Edge, 2 * s)) graphics.DrawPath(rim, edge);
-                    Color colour = lit && !earlier ? GlassLook.Dark : lit ? GlassLook.Cyan : failed ? GlassLook.Edge : GlassLook.Dim;
+                        using (Pen rim = new Pen(GlassLook.Border, 2 * s)) graphics.DrawPath(rim, edge);
+                    Color colour = lit && !earlier ? GlassLook.Dark : lit ? GlassLook.Cyan : failed ? GlassLook.Border : GlassLook.Dim;
                     for (int i = at; i < end; i++)
                     {
                         using (Brush ink = new SolidBrush(colour)) Look.Draw(graphics, rows[i], text, ink, x + (earlier ? 0 : 3 * s), y + 1.5f * s);
@@ -3960,7 +3960,7 @@ namespace CapriDesktop
                         graphics.PixelOffsetMode = same ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
                         graphics.DrawImage(frame, gifBox);
                         // A thin rim so a dark GIF doesn't melt into her panel.
-                        using (Pen rim = new Pen(Color.FromArgb(glass ? 160 : 90, glass ? GlassLook.Edge : BubbleLook.Cyan), 1)) graphics.DrawRectangle(rim, gifBox.X - 1, gifBox.Y - 1, gifBox.Width + 1, gifBox.Height + 1);
+                        using (Pen rim = new Pen(Color.FromArgb(glass ? 160 : 90, glass ? GlassLook.Border : BubbleLook.Cyan), 1)) graphics.DrawRectangle(rim, gifBox.X - 1, gifBox.Y - 1, gifBox.Width + 1, gifBox.Height + 1);
                         graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         graphics.SmoothingMode = smoothing;
                     }
@@ -4162,7 +4162,7 @@ namespace CapriDesktop
             Controls.Add(prompt);
             Controls.Add(input);
             callMode = new Button { FlatStyle = FlatStyle.Flat, BackColor = Neon.Well, ForeColor = Neon.Cyan, Text = "Call mode (beta): off", AccessibleName = "Call mode beta; say Capri to ask. Friend asks need your confirmation when enabled", TabIndex = 1 };
-            callMode.FlatAppearance.BorderColor = Neon.Edge;
+            callMode.FlatAppearance.BorderColor = Neon.Border;
             callMode.Click += delegate { if (CallModeChanged != null) CallModeChanged(); };
             callMode.Paint += delegate(object sender, PaintEventArgs paint) { PaintCallMode(paint.Graphics); };
             callNote = new Label { Text = jobEdit ? "Enter applies. Click away to cancel." : CallSession.Reminder, ForeColor = Neon.White, BackColor = Neon.Well, UseMnemonic = false, Visible = jobEdit };
@@ -4291,7 +4291,7 @@ namespace CapriDesktop
             {
                 GlassLook.Quality(e.Graphics);
                 GlassLook.Ground(e.Graphics, Size, s);
-                GlassLook.Field(e.Graphics, Well(s), s, Color.FromArgb(input.Focused ? 230 : 150, input.Focused ? GlassLook.Cyan : GlassLook.Edge), 10);
+                GlassLook.Field(e.Graphics, Well(s), s, Color.FromArgb(input.Focused ? 230 : 150, input.Focused ? GlassLook.Cyan : GlassLook.Border), 10);
                 GlassLook.Rim(e.Graphics, Size, s);
                 return;
             }

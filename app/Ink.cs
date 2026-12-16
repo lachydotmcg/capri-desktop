@@ -292,7 +292,7 @@ namespace CapriDesktop
 
         private static double Distance(PointF first, PointF second) { double across = second.X - first.X, down = second.Y - first.Y; return Math.Sqrt(across * across + down * down); }
 
-        private static bool Edge(double direction, double distance, ref double from, ref double to)
+        private static bool ClipAxis(double direction, double distance, ref double from, ref double to)
         {
             if (direction == 0) return distance >= 0;
             double along = distance / direction;
@@ -311,7 +311,7 @@ namespace CapriDesktop
                 if (types[touchIndex] == 0) continue;
                 PointF first = points[touchIndex - 1], second = points[touchIndex];
                 double across = second.X - first.X, down = second.Y - first.Y, from = 0, to = 1;
-                if (Edge(-across, first.X - area.Left, ref from, ref to) && Edge(across, area.Right - first.X, ref from, ref to) && Edge(-down, first.Y - area.Top, ref from, ref to) && Edge(down, area.Bottom - first.Y, ref from, ref to)) return true;
+                if (ClipAxis(-across, first.X - area.Left, ref from, ref to) && ClipAxis(across, area.Right - first.X, ref from, ref to) && ClipAxis(-down, first.Y - area.Top, ref from, ref to) && ClipAxis(down, area.Bottom - first.Y, ref from, ref to)) return true;
             }
             return false;
         }
