@@ -19,7 +19,7 @@ Capri ships two implementations: `app/` (Windows, .NET Framework 4.8, C# 5, WinF
 ## Hard Rules
 
 - **Port the capability, not the implementation.** No WinForms, GDI+, UIAutomation, WinRT or `user32` code in shared files. Rebuild native UI in Avalonia.
-- **Derive the shared surface from the csproj; never trust prose.** Run `grep '<Compile Include="../app/' cross/Capri.Cross.csproj` (`86` linked files on `v1.0.3` `f809caf5`).
+- **Derive the shared surface from the csproj; never trust prose.** Run `grep '<Compile Include="../app/' cross/Capri.Cross.csproj` to see the live linked file list.
 - **Linked `app/` files must compile as both C# 5 and `net10.0`.** No `$"..."` interpolation, `?.`, `nameof`, or `=>` members. Verify edits locally with Roslyn `LanguageVersion.CSharp5` syntax checks.
 - **No code comments.** Do not add C# comments and preserve existing ones; match plain naming and layout around you.
 - **Add a smoke check** for anything new she does. New feature classes register static `Checks(List<string> checks)` sections (`NiriDesktop.Checks`, `MacFingers`) rather than inline blocks.
@@ -41,24 +41,15 @@ Document these instead of scheduling them as parity work:
 - **Off-compositor determinism:** strip desktop session variables before headless tests (`unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DISPLAY DBUS_SESSION_BUS_ADDRESS` + serial `xvfb-run`, matching `ci/check-linux.sh`). Never run parallel `Xvfb` smoke jobs against a shared profile or display.
 - **Test layout & bridges:** standalone test suites live in `tests/<name>/` with source-linked files and local `Stubs.cs` (C# 5, package-free for `app/` core checks). Expose internals only via existing `*Access.cs` bridges (`cross/BrainProviderAccess.cs`), never extra `InternalsVisibleTo` entries.
 - **Off-Hyprland screen lock:** `Limbs.SessionLocked()` reads `LockedHint` (never `IdleHint`); unknown lock state never bars listening (`cross/Pet.NameListening.cs`).
-
-## Master Parity & Tech-Migration Guardrails
-
-- **Tier-1 Parity Scope:** focus `cross/` parity on essential capabilities (voice/Kokoro `#428`, Wayland/Mac desktop & computer-use `#445`/`#434`, Omarchy switch `#142`, i18n `#231`/`#112`, updater, core Settings/`CapriCare`/Remote) rather than chasing Windows-only novelty/minigame/vision modules (`MainframeGlassCasino`, `MainframeGlassPad`, `WindowPlay`, `ChessReview`, `BlockPlacer`/NanoDet).
-- **PR `#578` Freeze:** do not edit `#445`, `#433`–`#435`, or `cross/{Desk,KWin,NiriDesktop,Limbs,LinuxRoutes,ComputerJobs}.cs` until fork PR `#578` is resolved upstream.
-- **Wave 1–3 Tech Migration:**
-  - *Wave 1:* unify `cross/bridge/` + `tools/*.lock` + CI onto **Python 3.11** (preserving dormant `openwakeword`/`tflite-runtime` per `docs/NAME_LISTENING.md:51`), replace `portal_open.py` with `Tmds.DBus.Protocol`, consolidate shared C# duplication targets behind equivalence tests, and keep docs/skills truthful.
-  - *Wave 2:* evaluate `Avalonia 11.3.22 -> 12.2` (`Avalonia.Wayland`) cleanly alongside post-`#578` Wayland `#445` (avoid throwaway XWayland shims).
-  - *Wave 3:* defer Rust `cdylib`+WASM (`RemoteCrypto`, `capri-input.c`) until after `#298` PR 2 closes; keep NativeAOT deferred while Roslyn in-process code mods (`cross/ModCompiler.cs`) remain; verify OpenAI `/v1/audio/speech` (`6 Jan 2027`) & Fish Audio sunset inside the Voice wave (`docs/voice-provider-lifetimes.md`).
 - **Code hygiene:** do not add `async void` methods, empty `catch {}` blocks, or untimed `Regex` calls on untrusted or unbounded inputs.
 
 ## Contribution & Workflow Gates
 
-- **Implement cleanly first, substantiate, and notify:** do not stall aligned parity, bugfix, or migration slices waiting on pre-code maintainer RFCs. Build the scoped slice locally, run full verification, and notify/justify the design, diffs, and evidence clearly to the maintainer in the issue/PR (respecting separate art/face/animation approval).
-- **Upstream read-only & fork discipline:** inspect `git remote -v`; push only to `fork`, and never execute a push, force-push, issue close, comment, or PR creation without explicit user authorization for that action/ref.
+- **Ask before large changes:** align with `CONTRIBUTING.md`; small fixes can go straight to a PR from your fork, while new features or big architectural/parity changes should get a maintainer go in Discord or an issue first (and art, faces, and animations always need maintainer OK in their own slice).
+- **Fork discipline:** inspect `git remote -v` and push to your own fork; merging upstream is the maintainer's call.
 - **Templates & PR slicing:** check `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md`. Keep one behavior per commit and one capability per PR; report `git diff --stat` and justify size (`Refs #N` per slice, `Closes #N` only on the last).
 - **Public reference boundary:** never reference external repositories' issue trackers, internal tooling, or review processes in `capri-desktop` issues/PRs/comments, and never link Capri work back into external trackers. Cite same-repo `#N`, commits, and PR authors normally; cite Discord thread IDs when Discord is the sole evidence.
-- **CI honesty:** CI is flaky and has merged red before. Quote exact commands and `PASS` lines (`LIMIT`/`INFO`/skipped are not passes); name red jobs explicitly; never invent receipts or real-device claims.
+- **CI honesty:** CI can flake. Quote exact commands and `PASS` lines (`LIMIT`/`INFO`/skipped are not passes); name red jobs explicitly; never invent receipts or real-device claims.
 
 ## Decision Gates
 
@@ -69,14 +60,14 @@ Document these instead of scheduling them as parity work:
 | Needs a Win32/WinRT API | Guard behind runtime OS check in `cross/Native.cs`, or declare Windows-only |
 | Needs new art, animation, or face change | Separate issue, maintainer OK, separate PR |
 | Needs macOS runtime verification | Seek a tester; report code-level evidence or gate it; never claim real-device pass |
-| Overlaps open PR `#578` (`cross/Desk/KWin/Niri/ComputerJobs`) | Freeze edits until `#578` lands or closes |
-| Issue or PR already covers it | Reuse and link `#N`; ask user before posting public comments |
-| Post-close review findings arrive | Handle as ordinary follow-up work; never reopen a closed review transaction |
+| The maintainer says not yet | Record it in the issue and stop; no half-port |
+| Issue or PR already covers it | Reuse and link `#N`; never duplicate |
+| A Discord thread is the only evidence | Cite the thread id in the issue |
 
 ## Execution & Evidence Steps
 
 1. Read `CONTRIBUTING.md`, `README.md`, `cross/Capri.Cross.csproj` link list, and `.github/workflows/` relevant to the target slice.
-2. Inventory Windows, Linux, and macOS behavior plus open issues/PRs (`#578`, etc.) to avoid duplicate ports.
+2. Inventory Windows, Linux, and macOS behavior plus open issues/PRs to avoid duplicate ports.
 3. Slice cleanly: shared core -> single UI/platform surface -> polish, keeping every slice green.
 4. Verify with isolated disposable profiles (`tests/<name>/`, `ci/check-linux.sh`, Roslyn C# 5 check, `dotnet build cross/Capri.Cross.csproj -c Release`, serial `xvfb-run` `--smoke` + `ci/smoke-gate.sh`, `git diff --check`, and `shellcheck` on changed scripts).
 5. Report exact commit/worktree state, `git diff --stat`, commands, exit codes, quoted `PASS` lines, per-OS evidence, and unverified gaps (`Windows` CI / real `macOS` / compositor).
