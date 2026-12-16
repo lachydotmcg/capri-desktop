@@ -282,26 +282,264 @@ namespace CapriDesktop
                 new[] { "Wait, we adopted a stray cat?! Come pet them — or tell me what we should name our little gremlin!", "A neon stray cat moved into the pad! Let's raise them together!" })
         };
 
-        // Blueprint room layout coordinates in GlassPadView space (blueprint box: x=20..560, y=96..348)
+        // Blueprint room layout coordinates in GlassPadView space (map rect: x=20..560, y=96..400 = 1080x608 at 0.5x)
         internal static readonly PadRoomInfo[] Rooms =
         {
-            new PadRoomInfo(PadRoom.Kitchen, "KITCHEN", new RectangleF(52, 125, 151, 111), new PointF(128, 186), -1,
+            new PadRoomInfo(PadRoom.Kitchen, "KITCHEN", new RectangleF(52, 125, 151, 111), new PointF(182, 201), -1,
                 new[] { "Making instant noodles", "Brewing iced tea", "Checking the snack cupboard" },
                 new[] { "Raiding the mini fridge", "Grabbing a chilled drink", "Stocking the mini fridge" }),
-            new PadRoomInfo(PadRoom.LivingRoom, "LIVING ROOM", new RectangleF(52, 237, 151, 117), new PointF(126, 294), -1,
+            new PadRoomInfo(PadRoom.LivingRoom, "LIVING ROOM", new RectangleF(52, 237, 151, 117), new PointF(169, 295), -1,
                 new[] { "Vibing on the couch", "Listening to lo-fi synth", "Admiring her trinkets" },
                 new[] { "Lounging under the cozy lamp", "Reading by warm lamp glow", "Chilling in golden light" }),
-            new PadRoomInfo(PadRoom.BedroomDesk, "DESK", new RectangleF(205, 260, 65, 94), new PointF(238, 314), -1,
+            new PadRoomInfo(PadRoom.BedroomDesk, "DESK", new RectangleF(205, 260, 65, 94), new PointF(261, 313), -1,
                 new[] { "Coding at her desk", "Tuning her synth playlists", "Organizing neon folders" }),
-            new PadRoomInfo(PadRoom.Bed, "BED", new RectangleF(271, 260, 62, 94), new PointF(302, 306), -1,
+            new PadRoomInfo(PadRoom.Bed, "BED", new RectangleF(271, 260, 62, 94), new PointF(286, 340), -1,
                 new[] { "Curled up for a power nap", "Recharging her batteries", "Daydreaming in cozy mode" }),
-            new PadRoomInfo(PadRoom.CraftRoom, "CRAFT ROOM", new RectangleF(334, 191, 87, 108), new PointF(378, 248), -1,
+            new PadRoomInfo(PadRoom.CraftRoom, "CRAFT ROOM", new RectangleF(334, 191, 87, 108), new PointF(368, 248), -1,
                 new[] { "Sketching in the craft room", "Soldering a tiny gadget", "Painting pixel stickers" }),
-            new PadRoomInfo(PadRoom.Garden, "GARDEN", new RectangleF(466, 121, 77, 72), new PointF(504, 157), UpgradeGardenPlot,
+            new PadRoomInfo(PadRoom.Garden, "GARDEN", new RectangleF(466, 121, 77, 72), new PointF(450, 181), UpgradeGardenPlot,
                 new[] { "Watering neon herbs", "Tending garden sprouts", "Catching a fresh breeze" }),
-            new PadRoomInfo(PadRoom.YardCoop, "YARD COOP", new RectangleF(444, 291, 99, 94), new PointF(494, 338), UpgradeBackyardCoop,
+            new PadRoomInfo(PadRoom.YardCoop, "YARD COOP", new RectangleF(444, 291, 99, 94), new PointF(423, 330), UpgradeBackyardCoop,
                 new[] { "Checking on the hens", "Tossing seeds in the coop", "Chatting with the backyard flock" })
         };
+
+        // Walkable floor map in neoni-pad.jpg image space (1080x608 -> view x=20+ix*0.5, y=96+iy*0.5),
+        // keeping mini Capri and the cat on floors, doorways, porch and yard stepping stones.
+        internal static class PadWalkMap
+        {
+            private const int ImgW = 1080, ImgH = 608, Cell = 4;
+            private const int GridW = ImgW / Cell, GridH = ImgH / Cell;
+            private const float MapX = 20f, MapY = 96f;
+
+            private static readonly int[] WalkBoxes =
+            {
+                // Kitchen and dining around counter, stove, fridge and table.
+                138, 140, 308, 174,
+                294, 148, 360, 298,
+                138, 174, 166, 292,
+                138, 260, 360, 296,
+                // Living room corridor and rug walkway around coffee table.
+                264, 296, 360, 350,
+                264, 350, 336, 460,
+                264, 460, 360, 502,
+                158, 358, 264, 372,
+                158, 372, 172, 456,
+                158, 424, 264, 468,
+                // Hallway and doorways to bathroom, bedroom and craft room.
+                356, 270, 622, 318,
+                462, 248, 496, 274,
+                474, 314, 510, 348,
+                616, 278, 650, 312,
+                // Bathroom interior floor.
+                428, 148, 510, 250,
+                506, 130, 558, 190,
+                // Bedroom aisle between closet, desk and bed.
+                474, 344, 582, 370,
+                466, 370, 506, 500,
+                466, 474, 582, 500,
+                396, 384, 470, 396,
+                // Craft room open floor.
+                648, 246, 742, 382,
+                // Front door, lit porch and curved stepping-stone yard path.
+                286, 498, 330, 534,
+                92, 530, 374, 574,
+                368, 536, 720, 584,
+                664, 488, 774, 568,
+                736, 420, 836, 534,
+                808, 200, 884, 444,
+                // Garden and lawn approach, clear of campfire stones.
+                806, 128, 892, 210,
+                806, 76, 892, 134,
+                882, 210, 1016, 376
+            };
+
+            private static readonly int[] StepDx = { 1, -1, 0, 0 };
+            private static readonly int[] StepDy = { 0, 0, 1, -1 };
+            private static bool[] grid;
+
+            private static bool[] Grid()
+            {
+                if (grid != null) return grid;
+                bool[] map = new bool[GridW * GridH];
+                for (int i = 0; i + 3 < WalkBoxes.Length; i += 4)
+                {
+                    int l = WalkBoxes[i], t = WalkBoxes[i + 1], r = WalkBoxes[i + 2], b = WalkBoxes[i + 3];
+                    int gx0 = Math.Max(0, l / Cell), gx1 = Math.Min(GridW - 1, (r + Cell - 1) / Cell);
+                    int gy0 = Math.Max(0, t / Cell), gy1 = Math.Min(GridH - 1, (b + Cell - 1) / Cell);
+                    for (int gy = gy0; gy <= gy1; gy++)
+                    {
+                        int cy = gy * Cell + Cell / 2;
+                        if (cy < t || cy > b) continue;
+                        int row = gy * GridW;
+                        for (int gx = gx0; gx <= gx1; gx++)
+                        {
+                            int cx = gx * Cell + Cell / 2;
+                            if (cx >= l && cx <= r) map[row + gx] = true;
+                        }
+                    }
+                }
+                grid = map;
+                return map;
+            }
+
+            private static void ToImg(PointF viewPt, out float ix, out float iy)
+            {
+                ix = (viewPt.X - MapX) * 2f;
+                iy = (viewPt.Y - MapY) * 2f;
+            }
+
+            private static PointF ToView(float ix, float iy)
+            {
+                return new PointF(MapX + ix * 0.5f, MapY + iy * 0.5f);
+            }
+
+            private static bool OnFloorImg(float ix, float iy)
+            {
+                int gx = (int)Math.Floor(ix / Cell);
+                int gy = (int)Math.Floor(iy / Cell);
+                if (gx < 0 || gy < 0 || gx >= GridW || gy >= GridH) return false;
+                return Grid()[gy * GridW + gx];
+            }
+
+            internal static bool IsWalkableView(PointF viewPt)
+            {
+                float ix, iy;
+                ToImg(viewPt, out ix, out iy);
+                return OnFloorImg(ix, iy);
+            }
+
+            internal static bool ClearSegmentView(PointF a, PointF b)
+            {
+                float ax, ay, bx, by;
+                ToImg(a, out ax, out ay);
+                ToImg(b, out bx, out by);
+                return FloorLineImg(ax, ay, bx, by);
+            }
+
+            private static bool FloorLineImg(float x0, float y0, float x1, float y1)
+            {
+                float dx = x1 - x0, dy = y1 - y0;
+                int steps = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(dx * dx + dy * dy) * 0.5));
+                for (int i = 0; i <= steps; i++)
+                {
+                    float t = (float)i / steps;
+                    if (!OnFloorImg(x0 + dx * t, y0 + dy * t)) return false;
+                }
+                return true;
+            }
+
+            private static PointF NearestFloorImg(float ix, float iy)
+            {
+                if (OnFloorImg(ix, iy)) return new PointF(ix, iy);
+                bool[] map = Grid();
+                int sgx = Math.Max(0, Math.Min(GridW - 1, (int)Math.Floor(ix / Cell)));
+                int sgy = Math.Max(0, Math.Min(GridH - 1, (int)Math.Floor(iy / Cell)));
+                int bestDist = int.MaxValue;
+                int bestGx = sgx, bestGy = sgy;
+                for (int ring = 1; ring <= 80 && ring * ring < bestDist; ring++)
+                {
+                    int x0 = Math.Max(0, sgx - ring), x1 = Math.Min(GridW - 1, sgx + ring);
+                    int y0 = Math.Max(0, sgy - ring), y1 = Math.Min(GridH - 1, sgy + ring);
+                    for (int gy = y0; gy <= y1; gy++)
+                    {
+                        int dy = gy - sgy;
+                        int row = gy * GridW;
+                        for (int gx = x0; gx <= x1; gx++)
+                        {
+                            int dx = gx - sgx;
+                            if (Math.Abs(dx) != ring && Math.Abs(dy) != ring) continue;
+                            if (!map[row + gx]) continue;
+                            int d2 = dx * dx + dy * dy;
+                            if (d2 < bestDist) { bestDist = d2; bestGx = gx; bestGy = gy; }
+                        }
+                    }
+                }
+                return new PointF(bestGx * Cell + Cell * 0.5f, bestGy * Cell + Cell * 0.5f);
+            }
+
+            internal static PointF NearestWalkableView(PointF viewPt)
+            {
+                float ix, iy;
+                ToImg(viewPt, out ix, out iy);
+                PointF snap = NearestFloorImg(ix, iy);
+                return ToView(snap.X, snap.Y);
+            }
+
+            internal static List<PointF> ComputeRoute(PointF fromView, PointF toView)
+            {
+                float fx, fy, tx, ty;
+                ToImg(fromView, out fx, out fy);
+                ToImg(toView, out tx, out ty);
+                PointF start = NearestFloorImg(fx, fy);
+                PointF end = NearestFloorImg(tx, ty);
+                List<PointF> result = new List<PointF>();
+                if (FloorLineImg(start.X, start.Y, end.X, end.Y))
+                {
+                    result.Add(ToView(end.X, end.Y));
+                    return result;
+                }
+
+                bool[] map = Grid();
+                int sgx = Math.Max(0, Math.Min(GridW - 1, (int)Math.Floor(start.X / Cell)));
+                int sgy = Math.Max(0, Math.Min(GridH - 1, (int)Math.Floor(start.Y / Cell)));
+                int egx = Math.Max(0, Math.Min(GridW - 1, (int)Math.Floor(end.X / Cell)));
+                int egy = Math.Max(0, Math.Min(GridH - 1, (int)Math.Floor(end.Y / Cell)));
+                int total = GridW * GridH;
+                int[] came = new int[total];
+                for (int i = 0; i < total; i++) came[i] = -1;
+                int[] queue = new int[total];
+                int qHead = 0, qTail = 0;
+                int first = sgy * GridW + sgx;
+                int goal = egy * GridW + egx;
+                came[first] = first;
+                queue[qTail++] = first;
+                bool found = false;
+
+                while (qHead < qTail)
+                {
+                    int cur = queue[qHead++];
+                    if (cur == goal) { found = true; break; }
+                    int cx = cur % GridW, cy = cur / GridW;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int nx = cx + StepDx[k], ny = cy + StepDy[k];
+                        if (nx < 0 || ny < 0 || nx >= GridW || ny >= GridH) continue;
+                        int next = ny * GridW + nx;
+                        if (came[next] >= 0 || !map[next]) continue;
+                        came[next] = cur;
+                        queue[qTail++] = next;
+                    }
+                }
+
+                if (!found)
+                {
+                    result.Add(ToView(end.X, end.Y));
+                    return result;
+                }
+
+                List<PointF> raw = new List<PointF>();
+                for (int at = goal; at != first; at = came[at])
+                    raw.Add(new PointF((at % GridW) * Cell + Cell * 0.5f, (at / GridW) * Cell + Cell * 0.5f));
+                raw.Add(start);
+                raw.Reverse();
+                raw[0] = start;
+                raw[raw.Count - 1] = end;
+
+                // String-pulling: keep shortest straight segments that remain 100% on walkable floor.
+                int idx = 0;
+                while (idx < raw.Count - 1)
+                {
+                    int far = idx + 1;
+                    for (int j = raw.Count - 1; j > idx + 1; j--)
+                    {
+                        if (FloorLineImg(raw[idx].X, raw[idx].Y, raw[j].X, raw[j].Y)) { far = j; break; }
+                    }
+                    result.Add(ToView(raw[far].X, raw[far].Y));
+                    idx = far;
+                }
+                return result;
+            }
+        }
 
         [DataContract]
         private sealed class StoredState
@@ -330,6 +568,8 @@ namespace CapriDesktop
         private readonly Random rng;
         private readonly int[] counts = new int[TotalItems];
         private readonly string[] chickenNames = { "Nugget", "Byte", "Ramen" };
+        private readonly List<PointF> walkRoute = new List<PointF>();
+        private readonly List<PointF> catWalkRoute = new List<PointF>();
         private double wanderTimer = 14.0;
         private double catWanderTimer = 9.0;
         private double saveTimer = 0.0;
@@ -346,7 +586,7 @@ namespace CapriDesktop
         internal float TargetX { get; private set; }
         internal float TargetY { get; private set; }
         internal bool FacingLeft { get; private set; }
-        internal bool IsWalking { get { return Math.Abs(TargetX - X) > 0.5f || Math.Abs(TargetY - Y) > 0.5f; } }
+        internal bool IsWalking { get { return walkRoute.Count > 0 || Math.Abs(TargetX - X) > 0.5f || Math.Abs(TargetY - Y) > 0.5f; } }
         internal string ActivityText { get; private set; }
         internal string LastReaction { get; private set; }
         internal string LastEventNote { get; private set; }
@@ -368,7 +608,7 @@ namespace CapriDesktop
         internal float CatTargetX { get; private set; }
         internal float CatTargetY { get; private set; }
         internal bool CatFacingLeft { get; private set; }
-        internal bool CatWalking { get { return HasCat && (Math.Abs(CatTargetX - CatX) > 0.5f || Math.Abs(CatTargetY - CatY) > 0.5f); } }
+        internal bool CatWalking { get { return HasCat && (catWalkRoute.Count > 0 || Math.Abs(CatTargetX - CatX) > 0.5f || Math.Abs(CatTargetY - CatY) > 0.5f); } }
         internal float CatEmoteProgress { get { return catEmoteLeft <= 0 ? 1f : (float)Math.Max(0, Math.Min(1, 1.0 - catEmoteLeft / 1.4)); } }
         internal bool CatEmoteActive { get { return catEmoteLeft > 0.05; } }
         private double catEmoteLeft = 0.0;
@@ -399,11 +639,13 @@ namespace CapriDesktop
             CatRoom = PadRoom.LivingRoom;
             Load();
             PadRoomInfo info = RoomInfo(CurrentRoom);
-            X = TargetX = info.Anchor.X;
-            Y = TargetY = info.Anchor.Y;
+            PointF startPt = PadWalkMap.NearestWalkableView(info.Anchor);
+            X = TargetX = startPt.X;
+            Y = TargetY = startPt.Y;
             PadRoomInfo catInfo = RoomInfo(CatRoom);
-            CatX = CatTargetX = catInfo.Anchor.X + 26f;
-            CatY = CatTargetY = catInfo.Anchor.Y + 12f;
+            PointF catStart = PadWalkMap.NearestWalkableView(new PointF(catInfo.Anchor.X + 16f, catInfo.Anchor.Y + 10f));
+            CatX = CatTargetX = catStart.X;
+            CatY = CatTargetY = catStart.Y;
             ActivityText = PickActivity(CurrentRoom);
         }
 
@@ -490,14 +732,34 @@ namespace CapriDesktop
             }
         }
 
+        private void WalkCapriTo(PointF dest)
+        {
+            PointF safe = PadWalkMap.NearestWalkableView(dest);
+            TargetX = safe.X;
+            TargetY = safe.Y;
+            walkRoute.Clear();
+            List<PointF> pts = PadWalkMap.ComputeRoute(new PointF(X, Y), safe);
+            for (int i = 0; i < pts.Count; i++) walkRoute.Add(pts[i]);
+            if (walkRoute.Count > 0 && Math.Abs(walkRoute[0].X - X) > 1f) FacingLeft = walkRoute[0].X < X;
+        }
+
+        private void WalkCatTo(PointF dest)
+        {
+            PointF safe = PadWalkMap.NearestWalkableView(dest);
+            CatTargetX = safe.X;
+            CatTargetY = safe.Y;
+            catWalkRoute.Clear();
+            List<PointF> pts = PadWalkMap.ComputeRoute(new PointF(CatX, CatY), safe);
+            for (int i = 0; i < pts.Count; i++) catWalkRoute.Add(pts[i]);
+            if (catWalkRoute.Count > 0 && Math.Abs(catWalkRoute[0].X - CatX) > 1f) CatFacingLeft = catWalkRoute[0].X < CatX;
+        }
+
         internal bool SendTo(PadRoom room)
         {
             if (!RoomUnlocked(room)) return false;
             CurrentRoom = room;
             PadRoomInfo info = RoomInfo(room);
-            TargetX = info.Anchor.X;
-            TargetY = info.Anchor.Y;
-            if (Math.Abs(TargetX - X) > 1f) FacingLeft = TargetX < X;
+            WalkCapriTo(info.Anchor);
             ActivityText = PickActivity(room);
             wanderTimer = 26.0 + rng.Next(12);
             if (HasCat && rng.Next(3) != 0) SendCatNear(room);
@@ -511,11 +773,9 @@ namespace CapriDesktop
             if (!RoomUnlocked(room)) room = PadRoom.LivingRoom;
             CatRoom = room;
             PadRoomInfo info = RoomInfo(room);
-            float ox = room == PadRoom.Bed || room == PadRoom.BedroomDesk ? -14f : 24f;
-            float oy = 12f;
-            CatTargetX = Math.Max(info.Bounds.X + 14f, Math.Min(info.Bounds.Right - 14f, info.Anchor.X + ox));
-            CatTargetY = Math.Max(info.Bounds.Y + 16f, Math.Min(info.Bounds.Bottom - 14f, info.Anchor.Y + oy));
-            if (Math.Abs(CatTargetX - CatX) > 1f) CatFacingLeft = CatTargetX < CatX;
+            float ox = room == PadRoom.Bed || room == PadRoom.BedroomDesk ? -10f : 14f;
+            float oy = 8f;
+            WalkCatTo(new PointF(info.Anchor.X + ox, info.Anchor.Y + oy));
             catWanderTimer = 14.0 + rng.Next(12);
         }
 
@@ -697,9 +957,7 @@ namespace CapriDesktop
             {
                 CurrentRoom = item.TargetRoom;
                 PadRoomInfo info = RoomInfo(item.TargetRoom);
-                TargetX = info.Anchor.X;
-                TargetY = info.Anchor.Y;
-                if (Math.Abs(TargetX - X) > 1f) FacingLeft = TargetX < X;
+                WalkCapriTo(info.Anchor);
                 ActivityText = item.Kind == TreatKind.Food
                     ? "Enjoying " + item.Name.ToLowerInvariant()
                     : item.Kind == TreatKind.Gift
@@ -711,6 +969,7 @@ namespace CapriDesktop
             {
                 CatMood = 92f;
                 SendCatNear(PadRoom.LivingRoom);
+                catWalkRoute.Clear();
                 CatX = CatTargetX;
                 CatY = CatTargetY;
                 catEmoteLeft = 1.4;
@@ -770,39 +1029,75 @@ namespace CapriDesktop
             Mood = ClampNeed(Mood - hours * 0.9f, 22f);
             Energy = ClampNeed(Energy - hours * 1.0f, 18f);
 
-            // Smooth position glide toward target room anchor
-            float dx = TargetX - X, dy = TargetY - Y;
-            float dist = (float)Math.Sqrt(dx * dx + dy * dy);
-            if (dist > 0.5f)
+            // Walk smoothly along floor-safe waypoints (never cutting through walls).
+            float budget = (float)(dtSeconds * 135.0);
+            while (budget > 0.01f && walkRoute.Count > 0)
             {
-                if (Math.Abs(dx) > 1f) FacingLeft = dx < 0;
-                float step = Math.Min(dist, (float)(dtSeconds * 135.0));
-                X += dx / dist * step;
-                Y += dy / dist * step;
-            }
-            else
-            {
-                X = TargetX;
-                Y = TargetY;
-            }
-
-            // Shared Alley Cat gentle glide & autonomous room visits
-            if (HasCat)
-            {
-                CatMood = ClampNeed(CatMood - hours * 0.7f, 40f);
-                float cdx = CatTargetX - CatX, cdy = CatTargetY - CatY;
-                float cdist = (float)Math.Sqrt(cdx * cdx + cdy * cdy);
-                if (cdist > 0.5f)
+                PointF wp = walkRoute[0];
+                float dx = wp.X - X, dy = wp.Y - Y;
+                float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (dist <= 0.5f)
                 {
-                    if (Math.Abs(cdx) > 1f) CatFacingLeft = cdx < 0;
-                    float cstep = Math.Min(cdist, (float)(dtSeconds * 92.0));
-                    CatX += cdx / cdist * cstep;
-                    CatY += cdy / cdist * cstep;
+                    X = wp.X;
+                    Y = wp.Y;
+                    walkRoute.RemoveAt(0);
+                    continue;
+                }
+                if (Math.Abs(dx) > 0.8f) FacingLeft = dx < 0;
+                if (budget >= dist)
+                {
+                    X = wp.X;
+                    Y = wp.Y;
+                    budget -= dist;
+                    walkRoute.RemoveAt(0);
                 }
                 else
                 {
-                    CatX = CatTargetX;
-                    CatY = CatTargetY;
+                    X += dx / dist * budget;
+                    Y += dy / dist * budget;
+                    budget = 0f;
+                }
+            }
+            if (walkRoute.Count == 0 && (Math.Abs(TargetX - X) > 0.5f || Math.Abs(TargetY - Y) > 0.5f))
+            {
+                WalkCapriTo(new PointF(TargetX, TargetY));
+            }
+
+            // Shared Alley Cat walk-map pathing & autonomous room visits
+            if (HasCat)
+            {
+                CatMood = ClampNeed(CatMood - hours * 0.7f, 40f);
+                float cbudget = (float)(dtSeconds * 92.0);
+                while (cbudget > 0.01f && catWalkRoute.Count > 0)
+                {
+                    PointF cwp = catWalkRoute[0];
+                    float cdx = cwp.X - CatX, cdy = cwp.Y - CatY;
+                    float cdist = (float)Math.Sqrt(cdx * cdx + cdy * cdy);
+                    if (cdist <= 0.5f)
+                    {
+                        CatX = cwp.X;
+                        CatY = cwp.Y;
+                        catWalkRoute.RemoveAt(0);
+                        continue;
+                    }
+                    if (Math.Abs(cdx) > 0.8f) CatFacingLeft = cdx < 0;
+                    if (cbudget >= cdist)
+                    {
+                        CatX = cwp.X;
+                        CatY = cwp.Y;
+                        cbudget -= cdist;
+                        catWalkRoute.RemoveAt(0);
+                    }
+                    else
+                    {
+                        CatX += cdx / cdist * cbudget;
+                        CatY += cdy / cdist * cbudget;
+                        cbudget = 0f;
+                    }
+                }
+                if (catWalkRoute.Count == 0 && (Math.Abs(CatTargetX - CatX) > 0.5f || Math.Abs(CatTargetY - CatY) > 0.5f))
+                {
+                    WalkCatTo(new PointF(CatTargetX, CatTargetY));
                 }
                 catWanderTimer -= dtSeconds;
                 if (catWanderTimer <= 0)
@@ -849,8 +1144,7 @@ namespace CapriDesktop
             }
             CurrentRoom = next;
             PadRoomInfo info = RoomInfo(next);
-            TargetX = info.Anchor.X;
-            TargetY = info.Anchor.Y;
+            WalkCapriTo(info.Anchor);
             ActivityText = PickActivity(next);
         }
 
@@ -997,8 +1291,9 @@ namespace CapriDesktop
             care.CatPets = 4;
             care.CatRoom = PadRoom.LivingRoom;
             PadRoomInfo lr = RoomInfo(PadRoom.LivingRoom);
-            care.CatX = care.CatTargetX = lr.Anchor.X + 22f;
-            care.CatY = care.CatTargetY = lr.Anchor.Y + 14f;
+            PointF sampleCat = PadWalkMap.NearestWalkableView(new PointF(lr.Anchor.X + 14f, lr.Anchor.Y + 8f));
+            care.CatX = care.CatTargetX = sampleCat.X;
+            care.CatY = care.CatTargetY = sampleCat.Y;
             care.LastFedId = 4;
             care.LastFedAtUtc = now.AddMinutes(-15).UtcDateTime.Ticks;
             care.LastGiftId = 9;
@@ -1097,7 +1392,45 @@ namespace CapriDesktop
             if (shop.BuyTreat(UpgradeBackyardCoop, false, out count, out synced) == null || shop.Balance != 192)
                 throw new Exception("BuyTreat allowed unaffordable upgrade.");
 
-            checks.Add("PASS CapriCare: 16 treats/upgrades, Alley Cat, named chickens, bribery & Pet Rock reactions, BrainNote, care.json persistence, and TreatSfx verified");
+            // Verify walk-map pathfinding: every room anchor is walkable, all 42 room-to-room paths stay 100% on floor,
+            // and ticking Capri from Kitchen to Garden walks through doorways without crossing walls.
+            for (int r = 0; r < Rooms.Length; r++)
+            {
+                if (!PadWalkMap.IsWalkableView(Rooms[r].Anchor))
+                    throw new Exception("PadWalkMap anchor off floor: " + Rooms[r].Name);
+            }
+            for (int a = 0; a < Rooms.Length; a++)
+            {
+                for (int b = 0; b < Rooms.Length; b++)
+                {
+                    if (a == b) continue;
+                    List<PointF> routePts = PadWalkMap.ComputeRoute(Rooms[a].Anchor, Rooms[b].Anchor);
+                    if (routePts.Count == 0)
+                        throw new Exception("PadWalkMap found no route from " + Rooms[a].Name + " to " + Rooms[b].Name);
+                    PointF prev = Rooms[a].Anchor;
+                    for (int s = 0; s < routePts.Count; s++)
+                    {
+                        if (!PadWalkMap.ClearSegmentView(prev, routePts[s]))
+                            throw new Exception("PadWalkMap segment crossed wall: " + Rooms[a].Name + " -> " + Rooms[b].Name);
+                        prev = routePts[s];
+                    }
+                }
+            }
+            care.SendTo(PadRoom.Kitchen);
+            for (int step = 0; step < 300 && care.IsWalking; step++) care.Tick(0.05);
+            care.SendTo(PadRoom.Garden);
+            if (care.walkRoute.Count < 3)
+                throw new Exception("Kitchen -> Garden should route around walls/doorways, got " + care.walkRoute.Count + " waypoints.");
+            for (int step = 0; step < 400 && care.IsWalking; step++)
+            {
+                care.Tick(0.05);
+                if (!PadWalkMap.IsWalkableView(new PointF(care.X, care.Y)))
+                    throw new Exception("Capri stepped off walkable floor during Kitchen -> Garden at (" + care.X + "," + care.Y + ").");
+            }
+            if (care.IsWalking)
+                throw new Exception("Capri did not finish walking from Kitchen to Garden.");
+
+            checks.Add("PASS CapriCare: 16 treats/upgrades, Alley Cat, named chickens, bribery & Pet Rock reactions, BrainNote, care.json persistence, TreatSfx, and walk-map pathing verified");
         }
     }
 }
