@@ -33116,6 +33116,10 @@ namespace CapriDesktop
                 File.WriteAllText(kept, "running");
                 if (Forgetting.Wipe(local, kept) != 0 || !File.Exists(kept) || File.Exists(held) || Directory.Exists(room) || Directory.Exists(Path.Combine(data, "vault"))) throw new Exception("Her wipe didn't clear everything but the running uninstaller.");
                 if (!File.Exists(precious) || File.ReadAllText(precious) != "theirs") throw new Exception("Her wipe followed a link out of her folder and deleted their file.");
+                string keptCore = Path.Combine(data, CapriSetup.Program.CoreName + ".old"), extra = Path.Combine(data, "extra.txt");
+                File.WriteAllText(keptCore, "core");
+                File.WriteAllText(extra, "remove");
+                if (Forgetting.Wipe(local, new[] { kept, keptCore }) != 0 || !File.Exists(kept) || !File.Exists(keptCore) || File.Exists(extra)) throw new Exception("Her wipe didn't keep both running uninstaller files while removing other files.");
                 if (Forgetting.Wipe(local, null) != 0 || Directory.Exists(data) || Directory.Exists(room) || !Directory.Exists(local)) throw new Exception("Her wipe left her folder behind or took the folder around it.");
                 checks.Add("PASS forgetting everything: only her Capri and Capri Room folders can be wiped, read-only files and folders go, a file still in use is counted and found through Windows' Restart Manager, the running uninstaller is left for last, and a junction to their own folder is unlinked without touching what's in it");
                 if (!linked) checks.Add("LIMIT no junction could be made here, so following a link out of her folder wasn't tried");
