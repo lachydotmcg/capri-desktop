@@ -4974,6 +4974,21 @@ namespace CapriDesktop
             Attachments.Clear();
         }
 
+        internal void Seed(List<ChatMessage> turns)
+        {
+            lock (gate)
+            {
+                history.Clear();
+                ResetGoSession();
+                if (turns != null)
+                    foreach (ChatMessage turn in turns)
+                        if (turn != null && (turn.Role == "user" || turn.Role == "assistant") && !string.IsNullOrEmpty(turn.Content))
+                            history.Add(new ChatMessage(turn.Role, turn.Content));
+                Kept();
+            }
+            Attachments.Clear();
+        }
+
         internal string ChatPath;
         private DateTime chattedAt = DateTime.Now;
 

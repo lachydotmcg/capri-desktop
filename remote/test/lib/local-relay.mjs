@@ -151,6 +151,12 @@ export async function startLocalRelay() {
       if (frame.t === 'ping') { client.sendText({ t: 'pong' }); return; }
       if (role === 'pc') {
         if (frame.t === 'auth') {
+          if (room.pc && room.pc !== client) {
+            const oldPc = room.pc;
+            room.pc = null;
+            oldPc.sendText({ t: 'error', code: 'replaced', message: 'Capri connected to this room again from somewhere else.' });
+            oldPc.close(4409, 'replaced');
+          }
           room.pc = client;
           client.sendText({ t: 'ready', devices: room.phones.size });
           for (const phone of room.phones.values()) phone.sendText({ t: 'presence', pc: true });
@@ -174,6 +180,13 @@ export async function startLocalRelay() {
         if (room.pc) room.pc.sendText({ t: 'pending', id: pendingId, nonce: frame.nonce, env: frame.env });
       } else if (frame.t === 'auth') {
         peerDevice = frame.device;
+        const oldPhone = room.phones.get(peerDevice);
+        if (oldPhone && oldPhone !== client) {
+          room.phones.delete(peerDevice);
+          if (room.pc) room.pc.sendText({ t: 'left', device: peerDevice });
+          oldPhone.sendText({ t: 'error', code: 'replaced', message: 'This phone connected again from another tab or window.' });
+          oldPhone.close(4409, 'replaced');
+        }
         room.phones.set(peerDevice, client);
         client.sendText({ t: 'ready', pc: !!room.pc });
         if (room.pc) room.pc.sendText({ t: 'joined', device: peerDevice });
@@ -185,7 +198,10 @@ export async function startLocalRelay() {
         for (const phone of room.phones.values()) phone.sendText({ t: 'presence', pc: false });
       } else {
         if (pendingId && room.pending.get(pendingId) === client) room.pending.delete(pendingId);
-        if (peerDevice && room.phones.get(peerDevice) === client) room.phones.delete(peerDevice);
+        if (peerDevice && room.phones.get(peerDevice) === client) {
+          room.phones.delete(peerDevice);
+          if (room.pc) room.pc.sendText({ t: 'left', device: peerDevice });
+        }
       }
     });
   });

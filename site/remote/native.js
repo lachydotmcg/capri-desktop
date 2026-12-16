@@ -460,13 +460,15 @@
   const history = text => {
     const chat = chatOf();
     const msgs = chat && Array.isArray(chat.msgs) ? chat.msgs : [];
+    const enc = new TextEncoder();
     const turns = [];
     let size = 0;
     for (let i = msgs.length - 1; i >= 0 && turns.length < 40; i--) {
       const msg = msgs[i];
-      if (!msg || msg.live || (msg.role !== 'you' && msg.role !== 'capri') || typeof msg.text !== 'string' || !msg.text.trim()) continue;
-      size += msg.text.length;
-      if (size > 16000 && turns.length) break;
+      if (!msg || msg.live || msg.pcOnly || (msg.role !== 'you' && msg.role !== 'capri') || typeof msg.text !== 'string' || !msg.text.trim() || msg.text === '[picture]') continue;
+      const cost = enc.encode(msg.text).length;
+      if (size + cost > 16384) break;
+      size += cost;
       turns.unshift({ role: msg.role === 'you' ? 'user' : 'assistant', content: msg.text });
     }
     const merged = [];
@@ -657,7 +659,7 @@
     if (checking) { checking.abort(); checking = null; }
     if (freeChecking) { freeChecking.abort(); freeChecking = null; }
     const app = $('#app');
-    if (scrim() && !(app && app.classList.contains('menu')) && (!$('#home') || $('#home').hidden)) scrim().hidden = true;
+    if (scrim() && !(app && app.classList.contains('menu')) && (!$('#home') || $('#home').hidden) && (!$('#wake') || $('#wake').hidden) && (!$('#switch-consent') || $('#switch-consent').hidden)) scrim().hidden = true;
     if (back && back.isConnected) back.focus({ preventScroll: true });
   };
   const status = (text, bad) => {
@@ -675,14 +677,15 @@
     parts.pcPart.hidden = showPhone;
     parts.phonePart.hidden = !showPhone;
     const info = remote() ? remote().info : {};
-    const pc = info.native ? info.pc : info.demo ? 'Demo PC' : info.pc;
+    const pc = info.pc || (info.demo ? 'Demo PC' : '');
     const paired = !!(info.native ? info.pairedAt : remote() && remote().state !== 'unpaired');
-    parts.pcLine.textContent = !phone && paired ? 'She runs on ' + (pc || 'your PC') + '.' : paired ? 'Paired with ' + (pc || 'your PC') + '.' : 'Not paired yet: scan the code in her Mainframe.';
+    parts.pcLine.textContent = !phone && paired ? 'She runs on ' + (pc || 'your PC') + '.' : paired ? 'Paired with ' + (pc || 'your PC') + (info.pcOnline ? ' (online).' : info.pcReplaced ? ' (open elsewhere).' : ' (offline).') : 'Not paired yet: scan the code in her Mainframe.';
     parts.usePc.textContent = !phone ? 'In use' : paired ? 'Use your PC' : 'Pair your PC';
     parts.usePc.disabled = !phone;
     // Her brains on the PC, while it's connected and offers them.
-    const live = !!remote() && remote().state === 'connected' && !info.native && !info.demo;
-    const offered = live && Array.isArray(info.features) && info.features.includes('brains');
+    const live = pcLive();
+    const features = pcFeatures();
+    const offered = live && Array.isArray(features) && features.includes('brains');
     parts.pcOld.hidden = !live || offered;
     parts.pcBrainsPart.hidden = !offered || !pcBrains;
     if (offered && pcBrains) {
@@ -808,7 +811,7 @@
         if (!pcBrains) return;
         const noAi = pcProviderMeta(pcBrains).noAi;
         if (!noAi && pcBrains.use === id) return;
-        if (remote().send('brain.use', { brain: id })) { pcBrains.use = id; pcStatus(''); render(); }
+        if (sendPc('brain.use', { brain: id })) { pcBrains.use = id; pcStatus(''); render(); }
       });
       return pick;
     });
@@ -820,7 +823,7 @@
       rung.append(make('span', 'native-rung-name', name), make('span', 'native-rung-note', note), saved);
       rung.addEventListener('click', () => {
         if (!pcBrains || pcBrains.use === id) return;
-        if (remote().send('brain.use', { brain: id })) { pcBrains.use = id; pcStatus(''); render(); }
+        if (sendPc('brain.use', { brain: id })) { pcBrains.use = id; pcStatus(''); render(); }
       });
       return rung;
     });
@@ -859,7 +862,7 @@
         else targetBrain = 'max';
       }
       const id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-      if (!remote().send('brain.key', { id, brain: targetBrain, key: typed })) { pcStatus('Not connected to your PC.', true); return; }
+      if (!sendPc('brain.key', { id, brain: targetBrain, key: typed })) { pcStatus('Not connected to your PC.', true); return; }
       pcKeyAsk = id;
       pcStatus('Sending to your PC...');
     });
@@ -942,19 +945,34 @@
     ($('#app') || document.body).append(sheet);
     parts = { words, pcTab, phoneTab, pcPart, pcLine, usePc, pcBrainsPart, pcCard, pcKind, pcProvider, pcModel, pcCardNote, pcSwitch, pcSwitches, rungs, pcNow, pcKeyPart, pcKeyLabel, pcKey, pcState, pcOld, phonePart, freeChoice, freeOn, freeCount, freeInfo, freeLeft, freeReset, freePool, freeKofi, ownKey, keyPart, keyOpen: false, provider, key, keyField, get, modelPart, model, note, status: state, useHere, forget, home, callHead, overHer, overState, view: '' };
 
+    const switchTo = (mode, apply) => {
+      if (window.CapriApp && window.CapriApp.switchMode) {
+        window.CapriApp.switchMode(mode, apply);
+        return;
+      }
+      if (!apply || apply() !== false) remote().use(mode);
+    };
+
     // A browser that saves nothing (some private modes) can't remember the choice, so it says so instead of going nowhere.
     freeChoice.addEventListener('click', () => {
+      const prev = readBrain();
+      const wasPhone = on();
       writeBrain({ provider: 'free' });
       if (!readBrain() || readBrain().provider !== 'free') { toast("This browser won't save settings, so she can't start here. Try it outside private browsing."); return; }
+      if (!wasPhone) writeBrain(prev);
       key.value = '';
       status('');
       close();
-      remote().use('phone');
+      switchTo('phone', wasPhone ? null : () => {
+        writeBrain({ provider: 'free' });
+        if (!readBrain() || readBrain().provider !== 'free') { toast("This browser won't save settings, so she can't start here. Try it outside private browsing."); return false; }
+        return true;
+      });
     });
     ownKey.addEventListener('click', () => { parts.keyOpen = true; render(); key.focus(); });
     pcTab.addEventListener('click', () => { status(''); render('pc'); });
     phoneTab.addEventListener('click', () => { status(''); render('phone'); });
-    usePc.addEventListener('click', () => { close(); remote().use('pc'); });
+    usePc.addEventListener('click', () => { close(); switchTo('pc'); });
     provider.addEventListener('change', () => { status(''); render(); });
     key.addEventListener('input', () => {
       const kind = kindOf(key.value.trim());
@@ -981,9 +999,8 @@
       const brain = readKeyed();
       if (!typed) {
         if (!brain || brain.provider !== provider.value) { status('Paste a key first.', true); key.focus(); return; }
-        if (readBrain().provider === 'free') writeBrain(brain);
         close();
-        remote().use('phone');
+        switchTo('phone', () => { if (readBrain() && readBrain().provider === 'free') writeBrain(brain); });
         return;
       }
       const kind = kindOf(typed);
@@ -1002,11 +1019,12 @@
         trying.model = picked;
         trying.models = list.map(found => found.id).slice(0, 500);
         trying.images = list.filter(found => found.images).map(found => found.id);
-        writeBrain(trying);
-        key.value = '';
-        status('');
         close();
-        remote().use('phone');
+        switchTo('phone', () => {
+          writeBrain(trying);
+          key.value = '';
+          status('');
+        });
       } catch (error) {
         if (mine === checking) status(sentence(error && error.code, kind), true);
       } finally {
@@ -1056,7 +1074,23 @@
     if (id.startsWith('custom:')) return { first: true, noAi: false, label: 'Custom provider', kind: 'Your server' };
     return { first: true, noAi: false, label: id, kind: pc.use === 'medium' ? 'Free' : pc.use === 'max' ? 'Paid' : 'Local' };
   };
-  let pcBrains = null, pcKeyAsk = '', pcAsked = false;
+  let pcBrains = null, pcKeyAsk = '', pcAsked = false, brainsHook = () => {};
+  const pcLive = () => {
+    const r = remote();
+    if (!r) return false;
+    const i = r.info || {};
+    return !i.demo && (i.native ? !!i.pcOnline : r.state === 'connected');
+  };
+  const pcFeatures = () => {
+    const i = remote() ? remote().info : {};
+    return i.native ? (i.pcFeatures || []) : (i.features || []);
+  };
+  const sendPc = (type, body) => {
+    const r = remote();
+    if (!r) return false;
+    if (r.info && r.info.native) return !!(r.sendPc && r.sendPc(type, body));
+    return r.send(type, body);
+  };
   const pcStatus = (text, bad) => {
     if (!parts) return;
     parts.pcState.textContent = text || '';
@@ -1064,8 +1098,9 @@
     parts.pcKey.parentNode.classList.toggle('bad', !!bad);
   };
   const askBrains = () => {
-    const info = remote() ? remote().info : {};
-    if (remote() && remote().state === 'connected' && !info.native && !info.demo && Array.isArray(info.features) && info.features.includes('brains')) pcAsked = remote().send('brain.get', {});
+    if (!pcLive() || pcAsked) return;
+    const features = pcFeatures();
+    if (Array.isArray(features) && features.includes('brains')) pcAsked = sendPc('brain.get', {});
   };
   const heardBrains = message => {
     if (message.type === 'brain.state' && Array.isArray(message.brains) && BRAIN_ROWS.some(row => row[0] === message.use)) {
@@ -1077,6 +1112,7 @@
         model: typeof message.model === 'string' ? message.model.trim().slice(0, 120) : '',
         brains: message.brains.filter(row => row && typeof row.id === 'string').map(row => ({ id: row.id, key: row.key === true }))
       };
+      brainsHook();
     } else if (message.type === 'brain.note' && message.re && message.re === pcKeyAsk && typeof message.text === 'string') {
       if (message.state !== 'checking') pcKeyAsk = '';
       if (message.state === 'saved' && parts) parts.pcKey.value = '';
@@ -1137,12 +1173,12 @@
     }, true);
     if (remote()) remote().onMessage(heardBrains);
     if (remote()) remote().onState((state, info) => {
-      tag.hidden = state === 'unpaired' || state === 'pairing';
+      tag.hidden = state === 'unpaired' || state === 'pairing' || state === 'confirming';
       tag.textContent = info.native ? 'This phone' : info.demo ? 'Demo PC' : 'Your PC';
       freeTag();
       tag.classList.toggle('phone', !!info.native);
-      if (state !== 'connected' || info.native || info.demo) { pcBrains = null; pcAsked = false; }
-      else if (sheet && !sheet.hidden && !pcAsked) askBrains();
+      if (!pcLive()) { pcBrains = null; pcAsked = false; }
+      else askBrains();
       if (sheet && !sheet.hidden) render();
     });
   };
@@ -1150,12 +1186,15 @@
 
   window.CapriNative = {
     on,
+    configured: () => !!readBrain(),
+    pcNoAi: () => !!(pcBrains && pcProviderMeta(pcBrains).noAi),
+    onBrains: fn => { if (typeof fn === 'function') brainsHook = fn; },
     pictures,
     use,
     link,
     chat: fn => { if (typeof fn === 'function') chatOf = fn; },
     starters: () => remote() && remote().info.native ? ['rate my day so far', 'pick a game for tonight', 'tell me a Night City story', 'help me write a text'] : null,
-    settings: home => settings(home),
+    settings: (home, view) => settings(home, view),
     // The home screen guide, for SETTINGS opened from the pair screen's Use her without a PC.
     guide: fn => { if (typeof fn === 'function') homeGuide = fn; },
     // For remote/test/native.test.mjs.

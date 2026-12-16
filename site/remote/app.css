@@ -160,12 +160,14 @@ svg.hot { position: absolute; z-index: 1; overflow: visible; pointer-events: non
 .nhead::before { content: ""; position: absolute; left: 0; top: 7px; width: 2.5px; height: 12px; background: var(--hot); }
 
 /* ---------- Link banner: connecting, or the PC offline ---------- */
-.banner { position: relative; z-index: 3; flex: none; display: flex; align-items: center; gap: 12px; max-width: 720px; width: 100%; min-height: 50px; margin: 2px auto 0; padding: 4px 4px 4px 16px; border-top: 1px solid var(--rule); background: var(--band); }
+.banner { position: relative; z-index: 3; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; max-width: 720px; width: 100%; min-height: 50px; margin: 2px auto 0; padding: 6px 8px 6px 16px; border-top: 1px solid var(--rule); background: var(--band); }
 .banner::before { content: ""; position: absolute; left: 0; top: 50%; width: 2.5px; height: 16px; margin-top: -8px; background: var(--hot); }
-.banner[data-tone="wait"]::before { background: var(--yellow); }
-.banner-words { display: grid; gap: 3px; flex: 1; min-width: 0; margin: 0; }
+.banner[data-tone="wait"]::before, .banner[data-tone="warn"]::before { background: var(--yellow); }
+.banner[data-tone="good"]::before { background: var(--cyan); }
+.banner-words { display: grid; gap: 3px; flex: 1 1 180px; min-width: 0; margin: 0; }
 .banner-words strong { color: var(--white); font: 600 14px/1.1 var(--ui); font-stretch: 87.5%; letter-spacing: .07em; text-transform: uppercase; }
-.banner-words span { color: var(--faint); font: 14px/1.2 var(--ui); font-stretch: 87.5%; }
+.banner-words span { color: var(--faint); font: 14px/1.2 var(--ui); font-stretch: 87.5%; overflow-wrap: anywhere; }
+.banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 0 1 auto; }
 .banner .nbtn { flex: none; min-height: max(42px, var(--target-size)); padding: 0 14px; }
 
 /* ---------- The chat ---------- */
@@ -342,6 +344,17 @@ svg.hot { position: absolute; z-index: 1; overflow: visible; pointer-events: non
 .wake-row .nbtn { min-height: max(34px, var(--target-size)); padding: 0 10px; }
 #wake-note.good { color: var(--cyan); }
 #wake-note.good::before { background: var(--cyan); }
+.switch-head { padding: 0; align-items: flex-start; }
+.switch-head .card-title { min-width: 0; flex: 1 1 auto; }
+.switch-bounds { color: var(--cyan); }
+.switch-bounds::before { background: var(--cyan); }
+.switch-preview { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.switch-turn { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid var(--edge); background: var(--field); min-width: 0; }
+.switch-turn[data-role="user"] { border-color: rgb(94 240 246 / .45); background: var(--deep); }
+.switch-who { color: var(--rose); font: 600 11px/1 var(--ui); font-stretch: 87.5%; letter-spacing: .12em; text-transform: uppercase; }
+.switch-turn[data-role="user"] .switch-who { color: var(--cyan); }
+.switch-text { color: var(--white); font: 14px/1.3 var(--ui); font-stretch: 87.5%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.switch-actions { display: grid; gap: 8px; margin-top: 16px; }
 
 /* ---------- Menu drawer ---------- */
 .scrim { position: absolute; inset: 0; z-index: 40; background: rgb(5 3 8 / .64); }

@@ -46,6 +46,7 @@ namespace CapriDesktop
         // A phone said something to Capri: its device id, the chat.send id (every answer's re) and the text.
         internal event Action<string, string, string> Said;
         internal event Action<string, string, string, RemotePicture, Func<bool>, Action> PictureSaid;
+        internal event Action<string, string, List<RemoteSeedTurn>> ChatSeeded;
         private Action<string> pictureDecoding;
         private static readonly object pictureGate = new object();
         private static readonly Queue<Action> pictures = new Queue<Action>();
@@ -1473,6 +1474,140 @@ namespace CapriDesktop
             checks.Add("PASS pairing links refuse link-added phones, limit each phone to one ask a minute across sessions, save the parent's id and revoke its known link children; Remove all phones queues all 16 relay revokes and starts a fresh room with no phones");
         }
 
+        internal static void SmokeChatSeed(List<string> checks)
+        {
+            RemoteState state = RemoteState.Fresh();
+            RemoteDevice device = new RemoteDevice { Id = RemoteMessages.NewId(), Key = RemoteCrypto.Random(32), Name = "Phone" };
+            state.Devices.Add(device);
+            RemoteLink link = SmokeSession(state);
+            RemoteKeys keys = RemoteCrypto.SessionKeys(device.Key, new byte[16], new byte[16]);
+            uint sendSeq = 0, recvSeq = 0;
+            Action<string> send = delegate(string json)
+            {
+                byte[] envelope = RemoteCrypto.Seal(keys.PhoneToPc, RemoteCrypto.KindSession, RemoteCrypto.PhoneToPc, sendSeq++, Encoding.UTF8.GetBytes(json));
+                link.OnBinary(RemoteCrypto.Join(device.IdBytes, envelope));
+            };
+            object rowsGate = new object();
+            List<string> events = new List<string>();
+            List<RemoteSeedTurn> lastTurns = null;
+            Action finishPicture = null;
+            using (ManualResetEvent decodingStarted = new ManualResetEvent(false))
+            using (ManualResetEvent releaseDecode = new ManualResetEvent(false))
+            using (ManualResetEvent pictureArrived = new ManualResetEvent(false))
+            using (CancellationTokenSource stop = new CancellationTokenSource())
+            {
+                link.wire = new Wire(stop);
+                Func<List<RemoteJson.Map>> take = delegate
+                {
+                    List<RemoteJson.Map> got = new List<RemoteJson.Map>();
+                    Outgoing item;
+                    while ((item = link.wire.Take()) != null)
+                    {
+                        foreach (KeyValuePair<byte[], WebSocketMessageType> frame in link.Frames(item))
+                        {
+                            if (frame.Value != WebSocketMessageType.Binary) continue;
+                            string why;
+                            byte[] plain = RemoteCrypto.Open(keys.PcToPhone, RemoteCrypto.KindSession, RemoteCrypto.PcToPhone, recvSeq++, frame.Key, 16, frame.Key.Length - 16, out why);
+                            if (plain == null) throw new Exception("Could not open chat.seed frame: " + why);
+                            got.Add(RemoteJson.Message(plain));
+                        }
+                        item.Finish();
+                    }
+                    return got;
+                };
+                try
+                {
+                    send("{\"type\":\"chat.seed\",\"id\":\"unoffered\",\"turns\":[]}");
+                    List<RemoteJson.Map> frames = take();
+                    if (frames.Count != 1 || frames[0].Text("type") != "error" || frames[0].Text("code") != "not-allowed" || frames[0].Text("re") != "unoffered")
+                        throw new Exception("Unoffered chat.seed did not return not-allowed.");
+
+                    link.Offer(RemoteMessages.ChatSeedFeature);
+                    if (Array.IndexOf(link.FeaturesNow, RemoteMessages.ChatSeedFeature) < 0) throw new Exception("chat-seed was not offered.");
+                    link.ChatSeeded += delegate(string phone, string id, List<RemoteSeedTurn> turns)
+                    {
+                        lock (rowsGate)
+                        {
+                            events.Add("seed:" + id);
+                            lastTurns = turns;
+                        }
+                    };
+                    link.Said += delegate(string phone, string id, string text)
+                    {
+                        lock (rowsGate) events.Add("said:" + id);
+                    };
+
+                    send("{\"type\":\"chat.seed\",\"id\":\"s1\",\"turns\":[{\"role\":\"user\",\"text\":\"hi\"},{\"role\":\"assistant\",\"text\":\"hello\"}]}");
+                    frames = take();
+                    if (frames.Count != 1 || frames[0].Text("type") != "chat.seeded" || frames[0].Text("re") != "s1" || lastTurns == null || lastTurns.Count != 2 || lastTurns[0].Role != "user" || lastTurns[1].Text != "hello")
+                        throw new Exception("Valid chat.seed failed.");
+
+                    send("{\"type\":\"chat.seed\",\"id\":\"s1\",\"turns\":[{\"role\":\"user\",\"text\":\"replay\"}]}");
+                    frames = take();
+                    if (frames.Count != 0 || lastTurns.Count != 2 || lastTurns[0].Text != "hi")
+                        throw new Exception("Duplicate chat.seed id was not ignored.");
+
+                    send("{\"type\":\"chat.seed\",\"id\":\"s2\",\"turns\":[]}");
+                    frames = take();
+                    if (frames.Count != 1 || frames[0].Text("type") != "chat.seeded" || frames[0].Text("re") != "s2" || lastTurns.Count != 0)
+                        throw new Exception("Empty chat.seed failed.");
+
+                    send("{\"type\":\"chat.seed\",\"id\":\"bad role\",\"turns\":[]}");
+                    frames = take();
+                    if (frames.Count != 1 || frames[0].Text("code") != "bad-message" || frames[0].Text("re") != null)
+                        throw new Exception("Bad chat.seed id did not omit re.");
+
+                    string badUtf8 = "{\"type\":\"chat.seed\",\"id\":\"b-utf8\",\"turns\":[{\"role\":\"user\",\"text\":\"" + new string('\u00e9', 8192) + "a\"}]}";
+                    send(badUtf8);
+                    frames = take();
+                    if (frames.Count != 1 || frames[0].Text("code") != "bad-message" || frames[0].Text("re") != "b-utf8")
+                        throw new Exception("Over-byte chat.seed did not return bad-message.");
+
+                    string bigFrame = "{\"type\":\"chat.seed\",\"id\":\"b-frame\",\"turns\":[{\"role\":\"user\",\"text\":\"ok\"}],\"pad\":\"" + new string('p', 60000) + "\"}";
+                    send(bigFrame);
+                    frames = take();
+                    if (frames.Count != 1 || frames[0].Text("code") != "bad-message" || frames[0].Text("re") != "b-frame")
+                        throw new Exception("Oversized chat.seed frame did not return bad-message.");
+
+                    events.Clear();
+                    link.Offer("pictures");
+                    link.pictureDecoding = delegate(string id)
+                    {
+                        if (id != "pic-order") return;
+                        decodingStarted.Set();
+                        releaseDecode.WaitOne(5000);
+                    };
+                    link.PictureSaid += delegate(string phone, string id, string text, RemotePicture image, Func<bool> current, Action done)
+                    {
+                        lock (rowsGate)
+                        {
+                            events.Add("pic:" + id);
+                            finishPicture = done;
+                        }
+                        pictureArrived.Set();
+                    };
+                    string pngData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4____fwAJ-wP9KobjigAAAABJRU5ErkJggg";
+                    send("{\"type\":\"chat.send\",\"id\":\"pic-order\",\"text\":\"\",\"picture\":{\"mime\":\"image/png\",\"data\":\"" + pngData + "\"}}");
+                    if (!decodingStarted.WaitOne(3000)) throw new Exception("Picture decode did not start.");
+                    send("{\"type\":\"chat.seed\",\"id\":\"seed-order\",\"turns\":[{\"role\":\"user\",\"text\":\"in queue\"}]}");
+                    send("{\"type\":\"chat.send\",\"id\":\"txt-order\",\"text\":\"after seed\"}");
+                    lock (rowsGate) if (events.Count != 0) throw new Exception("chat.seed bypassed decoding picture.");
+                    releaseDecode.Set();
+                    if (!pictureArrived.WaitOne(3000) || finishPicture == null) throw new Exception("Picture turn did not arrive.");
+                    lock (rowsGate) if (string.Join(",", events.ToArray()) != "pic:pic-order") throw new Exception("chat.seed ran before picture turn finished.");
+                    finishPicture();
+                    lock (rowsGate)
+                    {
+                        if (string.Join(",", events.ToArray()) != "pic:pic-order,seed:seed-order,said:txt-order")
+                            throw new Exception("Phone.Chat FIFO order across picture, chat.seed and chat.send failed: " + string.Join(",", events.ToArray()));
+                    }
+                    take();
+                }
+                finally { releaseDecode.Set(); link.wire.Socket.Dispose(); }
+            }
+            checks.Add("PASS chat.seed protocol: unoffered refusal, feature opt-in, validation, deduplication, empty forget, and strict Phone.Chat FIFO ordering across pictures and text");
+        }
+
         // Messages that only mean something now, like a screen frame or a moment of her voice, sealed together in order. They
         // never wait for a phone's next session. left runs once they've gone to the relay, or been dropped: it must not
         // block or take a lock. False, with left not run, when that phone has no session.
@@ -2142,6 +2277,31 @@ namespace CapriDesktop
                     said.Add(item);
                     return;
                 }
+                case "chat.seed":
+                {
+                    string id = message.Text("id");
+                    if (!offered.Contains(RemoteMessages.ChatSeedFeature) || ChatSeeded == null)
+                    {
+                        Push(Outgoing.Message(phone, RemoteMessages.Error("not-allowed", RemoteMessages.IdOk(id) ? id : null)));
+                        return;
+                    }
+                    if (!RemoteMessages.IdOk(id))
+                    {
+                        Push(Outgoing.Message(phone, RemoteMessages.Error("bad-message", null)));
+                        return;
+                    }
+                    List<RemoteSeedTurn> seed = ParseChatSeed(message);
+                    if (seed == null)
+                    {
+                        Push(Outgoing.Message(phone, RemoteMessages.Error("bad-message", id)));
+                        return;
+                    }
+                    if (!ReceiveSeed(phone, id)) return;
+                    Heard item = new Heard { Device = phone.Device.Id, Id = id, Seed = seed, Phone = phone, Session = phone.Session, Ready = true, Valid = true };
+                    phone.Chat.Enqueue(item);
+                    said.Add(item);
+                    return;
+                }
                 case "wake.get":
                 {
                     string device = phone.Device.Id;
@@ -2218,6 +2378,53 @@ namespace CapriDesktop
             asks[key] = new Ask { Phone = item.Phone, Re = item.Id, Opened = now, Sent = now, Bound = receipt.Bound };
             Arm(1000);
             return true;
+        }
+
+        private bool ReceiveSeed(Phone phone, string id)
+        {
+            long now = Now();
+            Prune(now);
+            string key = phone.Device.Id + " seed " + id;
+            long when;
+            if (seen.TryGetValue(key, out when) && now - when <= SeenMs) return false;
+            seen[key] = now;
+            return true;
+        }
+
+        private static List<RemoteSeedTurn> ParseChatSeed(RemoteJson.Map message)
+        {
+            if (message == null || message.PlainBytes >= 60000) return null;
+            List<object> raw = message.Items("turns");
+            if (raw == null || raw.Count > RemoteMessages.ChatSeedMaxTurns) return null;
+            List<RemoteSeedTurn> turns = new List<RemoteSeedTurn>(raw.Count);
+            int bytes = 0;
+            foreach (object entry in raw)
+            {
+                RemoteJson.Map row = entry as RemoteJson.Map;
+                if (row == null) return null;
+                string role = row.Text("role"), text = row.Text("text");
+                if ((role != "user" && role != "assistant") || !HasPrintableText(text)) return null;
+                bytes += Encoding.UTF8.GetByteCount(text);
+                if (bytes > RemoteMessages.ChatSeedMaxBytes) return null;
+                turns.Add(new RemoteSeedTurn { Role = role, Text = text });
+            }
+            return turns;
+        }
+
+        private static bool HasPrintableText(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            for (int i = 0; i < text.Length; )
+            {
+                char c = text[i];
+                bool pair = char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]);
+                System.Globalization.UnicodeCategory kind = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text, i);
+                i += pair ? 2 : 1;
+                if (char.IsWhiteSpace(c)) continue;
+                if (kind != System.Globalization.UnicodeCategory.Control && kind != System.Globalization.UnicodeCategory.Format && kind != System.Globalization.UnicodeCategory.Surrogate)
+                    return true;
+            }
+            return false;
         }
 
         private static void QueuePicture(Action decode)
@@ -2323,7 +2530,7 @@ namespace CapriDesktop
                         return;
                     }
                     item = phone.Chat.Dequeue();
-                    if (!item.Valid || !(item.Picture == null ? Reachable(item) : Current(item))) continue;
+                    if (!item.Valid || !(item.Picture == null && item.Seed == null ? Reachable(item) : Current(item))) continue;
                     phone.Chatting = item;
                 }
                 if (item.Picture != null)
@@ -2332,6 +2539,29 @@ namespace CapriDesktop
                     try
                     {
                         if (pictured != null) { pictured(item.Device, item.Id, item.Text, item.Picture, SessionCurrent(item), delegate { FinishChat(item); }); return; }
+                    }
+                    catch (Exception) { }
+                }
+                else if (item.Seed != null)
+                {
+                    Action<string, string, List<RemoteSeedTurn>> seeded = ChatSeeded;
+                    try
+                    {
+                        if (seeded != null)
+                        {
+                            seeded(item.Device, item.Id, item.Seed);
+                            lock (gate)
+                            {
+                                if (Current(item))
+                                {
+                                    FlushParts(item.Phone);
+                                    Outgoing ack = Outgoing.Message(item.Phone, RemoteMessages.ChatSeeded(item.Id));
+                                    ack.Bound = item.Session;
+                                    ack.Stale = true;
+                                    Push(ack);
+                                }
+                            }
+                        }
                     }
                     catch (Exception) { }
                 }
@@ -2634,6 +2864,7 @@ namespace CapriDesktop
         {
             internal string Device, Id, Text;
             internal RemotePicture Picture;
+            internal List<RemoteSeedTurn> Seed;
             internal Phone Phone;
             internal RemoteChannel Session;
             internal bool Ready, Valid;
