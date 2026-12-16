@@ -247,7 +247,7 @@ namespace CapriDesktop
         {
             base.OnMouseMove(e);
             int now = At(e.Location);
-            Cursor = now != 0 || canOpen ? Cursors.Hand : Cursors.Default;
+            Cursor = now != 0 || canOpen ? Look.Hand : Cursors.Default;
             if (now != hover) { hover = now; Invalidate(); }
         }
 

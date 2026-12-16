@@ -8663,6 +8663,11 @@ namespace CapriDesktop
             if (import == null) throw new Exception("The Mods page's Import mod button wasn't found.");
             using (Plate plate = new Plate())
                 if (!Look.IsWindowsHand(import.Cursor) || !Look.IsWindowsHand(plate.Cursor)) throw new Exception("Her buttons use WinForms' fixed 32 px hand, which shows at half size on a 200% screen.");
+            List<string> anyHand = Look.FixedHands();
+            string ownFallback = typeof(Look).FullName + ".";
+            if (!anyHand.Exists(name => name.StartsWith(ownFallback, StringComparison.Ordinal))) throw new Exception("The fixed-hand scan didn't find Look's own fallback, so it can't be trusted to find any.");
+            List<string> fixedHands = anyHand.FindAll(name => !name.StartsWith(ownFallback, StringComparison.Ordinal));
+            if (fixedHands.Count > 0) throw new Exception("These still use WinForms' fixed 32 px hand, which shows at half size on a 200% screen: " + string.Join(", ", fixedHands.ToArray()) + ". Use Look.Hand.");
             using (Form moved = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None })
             {
                 Look.UsePointer(moved);
@@ -8680,7 +8685,7 @@ namespace CapriDesktop
                 }
                 finally { Marshal.FreeHGlobal(suggested); }
             }
-            checks.Add("PASS her pointer is Windows' cursor size at 96, 144 and 192 DPI and follows a window to another screen's scale, and her buttons use Windows' own hand, not WinForms' fixed 32 px one");
+            checks.Add("PASS her pointer is Windows' cursor size at 96, 144 and 192 DPI and follows a window to another screen's scale, and her buttons use Windows' own hand, not WinForms' fixed 32 px one, which nothing in her build reads, the glass Mainframe included");
         }
 
         private void SmokeMainframeColours(List<string> checks, string output)

@@ -177,6 +177,45 @@ namespace CapriDesktop
             return cursor != null && cursor != Cursors.Hand && cursor.Handle == LoadCursor(IntPtr.Zero, new IntPtr(32649));
         }
 
+        // Every method in her build that reads WinForms' fixed hand, Look's own fallback included. Code that draws its own buttons,
+        // like the glass Mainframe, never reaches a Button a smoke check can hover, so its IL is read instead.
+        internal static List<string> FixedHands()
+        {
+            MethodInfo fixedHand = typeof(Cursors).GetProperty("Hand").GetGetMethod();
+            const BindingFlags every = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+            List<string> found = new List<string>();
+            Type[] types;
+            try { types = typeof(Look).Assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException partial) { types = Array.FindAll(partial.Types, type => type != null); }
+            foreach (Type type in types)
+            {
+                List<MethodBase> methods = new List<MethodBase>(type.GetMethods(every));
+                methods.AddRange(type.GetConstructors(every));
+                foreach (MethodBase method in methods)
+                {
+                    MethodBody body = method.GetMethodBody();
+                    byte[] code = body == null ? null : body.GetILAsByteArray();
+                    if (code == null) continue;
+                    Type[] typeArguments = type.IsGenericType ? type.GetGenericArguments() : null, methodArguments = method.IsGenericMethod ? method.GetGenericArguments() : null;
+                    for (int at = 0; at + 4 < code.Length; at++)
+                    {
+                        if (code[at] != 0x28 && code[at] != 0x6F) continue;
+                        int token = BitConverter.ToInt32(code, at + 1), table = (int)((uint)token >> 24);
+                        if (table != 0x06 && table != 0x0A && table != 0x2B) continue;
+                        MethodBase called;
+                        try { called = type.Module.ResolveMethod(token, typeArguments, methodArguments); }
+                        catch (ArgumentException) { continue; }
+                        catch (TypeLoadException) { continue; }
+                        catch (IOException) { continue; }
+                        catch (BadImageFormatException) { continue; }
+                        catch (MissingMemberException) { continue; }
+                        if (called == fixedHand) { found.Add(type.FullName + "." + method.Name); break; }
+                    }
+                }
+            }
+            return found;
+        }
+
         private static Cursor MakePointer(int size)
         {
             using (Bitmap art = PointerArt(size))
