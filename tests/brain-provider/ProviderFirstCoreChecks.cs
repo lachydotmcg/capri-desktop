@@ -422,6 +422,15 @@ internal static class ProviderFirstCoreChecks
                 !pet.MainframeNoAi && !Brain.Off && pet.Brain.Provider != null && pet.Brain.Server == null && pet.Saved.BrainServer == null && pet.MainframeBrainKindLabel == "Plan" && pet.TestRemoteBrainProvider() == "chatgpt-plan",
                 "noAi=" + pet.MainframeNoAi + " server=" + (pet.Brain.Server ?? "null") + " savedServer=" + (pet.Saved.BrainServer ?? "null") + " label=" + pet.MainframeBrainKindLabel + " remote=" + (pet.TestRemoteBrainProvider() ?? "null"));
 
+            pet.Brain.SetServer("http://127.0.0.1:1234", null);
+            pet.Saved.BrainServer = "http://127.0.0.1:1234";
+            pet.SetNoAi(true);
+            pet.SelectPlanBrain(ClaudePlanBrain.Kind);
+            string claudeRemoteState = (string)typeof(Pet).GetMethod("RemoteBrainState", BindingFlags.Instance | BindingFlags.NonPublic, null, Type.EmptyTypes, null).Invoke(pet, null);
+            Check("SelectPlanBrain(claudecode) activates Claude plan and sets claude-plan remote provider",
+                !pet.MainframeNoAi && !Brain.Off && pet.Brain.Provider is ClaudePlanBrain && pet.Brain.Server == null && pet.Saved.BrainServer == null && pet.MainframeBrainKindLabel == "Plan" && pet.MainframeBrainProviderId == ClaudePlanBrain.ProviderId && pet.TestRemoteBrainProvider() == ClaudePlanBrain.ProviderId && claudeRemoteState.Contains("\"provider\":\"claude-plan\""),
+                "noAi=" + pet.MainframeNoAi + " server=" + (pet.Brain.Server ?? "null") + " savedServer=" + (pet.Saved.BrainServer ?? "null") + " label=" + pet.MainframeBrainKindLabel + " id=" + (pet.MainframeBrainProviderId ?? "null") + " remote=" + (pet.TestRemoteBrainProvider() ?? "null") + " state=" + claudeRemoteState);
+
             pet.SelectLocalBrain();
             pet.Brain.SetServer("http://127.0.0.1:1234", null);
             pet.SelectCloudProvider("google", 1);
