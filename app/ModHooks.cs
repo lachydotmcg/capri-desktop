@@ -693,7 +693,7 @@ namespace CapriDesktop
             checks.Add("PASS mod hooks: removing a mod takes its brain tools, context, vetoes, hotkeys and page with it");
         }
 
-        private sealed partial class ModHost : ModHostBase, ICapriHost, ICapriUi, ICapriMainframe, ICapriScreen, ICapriVoice, ICapriKeys
+        private sealed partial class ModHost : ModHostBase, ICapriHost, ICapriUi, ICapriMainframe, ICapriScreen, ICapriVoice, ICapriKeys, ICapriMusic
         {
             private readonly Companion capri;
             internal readonly List<ToolStripMenuItem> menuItems = new List<ToolStripMenuItem>();
