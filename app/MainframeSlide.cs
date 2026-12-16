@@ -49,6 +49,8 @@ namespace CapriDesktop
         [DllImport("msimg32.dll")] private static extern bool AlphaBlend(IntPtr target, int x, int y, int wide, int tall, IntPtr source, int fromX, int fromY, int fromWide, int fromTall, int blend);
         [DllImport("user32.dll", EntryPoint = "GetWindowLong")] private static extern int ReadWindowStyle(IntPtr window, int index);
         [DllImport("user32.dll", EntryPoint = "SetWindowLong")] private static extern int WriteWindowStyle(IntPtr window, int index, int value);
+        [DllImport("user32.dll", EntryPoint = "SetWindowPos")] private static extern bool RefreshWindowFrame(IntPtr window, IntPtr after, int x, int y, int wide, int tall, uint flags);
+        private const uint FrameRefreshFlags = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020;
         [DllImport("user32.dll", EntryPoint = "WindowFromPoint")] private static extern IntPtr WindowAtPoint(Point point);
         [DllImport("user32.dll", EntryPoint = "ScreenToClient")] private static extern bool ScreenSpotToClient(IntPtr window, ref Point point);
         [DllImport("user32.dll", EntryPoint = "PostMessage")] private static extern bool PostToWindow(IntPtr window, int message, IntPtr wide, IntPtr low);
@@ -558,6 +560,7 @@ namespace CapriDesktop
             paintedPixels = -1;
             sliding = true;
             WriteWindowStyle(Handle, ExtendedStyle, ReadWindowStyle(Handle, ExtendedStyle) & ~ComposedStyle);
+            RefreshWindowFrame(Handle, IntPtr.Zero, 0, 0, 0, 0, FrameRefreshFlags);
             slideCover.Bounds = ClientRectangle;
             slideCover.BringToFront();
             topRim.BringToFront();
@@ -620,6 +623,7 @@ namespace CapriDesktop
             if (slideAt != pageScroll) MoveControls(slideAt);
             pictureQuiet = true;
             WriteWindowStyle(Handle, ExtendedStyle, ReadWindowStyle(Handle, ExtendedStyle) | ComposedStyle);
+            RefreshWindowFrame(Handle, IntPtr.Zero, 0, 0, 0, 0, FrameRefreshFlags);
             slideCover.Visible = false;
             Invalidate(true);
             pictureQuiet = false;

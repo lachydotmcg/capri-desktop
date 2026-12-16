@@ -491,6 +491,12 @@ namespace CapriDesktop
             hdOptions.Dimmed = delegate { return !GlassEnabled(freeVoices); };
             hdOptions.Press = delegate { GlassClick(freeVoices); };
             section.Rows.Add(hdOptions);
+            GlassRow hdCpu = new GlassRow { Id = "hd_voice_cpu", Label = "Use CPU for HD voice", Kind = "tog", Hint = "Runs HD voice on your CPU instead of your graphics card. Slower, and 16 GB of RAM is best." };
+            hdCpu.Shown = delegate { return GlassShown(freeVoices); };
+            hdCpu.Dimmed = delegate { return !GlassEnabled(freeVoices); };
+            hdCpu.On = delegate { return capri.HdCpu; };
+            hdCpu.Press = delegate { capri.ToggleHdCpu(); };
+            section.Rows.Add(hdCpu);
             GlassRow mic = GlassMenu(section, "mic", "Mic", "pickbtn", false, "The mic she listens to. Test it once.", mics, micMenu, "Microphone", "VOICE", true, delegate(ToolStripMenuItem item) { return item.Text != CheckingMics; });
             mic.Button = GlassText(micTest);
             mic.Press = delegate { GlassClick(micTest); };

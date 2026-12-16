@@ -158,6 +158,11 @@ namespace CapriDesktop
         private GlassQuickTool[] slots;
         private string[] reasons;
         private double reasonsAt;
+        private int askingReasons, reasonEpoch;
+        private bool dirty;
+        private string hintCacheKey;
+        private float[] hintKeyW, hintTextW;
+        private float hintTotal;
         private double openAt, toastAt, edgeAt;
         private int wheel;
         private bool holding, armed;
@@ -185,7 +190,19 @@ namespace CapriDesktop
         internal GlassQuickTool[] Slots { get { return slots; } }
         internal GlassAnim Anim { get { return anim; } }
 
-        public bool Moving(double now) { return State != GlassQuickState.Closed; }
+        public bool Moving(double now)
+        {
+            if (State == GlassQuickState.Closed) return false;
+            if (State != GlassQuickState.Open) return true;
+            return dirty || anim.Moving(now);
+        }
+
+        internal bool TakeDirty()
+        {
+            bool was = dirty;
+            dirty = false;
+            return was;
+        }
 
         internal bool Wants(int vk)
         {
@@ -253,13 +270,15 @@ namespace CapriDesktop
         {
             anim.ForgetAll("q.");
             slots = Pick();
-            Ask(now);
+            lock (gate) reasonEpoch++;
+            AskSync(now);
             State = GlassQuickState.Open;
             Sel = 0;
             Used = -1;
             Sticky = false;
             holding = true;
             armed = false;
+            dirty = true;
             Array.Clear(drawnRows, 0, drawnRows.Length);
             openAt = now;
             typeDelay = 0;
@@ -286,6 +305,7 @@ namespace CapriDesktop
             if (to == Sel) return;
             Sel = to;
             armed = true;
+            dirty = true;
             typeDelay = 0;
             anim.Play("q.type", now);
             anim.Play("q.tick", now);
@@ -307,11 +327,50 @@ namespace CapriDesktop
             catch (Exception) { return null; }
         }
 
+        private void AskSync(double now)
+        {
+            string[] next = new string[slots.Length];
+            for (int i = 0; i < slots.Length; i++) next[i] = Why(slots[i]);
+            reasons = next;
+            reasonsAt = now;
+        }
+
         private void Ask(double now)
         {
-            reasons = new string[slots.Length];
-            for (int i = 0; i < slots.Length; i++) reasons[i] = Why(slots[i]);
+            if (Mock || !ExternalClock) { AskSync(now); return; }
+            if (Interlocked.CompareExchange(ref askingReasons, 1, 0) != 0) return;
             reasonsAt = now;
+            GlassQuickTool[] snap = slots;
+            int epoch;
+            lock (gate) epoch = reasonEpoch;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    if (snap == null) return;
+                    string[] next = new string[snap.Length];
+                    for (int i = 0; i < snap.Length; i++) next[i] = Why(snap[i]);
+                    bool changed = false;
+                    lock (gate)
+                    {
+                        if (epoch != reasonEpoch || State != GlassQuickState.Open) return;
+                        if (reasons == null || reasons.Length != next.Length) changed = true;
+                        else
+                        {
+                            for (int i = 0; i < next.Length; i++)
+                                if (!string.Equals(reasons[i], next[i], StringComparison.Ordinal)) { changed = true; break; }
+                        }
+                        if (changed) { reasons = next; dirty = true; }
+                    }
+                    if (changed)
+                    {
+                        Action wake = Changed;
+                        if (wake != null) wake();
+                    }
+                }
+                catch (Exception) { }
+                finally { Interlocked.Exchange(ref askingReasons, 0); }
+            });
         }
 
         internal void Use(int slot, double now)
@@ -541,6 +600,7 @@ namespace CapriDesktop
         public void Draw(GlassCanvas g, double now)
         {
             if (!ExternalClock) Update(now);
+            dirty = false;
             if (Mock) DrawMock(g);
             if (State == GlassQuickState.Open || State == GlassQuickState.Closing) DrawMenu(g, now);
             else if (State == GlassQuickState.Toast) DrawToast(g, now);
@@ -605,7 +665,8 @@ namespace CapriDesktop
                 float rx = x + OffX + RowW - rw, ry = Top + i * Step + OffY + (RowH - rh) / 2;
                 drawnRows[i] = new RectangleF(rx, ry, rw, rh);
             }
-            string why = reasons[i];
+            string[] curReasons = reasons;
+            string why = curReasons != null && i < curReasons.Length ? curReasons[i] : null;
             float dim = why != null ? .45f : 1;
             string tag = why != null ? why : tool.Tag();
             GlassPath slab = Cut(RowW, RowH, 16, 9, 0, 0);
@@ -733,20 +794,32 @@ namespace CapriDesktop
 
         private void DrawHint(GlassCanvas g, double now, float away)
         {
+            string keyLabel = Prefs.KeyName.ToUpperInvariant();
             string[,] items =
             {
-                { "HOLD " + Prefs.KeyName.ToUpperInvariant(), "OPEN" }, { "WHEEL", "PICK" }, { "1–7", "USE NOW" },
+                { "HOLD " + keyLabel, "OPEN" }, { "WHEEL", "PICK" }, { "1–7", "USE NOW" },
                 { "LET GO", Prefs.LetGoUses ? "USE" : "CLOSE" }, { "ESC", "CLOSE" }
             };
             int n = items.GetLength(0);
-            float[] keyW = new float[n], textW = new float[n];
-            float total = (n - 1) * 22, dev = Math.Max(1, g.Scale);
-            for (int i = 0; i < n; i++)
+            float dev = Math.Max(1, g.Scale);
+            string cacheKey = keyLabel + "|" + (Prefs.LetGoUses ? "1" : "0") + "|" + dev.ToString(CultureInfo.InvariantCulture);
+            if (hintCacheKey != cacheKey || hintKeyW == null || hintKeyW.Length != n)
             {
-                keyW[i] = (float)Math.Round(Math.Max(22, g.Measure(items[i, 0], hintFont, 1000, 1).Width + 12) * dev) / dev;
-                textW[i] = g.Measure(items[i, 1], hintFont, 1000, 1).Width;
-                total += keyW[i] + 8 + textW[i];
+                float[] kw = new float[n], tw = new float[n];
+                float tot = (n - 1) * 22;
+                for (int i = 0; i < n; i++)
+                {
+                    kw[i] = (float)Math.Round(Math.Max(22, g.Measure(items[i, 0], hintFont, 1000, 1).Width + 12) * dev) / dev;
+                    tw[i] = g.Measure(items[i, 1], hintFont, 1000, 1).Width;
+                    tot += kw[i] + 8 + tw[i];
+                }
+                hintKeyW = kw;
+                hintTextW = tw;
+                hintTotal = tot;
+                hintCacheKey = cacheKey;
             }
+            float[] keyW = hintKeyW, textW = hintTextW;
+            float total = hintTotal;
             float enter = Prog("q.open", GlassMoves.QuickHintDelayMs, GlassMoves.QuickHintMs, GlassMoves.ReducedQuickInMs, now);
             GlassPose pose = Full ? GlassMoves.Up(enter) : new GlassPose(GlassMoves.FadeIn(enter));
             pose.Opacity = Math.Min(pose.Opacity, away);
@@ -1211,8 +1284,12 @@ namespace CapriDesktop
                     return;
                 }
                 if (view.State == GlassQuickState.Open && !Visible) { Cancel(); return; }
-                view.Update(GlassClock.Now);
-                SyncPresentation();
+                double now = GlassClock.Now;
+                GlassQuickState beforeState = view.State;
+                int beforeSel = view.Sel;
+                view.Update(now);
+                bool changed = view.State != beforeState || view.Sel != beforeSel || view.TakeDirty() || view.Moving(now);
+                SyncPresentation(changed);
             }
             catch (Exception error)
             {
@@ -1221,7 +1298,7 @@ namespace CapriDesktop
             }
         }
 
-        private void SyncPresentation()
+        private void SyncPresentation(bool redraw = true)
         {
             GlassQuickState state = view.State;
             if (state == GlassQuickState.Closed || state == GlassQuickState.Closing)
@@ -1231,7 +1308,8 @@ namespace CapriDesktop
                 if (state == GlassQuickState.Closed) inputTimer.Stop();
                 return;
             }
-            if (state != presented)
+            bool transition = state != presented;
+            if (transition)
             {
                 SizeF sz = view.Size;
                 GlassPath[] region = state == GlassQuickState.Open ? view.MenuShape() : new[]
@@ -1243,8 +1321,8 @@ namespace CapriDesktop
                 if (!TryShape(region)) { Cancel(); return; }
                 presented = state;
             }
-            if (!Visible) Show();
-            Redraw();
+            if (!Visible) { Show(); redraw = true; }
+            if (redraw || transition) Redraw();
         }
 
         private void Appear(Action start)

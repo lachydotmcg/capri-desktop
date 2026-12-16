@@ -474,6 +474,8 @@ namespace CapriDesktop
         private readonly Stack<bool> clips = new Stack<bool>();
         private readonly LinkedList<GlassGlow> glows = new LinkedList<GlassGlow>();
         private long glowBytes;
+        private ID2D1DeviceContext glowDc;
+        private ID2D1Effect glowBlur;
         private ID2D1SolidColorBrush solid;
         private ID2D1StrokeStyle stroke;
         private ID2D1RectangleGeometry unitClip;
@@ -905,12 +907,12 @@ namespace CapriDesktop
         {
             if (c.A == 0) return;
             if (sigma <= 0) { Fill(shape, c); return; }
-            int color = c.ToArgb();
+            int rgb = c.ToArgb() & 0x00FFFFFF;
             GlassGlow glow = null;
             for (LinkedListNode<GlassGlow> n = glows.First; n != null; n = n.Next)
             {
                 GlassGlow item = n.Value;
-                if (item.Color != color || item.Look != GlassLook.Key || item.Scale != scale || item.Sigma != sigma ||
+                if (item.Color != rgb || item.Look != GlassLook.Key || item.Scale != scale || item.Sigma != sigma ||
                     item.EvenOdd != shape.EvenOdd || !SameShape(item, shape)) continue;
                 glow = item;
                 glows.Remove(n);
@@ -919,12 +921,12 @@ namespace CapriDesktop
             }
             if (glow == null)
             {
-                glow = MakeGlow(Geometry(shape), c, sigma);
+                glow = MakeGlow(Geometry(shape), Color.FromArgb(255, c.R, c.G, c.B), sigma);
                 if (glow == null) return;
                 glow.Ops = shape.Ops.ToArray();
                 glow.Args = shape.Args.ToArray();
                 glow.EvenOdd = shape.EvenOdd;
-                glow.Color = color;
+                glow.Color = rgb;
                 glow.Look = GlassLook.Key;
                 glow.Scale = scale;
                 glow.Sigma = sigma;
@@ -932,7 +934,7 @@ namespace CapriDesktop
                 glowBytes += glow.Bytes;
                 while (glows.Count > 1 && (glows.Count > 48 || glowBytes > 48L * 1024 * 1024)) DropGlow();
             }
-            dc.DrawBitmap(glow.Bitmap, ref glow.Dest, 1, 1, ref glow.Source, IntPtr.Zero);
+            dc.DrawBitmap(glow.Bitmap, ref glow.Dest, c.A / 255f, 1, ref glow.Source, IntPtr.Zero);
         }
 
         private static bool SameShape(GlassGlow glow, GlassPath shape)
@@ -962,13 +964,17 @@ namespace CapriDesktop
             int h = checked((int)(Math.Ceiling((bounds.Bottom + 3 * sigma) * scale) - top));
             left /= scale;
             top /= scale;
-            ID2D1DeviceContext off = null;
             ID2D1Bitmap1 input = null, blurred = null;
-            ID2D1Effect effect = null;
             ID2D1Image output = null;
             try
             {
-                GlassGpu.Check(GlassGpu.Device.CreateDeviceContext(0, out off), "Create the glow context");
+                if (glowDc == null) GlassGpu.Check(GlassGpu.Device.CreateDeviceContext(0, out glowDc), "Create the glow context");
+                if (glowBlur == null)
+                {
+                    Guid blur = new Guid("1feb6d69-2fe6-4ac9-8c58-1d7f93e7a6a5");
+                    GlassGpu.Check(glowDc.CreateEffect(ref blur, out glowBlur), "Create the Gaussian blur");
+                }
+                ID2D1DeviceContext off = glowDc;
                 input = GlassGpu.Bitmap(off, w, h, scale, GlassGpu.Target);
                 blurred = GlassGpu.Bitmap(off, w, h, scale, GlassGpu.Target);
                 GlassMatrix place = new GlassMatrix(1, 0, 0, 1, -left, -top);
@@ -982,11 +988,9 @@ namespace CapriDesktop
                 try { off.Clear(ref clear); off.FillGeometry(geometry, Ink(c), null); }
                 finally { hr = off.EndDraw(out t1, out t2); off.SetTarget(null); }
                 GlassGpu.Check(hr, "Draw the glow mask");
-                Guid blur = new Guid("1feb6d69-2fe6-4ac9-8c58-1d7f93e7a6a5");
-                GlassGpu.Check(off.CreateEffect(ref blur, out effect), "Create the Gaussian blur");
-                GlassGpu.Check(effect.SetValue(0, 5, ref sigma, 4), "Set the blur radius");
-                effect.SetInput(0, input, 1);
-                effect.GetOutput(out output);
+                GlassGpu.Check(glowBlur.SetValue(0, 5, ref sigma, 4), "Set the blur radius");
+                glowBlur.SetInput(0, input, 1);
+                glowBlur.GetOutput(out output);
                 place = GlassGpu.Identity;
                 GlassPoint origin = new GlassPoint();
                 GlassRect source = new GlassRect(0, 0, w / scale, h / scale);
@@ -1006,11 +1010,10 @@ namespace CapriDesktop
             }
             finally
             {
+                if (glowBlur != null) glowBlur.SetInput(0, null, 1);
                 GlassGpu.Release(output);
-                GlassGpu.Release(effect);
                 GlassGpu.Release(blurred);
                 GlassGpu.Release(input);
-                GlassGpu.Release(off);
             }
         }
 
@@ -1084,6 +1087,8 @@ namespace CapriDesktop
         {
             Detach(bound);
             DropGlows();
+            GlassGpu.Release(glowBlur); glowBlur = null;
+            GlassGpu.Release(glowDc); glowDc = null;
             GlassGpu.Release(unitClip); unitClip = null;
             GlassGpu.Release(stroke); stroke = null;
             GlassGpu.Release(solid); solid = null;

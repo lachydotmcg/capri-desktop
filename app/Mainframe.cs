@@ -554,7 +554,7 @@ namespace CapriDesktop
             muteShortcut = Lower(Caption("Ctrl + Alt + N mutes mic", 28, 509, small, Faint));
             muteShortcut.Cursor = Look.Hand;
             muteShortcut.Click += delegate { ShowSettings(true); PickKeys(1); };
-            Deactivate += delegate { CancelKeys(); };
+            Deactivate += delegate { CancelKeys(); Settle(); };
             voiceNote = Lower(Caption("", 28, InstallAt, Font, Faint));
             voiceNote.Click += delegate { VoiceNoteClicked(); };
             installNote = Caption("", 28, InstallAt + 2, Font, White);

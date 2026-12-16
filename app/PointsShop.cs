@@ -264,9 +264,22 @@ namespace CapriDesktop
         internal void ApplyServerState(PointsServerResult res)
         {
             if (!Enabled || res == null || !res.HasState) return;
+            bool virginServer = res.Balance == 0 && res.Lifetime == 0 && res.Owned == 0 && res.Follows == 0 && res.Milestones == 0 && res.Flips == 0;
+            bool legacyLocal = string.IsNullOrEmpty(prefs.PointsSeal) && (prefs.PointsBalance > 0 || prefs.PointsLifetime > 0 || prefs.PointsOwned != 0);
+            if (virginServer && legacyLocal)
+            {
+                // Keep 1.0 pre-server points (capped at 1.0's plausible single-day earn ceiling) and owned looks instead of wiping to 0 (#549).
+                prefs.PointsBalance = Math.Min(prefs.PointsBalance, 500);
+                prefs.PointsLifetime = Math.Max(prefs.PointsBalance, Math.Min(prefs.PointsLifetime, 500));
+                if (res.HasEmber) EmberOpen = res.EmberOpen;
+                Write();
+                if (res.Treats != null && TreatsSynced != null) TreatsSynced(res.Treats);
+                Changed();
+                return;
+            }
             prefs.PointsBalance = Math.Max(0, res.Balance);
             prefs.PointsLifetime = Math.Max(0, res.Lifetime);
-            prefs.PointsOwned = res.Owned;
+            prefs.PointsOwned = legacyLocal ? (prefs.PointsOwned | res.Owned) : res.Owned;
             prefs.PointsFollows = res.Follows;
             prefs.PointsMilestones = res.Milestones;
             prefs.PointsFlips = res.Flips;

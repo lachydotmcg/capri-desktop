@@ -201,6 +201,7 @@ namespace CapriDesktop
 
         private void BrowseMods()
         {
+            Settle();
             float fit = SheetZoom(ModsSheet.Wide, ModsSheet.Tall);
             if (browser != null && !browser.IsDisposed && !browser.Full && browser.Zoom != fit) browser.Close();
             bool fresh = browser == null || browser.IsDisposed;
@@ -945,16 +946,20 @@ namespace CapriDesktop
             {
                 ModListing listing = At(card);
                 if (listing == null) return;
+                Frame.Settle();
                 if (reading != null && !reading.IsDisposed) reading.Close();
                 reading = new ReadmeSheet(Frame, Zoom, listing);
                 reading.Inline = Inline;
-                reading.Show(this);
+                reading.Show(Frame);
+                reading.BringToFront();
+                if (Frame.IsHandleCreated && Frame.Visible) Frame.Invalidate(true);
             }
 
             protected override void Dispose(bool disposing)
             {
                 if (disposing)
                 {
+                    if (reading != null && !reading.IsDisposed) reading.Close();
                     ticket++;
                     statusTimer.Stop();
                     statusTimer.Dispose();

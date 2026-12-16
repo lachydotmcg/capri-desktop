@@ -287,7 +287,12 @@ namespace CapriDesktop
                     throw new Exception("Turning points on lost the balance or equipped rewards.");
             }
             finally { MaxPass.Allowed = allowed; MaxPass.Run = run; }
-            checks.Add("PASS Points off sends zero requests for pulses, pats, board wins, replies, buys and redeems, hides rewards and keeps saved picks");
+            Preferences upgrade = new Preferences { PointsBalance = 180, PointsLifetime = 240, PointsOwned = (1 << 0) | (1 << PointsShop.Frame), PointsSeal = null };
+            PointsShop upgraded = new PointsShop(upgrade, delegate { return now; }, delegate { return true; });
+            upgraded.ApplyServerState(new PointsServerResult { Ok = true, HasState = true, Balance = 0, Lifetime = 0, Owned = 0, Follows = 0, Milestones = 0, Flips = 0 });
+            if (upgraded.Balance != 180 || upgrade.PointsLifetime != 240 || (upgrade.PointsOwned & (1 << PointsShop.Frame)) == 0)
+                throw new Exception("First server sync wiped pre-seal 1.0 points or cosmetics.");
+            checks.Add("PASS Points off sends zero requests for pulses, pats, board wins, replies, buys and redeems, hides rewards, keeps saved picks, and preserves 1.0 pre-seal points on virgin server sync");
         }
 
 #if !CROSS

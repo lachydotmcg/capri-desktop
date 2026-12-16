@@ -80,12 +80,6 @@ namespace CapriDesktop
         [DllImport("kernel32.dll")]
         private static extern void DeleteProcThreadAttributeList(IntPtr list);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern IntPtr OpenProcess(uint access, bool inherit, int id);
-
-        [DllImport("ntdll.dll")]
-        private static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr info, int size, out int needed);
-
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CreateProcessW(string application, StringBuilder command, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, uint flags, IntPtr environment, string folder, ref StartupInfoEx startup, out ProcessInfo info);
 
@@ -165,52 +159,57 @@ namespace CapriDesktop
             }
         }
 
-        internal static string CommandLine(int id)
+        private const string PidFile = "browser.pid";
+
+        internal static void RecordPid(string profile, Process process)
         {
-            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return null;
-            IntPtr handle = OpenProcess(0x1000, false, id);
-            if (handle == IntPtr.Zero) return null;
-            IntPtr buffer = IntPtr.Zero;
+            if (string.IsNullOrEmpty(profile) || process == null) return;
             try
             {
-                int needed;
-                NtQueryInformationProcess(handle, 60, IntPtr.Zero, 0, out needed);
-                if (needed <= 0 || needed > 1 << 20) return null;
-                buffer = Marshal.AllocHGlobal(needed);
-                if (NtQueryInformationProcess(handle, 60, buffer, needed, out needed) != 0) return null;
-                int length = (ushort)Marshal.ReadInt16(buffer);
-                IntPtr text = Marshal.ReadIntPtr(buffer, IntPtr.Size);
-                return text == IntPtr.Zero ? null : Marshal.PtrToStringUni(text, length / 2);
+                string stamp = process.Id.ToString(CultureInfo.InvariantCulture) + "|" + process.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
+                File.WriteAllText(Path.Combine(profile, PidFile), stamp);
             }
-            catch (Exception) { return null; }
-            finally
+            catch (Exception) { }
+        }
+
+        internal static void ClearPid(string profile)
+        {
+            if (string.IsNullOrEmpty(profile)) return;
+            try
             {
-                if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
-                CloseHandle(handle);
+                string path = Path.Combine(profile, PidFile);
+                if (File.Exists(path)) File.Delete(path);
             }
+            catch (Exception) { }
         }
 
         internal static int EndLeftovers(string exe, string profile)
         {
-            if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(exe)) return 0;
-            string flag = "--user-data-dir=\"" + profile.TrimEnd('\\', '/') + "\"";
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(profile)) return 0;
+            string pidPath = Path.Combine(profile, PidFile);
+            if (!File.Exists(pidPath)) return 0;
             int ended = 0;
-            Process[] found;
-            try { found = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)); }
-            catch (Exception) { return 0; }
-            foreach (Process left in found)
+            try
             {
-                try
+                string raw = File.ReadAllText(pidPath).Trim();
+                string[] parts = raw.Split('|');
+                int id;
+                long ticks;
+                if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out id) && long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out ticks))
                 {
-                    string line = CommandLine(left.Id);
-                    if (line == null || line.IndexOf(flag, StringComparison.OrdinalIgnoreCase) < 0 || line.IndexOf("--type=", StringComparison.Ordinal) >= 0) continue;
-                    left.Kill();
-                    left.WaitForExit(5000);
-                    ended++;
+                    using (Process left = Process.GetProcessById(id))
+                    {
+                        if (!left.HasExited && left.StartTime.ToUniversalTime().Ticks == ticks)
+                        {
+                            left.Kill();
+                            left.WaitForExit(5000);
+                            ended = 1;
+                        }
+                    }
                 }
-                catch (Exception) { }
-                finally { left.Dispose(); }
             }
+            catch (Exception) { }
+            finally { ClearPid(profile); }
             return ended;
         }
 
@@ -309,9 +308,10 @@ namespace CapriDesktop
             }
         }
 
-        private static string DefaultFindBrowser()
+        private static List<string> DefaultFindBrowsers()
         {
-            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return null;
+            List<string> found = new List<string>();
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return found;
             List<string> roots = new List<string>();
             roots.Add(Environment.GetEnvironmentVariable("ProgramFiles"));
             roots.Add(Environment.GetEnvironmentVariable("ProgramFiles(x86)"));
@@ -324,30 +324,41 @@ namespace CapriDesktop
             };
             foreach (string[] browser in browsers)
             {
+                string picked = null;
                 foreach (string root in roots)
                 {
                     if (string.IsNullOrEmpty(root)) continue;
                     try
                     {
                         string path = Path.Combine(root, browser[1]);
-                        if (File.Exists(path)) return path;
+                        if (File.Exists(path)) { picked = path; break; }
                     }
                     catch (Exception) { }
                 }
-                foreach (RegistryKey hive in new[] { Registry.LocalMachine, Registry.CurrentUser })
+                if (picked == null)
                 {
-                    try
+                    foreach (RegistryKey hive in new[] { Registry.LocalMachine, Registry.CurrentUser })
                     {
-                        using (RegistryKey key = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + browser[0]))
+                        try
                         {
-                            string path = key == null ? null : (key.GetValue(null) as string ?? "").Trim().Trim('"');
-                            if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
+                            using (RegistryKey key = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + browser[0]))
+                            {
+                                string path = key == null ? null : (key.GetValue(null) as string ?? "").Trim().Trim('"');
+                                if (!string.IsNullOrEmpty(path) && File.Exists(path)) { picked = path; break; }
+                            }
                         }
+                        catch (Exception) { }
                     }
-                    catch (Exception) { }
                 }
+                if (picked != null && !found.Exists(delegate(string s) { return string.Equals(s, picked, StringComparison.OrdinalIgnoreCase); })) found.Add(picked);
             }
-            return null;
+            return found;
+        }
+
+        private static string DefaultFindBrowser()
+        {
+            List<string> all = DefaultFindBrowsers();
+            return all.Count > 0 ? all[0] : null;
         }
 
         internal static string Arguments(string profileFolder, int width, int height)
@@ -366,15 +377,56 @@ namespace CapriDesktop
         {
             problem = null;
             if (Running) return true;
-            string exe = null;
-            try { exe = FindBrowser == null ? null : FindBrowser(); }
+            List<string> candidates = new List<string>();
+            try
+            {
+                if (FindBrowser == (Func<string>)DefaultFindBrowser) candidates = DefaultFindBrowsers();
+                else if (FindBrowser != null)
+                {
+                    string one = FindBrowser();
+                    if (!string.IsNullOrEmpty(one) && File.Exists(one)) candidates.Add(one);
+                }
+            }
             catch (Exception) { }
-            if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
+            if (candidates.Count == 0)
             {
                 problem = "I couldn't find Edge or Chrome on this PC.";
                 Brain.Log("her browser", -1, "no Edge, Chrome or Brave found");
                 return false;
             }
+            for (int c = 0; c < candidates.Count; c++)
+            {
+                if (StartWith(candidates[c], out problem)) return true;
+                if (c + 1 < candidates.Count) ResetAttempt();
+            }
+            Dispose();
+            return false;
+        }
+
+        private void ResetAttempt()
+        {
+            try
+            {
+                alive = false;
+                Process running = process;
+                process = null;
+                if (running != null)
+                {
+                    try { if (!running.HasExited) { running.Kill(); running.WaitForExit(2000); } }
+                    catch (Exception) { }
+                }
+                HerPipe current = link;
+                link = null;
+                if (current != null) current.Dispose();
+                HerPipe.ClearPid(profile);
+                lock (stateLock) { session = null; pending.Clear(); }
+            }
+            catch (Exception) { }
+        }
+
+        private bool StartWith(string exe, out string problem)
+        {
+            problem = null;
             try
             {
                 Directory.CreateDirectory(profile);
@@ -391,6 +443,7 @@ namespace CapriDesktop
                 }
                 link = pipe;
                 process = pipe.Process;
+                HerPipe.RecordPid(profile, process);
                 alive = true;
                 reader = new Thread(ReadLoop);
                 reader.IsBackground = true;
@@ -428,12 +481,11 @@ namespace CapriDesktop
                     catch (Exception) { }
                     Brain.Log("her browser", (long)(DateTime.UtcNow - began).TotalMilliseconds, exe + (closed ? " closed" + code : " never answered"));
                     problem = closed ? "My browser closed as soon as it opened." : "My browser started but wouldn't let me drive it.";
-                    Dispose();
                     return false;
                 }
 
                 string attached = HuskJson.Text(SendBrowser("Target.attachToTarget", HuskJson.Map("targetId", targetId, "flatten", true), 8000), "sessionId");
-                if (attached.Length == 0) { Brain.Log("her browser", -1, exe + " wouldn't attach to its page"); problem = "My browser started but wouldn't let me drive it."; Dispose(); return false; }
+                if (attached.Length == 0) { Brain.Log("her browser", -1, exe + " wouldn't attach to its page"); problem = "My browser started but wouldn't let me drive it."; return false; }
                 lock (stateLock) session = attached;
 
                 Send("Page.enable", null);
@@ -445,7 +497,6 @@ namespace CapriDesktop
             {
                 Brain.Log("her browser", -1, "start failed: " + error.Message);
                 problem = "I couldn't start my browser.";
-                try { Dispose(); } catch (Exception) { }
                 return false;
             }
         }
@@ -901,6 +952,7 @@ namespace CapriDesktop
                 alive = false;
                 HerPipe current = link;
                 if (current != null) current.Dispose();
+                HerPipe.ClearPid(profile);
             }
             catch (Exception) { }
         }
