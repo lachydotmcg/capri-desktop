@@ -138,6 +138,7 @@
             if (typeof msg.cut === 'string' && msg.cut) kept.cut = msg.cut.slice(0, 40);
             else if (msg.live) kept.cut = 'SIGNAL LOST';
           }
+          if (msg.pcOnly) kept.pcOnly = true;
           return kept;
         }).filter(msg => msg.role !== 'capri' || msg.text || msg.cut)
       }));
@@ -951,9 +952,9 @@
     const chat = current();
     const msgs = chat && Array.isArray(chat.msgs) ? chat.msgs : [];
     const enc = new TextEncoder();
-    const turns = [];
+    const picked = [];
     let bytes = 0;
-    for (let i = msgs.length - 1; i >= 0 && turns.length < 8; i--) {
+    for (let i = msgs.length - 1; i >= 0 && picked.length < 8; i--) {
       const msg = msgs[i];
       if (!msg || msg.live || (msg.role !== 'you' && msg.role !== 'capri') || typeof msg.text !== 'string') continue;
       const text = msg.text;
@@ -961,12 +962,26 @@
       const cost = enc.encode(text).length;
       if (bytes + cost > 16384) break;
       bytes += cost;
-      turns.unshift({ role: msg.role === 'you' ? 'user' : 'assistant', text });
+      picked.unshift({ index: i, role: msg.role === 'you' ? 'user' : 'assistant', text });
     }
-    while (turns.length && enc.encode(JSON.stringify({ type: 'chat.seed', id: 's'.repeat(32), turns })).length >= 58000) {
-      bytes -= enc.encode(turns.shift().text).length;
+    while (picked.length && enc.encode(JSON.stringify({ type: 'chat.seed', id: 's'.repeat(32), turns: picked.map(({ role, text }) => ({ role, text })) })).length >= 58000) {
+      bytes -= enc.encode(picked.shift().text).length;
     }
-    return { turns, bytes };
+    const start = picked.length ? picked[0].index : msgs.length;
+    return { turns: picked.map(({ role, text }) => ({ role, text })), bytes, start };
+  };
+  const markPcOnly = untilIndex => {
+    const chat = current();
+    const msgs = chat && Array.isArray(chat.msgs) ? chat.msgs : [];
+    const end = Math.min(msgs.length, Math.max(0, untilIndex));
+    let changed = false;
+    for (let i = 0; i < end; i++) {
+      if (msgs[i] && !msgs[i].pcOnly) { msgs[i].pcOnly = true; changed = true; }
+    }
+    if (changed) {
+      clearTimeout(saveTimer);
+      try { localStorage.setItem(KEY, JSON.stringify({ chats: chats.slice(0, 40), current: currentId })); } catch (error) {}
+    }
   };
   const closeConsent = restoreFocus => {
     if (consentSheet.hidden) return;
@@ -1015,14 +1030,15 @@
       CapriRemote.use('pc');
       return;
     }
-    const { turns, bytes } = eligibleTail();
+    const { turns, bytes, start } = eligibleTail();
     if (!turns.length) {
+      if (target === 'phone') markPcOnly(start);
       finishSeed();
       if (apply) apply();
       CapriRemote.use(target);
       return;
     }
-    openConsent({ target, turns, bytes, apply });
+    openConsent({ target, turns, bytes, start, apply });
   };
   window.CapriApp.switchMode = switchMode;
   $('#switch-continue').addEventListener('click', () => {
@@ -1030,6 +1046,7 @@
     if (!next) return;
     closeConsent(false);
     if (next.apply && next.apply() === false) return;
+    if (next.target === 'phone') markPcOnly(next.start);
     finishSeed();
     pendingSeed = next.target === 'pc' ? { id: 's' + newId(), turns: next.turns, sent: false, waiters: [], timer: 0 } : null;
     CapriRemote.use(next.target);

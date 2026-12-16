@@ -331,6 +331,7 @@
     // On this phone's own brain, Unpair forgets the PC it was paired with and she stays here.
     if (pairing && pairing.native) {
       const was = read();
+      if (pcLink && pcState === 'connected') { try { pcLink.send({ type: 'revoke' }); } catch (error) {} }
       closePcLink();
       write(null);
       if (window.CapriRelay && !(was && was.demo)) window.CapriRelay.clear();

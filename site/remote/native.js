@@ -460,13 +460,15 @@
   const history = text => {
     const chat = chatOf();
     const msgs = chat && Array.isArray(chat.msgs) ? chat.msgs : [];
+    const enc = new TextEncoder();
     const turns = [];
     let size = 0;
     for (let i = msgs.length - 1; i >= 0 && turns.length < 40; i--) {
       const msg = msgs[i];
-      if (!msg || msg.live || (msg.role !== 'you' && msg.role !== 'capri') || typeof msg.text !== 'string' || !msg.text.trim()) continue;
-      size += msg.text.length;
-      if (size > 16000 && turns.length) break;
+      if (!msg || msg.live || msg.pcOnly || (msg.role !== 'you' && msg.role !== 'capri') || typeof msg.text !== 'string' || !msg.text.trim() || msg.text === '[picture]') continue;
+      const cost = enc.encode(msg.text).length;
+      if (size + cost > 16384) break;
+      size += cost;
       turns.unshift({ role: msg.role === 'you' ? 'user' : 'assistant', content: msg.text });
     }
     const merged = [];

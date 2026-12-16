@@ -586,6 +586,75 @@ test('History consent modal: bounds, preview, confirm chat.seed, decline startCh
     await page.until(`CapriRemote.info.native === false && document.querySelector('#app').dataset.link === 'connected'`, 'switched cleanly without chat-seed');
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal((await drainTypes(pcNoSeed)).includes('chat.seed'), false, 'never sends chat.seed when chat-seed feature absent');
+
+    // PC -> Phone Continue with 10 PC turns + [picture] only sends the 8 consented turns (not turns 1-2 or [picture]), even after reload.
+    await page.run(`(() => {
+      const msgs = [];
+      for (let i = 1; i <= 10; i++) {
+        msgs.push({ role: i % 2 ? 'you' : 'capri', text: 'pc-turn-' + String(i).padStart(2, '0'), at: i });
+        if (i === 5) msgs.push({ role: 'you', text: '[picture]', at: i + 0.5 });
+      }
+      const chat = { id: 'c-pc-to-phone', at: Date.now(), last: Date.now(), msgs };
+      localStorage.setItem('capri-remote-chats', JSON.stringify({ chats: [chat], current: 'c-pc-to-phone' }));
+      return true;
+    })()`);
+    await page.go(`http://127.0.0.1:${SITE_PORT}/?relay=${relay.ws}&provider=http://127.0.0.1:${PROVIDER_PORT}`);
+    await acceptReconnected(pcNoSeed, ['chat', 'brains']);
+    await page.until(`CapriRemote.info.native === false && document.querySelector('#app').dataset.link === 'connected'`, 'reloaded in PC mode for PC->Phone consent test');
+    await click('#f-settings');
+    await page.until(`!document.querySelector('#brain').hidden`, 'SETTINGS for PC->Phone Continue');
+    await click('.native-modes .nbtn:last-child');
+    await click('.native-row .nbtn.solid');
+    await page.until(`!document.querySelector('#switch-consent').hidden`, 'PC->Phone consent modal');
+    assert.equal(await page.run(`document.querySelectorAll('#switch-preview > li').length`), 8, 'PC->Phone previews latest 8 turns');
+    await click('#switch-continue');
+    await page.until(`CapriRemote.info.native === true && document.querySelector('#switch-consent').hidden`, 'switched PC->Phone with Continue');
+    await page.go(`http://127.0.0.1:${SITE_PORT}/?relay=${relay.ws}&provider=http://127.0.0.1:${PROVIDER_PORT}`);
+    await acceptReconnected(pcNoSeed, ['chat', 'brains']);
+    await page.until(`CapriRemote.info.native === true`, 'reloaded in phone mode preserving pcOnly boundary');
+    const beforeCalls = provider.got.length;
+    await type('#msg', 'phone-after-pc');
+    await click('#send');
+    await page.until(`document.querySelectorAll('.msg.capri.done').length === 6`, 'phone reply after PC->Phone Continue');
+    const chatCall = provider.got.slice(beforeCalls).find(req => req.method === 'POST' && /\/(messages|chat\/completions)$/.test(req.path));
+    assert.ok(chatCall && Array.isArray(chatCall.body.messages), 'phone provider received messages');
+    const sentText = chatCall.body.messages.map(m => String(m.content)).join('\n');
+    assert.ok(!sentText.includes('pc-turn-01') && !sentText.includes('pc-turn-02'), 'unconsented older PC turns must not be sent to phone provider');
+    assert.ok(!sentText.includes('[picture]'), '[picture] placeholders must not be sent to phone provider');
+    assert.ok(sentText.includes('pc-turn-03') && sentText.includes('pc-turn-10') && sentText.includes('phone-after-pc'), 'consented 8 turns + new message sent');
+
+    // PC -> Phone with >16KB latest PC turn skips consent AND sends 0 prior PC history to phone provider.
+    await click('#f-settings');
+    await page.until(`!document.querySelector('#brain').hidden`, 'SETTINGS back to PC');
+    await click('.native-modes .nbtn:first-child');
+    await click('#brain .native-use-pc');
+    await page.until(`!document.querySelector('#switch-consent').hidden`, 'consent back to PC');
+    await click('#switch-fresh');
+    await page.until(`CapriRemote.info.native === false`, 'back on PC for >16KB PC->Phone test');
+    await page.run(`(() => {
+      const chat = { id: 'c-pc-over16k', at: Date.now(), last: Date.now(), msgs: [{ role: 'you', text: 'secret-pc-small', at: 1 }, { role: 'capri', text: ${JSON.stringify(over16k)}, at: 2 }] };
+      localStorage.setItem('capri-remote-chats', JSON.stringify({ chats: [chat], current: 'c-pc-over16k' }));
+      return true;
+    })()`);
+    await page.go(`http://127.0.0.1:${SITE_PORT}/?relay=${relay.ws}&provider=http://127.0.0.1:${PROVIDER_PORT}`);
+    await acceptReconnected(pcNoSeed, ['chat', 'brains']);
+    await page.until(`CapriRemote.info.native === false && document.querySelector('#app').dataset.link === 'connected'`, 'reloaded >16KB PC chat');
+    await click('#f-settings');
+    await page.until(`!document.querySelector('#brain').hidden`, 'SETTINGS for >16KB PC->Phone');
+    await click('.native-modes .nbtn:last-child');
+    await click('.native-row .nbtn.solid');
+    await page.until(`CapriRemote.info.native === true`, 'switched directly to phone without modal');
+    assert.equal(await page.run(`document.querySelector('#switch-consent').hidden`), true);
+    const beforeOverCalls = provider.got.length;
+    await type('#msg', 'fresh-after-over16k');
+    await click('#send');
+    await page.until(`document.querySelectorAll('.msg.capri.done').length === 2`, 'phone reply after >16KB PC->Phone');
+    const overCall = provider.got.slice(beforeOverCalls).find(req => req.method === 'POST' && /\/(messages|chat\/completions)$/.test(req.path));
+    assert.ok(overCall && Array.isArray(overCall.body.messages), 'phone provider received message');
+    const overSent = overCall.body.messages.map(m => String(m.content)).join('\n');
+    assert.ok(!overSent.includes('secret-pc-small') && !overSent.includes('ああああ'), 'zero prior PC history sent after >16KB switch');
+    assert.ok(overSent.includes('fresh-after-over16k'), 'new phone prompt sent cleanly');
+
     pcNoSeed.close();
   } finally {
     if (page) await page.close();
