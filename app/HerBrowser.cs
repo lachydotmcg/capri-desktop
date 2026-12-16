@@ -378,10 +378,9 @@ namespace CapriDesktop
             try
             {
                 Directory.CreateDirectory(profile);
-                string portFile = Path.Combine(profile, "DevToolsActivePort");
-                if (File.Exists(portFile)) File.Delete(portFile);
                 int ended = HerPipe.EndLeftovers(exe, profile);
                 if (ended > 0) Brain.Log("her browser", -1, "closed " + ended + " of her browsers left running from before");
+                ClearLocks(profile);
                 HerPipe pipe = Launch == null ? null : Launch(exe, Arguments(profile, width, height));
                 if (pipe == null || pipe.Process == null || pipe.FromBrowser == null || pipe.ToBrowser == null)
                 {
@@ -448,6 +447,19 @@ namespace CapriDesktop
                 problem = "I couldn't start my browser.";
                 try { Dispose(); } catch (Exception) { }
                 return false;
+            }
+        }
+
+        private static readonly string[] LockFiles = { "DevToolsActivePort", "SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile" };
+
+        private static void ClearLocks(string profile)
+        {
+            foreach (string name in LockFiles)
+            {
+                string path = Path.Combine(profile, name);
+                try { if (File.Exists(path)) File.Delete(path); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }
 
@@ -588,11 +600,22 @@ namespace CapriDesktop
         internal static string CheckLive(string folder, out bool ran)
         {
             ran = false;
+            Directory.CreateDirectory(folder);
+            string keep = Path.Combine(folder, "keep.txt");
+            File.WriteAllText(keep, "keep");
+            foreach (string name in LockFiles) File.WriteAllText(Path.Combine(folder, name), "stale");
+            ClearLocks(folder);
+            foreach (string name in LockFiles)
+                if (File.Exists(Path.Combine(folder, name))) return "Her browser left stale lock file " + name + " behind.";
+            if (!File.Exists(keep)) return "Her browser removed a non-lock file while clearing locks.";
+            File.Delete(keep);
+
             string exe = null;
             try { exe = FindBrowser == null ? null : FindBrowser(); }
             catch (Exception) { }
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
             ran = true;
+            foreach (string name in LockFiles) File.WriteAllText(Path.Combine(folder, name), "stale");
             HerBrowser web = new HerBrowser(folder, 640, 480);
             int id = 0;
             try
