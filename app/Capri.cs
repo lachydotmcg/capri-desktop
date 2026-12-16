@@ -3703,6 +3703,8 @@ namespace CapriDesktop
         internal Mods ModList { get; private set; }
         private readonly Mainframe mainframe;
         private readonly Engine engine;
+        private DecisionEngine decisionEngine;
+        private DecisionBrain decisionBrain;
         private Machine machine;
         private Pick fit;
         private bool ollamaRunning;
@@ -4181,6 +4183,16 @@ namespace CapriDesktop
             GifShelf.Folder = Path.Combine(data, "gifs");
             Hands.GameOpen = delegate { return Computer.GameOpen(); };
             engine = new Engine(data);
+            decisionEngine = new DecisionEngine(data);
+            decisionEngine.YieldMainLocal = delegate { engine.Stop(); };
+            decisionBrain = new DecisionBrain(decisionEngine);
+            decisionBrain.ModeGetter = delegate { return preferences != null ? preferences.DecisionMode : null; };
+            decisionBrain.NvidiaKey = delegate
+            {
+                Cloud remote = brain != null ? brain.Remote : null;
+                if (remote != null && remote.Kind == "nvidia" && !string.IsNullOrEmpty(remote.Key)) return remote.Key;
+                return preferences != null && !string.IsNullOrEmpty(preferences.NvidiaKey) ? Voice.Unprotect(preferences.NvidiaKey) : null;
+            };
             kokoro = new LocalVoice(data);
             qwen = new QwenVoice(data);
             ModelFile.Engine = LocalVoice.Folder(data);
@@ -4189,6 +4201,7 @@ namespace CapriDesktop
             heyCapri = new WakeWord(data);
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
+            if (decisionEngine != null) decisionEngine.CustomFolder = preferences.DecisionFolder;
             NetGate.Bind(delegate { return preferences; }, delegate { Post(delegate { SavePreferences(); if (crashItem != null) crashItem.Text = CrashItemText; if (mainframe != null) mainframe.Sync(); }); }, delegate { Post(delegate { if (!quitting) Tell("offline", NetGate.OfflineLine); }); });
             MainframeGlass.Legacy = preferences.LegacyMainframe;
             if (smoke) MainframeGlass.ForceOff = true;
@@ -8949,6 +8962,36 @@ namespace CapriDesktop
 
         internal bool FastHandsOn { get { return !preferences.SlowHands; } }
 
+        internal static readonly string[] DecisionModeLabels = { "Off", "Auto", "Local", "NVIDIA" };
+
+        internal int DecisionModeIndex
+        {
+            get
+            {
+                string mode = DecisionBrain.NormalizeMode(preferences != null ? preferences.DecisionMode : null);
+                int idx = Array.IndexOf(DecisionBrain.Modes, mode);
+                return idx >= 0 ? idx : 0;
+            }
+        }
+
+        internal string DecisionModeNote
+        {
+            get { return decisionBrain != null ? decisionBrain.StatusNote() : "Off."; }
+        }
+
+        internal void SetDecisionMode(int index)
+        {
+            if (index < 0 || index >= DecisionBrain.Modes.Length) return;
+            preferences.DecisionMode = DecisionBrain.Modes[index];
+            if (decisionEngine != null)
+            {
+                decisionEngine.CustomFolder = preferences.DecisionFolder;
+                if (preferences.DecisionMode == DecisionBrain.ModeOff) decisionEngine.Stop();
+            }
+            SavePreferences();
+            mainframe.Sync();
+        }
+
         internal void ToggleFastHands()
         {
             preferences.SlowHands = !preferences.SlowHands;
@@ -13503,6 +13546,7 @@ namespace CapriDesktop
             job = running;
             if (InvokeRequired) Invoke(new Action(StopExplore)); else StopExplore();
             running.Think = delegate(string system, string user, System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, ToolArguments>> calls) { return brain.Step(system, user, Computer.Tools, Computer.ClaudeTools, Computer.Listing, calls); };
+            running.Decide = !testing && decisionBrain != null && decisionBrain.Enabled ? new Func<string, System.Collections.Generic.List<string>, Sight, int, string, DecisionStep>(decisionBrain.DecideComputerStep) : null;
             Cloud driver = brain.Remote;
             // A game job thinks harder on every turn, on her fast hands unless they've turned those off.
             running.Drive = brain.Drives && driver.Model != blindModel ? new Func<string, string, string, ClaudeReply>(delegate(string system, string tools, string messages) { return brain.Drive(system, tools, messages, running.Playing, running.Playing && !preferences.SlowHands); }) : null;
@@ -20168,11 +20212,13 @@ namespace CapriDesktop
             if (micMix != null) micMix.Stop();
             micMix = null;
             engine.Cancel = true;
+            if (decisionEngine != null) decisionEngine.Cancel = true;
             kokoro.Cancel = true;
             heyCapri.Cancel = true;
             heyCapri.Dispose();
             qwen.Cancel = true;
             qwen.Stop();
+            if (decisionEngine != null) decisionEngine.Stop();
             engine.Stop();
             presence.Dispose();
             mainframe.Quitting = true;
@@ -51097,6 +51143,7 @@ namespace CapriDesktop
             Section(checks, "SmokeLooseCalls", delegate { SmokeLooseCalls(checks); });
             Section(checks, "SmokeFrames", delegate { SmokeFrames(checks); });
             Section(checks, "SmokeGameKeys", delegate { SmokeGameKeys(checks); });
+            Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); });
             Section(checks, "SmokeGameSpeed", delegate { SmokeGameSpeed(checks, output); });
             Section(checks, "SmokeScanKeys", delegate { SmokeScanKeys(checks); });
             Section(checks, "SmokeGameCombo", delegate { SmokeGameCombo(checks); });

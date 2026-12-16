@@ -532,6 +532,10 @@ namespace CapriDesktop
         [DllImport("advapi32.dll", SetLastError = true)] private static extern bool GetTokenInformation(IntPtr token, int kind, out int value, int size, out int returned);
         [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr window);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+        [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr dc, int mode);
+        [DllImport("gdi32.dll")] private static extern bool StretchBlt(IntPtr dst, int dx, int dy, int dw, int dh, IntPtr src, int sx, int sy, int sw, int sh, int rop);
 
         private static string Describe(int i, string ask) { return Specs[i, 0] == "ask" ? ask : Specs[i, 1]; }
 
@@ -1660,6 +1664,9 @@ namespace CapriDesktop
             {
                 case "left_click": case "right_click": case "middle_click": case "double_click": case "triple_click":
                     if (!Modifiers(args.Text, out held)) return "There's no key called " + args.Text + ".";
+                    IntPtr clickFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
+                    Rectangle clickBox = sight != null ? sight.Bounds : (shown != null ? shown.Area : Rectangle.Empty);
+                    ulong clickStamp = FastSettle ? WindowStamp(sight != null ? sight.Window : clickFront, clickBox) : 0;
                     if (placed) Glide(at);
                     if (interrupted) return Why;
                     Thread.Sleep(60);
@@ -1676,7 +1683,7 @@ namespace CapriDesktop
                         Press(name == "right_click" ? "right" : name == "middle_click" ? "middle" : "left", name == "double_click" ? 2 : name == "triple_click" ? 3 : 1);
                     }
                     finally { if (pressingKeys) Hold(held, false); GiveBack(); }
-                    Pause(600);
+                    SettleAction(clickFront, sight != null ? sight.Window : clickFront, clickBox, clickStamp, 60, 600);
                     return interrupted ? Why : "Clicked.";
                 case "left_click_drag":
                     Point from;
@@ -1720,6 +1727,9 @@ namespace CapriDesktop
                     string way = (args.Way ?? "down").Trim().ToLowerInvariant();
                     if (way != "up" && way != "down" && way != "left" && way != "right") return "Couldn't scroll that way. Use up, down, left or right.";
                     int notches = Math.Max(1, (int)Math.Min(int.MaxValue, Math.Round(args.Amount ?? 3)));
+                    IntPtr scrollFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
+                    Rectangle scrollBox = sight != null ? sight.Bounds : (shown != null ? shown.Area : Rectangle.Empty);
+                    ulong scrollStamp = FastSettle ? WindowStamp(sight != null ? sight.Window : scrollFront, scrollBox) : 0;
                     if (placed) Glide(at);
                     if (interrupted) return Why;
                     Borrow(placed ? at : HerAt);
@@ -1734,15 +1744,18 @@ namespace CapriDesktop
                         }
                     }
                     finally { Hold(held, false); Thread.Sleep(40); GiveBack(); }
-                    Pause(400);
+                    SettleAction(scrollFront, sight != null ? sight.Window : scrollFront, scrollBox, scrollStamp, 60, 400);
                     return interrupted ? Why : "Scrolled " + way + ".";
                 case "type":
                     if (string.IsNullOrEmpty(args.Text)) return "There's nothing to type.";
                     ready = KeysReady(sight, GameWindow(sight), false);
                     if (ready != null) return ready;
                     if (!Typist && FocusedSecret()) return "Won't type in a password box. They type passwords themselves.";
+                    IntPtr typeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
+                    Rectangle typeBox = sight != null ? sight.Bounds : (shown != null ? shown.Area : Rectangle.Empty);
+                    ulong typeStamp = FastSettle ? WindowStamp(sight != null ? sight.Window : typeFront, typeBox) : 0;
                     Write(args.Text);
-                    Pause(300);
+                    SettleAction(typeFront, sight != null ? sight.Window : typeFront, typeBox, typeStamp, 60, 300);
                     return interrupted ? Why : "Typed it.";
                 case "key":
                     List<string> combos = new List<string>();
@@ -1757,10 +1770,13 @@ namespace CapriDesktop
                     if (combos.Count == 0) return "There's no key to press.";
                     ready = KeysReady(sight, GameWindow(sight), Movement(string.Join(" ", combos.ToArray())));
                     if (ready != null) return ready;
+                    IntPtr keyFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
+                    Rectangle keyBox = sight != null ? sight.Bounds : (shown != null ? shown.Area : Rectangle.Empty);
+                    ulong keyStamp = FastSettle ? WindowStamp(sight != null ? sight.Window : keyFront, keyBox) : 0;
                     int times = Math.Max(1, (int)Math.Min(int.MaxValue, Math.Round(args.Repeat ?? 1)));
                     for (int i = 0; i < times && !interrupted; i++)
                         foreach (string combo in combos) { if (interrupted) break; Keys(combo); }
-                    Pause(400);
+                    SettleAction(keyFront, sight != null ? sight.Window : keyFront, keyBox, keyStamp, 60, 400);
                     return interrupted ? Why : "Pressed " + string.Join(" ", combos.ToArray()) + (times > 1 ? " " + times + " times." : ".");
                 case "hold_key":
                     string chord = Combo(args.Text);
@@ -2047,8 +2063,10 @@ namespace CapriDesktop
             if (tool == "click")
             {
                 if (target == null) return "There's no number given to click.";
+                IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
+                ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 Click(target.Middle, args.Button);
-                Pause(700);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, 60, 700);
                 return interrupted ? Why : "Clicked " + target.Label + ".";
             }
             if (tool == "type")
@@ -2060,14 +2078,16 @@ namespace CapriDesktop
                 if (target != null)
                 {
                     Click(target.Middle, "left");
-                    Pause(250);
-                    if (target.Line && !string.IsNullOrEmpty(target.Value) && !interrupted) { Keys("ctrl+a"); Pause(100); }
+                    Pause(FastSettle ? 120 : 250);
+                    if (target.Line && !string.IsNullOrEmpty(target.Value) && !interrupted) { Keys("ctrl+a"); Pause(FastSettle ? 60 : 100); }
                 }
                 if (interrupted) return Why;
                 if (!Typist && FocusedSecret()) return "Won't type in a password box. They type passwords themselves.";
+                IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
+                ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 Write(args.Text);
-                if (args.Enter == "yes" && !interrupted) { Pause(150); Keys("enter"); }
-                Pause(700);
+                if (args.Enter == "yes" && !interrupted) { Pause(FastSettle ? 80 : 150); Keys("enter"); }
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, 90, 700);
                 return interrupted ? Why : "Typed " + Voice.Quote(args.Text) + (args.Enter == "yes" ? " and pressed Enter." : ".");
             }
             if (tool == "press")
@@ -2077,19 +2097,23 @@ namespace CapriDesktop
                 if (Barred(keys)) return "Won't press " + keys + ".";
                 string ready = KeysReady(sight, GameWindow(sight), Movement(keys));
                 if (ready != null) return ready;
+                IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
+                ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 if (!Keys(keys)) return "There's no key called " + args.Keys + ".";
-                Pause(600);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, 60, 600);
                 return interrupted ? Why : "Pressed " + keys + ".";
             }
             if (tool == "scroll")
             {
                 Point at = target != null ? target.Middle : new Point(sight.Bounds.Left + sight.Bounds.Width / 2, sight.Bounds.Top + sight.Bounds.Height / 2);
+                IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
+                ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 Glide(at);
                 if (interrupted) return Why;
                 Borrow(at);
                 try { Wheel(args.Direction == "up" ? 5 : -5); Thread.Sleep(40); }
                 finally { GiveBack(); }
-                Pause(500);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, 60, 500);
                 return interrupted ? Why : "Scrolled " + (args.Direction == "up" ? "up" : "down") + ".";
             }
             return "There's no tool called " + tool + ".";
@@ -2263,6 +2287,75 @@ namespace CapriDesktop
                 int process;
                 GetWindowThreadProcessId(front, out process);
                 if (front != IntPtr.Zero && front != before && process != own) { Pause(1200); return; }
+            }
+        }
+
+        internal static bool FastSettle = true;
+
+        // Lightweight 16x16 desktop sample hash for detecting when a window finishes reacting after an action.
+        private static ulong WindowStamp(IntPtr window, Rectangle bounds)
+        {
+            if (window == IntPtr.Zero || !Alive(window) || bounds.Width < 16 || bounds.Height < 16) return 0;
+            try
+            {
+                using (Bitmap sample = new Bitmap(16, 16, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                using (Graphics g = Graphics.FromImage(sample))
+                {
+                    IntPtr dstDc = g.GetHdc();
+                    IntPtr srcDc = GetDC(IntPtr.Zero);
+                    try
+                    {
+                        SetStretchBltMode(dstDc, 3);
+                        StretchBlt(dstDc, 0, 0, 16, 16, srcDc, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x00CC0020);
+                    }
+                    finally
+                    {
+                        if (srcDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, srcDc);
+                        g.ReleaseHdc(dstDc);
+                    }
+                    System.Drawing.Imaging.BitmapData data = sample.LockBits(new Rectangle(0, 0, 16, 16), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        ulong hash = 14695981039346656037UL;
+                        int[] pixels = new int[256];
+                        Marshal.Copy(data.Scan0, pixels, 0, 256);
+                        for (int i = 0; i < 256; i++)
+                        {
+                            // Quantise top 5 bits per channel to ignore subtle cursor-blink/subpixel jitter.
+                            uint p = (uint)pixels[i] & 0x00F8F8F8U;
+                            hash ^= p;
+                            hash *= 1099511628211UL;
+                        }
+                        return hash == 0 ? 1UL : hash;
+                    }
+                    finally { sample.UnlockBits(data); }
+                }
+            }
+            catch (Exception) { return 0; }
+        }
+
+        // Waits only until the window changes and settles (typically 90-150 ms) instead of sleeping a flat 500-700 ms.
+        private static void SettleAction(IntPtr beforeFront, IntPtr window, Rectangle bounds, ulong beforeHash, int minMs, int maxMs)
+        {
+            if (!FastSettle || beforeHash == 0) { Pause(maxMs); return; }
+            Stopwatch sw = Stopwatch.StartNew();
+            Pause(minMs);
+            ulong changed = 0;
+            while (sw.ElapsedMilliseconds < maxMs && !interrupted)
+            {
+                IntPtr front = Native.GetForegroundWindow();
+                if (beforeFront != IntPtr.Zero && front != IntPtr.Zero && front != beforeFront)
+                {
+                    Pause(60);
+                    return;
+                }
+                ulong now = WindowStamp(window, bounds);
+                if (now != 0 && now != beforeHash)
+                {
+                    if (changed != 0 && now == changed) return;
+                    changed = now;
+                }
+                Thread.Sleep(30);
             }
         }
 
@@ -2629,6 +2722,8 @@ namespace CapriDesktop
     internal sealed class Job
     {
         internal Func<string, string, List<KeyValuePair<string, ToolArguments>>, string> Think;
+        // Fast System-1 decision model hook (Nemotron 3.5 Decision 8B via /v1/systemone); returns null to escalate to Think.
+        internal Func<string, List<string>, Sight, int, string, DecisionStep> Decide;
         internal Action<string> Progress;
         internal Action<Sight> Seen;
         internal Action<string> Busy;
@@ -3190,23 +3285,45 @@ namespace CapriDesktop
                 string fresh = Heard();
                 if (fresh != null) asides += "\nWhile you worked they also said " + fresh + ": if that's something for you to do, do it, then finish their job.";
                 asides += Changed();
-                try { written = Think(Prompted(Computer.Prompt), Computer.Brief(Task, Steps, sight, notes, earlier) + asides + ChatWords(clock.Elapsed.TotalSeconds) + (lost > 0 ? "\nYour last reply had no tool call. Reply with only one tool call, or call done." : "") + nudged, calls); }
-                catch (System.Runtime.Serialization.SerializationException) { written = ""; calls.Clear(); }
-                catch (System.Xml.XmlException) { written = ""; calls.Clear(); }
-                // Their stop cut the turn off while it was still thinking.
-                catch (System.Net.WebException) { if (!Computer.Interrupted) throw; return End("stopped", Computer.Why); }
-                Show(null);
-                if (Computer.Interrupted) return End("stopped", Computer.Why);
-                if (Edited(revision)) continue;
-                string tool;
-                ToolArguments args;
-                if (calls.Count > 0) { tool = calls[0].Key; args = calls[0].Value ?? new ToolArguments(); }
-                else if (!Computer.Written(written, out tool, out args))
+                string tool = null;
+                ToolArguments args = null;
+                DecisionStep fastStep = null;
+                if (Decide != null && lost == 0 && string.IsNullOrEmpty(asides) && !Playing && !Ink.ScreenRequest(Task) && sight != null && sight.Targets.Count >= Computer.FewTargets)
                 {
-                    string plain = Clean(Brain.Visible(written), "");
-                    if (Steps.Count > 0 && Regex.IsMatch(plain, @"^[`'""\s]*(done|finished|complete|completed|all done|task (is )?(done|complete))\b[.!`'""\s]*$", RegexOptions.IgnoreCase)) return End("done", Summary());
-                    if (++lost >= 2) return End("failed", Steps.Count == 0 ? Computer.Confused : "Got lost partway through that. " + Computer.Bigger);
-                    continue;
+                    try { fastStep = Decide(Task, Steps, sight, still, nudged); }
+                    catch (Exception error) { Brain.Log("decision", -1, error.Message); fastStep = null; }
+                    if (fastStep != null)
+                    {
+                        tool = fastStep.Tool;
+                        args = fastStep.Args ?? new ToolArguments();
+                        Action<string> trace = Trace;
+                        if (trace != null) trace("  decision: " + fastStep.Summary);
+                    }
+                }
+                if (fastStep == null)
+                {
+                    try { written = Think(Prompted(Computer.Prompt), Computer.Brief(Task, Steps, sight, notes, earlier) + asides + ChatWords(clock.Elapsed.TotalSeconds) + (lost > 0 ? "\nYour last reply had no tool call. Reply with only one tool call, or call done." : "") + nudged, calls); }
+                    catch (System.Runtime.Serialization.SerializationException) { written = ""; calls.Clear(); }
+                    catch (System.Xml.XmlException) { written = ""; calls.Clear(); }
+                    // Their stop cut the turn off while it was still thinking.
+                    catch (System.Net.WebException) { if (!Computer.Interrupted) throw; return End("stopped", Computer.Why); }
+                    Show(null);
+                    if (Computer.Interrupted) return End("stopped", Computer.Why);
+                    if (Edited(revision)) continue;
+                    if (calls.Count > 0) { tool = calls[0].Key; args = calls[0].Value ?? new ToolArguments(); }
+                    else if (!Computer.Written(written, out tool, out args))
+                    {
+                        string plain = Clean(Brain.Visible(written), "");
+                        if (Steps.Count > 0 && Regex.IsMatch(plain, @"^[`'""\s]*(done|finished|complete|completed|all done|task (is )?(done|complete))\b[.!`'""\s]*$", RegexOptions.IgnoreCase)) return End("done", Summary());
+                        if (++lost >= 2) return End("failed", Steps.Count == 0 ? Computer.Confused : "Got lost partway through that. " + Computer.Bigger);
+                        continue;
+                    }
+                }
+                else
+                {
+                    Show(null);
+                    if (Computer.Interrupted) return End("stopped", Computer.Why);
+                    if (Edited(revision)) continue;
                 }
                 lost = 0;
                 if (tool == "ask" || tool == "done")

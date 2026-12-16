@@ -718,6 +718,24 @@ namespace CapriDesktop
             GlassMenu(section, "thinking", "Thinking", "pick", false, "How much her brain thinks before it answers.", thinkingLevel, thinkingMenu);
             GlassAction(section, "xjson", "Extra request JSON", "act", false, "A JSON object added to every request her brain sends.", thinkingExtra);
             GlassSwitch(section, "fast", "Fast hands in games", false, "On a Claude key she plays games on Claude Haiku, which moves about three times faster and costs far less.", fastHands);
+            GlassRow decisionRow = new GlassRow
+            {
+                Id = "decision_model",
+                Label = "Fast decision model",
+                Kind = "pick",
+                Advanced = false,
+                Hint = "Fast clicks via Nemotron 3.5 Decision; falls back when unsure."
+            };
+            decisionRow.Options = delegate { return Companion.DecisionModeLabels; };
+            decisionRow.Index = delegate { return capri.DecisionModeIndex; };
+            decisionRow.Value = delegate { return Companion.DecisionModeLabels[capri.DecisionModeIndex]; };
+            decisionRow.On = delegate { return capri.DecisionModeIndex > 0; };
+            decisionRow.Note = delegate { return capri.DecisionModeNote; };
+            decisionRow.OptionEnabled = delegate(int at) { return at >= 0 && at < Companion.DecisionModeLabels.Length && Enabled; };
+            decisionRow.Pick = delegate(int at) { if (decisionRow.OptionEnabled(at)) capri.SetDecisionMode(at); };
+            decisionRow.Step = delegate(int by) { if (Enabled) capri.SetDecisionMode((capri.DecisionModeIndex + by + Companion.DecisionModeLabels.Length) % Companion.DecisionModeLabels.Length); };
+            decisionRow.Flip = delegate { if (Enabled) capri.SetDecisionMode((capri.DecisionModeIndex + 1) % Companion.DecisionModeLabels.Length); };
+            section.Rows.Add(decisionRow);
             GlassSlide(section, "replies", "Replies", "pick", false, "Reply length. No limit lets her run on, and jobs keep more room when they need it.", replies);
             GlassSlide(section, "memory", "Memory", "pick", false, "How much of the chat she keeps.", recall);
             GlassSlide(section, "bubble", "Bubble", "pick", false, "How long her replies stay up.", bubble);
