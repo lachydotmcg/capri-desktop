@@ -1,8 +1,8 @@
-# Linux native candidate
+# Capri on Linux
 
-This port integrates [Lachy’s Capri v0.8.6.1](https://github.com/lachydotmcg/capri-desktop/tree/87d5952305a14dea9defb0e9901b61911fe2c554), retaining its Avalonia Mainframe, artwork, fonts, shared behavior and credits. The original [mochiiwuff source](https://github.com/mochiiwuff/capri-desktop) remains credited. See LICENSE.md and THIRD-PARTY-NOTICES.md. Existing licenses and artwork credits remain unchanged.
+This port tracks [Capri v1.0.3](https://github.com/lachydotmcg/capri-desktop/tree/v1.0.3) (originally integrated from [v0.8.6.1](https://github.com/lachydotmcg/capri-desktop/tree/87d5952305a14dea9defb0e9901b61911fe2c554)), retaining its Avalonia Mainframe, artwork, fonts, shared behavior and credits. The original [mochiiwuff source](https://github.com/mochiiwuff/capri-desktop) remains credited. See LICENSE.md and THIRD-PARTY-NOTICES.md. Existing licenses and artwork credits remain unchanged.
 
-Native package/assembly identity is v0.8.6.1. Linux TALK uses the English Parakeet pack; Listen for Capri uses the separate retained Moonshine runtime.
+Native package/assembly identity is 1.0.3 (`cross/Capri.Cross.csproj`). Linux TALK uses the English Parakeet pack; Listen for Capri uses the separate retained Moonshine runtime.
 
 The native White-look menu correction supplies the pinned Fluent menu-item, state and submenu resources from the existing palette. It preserves typography, geometry, native host/input handling and renderer.
 
