@@ -11,23 +11,7 @@ namespace CapriDesktop
 {
     internal sealed class AnimationDraft : IDisposable
     {
-        internal sealed class Strip
-        {
-            internal string Title;
-            internal bool Left;
-            internal int OwnCount, OwnFps, Wide, High, Fps;
-            internal bool Fixed;
-            internal List<Bitmap> Frames;
-            internal bool Changed, Retimed;
-            internal string From;
-            internal bool Move, Loop, OwnLoop;
-            internal string MoveStrip;
-
-            internal string File { get { return Move && MoveStrip != null ? MoveStrip : Title + (Left ? "_flipped" : "") + ".png"; } }
-            internal string Shown { get { return Move ? Title + " (move)" : Title + (Left ? " (facing left)" : ""); } }
-            internal int Count { get { return Frames == null ? OwnCount : Frames.Count; } }
-            internal int Most { get { return Fixed ? OwnCount : Math.Min(Mods.MostFrames, Mods.WidestStrip / Math.Max(1, Wide)); } }
-        }
+        internal sealed class Strip : AnimationStrip<Bitmap> { }
 
         internal readonly List<Strip> Strips = new List<Strip>();
         internal readonly string BaseFolder, BaseName, BaseId;
@@ -40,64 +24,28 @@ namespace CapriDesktop
             BaseName = outfit == null ? null : outfit.File.Name;
             BaseId = outfit == null ? null : outfit.File.Id;
             baseRates = outfit == null ? null : outfit.File.Frames;
-            HashSet<string> seen = new HashSet<string>();
-            foreach (Clip clip in Clip.Every())
-            {
-                string title = clip.Title;
-                if (title == null || !seen.Add(title)) continue;
-                int wide, high;
-                using (Stream own = typeof(AnimationDraft).Assembly.GetManifestResourceStream("Capri.Sprite." + title + ".png"))
-                    if (!Mods.PngSize(own, out wide, out high)) continue;
-                foreach (bool left in new[] { false, true })
-                {
-                    if (left && !Companion.HasArt("Capri.Sprite." + title + "_flipped.png")) continue;
-                    Strip strip = new Strip { Title = title, Left = left, OwnCount = clip.OwnCount, OwnFps = Math.Max(1, (int)Math.Round(clip.OwnFps)), Wide = wide / Math.Max(1, clip.OwnCount), High = high };
-                    strip.Fixed = Array.IndexOf(Mods.FixedFrames, title) >= 0;
-                    strip.Fps = RateIn(title, strip.OwnFps);
-                    Strips.Add(strip);
-                }
-            }
-            Strips.Sort(delegate(Strip one, Strip other)
-            {
-                int order = string.CompareOrdinal(one.Title, other.Title);
-                return order != 0 ? order : one.Left.CompareTo(other.Left);
-            });
-            if (outfit == null || outfit.File.Moves == null) return;
             Size cell = Mods.MoveCell;
-            foreach (ModMove move in outfit.File.Moves)
-            {
-                int wide = 0, high = 0;
-                try
-                {
-                    using (FileStream reading = new FileStream(Path.Combine(BaseFolder, move.Strip), FileMode.Open, FileAccess.Read))
-                        if (!Mods.PngSize(reading, out wide, out high)) continue;
-                }
-                catch (IOException) { continue; }
-                catch (UnauthorizedAccessException) { continue; }
-                int frames = Mods.MoveFrames(wide, high);
-                if (frames > 0) Strips.Add(new Strip { Title = move.Name, Move = true, Loop = move.Loop, OwnLoop = move.Loop, MoveStrip = move.Strip, OwnCount = frames, OwnFps = move.Fps, Fps = move.Fps, Wide = cell.Width, High = cell.Height });
-            }
+            AnimationsShared.Discover<Strip, Bitmap>(
+                Strips,
+                Array.ConvertAll(Clip.Every(), clip => new AnimationClip { Title = clip.Title, OwnCount = clip.OwnCount, OwnFps = clip.OwnFps }),
+                outfit,
+                BaseFolder,
+                cell.Width,
+                cell.Height,
+                name => typeof(AnimationDraft).Assembly.GetManifestResourceStream(name),
+                Companion.HasArt);
         }
 
         private bool movesDropped;
 
         internal List<Strip> Moves { get { return Strips.FindAll(strip => strip.Move); } }
 
-        internal string MoveTrouble(string name)
-        {
-            string trouble = Mods.MoveNameTrouble(name);
-            if (trouble != null) return trouble;
-            if (Strips.Exists(strip => strip.Title == name)) return "There's already a move called " + name + ". Pick another name.";
-            if (Moves.Count >= Mods.MostMoves) return "A skin can add up to " + Mods.MostMoves + " moves.";
-            return null;
-        }
+        internal string MoveTrouble(string name) { return AnimationsShared.MoveTrouble<Strip, Bitmap>(Strips, name); }
 
         internal Strip AddMove(string name, List<Bitmap> frames, int fps, bool loop)
         {
             Size cell = Mods.MoveCell;
-            Strip made = new Strip { Title = name, Move = true, Loop = loop, OwnLoop = loop, OwnCount = frames.Count, OwnFps = fps, Fps = fps, Wide = cell.Width, High = cell.Height, Frames = frames, Changed = true, From = "your pictures" };
-            Strips.Add(made);
-            return made;
+            return AnimationsShared.AddMove<Strip, Bitmap>(Strips, name, frames, fps, loop, cell.Width, cell.Height);
         }
 
         internal void RemoveMove(Strip strip)
@@ -125,13 +73,9 @@ namespace CapriDesktop
             }
         }
 
-        private int RateIn(string title, int own)
-        {
-            if (baseRates != null) foreach (ModFrames rate in baseRates) if (rate != null && rate.Strip == title) return rate.Fps;
-            return own;
-        }
+        private int RateIn(string title, int own) { return AnimationsShared.RateIn(baseRates, title, own); }
 
-        internal bool Dirty { get { return movesDropped || Strips.Exists(strip => strip.Changed || strip.Retimed); } }
+        internal bool Dirty { get { return AnimationsShared.Dirty<Strip, Bitmap>(movesDropped, Strips); } }
 
         internal void Load(Strip strip)
         {
@@ -141,10 +85,8 @@ namespace CapriDesktop
 
         private Bitmap Raw(Strip strip)
         {
-            string file = BaseFolder == null ? null : Path.Combine(BaseFolder, strip.File);
-            if (strip.Left && BaseFolder != null && !System.IO.File.Exists(file) && System.IO.File.Exists(Path.Combine(BaseFolder, strip.Title + ".png")))
-                file = Path.Combine(BaseFolder, strip.Title + ".png");
-            if (file != null && System.IO.File.Exists(file))
+            string file = AnimationsShared.RawFile(strip, BaseFolder);
+            if (file != null)
             {
                 using (MemoryStream bytes = new MemoryStream(System.IO.File.ReadAllBytes(file)))
                 using (Bitmap read = new Bitmap(bytes))
@@ -213,26 +155,17 @@ namespace CapriDesktop
             using (read)
             {
                 if (read.Height != strip.High || read.Width % strip.Wide != 0)
-                    throw new ModException(Path.GetFileName(file) + " is " + read.Width + " x " + read.Height + ". Each frame of " + strip.Shown + " is " + strip.Wide + " x " + strip.High + ", and a strip is frames side by side.");
+                    throw new ModException(AnimationsShared.StripMisfit(strip, file, read.Width, read.Height));
                 return Frames(read, strip.Wide);
             }
         }
 
-        internal string Fits(Strip strip, int count)
-        {
-            if (strip.Fixed && count != strip.OwnCount) return strip.Shown + " keeps her " + strip.OwnCount + " cells.";
-            if (count < 1) return strip.Shown + " needs at least one frame.";
-            if (count > strip.Most) return strip.Shown + " can have up to " + strip.Most + " frames.";
-            return null;
-        }
+        internal string Fits(Strip strip, int count) { return AnimationsShared.Fits(strip, count); }
 
         internal void Reset(Strip strip, bool own)
         {
             Drop(strip);
-            strip.Changed = own && BaseFolder != null && System.IO.File.Exists(Path.Combine(BaseFolder, strip.File));
-            strip.Retimed = false;
-            strip.Fps = own ? strip.OwnFps : RateIn(strip.Title, strip.OwnFps);
-            strip.Loop = strip.OwnLoop;
+            AnimationsShared.ResetState(strip, BaseFolder, baseRates, own);
             if (!own) return;
             using (Stream stream = typeof(AnimationDraft).Assembly.GetManifestResourceStream("Capri.Sprite." + strip.File))
             using (Bitmap read = new Bitmap(stream))
@@ -247,6 +180,16 @@ namespace CapriDesktop
             strip.Frames = null;
         }
 
+        private static byte[] Encode(List<Bitmap> frames, int wide, int high)
+        {
+            using (Bitmap joined = Joined(frames, wide, high))
+            using (MemoryStream png = new MemoryStream())
+            {
+                joined.Save(png, ImageFormat.Png);
+                return png.ToArray();
+            }
+        }
+
         internal Dictionary<string, byte[]> Pack(out ModFrames[] rates)
         {
             ModMove[] moves;
@@ -255,42 +198,7 @@ namespace CapriDesktop
 
         internal Dictionary<string, byte[]> Pack(out ModFrames[] rates, out ModMove[] moves)
         {
-            List<ModMove> moving = new List<ModMove>();
-            Dictionary<string, byte[]> files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-            if (BaseFolder != null && Directory.Exists(BaseFolder))
-                foreach (string file in Directory.GetFiles(BaseFolder, "*.png")) files[Path.GetFileName(file)] = System.IO.File.ReadAllBytes(file);
-            Dictionary<string, int> speeds = new Dictionary<string, int>(StringComparer.Ordinal);
-            if (baseRates != null) foreach (ModFrames rate in baseRates) if (rate != null && rate.Strip != null) speeds[rate.Strip] = rate.Fps;
-            foreach (Strip strip in Strips)
-            {
-                if (strip.Changed && strip.Frames != null)
-                {
-                    using (Bitmap joined = Joined(strip.Frames, strip.Wide, strip.High))
-                    using (MemoryStream png = new MemoryStream())
-                    {
-                        joined.Save(png, ImageFormat.Png);
-                        files[strip.File] = png.ToArray();
-                    }
-                }
-                if (strip.Move)
-                {
-                    moving.Add(new ModMove { Name = strip.Title, Strip = strip.File, Fps = strip.Fps, Loop = strip.Loop });
-                    continue;
-                }
-                if (strip.Retimed && !strip.Left)
-                {
-                    if (strip.Fps == strip.OwnFps) speeds.Remove(strip.Title);
-                    else speeds[strip.Title] = strip.Fps;
-                }
-            }
-            List<ModFrames> made = new List<ModFrames>();
-            foreach (KeyValuePair<string, int> speed in speeds) made.Add(new ModFrames { Strip = speed.Key, Fps = speed.Value });
-            rates = made.Count == 0 ? null : made.ToArray();
-            HashSet<string> kept = new HashSet<string>(moving.ConvertAll(move => move.Strip));
-            foreach (string name in new List<string>(files.Keys))
-                if (!kept.Contains(name) && !Companion.HasArt("Capri.Sprite." + name)) files.Remove(name);
-            moves = moving.Count == 0 ? null : moving.ToArray();
-            return files;
+            return AnimationsShared.Pack<Strip, Bitmap>(Strips, BaseFolder, baseRates, Encode, Companion.HasArt, out rates, out moves);
         }
 
         public void Dispose() { foreach (Strip strip in Strips) Drop(strip); }
@@ -425,7 +333,7 @@ namespace CapriDesktop
                 own.AccessibleName = "Go back to her own art for this strip";
                 Words("SKIN NAME", 28, 512, 120, 18, Small(), Rose);
                 skinName = new Entry { Bounds = Box(28, 532, 300, 28), Cue = "Name your skin" };
-                skinName.Box.Text = draft.BaseName == null ? "My animations" : Clamp(draft.BaseName.EndsWith(" (edited)", StringComparison.Ordinal) ? draft.BaseName : draft.BaseName + " (edited)");
+                skinName.Box.Text = AnimationsShared.DefaultSkinName(draft.BaseName);
                 skinName.Box.AccessibleName = "Skin name";
                 Controls.Add(skinName);
                 Key wear = Make("Wear it", 344, 533, 130, 28, delegate { Save(true); });
@@ -450,7 +358,7 @@ namespace CapriDesktop
                 Frame.Fit(this);
             }
 
-            private static string Clamp(string text) { return text.Length <= 40 ? text : text.Substring(0, 40).TrimEnd(); }
+            private static string Clamp(string text) { return AnimationsShared.Clamp(text); }
 
             private AnimationDraft.Strip Strip { get { return draft.Strips[shown]; } }
 
@@ -463,7 +371,7 @@ namespace CapriDesktop
             private void Pick(int index)
             {
                 if (draft.Strips.Count == 0) return;
-                shown = (index % draft.Strips.Count + draft.Strips.Count) % draft.Strips.Count;
+                shown = AnimationsShared.Step(index, draft.Strips.Count, 0);
                 try { draft.Load(Strip); }
                 catch (Exception error)
                 {
@@ -477,31 +385,29 @@ namespace CapriDesktop
             private void ShowFrame()
             {
                 AnimationDraft.Strip strip = Strip;
-                int count = strip.Count;
-                frame = count == 0 ? 0 : Math.Max(0, Math.Min(frame, count - 1));
-                name.Text = strip.Shown + (strip.Changed || strip.Retimed ? "  *" : "");
-                about.Text = strip.Move ? count + " frames at " + strip.Fps + " fps, " + strip.Wide + " x " + strip.High + " each. " + (strip.Loop ? "It loops until you tell her to stop." : "It plays once, then she's back to her idle.")
-                    : count + " frames at " + strip.Fps + " fps, " + strip.Wide + " x " + strip.High + " each, from " + (strip.From ?? "her own art") + (strip.Fixed ? ". Her mouth shapes and drawings keep their cells." : strip.Left ? ". Leave it out and she mirrors facing right." : ".");
-                loops.Visible = strip.Move;
-                if (loops.Picked != (strip.Move && strip.Loop)) loops.Pick(strip.Move && strip.Loop);
-                string ownText = strip.Move ? "Remove move" : "Her own";
-                if (own.Text != ownText)
+                AnimationFrameState state = AnimationsShared.ShowFrame(strip, frame);
+                frame = state.Frame;
+                name.Text = state.NameText;
+                about.Text = state.AboutText;
+                loops.Visible = state.LoopsVisible;
+                if (loops.Picked != state.LoopsPicked) loops.Pick(state.LoopsPicked);
+                if (own.Text != state.OwnText)
                 {
-                    own.Text = ownText;
-                    own.AccessibleName = strip.Move ? "Take this move out of the skin" : "Go back to her own art for this strip";
+                    own.Text = state.OwnText;
+                    own.AccessibleName = state.OwnAccessibleName;
                 }
-                at.Text = "Frame " + (frame + 1) + " of " + count;
-                preview.Frame = strip.Frames != null && count > 0 ? strip.Frames[frame] : null;
+                at.Text = state.AtText;
+                preview.Frame = strip.Frames != null && state.Count > 0 ? strip.Frames[frame] : null;
                 preview.Mirror = strip.Left;
-                preview.AccessibleName = strip.Shown + ", frame " + (frame + 1) + " of " + count;
+                preview.AccessibleName = state.PreviewAccessibleName;
                 preview.Invalidate();
-                duplicate.Enabled = add.Enabled = !strip.Fixed && count < strip.Most;
-                remove.Enabled = !strip.Fixed && count > 1;
-                earlier.Enabled = frame > 0;
-                later.Enabled = frame < count - 1;
-                slower.Enabled = !strip.Fixed && !strip.Left && strip.Fps > 1;
-                faster.Enabled = !strip.Fixed && !strip.Left && strip.Fps < Mods.FastestFps;
-                clock.Interval = Math.Max(15, 1000 / Math.Max(1, strip.Fps));
+                duplicate.Enabled = add.Enabled = state.CanDuplicateOrAdd;
+                remove.Enabled = state.CanRemove;
+                earlier.Enabled = state.CanEarlier;
+                later.Enabled = state.CanLater;
+                slower.Enabled = state.CanSlower;
+                faster.Enabled = state.CanFaster;
+                clock.Interval = state.IntervalMs;
             }
 
             private void Play(bool on)
@@ -514,7 +420,7 @@ namespace CapriDesktop
             {
                 int count = Strip.Count;
                 if (count == 0) return;
-                frame = ((frame + by) % count + count) % count;
+                frame = AnimationsShared.Step(frame, count, by);
                 ShowFrame();
             }
 
@@ -534,11 +440,7 @@ namespace CapriDesktop
 
             private void Retime(int by)
             {
-                AnimationDraft.Strip strip = Strip;
-                int steps = by * (strip.Fps >= 30 ? 5 : strip.Fps >= 10 ? 2 : 1);
-                int fps = Math.Max(1, Math.Min(Mods.FastestFps, strip.Fps + steps));
-                foreach (AnimationDraft.Strip twin in draft.Strips)
-                    if (twin.Title == strip.Title) { twin.Fps = fps; twin.Retimed = true; }
+                AnimationsShared.Retime(draft.Strips, Strip, by);
                 ShowFrame();
             }
 
@@ -652,29 +554,7 @@ namespace CapriDesktop
                 }
             }
 
-            internal static int Natural(string one, string other)
-            {
-                string a = Path.GetFileNameWithoutExtension(one), b = Path.GetFileNameWithoutExtension(other);
-                int i = 0, j = 0;
-                while (i < a.Length && j < b.Length)
-                {
-                    if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
-                    {
-                        int startA = i, startB = j;
-                        while (i < a.Length && char.IsDigit(a[i])) i++;
-                        while (j < b.Length && char.IsDigit(b[j])) j++;
-                        string numberA = a.Substring(startA, i - startA).TrimStart('0'), numberB = b.Substring(startB, j - startB).TrimStart('0');
-                        int order = numberA.Length != numberB.Length ? numberA.Length.CompareTo(numberB.Length) : string.CompareOrdinal(numberA, numberB);
-                        if (order != 0) return order;
-                        continue;
-                    }
-                    int letters = char.ToLowerInvariant(a[i]).CompareTo(char.ToLowerInvariant(b[j]));
-                    if (letters != 0) return letters;
-                    i++;
-                    j++;
-                }
-                return (a.Length - i).CompareTo(b.Length - j);
-            }
+            internal static int Natural(string one, string other) { return AnimationsShared.Natural(one, other); }
 
             private void SaveStrip()
             {
@@ -706,8 +586,8 @@ namespace CapriDesktop
                     if (picker.ShowDialog(this) != DialogResult.OK) return;
                     try
                     {
-                        string lead = strip.File.Substring(0, strip.File.Length - 4);
-                        for (int i = 0; i < strip.Frames.Count; i++) strip.Frames[i].Save(Path.Combine(picker.SelectedPath, lead + "_" + (i + 1).ToString("000") + ".png"), ImageFormat.Png);
+                        string lead = AnimationsShared.StripLead(strip);
+                        for (int i = 0; i < strip.Frames.Count; i++) strip.Frames[i].Save(Path.Combine(picker.SelectedPath, AnimationsShared.FrameFileName(strip, i)), ImageFormat.Png);
                         Say("Saved " + strip.Count + " frames as " + lead + "_001.png and on.", false);
                     }
                     catch (Exception error)
@@ -718,7 +598,7 @@ namespace CapriDesktop
                 }
             }
 
-            private static string EditFolder { get { return Path.Combine(Path.GetTempPath(), "capri-animations"); } }
+            private static string EditFolder { get { return AnimationsShared.EditFolder; } }
 
             private void EditIn(bool whole) { EditFile(whole, true); }
 
@@ -726,8 +606,7 @@ namespace CapriDesktop
             {
                 AnimationDraft.Strip strip = Strip;
                 if (strip.Frames == null || strip.Frames.Count == 0) return null;
-                string lead = strip.File.Substring(0, strip.File.Length - 4);
-                string file = Path.Combine(EditFolder, whole ? lead + ".png" : lead + "_" + (frame + 1).ToString("000") + ".png");
+                string file = AnimationsShared.EditFilePath(strip, whole, frame);
                 Editing same = editing.Find(each => string.Equals(each.File, file, StringComparison.OrdinalIgnoreCase));
                 if (same != null) Forget(same);
                 try
@@ -910,7 +789,7 @@ namespace CapriDesktop
                     ModFrames[] rates;
                     ModMove[] moves;
                     Dictionary<string, byte[]> strips = draft.Pack(out rates, out moves);
-                    ModFile details = new ModFile { Id = id, Name = Clamp(title), Version = "1", Description = draft.BaseName == null ? "Her animations, changed in her animation editor." : Clamp("Made from " + draft.BaseName) + " in her animation editor.", Frames = rates, Moves = moves };
+                    ModFile details = AnimationsShared.SkinDetails(id, title, draft.BaseName, rates, moves);
                     Mods.PackSkin(wear ? temporary : file, details, strips);
                     if (!wear) { Say("Saved " + Path.GetFileName(file) + ". Import it on any Capri, or share it in the mods directory.", false); return; }
                     Mod worn = Frame.capri.ModList.WearOutfit(temporary);
@@ -941,7 +820,7 @@ namespace CapriDesktop
                 return base.ProcessCmdKey(ref message, keys);
             }
 
-            internal string Showing { get { return Strip.Shown + " " + (frame + 1) + "/" + Strip.Count + " " + Strip.Fps; } }
+            internal string Showing { get { return AnimationsShared.Showing(Strip, frame); } }
         }
 
         private void ForgetDraftAfterWearing() { animationDraft = null; }

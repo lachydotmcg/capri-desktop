@@ -170,6 +170,7 @@ namespace CapriDesktop
                 NewsChecks();
                 GuardChecks();
                 CompanionGuardExpiryCheck();
+                InkShared.Checks(checks);
                 Ink.Check(checks);
                 MainframeGuardChecks();
                 CompanionAllowlistCheck();
@@ -185,11 +186,15 @@ namespace CapriDesktop
                 Uninstall.Checks(checks);
                 ShardChecks.Run(checks, Path.Combine(folder, "shard-checks"));
                 ReaderChecks.Run(pet, checks);
+                NativeAccount.Checks(checks);
                 OfflineChecks();
+                LookShared.Checks(checks);
                 FakeCrash.Checks(checks);
                 FakeCrash.WindowChecks(checks);
                 ProviderErrorChecks();
+                LookoutShared.Checks(checks);
                 Watching.Checks(checks);
+                AnimationsShared.Checks(checks);
                 RemoteCoreChecks();
                 RemoteBridgeChecks();
                 RemoteBrainChecks();
@@ -13951,7 +13956,12 @@ namespace CapriDesktop
                 RemoteWire.Set(pet, "frameProblem", null); pet.Brain.Provider = new RemotePictureBrain(); pet.Saved.NativePlan = true; pet.Brain.Model = "their-plan-model"; pet.NotifySettings();
                 RemoteBrainShown(frame, read(), bridge.Phones[0].Id, true, false);
                 if (pet.MainframeBrainNote != "ChatGPT plan \u00b7 retained account") throw new Exception("The retained plan did not keep its Mainframe note.");
-                pet.Brain.Provider = null; pet.Saved.NativePlan = false; pet.NotifySettings(); read();
+                pet.Brain.Provider = new ClaudePlanBrain("sonnet"); pet.Saved.NativePlan = true; pet.Brain.Model = "sonnet"; pet.NotifySettings();
+                rows = read();
+                RemoteBrainShown(frame, rows, bridge.Phones[0].Id, true, false);
+                if (pet.MainframeBrainNote != "Claude plan \u00b7 Claude Code") throw new Exception("Claude plan did not keep its Mainframe note.");
+                if (RemoteBrainRow(rows, "brain.state").Text("provider") != ClaudePlanBrain.ProviderId) throw new Exception("Claude plan did not send its provider id.");
+                pet.Brain.Provider = null; pet.Saved.NativePlan = false; pet.Brain.Model = null; pet.NotifySettings(); read();
                 checks.Add("PASS cross key refusals: provider refusals, one repeating the key and its last four, and ordinary failures use the Mainframe note without saving; unknown keys, trimmed first like the key box even with a newline, a tab or padding past 400, a short junk key that leaves the note's words whole, paid keys under medium and PC-only plans use their fixed words; retained-plan state matches the Mainframe");
 
                 checker.WaitFor(changed); key("changed-key", "max", changed);
