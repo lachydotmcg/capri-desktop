@@ -72,7 +72,7 @@ namespace CapriDesktop
             }
             using (var stream = new MemoryStream())
             {
-                new DataContractJsonSerializer(typeof(OpenCodePageOut)).WriteObject(stream, new OpenCodePageOut { Models = found.ToArray() });
+                JsonCache.For(typeof(OpenCodePageOut)).WriteObject(stream, new OpenCodePageOut { Models = found.ToArray() });
                 return Encoding.UTF8.GetString(stream.ToArray());
             }
         }
@@ -109,7 +109,7 @@ namespace CapriDesktop
             }
             using (var stream = new MemoryStream())
             {
-                new DataContractJsonSerializer(typeof(CloudPage)).WriteObject(stream, new CloudPage { Models = found.ToArray() });
+                JsonCache.For(typeof(CloudPage)).WriteObject(stream, new CloudPage { Models = found.ToArray() });
                 return Encoding.UTF8.GetString(stream.ToArray());
             }
         }
@@ -188,7 +188,7 @@ namespace CapriDesktop
             try
             {
                 using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
-                    return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
+                    return (T)JsonCache.For(typeof(T)).ReadObject(stream);
             }
             catch (SerializationException error) { throw new FormatException("Invalid model catalog.", error); }
         }

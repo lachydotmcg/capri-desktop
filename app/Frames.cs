@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CapriDesktop
@@ -642,6 +643,96 @@ namespace CapriDesktop
             return made;
         }
 
+        private static unsafe void ShrinkRows(byte* source, int across, int down, int width, int height, byte* destBase, int destStride, int wide, int tall, int[] lefts, int stepX, int stepY, long acrossStep, int rowStart, int rowEnd)
+        {
+            ulong[] inv = Inverses;
+            bool fast4 = across == 4 && stepX == 1;
+            for (int row = rowStart; row < rowEnd; row++)
+            {
+                int top = (int)((long)row * height / tall), bottom = Math.Max(top + 1, (int)((long)(row + 1) * height / tall));
+                int rows = (bottom - top + stepY - 1) / stepY;
+                uint* to = (uint*)(destBase + (long)row * destStride);
+                if (fast4)
+                {
+                    for (int column = 0; column < wide; column++)
+                    {
+                        int left = lefts[column], right = Math.Max(left + 1, lefts[column + 1]);
+                        int cols = right - left;
+                        uint count = (uint)(rows * cols);
+                        if (count <= 256)
+                        {
+                            uint redBlue = 0, green = 0;
+                            for (int y = top; y < bottom; y += stepY)
+                            {
+                                uint* p = (uint*)(source + (long)y * down) + left;
+                                int rem = cols;
+                                while (rem >= 2)
+                                {
+                                    uint a = p[0], b = p[1];
+                                    redBlue += (a & 0x00FF00FFu) + (b & 0x00FF00FFu);
+                                    green += ((a >> 8) & 0xFFu) + ((b >> 8) & 0xFFu);
+                                    p += 2; rem -= 2;
+                                }
+                                if (rem != 0)
+                                {
+                                    uint a = p[0];
+                                    redBlue += a & 0x00FF00FFu;
+                                    green += (a >> 8) & 0xFFu;
+                                }
+                            }
+                            ulong inverse = inv[count];
+                            to[column] = 0xFF000000u | (uint)(((redBlue >> 16) * inverse) >> 32) << 16 | (uint)((green * inverse) >> 32) << 8 | (uint)(((redBlue & 0xFFFFu) * inverse) >> 32);
+                        }
+                        else
+                        {
+                            uint blue = 0, green = 0, red = 0;
+                            for (int y = top; y < bottom; y += stepY)
+                            {
+                                byte* from = source + (long)y * down + (long)left * 4;
+                                for (int x = left; x < right; x++, from += 4) { blue += from[0]; green += from[1]; red += from[2]; }
+                            }
+                            to[column] = 0xFF000000u | ((red / count) << 16) | ((green / count) << 8) | (blue / count);
+                        }
+                    }
+                }
+                else
+                {
+                    for (int column = 0; column < wide; column++)
+                    {
+                        int left = lefts[column], right = Math.Max(left + 1, lefts[column + 1]);
+                        uint count = (uint)(rows * ((right - left + stepX - 1) / stepX)), blue = 0, green = 0, red = 0;
+                        if (count <= 256)
+                        {
+                            uint redBlue = 0;
+                            for (int y = top; y < bottom; y += stepY)
+                            {
+                                byte* from = source + (long)y * down + (long)left * across;
+                                for (int x = left; x < right; x += stepX, from += acrossStep)
+                                {
+                                    uint pixel = *(uint*)from;
+                                    redBlue += pixel & 0x00FF00FFu;
+                                    green += (pixel >> 8) & 0xFFu;
+                                }
+                            }
+                            red = redBlue >> 16;
+                            blue = redBlue & 0xFFFFu;
+                            ulong inverse = inv[count];
+                            to[column] = 0xFF000000u | (uint)((red * inverse) >> 32) << 16 | (uint)((green * inverse) >> 32) << 8 | (uint)((blue * inverse) >> 32);
+                        }
+                        else
+                        {
+                            for (int y = top; y < bottom; y += stepY)
+                            {
+                                byte* from = source + (long)y * down + (long)left * across;
+                                for (int x = left; x < right; x += stepX, from += acrossStep) { blue += from[0]; green += from[1]; red += from[2]; }
+                            }
+                            to[column] = 0xFF000000u | ((red / count) << 16) | ((green / count) << 8) | (blue / count);
+                        }
+                    }
+                }
+            }
+        }
+
         private static unsafe void Shrink(byte* source, int across, int down, int width, int height, BitmapData target, int wide, int tall)
         {
             if (wide == width && tall == height)
@@ -658,44 +749,19 @@ namespace CapriDesktop
             for (int column = 0; column <= wide; column++) lefts[column] = (int)((long)column * width / wide);
             int stepX = width >= wide * 4 ? 2 : 1, stepY = height >= tall * 4 ? 2 : 1;
             long acrossStep = (long)across * stepX;
-            for (int row = 0; row < tall; row++)
+            IntPtr srcPtr = (IntPtr)source, dstPtr = target.Scan0;
+            int dstStride = target.Stride;
+            int stripes = tall >= 128 && (long)width * height >= 400000 ? Math.Min(Environment.ProcessorCount, 8) : 1;
+            if (stripes <= 1)
+                ShrinkRows(source, across, down, width, height, (byte*)dstPtr, dstStride, wide, tall, lefts, stepX, stepY, acrossStep, 0, tall);
+            else
             {
-                int top = (int)((long)row * height / tall), bottom = Math.Max(top + 1, (int)((long)(row + 1) * height / tall));
-                int rows = (bottom - top + stepY - 1) / stepY;
-                uint* to = (uint*)((byte*)target.Scan0 + (long)row * target.Stride);
-                for (int column = 0; column < wide; column++)
+                int chunk = (tall + stripes - 1) / stripes;
+                Parallel.For(0, stripes, delegate(int s)
                 {
-                    int left = lefts[column], right = Math.Max(left + 1, lefts[column + 1]);
-                    uint count = (uint)(rows * ((right - left + stepX - 1) / stepX)), blue = 0, green = 0, red = 0;
-                    if (count <= 256)
-                    {
-                        uint redBlue = 0;
-                        for (int y = top; y < bottom; y += stepY)
-                        {
-                            byte* from = source + (long)y * down + (long)left * across;
-                            for (int x = left; x < right; x += stepX, from += acrossStep)
-                            {
-                                uint pixel = *(uint*)from;
-                                redBlue += pixel & 0x00FF00FFu;
-                                green += (pixel >> 8) & 0xFFu;
-                            }
-                        }
-                        red = redBlue >> 16;
-                        blue = redBlue & 0xFFFFu;
-                    }
-                    else
-                        for (int y = top; y < bottom; y += stepY)
-                        {
-                            byte* from = source + (long)y * down + (long)left * across;
-                            for (int x = left; x < right; x += stepX, from += acrossStep) { blue += from[0]; green += from[1]; red += from[2]; }
-                        }
-                    if (count <= 256)
-                    {
-                        ulong inverse = Inverses[count];
-                        to[column] = 0xFF000000u | (uint)((red * inverse) >> 32) << 16 | (uint)((green * inverse) >> 32) << 8 | (uint)((blue * inverse) >> 32);
-                    }
-                    else to[column] = 0xFF000000u | ((red / count) << 16) | ((green / count) << 8) | (blue / count);
-                }
+                    int start = s * chunk, end = Math.Min(tall, start + chunk);
+                    if (start < end) ShrinkRows((byte*)srcPtr, across, down, width, height, (byte*)dstPtr, dstStride, wide, tall, lefts, stepX, stepY, acrossStep, start, end);
+                });
             }
         }
 

@@ -1204,7 +1204,7 @@ namespace CapriDesktop
                 byte[] bytes = File.ReadAllBytes(filePath);
                 using (MemoryStream ms = new MemoryStream(bytes))
                 {
-                    StoredState st = (StoredState)new DataContractJsonSerializer(typeof(StoredState)).ReadObject(ms);
+                    StoredState st = (StoredState)JsonCache.For(typeof(StoredState)).ReadObject(ms);
                     if (st == null) return;
                     Fullness = ClampNeed(st.Fullness);
                     Mood = ClampNeed(st.Mood);
@@ -1264,7 +1264,7 @@ namespace CapriDesktop
                 };
                 using (MemoryStream ms = new MemoryStream())
                 {
-                    new DataContractJsonSerializer(typeof(StoredState)).WriteObject(ms, st);
+                    JsonCache.For(typeof(StoredState)).WriteObject(ms, st);
                     File.WriteAllBytes(filePath, ms.ToArray());
                 }
             }

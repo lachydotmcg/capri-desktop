@@ -350,7 +350,7 @@ namespace CapriDesktop
             return text.Length > room ? text.Substring(0, room - 3) + "..." : text;
         }
 
-        internal static T Read<T>(byte[] json) { using (MemoryStream stream = new MemoryStream(json)) return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream); }
+        internal static T Read<T>(byte[] json) { using (MemoryStream stream = new MemoryStream(json)) return (T)JsonCache.For(typeof(T)).ReadObject(stream); }
 
         internal const string Unreadable = "ElevenLabs sent a reply Capri couldn't read. Right-click her, Help, Copy error details, and send it in the Discord.";
 
@@ -4445,7 +4445,7 @@ namespace CapriDesktop
                 {
                     using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request))
                     using (Stream stream = response.GetResponseStream())
-                        found = (FishPage)new DataContractJsonSerializer(typeof(FishPage)).ReadObject(stream);
+                        found = (FishPage)JsonCache.For(typeof(FishPage)).ReadObject(stream);
                 }
                 catch (WebException error)
                 {
@@ -4508,7 +4508,7 @@ namespace CapriDesktop
                 FishMade made;
                 using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request))
                 using (Stream stream = response.GetResponseStream())
-                    made = (FishMade)new DataContractJsonSerializer(typeof(FishMade)).ReadObject(stream);
+                    made = (FishMade)JsonCache.For(typeof(FishMade)).ReadObject(stream);
                 if (made == null || string.IsNullOrEmpty(made.Id)) throw new VoiceException("Fish Audio didn't say which voice it made. Look for it on fish.audio.");
                 return made.Id;
             }

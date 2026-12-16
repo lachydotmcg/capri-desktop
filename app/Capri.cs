@@ -253,7 +253,7 @@ namespace CapriDesktop
         internal static void KeepKeys(string crashed, string settings)
         {
             Preferences old;
-            try { using (FileStream stream = File.OpenRead(crashed)) old = (Preferences)new DataContractJsonSerializer(typeof(Preferences)).ReadObject(stream); }
+            try { using (FileStream stream = File.OpenRead(crashed)) old = (Preferences)JsonCache.For(typeof(Preferences)).ReadObject(stream); }
             catch (Exception) { return; }
             Preferences fresh = new Preferences { Language = Brain.SystemLanguage(System.Globalization.CultureInfo.CurrentUICulture) };
             fresh.VoiceKey = old.VoiceKey; fresh.VoiceId = old.VoiceId; fresh.VoiceModel = old.VoiceModel;
@@ -283,7 +283,7 @@ namespace CapriDesktop
             fresh.ScanMods = old.ScanMods; fresh.ScanVk = old.ScanVk;
             // Her Remote phones stay paired, with Remote itself off.
             fresh.Remote = old.Remote == null ? null : new RemoteSettings { Host = old.Remote.Host, Sealed = old.Remote.Sealed };
-            try { using (FileStream stream = File.Create(settings)) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, fresh); }
+            try { using (FileStream stream = File.Create(settings)) JsonCache.For(typeof(Preferences)).WriteObject(stream, fresh); }
             catch (Exception) { try { File.Delete(settings); } catch (Exception) { } }
         }
 
@@ -1924,19 +1924,19 @@ namespace CapriDesktop
             lock (all) clips = all.ToArray();
             ThreadPool.QueueUserWorkItem(delegate
             {
-                foreach (Clip clip in clips)
-                    if (!clip.lazy)
+                System.Threading.Tasks.Parallel.ForEach(clips, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount)) }, delegate(Clip clip)
+                {
+                    if (clip.lazy) return;
+                    int version;
+                    lock (clip.gate)
                     {
-                        int version;
-                        lock (clip.gate)
-                        {
-                            if (clip.disposed || clip.fetching || clip.strip != null) continue;
-                            clip.fetching = true;
-                            clip.stripUsed = Environment.TickCount;
-                            version = ArtVersion;
-                        }
-                        clip.Fetch(false, version);
+                        if (clip.disposed || clip.fetching || clip.strip != null) return;
+                        clip.fetching = true;
+                        clip.stripUsed = Environment.TickCount;
+                        version = ArtVersion;
                     }
+                    clip.Fetch(false, version);
+                });
             });
         }
 
@@ -2155,18 +2155,18 @@ namespace CapriDesktop
             internal int Cell, Width;
             internal RectangleF Target;
             internal Size Canvas;
-            internal bool Flip, Tint;
+            internal bool Flip, Tint, Exact;
 
             public bool Equals(Key other)
             {
-                return Strip == other.Strip && Cell == other.Cell && Width == other.Width && Target == other.Target && Canvas == other.Canvas && Flip == other.Flip && Tint == other.Tint;
+                return Strip == other.Strip && Cell == other.Cell && Width == other.Width && Target == other.Target && Canvas == other.Canvas && Flip == other.Flip && Tint == other.Tint && Exact == other.Exact;
             }
 
             public override bool Equals(object other) { return other is Key && Equals((Key)other); }
 
             public override int GetHashCode()
             {
-                return Strip.GetHashCode() ^ Cell * 397 ^ Width * 31 ^ Target.GetHashCode() ^ Canvas.GetHashCode() ^ (Flip ? 1 : 0) ^ (Tint ? 2 : 0);
+                return Strip.GetHashCode() ^ Cell * 397 ^ Width * 31 ^ Target.GetHashCode() ^ Canvas.GetHashCode() ^ (Flip ? 1 : 0) ^ (Tint ? 2 : 0) ^ (Exact ? 4 : 0);
             }
         }
 
@@ -2174,6 +2174,9 @@ namespace CapriDesktop
         {
             internal Key Key;
             internal Bitmap Image;
+            internal uint[] Pixels;
+            internal GCHandle Pin;
+            internal int[] RowMin, RowMax;
             internal Rectangle Bounds;
             internal int Used;
             internal long Bytes { get { return 4L * Image.Width * Image.Height; } }
@@ -2181,6 +2184,7 @@ namespace CapriDesktop
 
         private readonly Dictionary<Key, LinkedListNode<Cell>> found = new Dictionary<Key, LinkedListNode<Cell>>();
         private readonly LinkedList<Cell> recent = new LinkedList<Cell>();
+        private Bitmap scratch;
         private int version = -1;
         internal long Bytes;
         internal int Count { get { return found.Count; } }
@@ -2191,10 +2195,15 @@ namespace CapriDesktop
             return Rectangle.FromLTRB((int)Math.Floor(left) - 2, (int)Math.Floor(top) - 2, (int)Math.Ceiling(left + target.Width) + 2, (int)Math.Ceiling(top + target.Height) + 2);
         }
 
-        internal Cell Get(Bitmap strip, int cell, int width, RectangleF target, Size canvas, bool flip, bool tint)
+        internal unsafe Cell Get(Bitmap strip, int cell, int width, RectangleF target, Size canvas, bool flip, bool tint)
+        {
+            return Get(strip, cell, width, target, canvas, flip, tint, false);
+        }
+
+        internal unsafe Cell Get(Bitmap strip, int cell, int width, RectangleF target, Size canvas, bool flip, bool tint, bool exact)
         {
             if (version != Clip.ArtVersion) { Clear(); version = Clip.ArtVersion; }
-            Key key = new Key { Strip = strip, Cell = cell, Width = width, Target = target, Canvas = canvas, Flip = flip, Tint = tint };
+            Key key = new Key { Strip = strip, Cell = cell, Width = width, Target = target, Canvas = canvas, Flip = flip, Tint = tint, Exact = exact };
             LinkedListNode<Cell> node;
             if (found.TryGetValue(key, out node))
             {
@@ -2209,12 +2218,24 @@ namespace CapriDesktop
             if (bounds.Width <= 0 || bounds.Height <= 0 || bytes > Limit) return null;
             while (Bytes + bytes > Limit && recent.Count > 0) Drop();
             Bitmap image = null;
+            GCHandle pin = default(GCHandle);
             try
             {
-                using (Bitmap raster = new Bitmap(canvas.Width, canvas.Height, PixelFormat.Format32bppPArgb))
+                uint[] pixels = new uint[bounds.Width * bounds.Height];
+                if (exact)
                 {
-                    using (Graphics graphics = Graphics.FromImage(raster))
+                    CellSampler.BuildExactCell(strip, cell, width, target, canvas, bounds, flip, pixels);
+                }
+                else
+                {
+                    if (scratch == null || scratch.Width != canvas.Width || scratch.Height != canvas.Height)
                     {
+                        if (scratch != null) scratch.Dispose();
+                        scratch = new Bitmap(canvas.Width, canvas.Height, PixelFormat.Format32bppPArgb);
+                    }
+                    using (Graphics graphics = Graphics.FromImage(scratch))
+                    {
+                        graphics.Clear(Color.Transparent);
                         graphics.CompositingMode = CompositingMode.SourceOver;
                         graphics.CompositingQuality = CompositingQuality.HighQuality;
                         graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -2224,16 +2245,51 @@ namespace CapriDesktop
                         if (flip) graphics.ScaleTransform(-1, 1);
                         graphics.DrawImage(strip, target, new RectangleF(cell * width, 0, width, strip.Height), GraphicsUnit.Pixel);
                     }
-                    image = raster.Clone(bounds, PixelFormat.Format32bppPArgb);
+                    BitmapData srcData = scratch.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                    try
+                    {
+                        int bw = bounds.Width, bh = bounds.Height, stride = srcData.Stride;
+                        byte* scan0 = (byte*)srcData.Scan0.ToPointer();
+                        fixed (uint* dstBase = pixels)
+                        {
+                            for (int y = 0; y < bh; y++)
+                            {
+                                uint* from = (uint*)(scan0 + y * stride);
+                                uint* into = dstBase + y * bw;
+                                long* r = (long*)from, w = (long*)into;
+                                int pairs = bw >> 1;
+                                for (int x = 0; x < pairs; x++) w[x] = r[x];
+                                if ((bw & 1) != 0) into[bw - 1] = from[bw - 1];
+                            }
+                        }
+                    }
+                    finally { scratch.UnlockBits(srcData); }
                 }
-                Cell made = new Cell { Key = key, Image = image, Bounds = bounds, Used = Environment.TickCount };
+                int bwSpan = bounds.Width, bhSpan = bounds.Height;
+                int[] rowMin = new int[bhSpan], rowMax = new int[bhSpan];
+                for (int sy = 0; sy < bhSpan; sy++)
+                {
+                    int rowOff = sy * bwSpan, first = bwSpan, last = -1;
+                    for (int sx = 0; sx < bwSpan; sx++)
+                        if (pixels[rowOff + sx] != 0u) { if (first == bwSpan) first = sx; last = sx; }
+                    rowMin[sy] = first;
+                    rowMax[sy] = last;
+                }
+                pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+                image = new Bitmap(bounds.Width, bounds.Height, bounds.Width * 4, PixelFormat.Format32bppPArgb, pin.AddrOfPinnedObject());
+                Cell made = new Cell { Key = key, Image = image, Pixels = pixels, Pin = pin, RowMin = rowMin, RowMax = rowMax, Bounds = bounds, Used = Environment.TickCount };
                 node = new LinkedListNode<Cell>(made);
                 found.Add(key, node);
                 recent.AddFirst(node);
                 Bytes += bytes;
                 return made;
             }
-            catch { if (image != null) image.Dispose(); throw; }
+            catch
+            {
+                if (image != null) image.Dispose();
+                if (pin.IsAllocated) pin.Free();
+                throw;
+            }
         }
 
         private void Drop()
@@ -2241,6 +2297,7 @@ namespace CapriDesktop
             Cell cell = recent.Last.Value;
             Bytes -= cell.Bytes;
             cell.Image.Dispose();
+            if (cell.Pin.IsAllocated) cell.Pin.Free();
             found.Remove(cell.Key);
             recent.RemoveLast();
         }
@@ -2248,11 +2305,13 @@ namespace CapriDesktop
         internal void Rest(int now)
         {
             while (recent.Count > 0 && unchecked(now - recent.Last.Value.Used) >= 600000) Drop();
+            if (recent.Count == 0 && scratch != null) { scratch.Dispose(); scratch = null; }
         }
 
         internal void Clear()
         {
             while (recent.Count > 0) Drop();
+            if (scratch != null) { scratch.Dispose(); scratch = null; }
         }
 
         public void Dispose() { Clear(); }
@@ -2263,6 +2322,298 @@ namespace CapriDesktop
         private double scaleX = -1, scaleY = -1;
         private int tapsX, tapsY;
         private int[] weightsX, weightsY;
+
+        private static readonly int[] Cubic75 = BuildCubic75();
+
+        private static int[] BuildCubic75()
+        {
+            int[] table = new int[256 * 4];
+            const double a = -0.75;
+            for (int p = 0; p < 256; p++)
+            {
+                double f = p / 256.0;
+                int sum = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    double x = Math.Abs(k - 1 - f);
+                    double v = x < 1 ? ((a + 2) * x - (a + 3)) * x * x + 1 : x < 2 ? ((a * x - 5 * a) * x + 8 * a) * x - 4 * a : 0;
+                    int w = (int)Math.Round(v * 1024.0);
+                    table[p * 4 + k] = w;
+                    sum += w;
+                }
+                table[p * 4 + 1] += 1024 - sum;
+            }
+            return table;
+        }
+
+        private static int[] exactMid;
+
+        // Separable 2-pass exact floating-point bicubic cell builder (matches GDI+ rotated affine coordinate system without integer target snapping).
+        internal static unsafe void BuildExactCell(Bitmap strip, int cell, int width, RectangleF target, Size canvas, Rectangle bounds, bool flip, uint[] dstPixels)
+        {
+            int sh = strip.Height, bw = bounds.Width, bh = bounds.Height;
+            double sx = width / (double)target.Width, sy = sh / (double)target.Height;
+            double invSx = 1.0 / Math.Max(1.0, sx), invSy = 1.0 / Math.Max(1.0, sy);
+            int tx = (int)Math.Ceiling(Math.Max(1.0, sx) * 2.0) * 2;
+            int ty = (int)Math.Ceiling(Math.Max(1.0, sy) * 2.0) * 2;
+            double sign = flip ? -1.0 : 1.0;
+            double cx = canvas.Width * 0.5, cy = canvas.Height * 0.5;
+            int[] xStarts = new int[bw], xWeights = new int[bw * tx];
+            for (int x = 0; x < bw; x++)
+            {
+                double ux = (sign * (bounds.X + x + 0.5 - cx) - target.Left - 0.5) * sx - 0.5;
+                int floorX = (int)Math.Floor(ux);
+                double fx = ux - floorX;
+                xStarts[x] = floorX - tx / 2 + 1;
+                double sum = 0;
+                for (int i = 0; i < tx; i++) sum += Cubic((i - tx / 2 + 1 - fx) * invSx);
+                int total = 0, baseIdx = x * tx;
+                for (int i = 0; i < tx; i++)
+                {
+                    int w = (int)Math.Round(Cubic((i - tx / 2 + 1 - fx) * invSx) * 1024.0 / sum);
+                    xWeights[baseIdx + i] = w;
+                    total += w;
+                }
+                xWeights[baseIdx + tx / 2 - 1] += 1024 - total;
+            }
+            int midNeed = bw * sh * 4;
+            int[] mid = exactMid;
+            if (mid == null || mid.Length < midNeed) exactMid = mid = new int[midNeed];
+            bool[] rowHas = new bool[sh];
+            BitmapData srcData = strip.LockBits(new Rectangle(cell * width, 0, width, sh), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+            try
+            {
+                byte* scan0 = (byte*)srcData.Scan0.ToPointer();
+                int stride = srcData.Stride;
+                fixed (int* xwPtr = xWeights, midBase = mid)
+                {
+                    for (int syRow = 0; syRow < sh; syRow++)
+                    {
+                        uint* srcRow = (uint*)(scan0 + syRow * stride);
+                        int srcFirst = width, srcLast = -1;
+                        for (int sxCol = 0; sxCol < width; sxCol++)
+                            if (srcRow[sxCol] != 0u) { if (srcFirst == width) srcFirst = sxCol; srcLast = sxCol; }
+                        if (srcLast < 0) continue;
+                        rowHas[syRow] = true;
+                        int* midRow = midBase + syRow * bw * 4;
+                        for (int x = 0; x < bw; x++)
+                        {
+                            int sx0 = xStarts[x];
+                            int* o = midRow + x * 4;
+                            if (sx0 + tx <= srcFirst || sx0 > srcLast)
+                            {
+                                o[0] = 0; o[1] = 0; o[2] = 0; o[3] = 0;
+                                continue;
+                            }
+                            int first = sx0 < srcFirst ? srcFirst - sx0 : 0;
+                            int last = sx0 + tx > srcLast + 1 ? srcLast + 1 - sx0 : tx;
+                            int* wRow = xwPtr + x * tx;
+                            int b = 0, g = 0, r = 0, a = 0;
+                            for (int i = first; i < last; i++)
+                            {
+                                uint p = srcRow[sx0 + i];
+                                if (p == 0u) continue;
+                                int w = wRow[i];
+                                b += (int)(p & 255u) * w;
+                                g += (int)((p >> 8) & 255u) * w;
+                                r += (int)((p >> 16) & 255u) * w;
+                                a += (int)(p >> 24) * w;
+                            }
+                            o[0] = b; o[1] = g; o[2] = r; o[3] = a;
+                        }
+                    }
+                }
+            }
+            finally { strip.UnlockBits(srcData); }
+            // Vertical pass from mid -> dstPixels
+            int[] yw = new int[ty];
+            fixed (int* midBase = mid)
+            fixed (uint* dstBase = dstPixels)
+            {
+                for (int y = 0; y < bh; y++)
+                {
+                    double uy = ((bounds.Y + y + 0.5 - cy) - target.Top - 0.5) * sy - 0.5;
+                    int floorY = (int)Math.Floor(uy);
+                    double fy = uy - floorY;
+                    int sy0 = floorY - ty / 2 + 1;
+                    int first = sy0 < 0 ? -sy0 : 0;
+                    int last = sy0 + ty > sh ? sh - sy0 : ty;
+                    if (first >= last) continue;
+                    bool anyRow = false;
+                    for (int j = first; j < last; j++) if (rowHas[sy0 + j]) { anyRow = true; break; }
+                    if (!anyRow) continue;
+                    double sum = 0;
+                    for (int j = 0; j < ty; j++) sum += Cubic((j - ty / 2 + 1 - fy) * invSy);
+                    int total = 0;
+                    for (int j = 0; j < ty; j++)
+                    {
+                        int w = (int)Math.Round(Cubic((j - ty / 2 + 1 - fy) * invSy) * 1024.0 / sum);
+                        yw[j] = w;
+                        total += w;
+                    }
+                    yw[ty / 2 - 1] += 1024 - total;
+                    uint* outRow = dstBase + y * bw;
+                    for (int x = 0; x < bw; x++)
+                    {
+                        long b = 0, g = 0, r = 0, a = 0;
+                        int x4 = x * 4;
+                        for (int j = first; j < last; j++)
+                        {
+                            if (!rowHas[sy0 + j]) continue;
+                            int* m = midBase + (sy0 + j) * bw * 4 + x4;
+                            int ma = m[3];
+                            if ((ma | m[0] | m[1] | m[2]) == 0) continue;
+                            long w = yw[j];
+                            b += m[0] * w; g += m[1] * w; r += m[2] * w; a += ma * w;
+                        }
+                        int ia = (int)((a + 524288L) >> 20);
+                        if (ia <= 0) continue;
+                        if (ia > 255) ia = 255;
+                        int ir = (int)((r + 524288L) >> 20); if (ir < 0) ir = 0; else if (ir > ia) ir = ia;
+                        int ig = (int)((g + 524288L) >> 20); if (ig < 0) ig = 0; else if (ig > ia) ig = ia;
+                        int ib = (int)((b + 524288L) >> 20); if (ib < 0) ib = 0; else if (ib > ia) ib = ia;
+                        outRow[x] = (uint)((ia << 24) | (ir << 16) | (ig << 8) | ib);
+                    }
+                }
+            }
+        }
+
+        internal unsafe void CopyCached(Native.Surface surface, CellCache.Cell kept, PointF centre, float angle, float lift, Rectangle clipArea, bool blendOver)
+        {
+            int sw = kept.Image.Width, sh = kept.Image.Height;
+            int bx = kept.Bounds.X, by = kept.Bounds.Y;
+            int intoWidth = surface.Image.Width, intoHeight = surface.Image.Height;
+            double rad = angle * (Math.PI / 180.0);
+            double cos = Math.Cos(rad), sin = Math.Sin(rad);
+            double x0 = bx - centre.X, y0 = by - centre.Y;
+            double x1 = x0 + sw, y1 = y0 + sh;
+            double c0x = cos * x0 - sin * y0 + centre.X, c0y = sin * x0 + cos * y0 + centre.Y + lift;
+            double c1x = cos * x1 - sin * y0 + centre.X, c1y = sin * x1 + cos * y0 + centre.Y + lift;
+            double c2x = cos * x0 - sin * y1 + centre.X, c2y = sin * x0 + cos * y1 + centre.Y + lift;
+            double c3x = cos * x1 - sin * y1 + centre.X, c3y = sin * x1 + cos * y1 + centre.Y + lift;
+            double minX = Math.Min(Math.Min(c0x, c1x), Math.Min(c2x, c3x));
+            double maxX = Math.Max(Math.Max(c0x, c1x), Math.Max(c2x, c3x));
+            double minY = Math.Min(Math.Min(c0y, c1y), Math.Min(c2y, c3y));
+            double maxY = Math.Max(Math.Max(c0y, c1y), Math.Max(c2y, c3y));
+            Rectangle limit = Rectangle.Intersect(new Rectangle(0, 0, intoWidth, intoHeight), clipArea);
+            Rectangle area = Rectangle.Intersect(limit, Rectangle.FromLTRB((int)Math.Floor(minX) - 2, (int)Math.Floor(minY) - 2, (int)Math.Ceiling(maxX) + 2, (int)Math.Ceiling(maxY) + 2));
+            if (area.Width <= 0 || area.Height <= 0) return;
+            int stepX = (int)Math.Round(cos * 65536.0), stepY = (int)Math.Round(-sin * 65536.0);
+            double baseDx = area.Left + 0.5 - centre.X;
+            double baseShiftX = centre.X - bx - 0.5, baseShiftY = centre.Y - by - 0.5;
+            uint* dstBase = (uint*)surface.Pixels.ToPointer();
+            int swm2 = sw - 2, shm2 = sh - 2;
+            int[] rMin = kept.RowMin, rMax = kept.RowMax;
+            fixed (uint* src = kept.Pixels)
+            fixed (int* lut = Cubic75)
+            {
+                for (int y = area.Top; y < area.Bottom; y++)
+                {
+                    double dy = y + 0.5 - centre.Y - lift;
+                    int fx = (int)Math.Floor((cos * baseDx + sin * dy + baseShiftX) * 65536.0);
+                    int fy = (int)Math.Floor((-sin * baseDx + cos * dy + baseShiftY) * 65536.0);
+                    uint* into = dstBase + y * intoWidth;
+                    for (int x = area.Left; x < area.Right; x++, fx += stepX, fy += stepY)
+                    {
+                        int ix = fx >> 16, iy = fy >> 16;
+                        if (ix < -2 || ix > sw + 1 || iy < -2 || iy > sh + 1) continue;
+                        if (ix >= 1 && ix < swm2 && iy >= 1 && iy < shm2)
+                        {
+                            int y0r = iy - 1, x0c = ix - 1, x3c = ix + 2;
+                            if ((rMax[y0r] < x0c || rMin[y0r] > x3c)
+                                && (rMax[y0r + 1] < x0c || rMin[y0r + 1] > x3c)
+                                && (rMax[y0r + 2] < x0c || rMin[y0r + 2] > x3c)
+                                && (rMax[y0r + 3] < x0c || rMin[y0r + 3] > x3c)) continue;
+                            int* wx = lut + (((fx >> 8) & 255) << 2);
+                            int* wy = lut + (((fy >> 8) & 255) << 2);
+                            int wx0 = wx[0], wx1 = wx[1], wx2 = wx[2], wx3 = wx[3];
+                            int b = 0, g = 0, r = 0, a = 0;
+                            uint* rowPtr = src + y0r * sw + x0c;
+                            for (int row = 0; row < 4; row++, rowPtr += sw)
+                            {
+                                uint p0 = rowPtr[0], p1 = rowPtr[1], p2 = rowPtr[2], p3 = rowPtr[3];
+                                if ((p0 | p1 | p2 | p3) == 0u) continue;
+                                int w = wy[row];
+                                int rb = (int)(p0 & 255u) * wx0 + (int)(p1 & 255u) * wx1 + (int)(p2 & 255u) * wx2 + (int)(p3 & 255u) * wx3;
+                                int rg = (int)((p0 >> 8) & 255u) * wx0 + (int)((p1 >> 8) & 255u) * wx1 + (int)((p2 >> 8) & 255u) * wx2 + (int)((p3 >> 8) & 255u) * wx3;
+                                int rr = (int)((p0 >> 16) & 255u) * wx0 + (int)((p1 >> 16) & 255u) * wx1 + (int)((p2 >> 16) & 255u) * wx2 + (int)((p3 >> 16) & 255u) * wx3;
+                                int ra = (int)(p0 >> 24) * wx0 + (int)(p1 >> 24) * wx1 + (int)(p2 >> 24) * wx2 + (int)(p3 >> 24) * wx3;
+                                b += rb * w; g += rg * w; r += rr * w; a += ra * w;
+                            }
+                            int ia = (a + 524288) >> 20;
+                            if (ia <= 0) continue;
+                            if (ia > 255) ia = 255;
+                            int ir = (r + 524288) >> 20; if (ir < 0) ir = 0; else if (ir > ia) ir = ia;
+                            int ig = (g + 524288) >> 20; if (ig < 0) ig = 0; else if (ig > ia) ig = ia;
+                            int ib = (b + 524288) >> 20; if (ib < 0) ib = 0; else if (ib > ia) ib = ia;
+                            if (blendOver && ia < 255)
+                            {
+                                uint dst = into[x];
+                                if (dst != 0u)
+                                {
+                                    int invA = 255 - ia;
+                                    ia += ((int)(dst >> 24) * invA + 127) / 255;
+                                    ir += ((int)((dst >> 16) & 255u) * invA + 127) / 255;
+                                    ig += ((int)((dst >> 8) & 255u) * invA + 127) / 255;
+                                    ib += ((int)(dst & 255u) * invA + 127) / 255;
+                                    if (ia > 255) ia = 255; if (ir > ia) ir = ia; if (ig > ia) ig = ia; if (ib > ia) ib = ia;
+                                }
+                            }
+                            into[x] = (uint)((ia << 24) | (ir << 16) | (ig << 8) | ib);
+                        }
+                        else
+                        {
+                            int* wx = lut + (((fx >> 8) & 255) << 2);
+                            int* wy = lut + (((fy >> 8) & 255) << 2);
+                            int b = 0, g = 0, r = 0, a = 0;
+                            int yStart = iy - 1, xStart = ix - 1;
+                            int rFirst = yStart < 0 ? -yStart : 0;
+                            int rLast = yStart + 4 > sh ? sh - yStart : 4;
+                            int cFirst = xStart < 0 ? -xStart : 0;
+                            int cLast = xStart + 4 > sw ? sw - xStart : 4;
+                            for (int row = rFirst; row < rLast; row++)
+                            {
+                                uint* rowPtr = src + (yStart + row) * sw + xStart;
+                                int rb = 0, rg = 0, rr = 0, ra = 0;
+                                for (int col = cFirst; col < cLast; col++)
+                                {
+                                    uint p = rowPtr[col];
+                                    if (p == 0u) continue;
+                                    int cw = wx[col];
+                                    rb += (int)(p & 255u) * cw;
+                                    rg += (int)((p >> 8) & 255u) * cw;
+                                    rr += (int)((p >> 16) & 255u) * cw;
+                                    ra += (int)(p >> 24) * cw;
+                                }
+                                if ((ra | rr | rg | rb) == 0) continue;
+                                int w = wy[row];
+                                b += rb * w; g += rg * w; r += rr * w; a += ra * w;
+                            }
+                            int ia = (a + 524288) >> 20;
+                            if (ia <= 0) continue;
+                            if (ia > 255) ia = 255;
+                            int ir = (r + 524288) >> 20; if (ir < 0) ir = 0; else if (ir > ia) ir = ia;
+                            int ig = (g + 524288) >> 20; if (ig < 0) ig = 0; else if (ig > ia) ig = ia;
+                            int ib = (b + 524288) >> 20; if (ib < 0) ib = 0; else if (ib > ia) ib = ia;
+                            if (blendOver && ia < 255)
+                            {
+                                uint dst = into[x];
+                                if (dst != 0u)
+                                {
+                                    int invA = 255 - ia;
+                                    ia += ((int)(dst >> 24) * invA + 127) / 255;
+                                    ir += ((int)((dst >> 16) & 255u) * invA + 127) / 255;
+                                    ig += ((int)((dst >> 8) & 255u) * invA + 127) / 255;
+                                    ib += ((int)(dst & 255u) * invA + 127) / 255;
+                                    if (ia > 255) ia = 255; if (ir > ia) ir = ia; if (ig > ia) ig = ia; if (ib > ia) ib = ia;
+                                }
+                            }
+                            into[x] = (uint)((ia << 24) | (ir << 16) | (ig << 8) | ib);
+                        }
+                    }
+                }
+            }
+        }
 
         internal void Copy(Native.Surface surface, Bitmap strip, int cell, int width, RectangleF target, PointF centre, float angle, float lift, bool flip)
         {
@@ -4656,6 +5007,8 @@ namespace CapriDesktop
             return false;
         }
 
+        private Rectangle faceScreenBounds, faceWorkArea;
+
         private void Face()
         {
             // Lying, she keeps the way she lay down, which had the room.
@@ -4663,7 +5016,14 @@ namespace CapriDesktop
             Point hip = Hip();
             bool sitting = seat != null || onPanel;
             int across = sitting ? hip.X : anchor.X + Width / 2;
-            Rectangle area = Screen.FromPoint(new Point(across, hip.Y - 1)).WorkingArea;
+            int py = hip.Y - 1;
+            if (faceScreenBounds.IsEmpty || !faceScreenBounds.Contains(across, py))
+            {
+                Screen screen = Screen.FromPoint(new Point(across, py));
+                faceScreenBounds = screen.Bounds;
+                faceWorkArea = screen.WorkingArea;
+            }
+            Rectangle area = faceWorkArea;
             bool left = SitsLeft(across, area, preferences.Size, facingLeft);
             if (!sitting && ink.Moving && Math.Abs(ink.Tip.X - across) < preferences.Size * 4 && Math.Abs(ink.Tip.Y - hip.Y) < preferences.Size * 4) left = ink.Tip.X < across;
             if (!sitting && Sulking && !doomSulk) left = Sulks.Away(across, MouseAt().X, preferences.Size / 2, facingLeft);
@@ -4931,7 +5291,7 @@ namespace CapriDesktop
             using (Stream body = response.GetResponseStream()) return ParseRelease(body);
         }
 
-        internal static Release ParseRelease(Stream body) { return (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(body); }
+        internal static Release ParseRelease(Stream body) { return (Release)JsonCache.For(typeof(Release)).ReadObject(body); }
 
         internal static bool IsNewer(string tag, Version current)
         {
@@ -5733,7 +6093,7 @@ namespace CapriDesktop
         private void DisplaysChanged(object sender, EventArgs e)
         {
             // A monitor can wake while her window is still being made or is closing, when BeginInvoke throws on this event's thread.
-            Post(delegate { Ledges.Invalidate(); Rescreen(); });
+            Post(delegate { faceScreenBounds = Rectangle.Empty; Ledges.Invalidate(); Rescreen(); });
         }
 
         // Her clones' room was the old screen, so they go, and the windows they had go back if their spots are still on a screen. On
@@ -6273,12 +6633,13 @@ namespace CapriDesktop
 
         private bool Solid(Point point, bool uncovered = false)
         {
+            bool raw = bodySurface != null && frame == bodySurface.Image;
             for (int dx = -4; dx <= 4; dx += 4)
                 for (int dy = -4; dy <= 4; dy += 4)
                 {
                     int x = point.X + dx;
                     int y = point.Y + dy;
-                    if (x >= 0 && y >= 0 && x < frame.Width && y < frame.Height && frame.GetPixel(x, y).A >= 12 && (!uncovered || Uncovered(PointToScreen(new Point(x, y))))) return true;
+                    if (x >= 0 && y >= 0 && x < frame.Width && y < frame.Height && (raw ? bodySurface.AlphaAt(x, y) : frame.GetPixel(x, y).A) >= 12 && (!uncovered || Uncovered(PointToScreen(new Point(x, y))))) return true;
                 }
             return false;
         }
@@ -19023,7 +19384,8 @@ namespace CapriDesktop
             cell = Along(cell, shown, shown);
             UpdateTalk(now);
             if (pill.Visible) UpdatePill(now);
-            if (!BodyChanged(now, shown, cell, talk) && under == drawnUnder && stoodIn == drawnUnderOf) return;
+            bool mods = ModsListen(host => host.drawing != null);
+            if (!BodyChanged(now, shown, cell, talk, mods) && under == drawnUnder && stoodIn == drawnUnderOf) return;
             Bitmap tween = perchMix > 0 ? Tween(shown, cell, following) : null;
             if (bodySurface == null || bodySurface.Image.Size != Size)
             {
@@ -19036,7 +19398,6 @@ namespace CapriDesktop
                 long phase = bodyTiming ? Stopwatch.GetTimestamp() : 0;
                 bodySurface.ClearBody();
                 if (bodyTiming) { long end = Stopwatch.GetTimestamp(); bodyClear += end - phase; phase = end; }
-                bool mods = ModsListen(host => host.drawing != null);
                 if (under >= 0 || !CopyBody(bodySurface, shown, cell, talk, tween, now))
                     using (Graphics graphics = Graphics.FromImage(frame)) Draw(graphics, shown, cell, talk, tween, true, now, under);
                 if (bodyTiming) { long end = Stopwatch.GetTimestamp(); bodyDraw += end - phase; phase = end; }
@@ -19101,13 +19462,16 @@ namespace CapriDesktop
             BitmapData pixels = image.LockBits(new Rectangle(Point.Empty, image.Size), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
             try
             {
-                for (int y = 0; y < image.Height; y++)
+                int w = image.Width, h = image.Height, stride = pixels.Stride;
+                byte* basePtr = (byte*)pixels.Scan0.ToPointer();
+                for (int y = 0; y < h; y++)
                 {
-                    byte* row = (byte*)pixels.Scan0.ToPointer() + y * pixels.Stride;
-                    for (int x = 0; x < image.Width; x++)
+                    byte* row = basePtr + y * stride;
+                    for (int x = 0; x < w; x++)
                     {
                         byte* pixel = row + x * 4;
                         int alpha = pixel[3];
+                        if (alpha == 0) continue;
                         pixel[0] = (byte)((pixel[0] * 224 + alpha * 31) * 3 / 1275);
                         pixel[1] = (byte)((pixel[1] * 224 + alpha * 27) * 3 / 1275);
                         pixel[2] = (byte)((pixel[2] * 224 + alpha * 8) * 3 / 1275);
@@ -19120,7 +19484,11 @@ namespace CapriDesktop
 
         private bool BodyChanged(double now, Clip shown, int cell, int talk)
         {
-            bool mods = ModsListen(host => host.drawing != null);
+            return BodyChanged(now, shown, cell, talk, ModsListen(host => host.drawing != null));
+        }
+
+        private bool BodyChanged(double now, Clip shown, int cell, int talk, bool mods)
+        {
             return frame == null || frame.Size != Size || shown != drawnClip || Art(shown) != drawnArt || cell != drawnCell || talk != drawnMouth || perchMix != drawnMix
                 || anchor != drawnAt || facingLeft != drawnFacing || leanAngle != drawnLean || Turn() + Sway(now) != drawnTurn || preferences.Motion != drawnMotion || preferences.Hologram != drawnHologram
                 || HuskDip(now) != drawnDip || HuskTurn(now) != drawnHusk
@@ -19143,22 +19511,36 @@ namespace CapriDesktop
             Bitmap art = Art(shown);
             float tall = preferences.Size * shown.Height, wide = tall * (art.Width / shown.Count) / art.Height;
             float left = -wide / 2 + shown.ShiftX * preferences.Size, top = -tall / 2 + shown.ShiftY * preferences.Size;
-            PointF[] points = { new PointF(left, top), new PointF(left + wide, top), new PointF(left, top + tall), new PointF(left + wide, top + tall) };
-            using (Matrix transform = new Matrix())
+            float right = left + wide, bottom = top + tall;
+            float sx = facingLeft ? -1f : 1f;
+            double ang = ((Calm ? Tilt(now) : 0) + (float)leanAngle + Turn() + HuskTurn(now)) * (Math.PI / 180.0);
+            float ca = (float)Math.Cos(ang), sa = (float)Math.Sin(ang);
+            float breathe = Calm ? Breath(now) : shown == perchSleep && preferences.Motion ? Doze(now, preferences.Size) : 0;
+            float cx = Width / 2f, cy = Height / 2f + breathe + HuskDip(now);
+            float sway = Sway(now);
+            bool hasSway = sway != 0;
+            float hipX = 0, hipY = 0, cs = 1f, ss = 0f;
+            if (hasSway)
             {
-                float sway = Sway(now);
-                if (sway != 0)
+                hipX = PaddingSize + preferences.Size * SitX;
+                hipY = PaddingSize + preferences.Size * SitY;
+                double srad = sway * (Math.PI / 180.0);
+                cs = (float)Math.Cos(srad); ss = (float)Math.Sin(srad);
+            }
+            PointF[] points = new PointF[4];
+            float[] xs = { left, right, left, right }, ys = { top, top, bottom, bottom };
+            for (int i = 0; i < 4; i++)
+            {
+                float lx = xs[i] * sx, ly = ys[i];
+                float px = ca * lx - sa * ly + cx;
+                float py = sa * lx + ca * ly + cy;
+                if (hasSway)
                 {
-                    float hipX = PaddingSize + preferences.Size * SitX, hipY = PaddingSize + preferences.Size * SitY;
-                    transform.Translate(hipX, hipY);
-                    transform.Rotate(sway);
-                    transform.Translate(-hipX, -hipY);
+                    float dx = px - hipX, dy = py - hipY;
+                    px = cs * dx - ss * dy + hipX;
+                    py = ss * dx + cs * dy + hipY;
                 }
-                float breathe = Calm ? Breath(now) : shown == perchSleep && preferences.Motion ? Doze(now, preferences.Size) : 0;
-                transform.Translate(Width / 2f, Height / 2f + breathe + HuskDip(now));
-                transform.Rotate((Calm ? Tilt(now) : 0) + (float)leanAngle + Turn() + HuskTurn(now));
-                if (facingLeft) transform.Scale(-1, 1);
-                transform.TransformPoints(points);
+                points[i] = new PointF(px, py);
             }
             return points;
         }
@@ -19186,23 +19568,42 @@ namespace CapriDesktop
 
         private bool CopyBody(Native.Surface surface, Clip shown, int cell, int talk, Bitmap tween, double now)
         {
+            bool walkWisp = preferences.Motion && shown == walk && walking;
             if (veiled || now < veilUntil || talk >= 0 || tween != null || Sway(now) != 0
-                || (preferences.Motion && (notes.Count > 0 || shown == perchSleep || (shown == walk && walking)))
+                || (preferences.Motion && (notes.Count > 0 || shown == perchSleep))
                 || ((shown == dance || shown == perchDance) && NodDepth() > 0.002f)) return false;
             float angle = (Calm ? Tilt(now) : 0) + (float)leanAngle + Turn() + HuskTurn(now), lift = (Calm ? Breath(now) : 0) + HuskDip(now);
-            if (Math.Abs(angle) > 1) return false;
+            if (!walkWisp && Math.Abs(angle) > 1) return false;
             Bitmap art = Art(shown);
             int width = art.Width / shown.Count;
             float tall = preferences.Size * shown.Height, wide = tall * width / art.Height;
             RectangleF target = new RectangleF(-wide / 2f + shown.ShiftX * preferences.Size, -tall / 2f + shown.ShiftY * preferences.Size, wide, tall);
             if ((angle != 0 || lift != 0) && !new Rectangle(Point.Empty, Size).Contains(CellCache.Bounds(target, Size, facingLeft))) return false;
-            if (angle == 0 && lift == (int)lift)
+            bool exact = angle != 0;
+            if (exact && !walkWisp && Math.Max(width / (double)target.Width, art.Height / (double)target.Height) > 2.6)
             {
-                CellCache.Cell kept = bodyCells.Get(art, cell, width, target, Size, facingLeft, preferences.Hologram);
-                if (kept == null) return false;
-                surface.Copy(kept.Image, new Point(kept.Bounds.X, kept.Bounds.Y + (int)lift));
+                bodySampler.Copy(surface, art, cell, width, target, new PointF(Width / 2f, Height / 2f), angle, lift, facingLeft);
+                return true;
             }
-            else bodySampler.Copy(surface, art, cell, width, target, new PointF(Width / 2f, Height / 2f), angle, lift, facingLeft);
+            CellCache.Cell kept = bodyCells.Get(art, cell, width, target, Size, facingLeft, preferences.Hologram, exact);
+            if (kept == null) return false;
+            if (walkWisp)
+            {
+                using (Graphics graphics = Graphics.FromImage(surface.Image))
+                {
+                    graphics.CompositingMode = CompositingMode.SourceOver;
+                    graphics.CompositingQuality = CompositingQuality.HighQuality;
+                    graphics.SmoothingMode = SmoothingMode.HighQuality;
+                    graphics.TranslateTransform(Width / 2f, Height / 2f + lift);
+                    graphics.RotateTransform(angle);
+                    if (facingLeft) graphics.ScaleTransform(-1, 1);
+                    Wisp(graphics, now, Math.Sign(walkTo - anchor.X) * (facingLeft ? -1 : 1), wide, tall);
+                }
+            }
+            if (angle == 0 && lift == (int)lift && !walkWisp)
+                surface.Copy(kept.Pixels, kept.Image.Width, kept.Image.Height, new Point(kept.Bounds.X, kept.Bounds.Y + (int)lift));
+            else
+                bodySampler.CopyCached(surface, kept, new PointF(Width / 2f, Height / 2f), angle, lift, walkWisp ? new Rectangle(Point.Empty, Size) : BodyBounds(shown, now), walkWisp);
             return true;
         }
 
@@ -19630,7 +20031,7 @@ namespace CapriDesktop
             {
                 using (FileStream stream = File.OpenRead(path))
                 {
-                    Preferences value = (Preferences)new DataContractJsonSerializer(typeof(Preferences)).ReadObject(stream);
+                    Preferences value = (Preferences)JsonCache.For(typeof(Preferences)).ReadObject(stream);
                     value.CallApp = CallApps.Clean(value.CallApp);
                     value.CallAppName = CallApps.CleanName(value.CallApp, value.CallAppName);
                     if (value.Size < MinSize || value.Size > MaxSize) value.Size = 240;
@@ -19705,7 +20106,7 @@ namespace CapriDesktop
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 string temporary = path + ".new";
-                using (FileStream stream = File.Create(temporary)) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, value);
+                using (FileStream stream = File.Create(temporary)) JsonCache.For(typeof(Preferences)).WriteObject(stream, value);
                 if (File.Exists(path)) File.Replace(temporary, path, null); else File.Move(temporary, path);
             });
             settingsSaveStuck = failed != null;
@@ -71726,6 +72127,31 @@ namespace CapriDesktop
                     long* pairs = (long*)row;
                     for (int x = 0; x < area.Width / 2; x++) pairs[x] = 0;
                     if ((area.Width & 1) != 0) row[area.Width - 1] = 0;
+                }
+            }
+
+            internal unsafe byte AlphaAt(int x, int y)
+            {
+                return ((byte*)pixels.ToPointer())[(y * Image.Width + x) * 4 + 3];
+            }
+
+            internal unsafe void Copy(uint[] sourcePixels, int srcWidth, int srcHeight, System.Drawing.Point location)
+            {
+                Rectangle area = Rectangle.Intersect(new Rectangle(location, new System.Drawing.Size(srcWidth, srcHeight)), new Rectangle(System.Drawing.Point.Empty, Image.Size));
+                if (area.Width <= 0 || area.Height <= 0) return;
+                int width = Image.Width, srcX = area.X - location.X, srcY = area.Y - location.Y, copyW = area.Width;
+                uint* dstBase = (uint*)pixels.ToPointer();
+                fixed (uint* srcBase = sourcePixels)
+                {
+                    for (int y = 0; y < area.Height; y++)
+                    {
+                        uint* from = srcBase + (srcY + y) * srcWidth + srcX;
+                        uint* into = dstBase + (y + area.Top) * width + area.Left;
+                        long* read = (long*)from, write = (long*)into;
+                        int pairs = copyW >> 1;
+                        for (int x = 0; x < pairs; x++) write[x] = read[x];
+                        if ((copyW & 1) != 0) into[copyW - 1] = from[copyW - 1];
+                    }
                 }
             }
 

@@ -728,7 +728,14 @@ namespace CapriDesktop
 
         public override void Fill(GlassPath shape, Color c)
         {
-            if (c.A != 0) dc.FillGeometry(Geometry(shape), Ink(c), null);
+            if (c.A == 0) return;
+            if (shape.IsEllipse)
+            {
+                GlassEllipse ellipse = new GlassEllipse(shape.EllipseRect);
+                dc.FillEllipse(ref ellipse, Ink(c));
+                return;
+            }
+            dc.FillGeometry(Geometry(shape), Ink(c), null);
         }
 
         public override void Fill(RectangleF r, GlassGradient g, RectangleF box)
@@ -740,6 +747,12 @@ namespace CapriDesktop
 
         public override void Fill(GlassPath shape, GlassGradient g, RectangleF box)
         {
+            if (shape.IsEllipse)
+            {
+                GlassEllipse ellipse = new GlassEllipse(shape.EllipseRect);
+                dc.FillEllipse(ref ellipse, Paint(g, box));
+                return;
+            }
             dc.FillGeometry(Geometry(shape), Paint(g, box), null);
         }
 
@@ -874,7 +887,14 @@ namespace CapriDesktop
 
         public override void Stroke(GlassPath shape, Color c, float width)
         {
-            if (width > 0 && c.A != 0) dc.DrawGeometry(Geometry(shape), Ink(c), width, stroke);
+            if (width <= 0 || c.A == 0) return;
+            if (shape.IsEllipse)
+            {
+                GlassEllipse ellipse = new GlassEllipse(shape.EllipseRect);
+                dc.DrawEllipse(ref ellipse, Ink(c), width, stroke);
+                return;
+            }
+            dc.DrawGeometry(Geometry(shape), Ink(c), width, stroke);
         }
 
         public override void Line(float x1, float y1, float x2, float y2, Color c, float width)
@@ -2528,6 +2548,20 @@ namespace CapriDesktop
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal struct GlassEllipse
+    {
+        internal GlassPoint Center;
+        internal float RadiusX, RadiusY;
+
+        internal GlassEllipse(RectangleF r)
+        {
+            RadiusX = r.Width * 0.5f;
+            RadiusY = r.Height * 0.5f;
+            Center = new GlassPoint(r.X + RadiusX, r.Y + RadiusY);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct GlassArc
     {
         internal GlassPoint Point;
@@ -2731,8 +2765,8 @@ namespace CapriDesktop
         [PreserveSig] void FillRectangle(ref GlassRect rectangle, ID2D1Brush brush);
         [PreserveSig] void UnusedDrawRoundedRectangle();
         [PreserveSig] void UnusedFillRoundedRectangle();
-        [PreserveSig] void UnusedDrawEllipse();
-        [PreserveSig] void UnusedFillEllipse();
+        [PreserveSig] void DrawEllipse(ref GlassEllipse ellipse, ID2D1Brush brush, float width, ID2D1StrokeStyle style);
+        [PreserveSig] void FillEllipse(ref GlassEllipse ellipse, ID2D1Brush brush);
         [PreserveSig] void DrawGeometry(ID2D1Geometry geometry, ID2D1Brush brush, float width, ID2D1StrokeStyle style);
         [PreserveSig] void FillGeometry(ID2D1Geometry geometry, ID2D1Brush brush, ID2D1Brush opacityBrush);
         [PreserveSig] void UnusedFillMesh();

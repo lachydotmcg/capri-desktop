@@ -155,12 +155,14 @@ namespace CapriDesktop
         internal readonly List<GlassOp> Ops = new List<GlassOp>();
         internal readonly List<float> Args = new List<float>();
         public bool EvenOdd;
+        internal bool IsEllipse;
+        internal RectangleF EllipseRect;
         internal object Cache;
         private float lastX, lastY, startX, startY;
 
-        public GlassPath Move(float x, float y) { Ops.Add(GlassOp.Move); Args.Add(x); Args.Add(y); lastX = startX = x; lastY = startY = y; Cache = null; return this; }
+        public GlassPath Move(float x, float y) { Ops.Add(GlassOp.Move); Args.Add(x); Args.Add(y); lastX = startX = x; lastY = startY = y; IsEllipse = false; Cache = null; return this; }
 
-        public GlassPath Line(float x, float y) { Ops.Add(GlassOp.Line); Args.Add(x); Args.Add(y); lastX = x; lastY = y; Cache = null; return this; }
+        public GlassPath Line(float x, float y) { Ops.Add(GlassOp.Line); Args.Add(x); Args.Add(y); lastX = x; lastY = y; IsEllipse = false; Cache = null; return this; }
 
         public GlassPath Cubic(float x1, float y1, float x2, float y2, float x, float y)
         {
@@ -168,6 +170,7 @@ namespace CapriDesktop
             Args.Add(x1); Args.Add(y1); Args.Add(x2); Args.Add(y2); Args.Add(x); Args.Add(y);
             lastX = x;
             lastY = y;
+            IsEllipse = false;
             Cache = null;
             return this;
         }
@@ -178,6 +181,7 @@ namespace CapriDesktop
             Args.Add(x1); Args.Add(y1); Args.Add(x); Args.Add(y);
             lastX = x;
             lastY = y;
+            IsEllipse = false;
             Cache = null;
             return this;
         }
@@ -189,11 +193,12 @@ namespace CapriDesktop
             Args.Add(rx); Args.Add(ry); Args.Add(rotation); Args.Add(large ? 1 : 0); Args.Add(sweep ? 1 : 0); Args.Add(x); Args.Add(y);
             lastX = x;
             lastY = y;
+            IsEllipse = false;
             Cache = null;
             return this;
         }
 
-        public GlassPath Close() { Ops.Add(GlassOp.Close); lastX = startX; lastY = startY; Cache = null; return this; }
+        public GlassPath Close() { Ops.Add(GlassOp.Close); lastX = startX; lastY = startY; IsEllipse = false; Cache = null; return this; }
 
         public GlassPath Add(GlassPath other)
         {
@@ -203,6 +208,7 @@ namespace CapriDesktop
             lastY = other.lastY;
             startX = other.startX;
             startY = other.startY;
+            IsEllipse = false;
             Cache = null;
             return this;
         }
@@ -222,7 +228,10 @@ namespace CapriDesktop
             GlassPath p = new GlassPath().Move(r.Left, r.Top + ry);
             p.Arc(rx, ry, 0, false, true, r.Right, r.Top + ry);
             p.Arc(rx, ry, 0, false, true, r.Left, r.Top + ry);
-            return p.Close();
+            p.Close();
+            p.IsEllipse = true;
+            p.EllipseRect = r;
+            return p;
         }
 
         // clip-path: polygon(0 0,100% 0,100% calc(100% - c),calc(100% - c) 100%,0 100%), the boards' usual cut corner.

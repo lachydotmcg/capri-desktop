@@ -10,6 +10,26 @@ using System.Xml;
 
 namespace CapriDesktop
 {
+    // Thread-local cache of DataContractJsonSerializer instances so hot save/load/API paths never rebuild reflection graphs per call.
+    internal static class JsonCache
+    {
+        [ThreadStatic]
+        private static Dictionary<Type, DataContractJsonSerializer> serializers;
+
+        internal static DataContractJsonSerializer For(Type type)
+        {
+            Dictionary<Type, DataContractJsonSerializer> map = serializers;
+            if (map == null) serializers = map = new Dictionary<Type, DataContractJsonSerializer>();
+            DataContractJsonSerializer found;
+            if (!map.TryGetValue(type, out found))
+            {
+                found = new DataContractJsonSerializer(type);
+                map[type] = found;
+            }
+            return found;
+        }
+    }
+
     // What's new in this version, one list per platform. Her line once after an update, her answer to "what's new?" and the
     // fixed text she shows without a brain all read it, so the next release only edits these lines.
     internal static class News
@@ -2198,7 +2218,7 @@ namespace CapriDesktop
                         using (var reader = new StreamReader(body, Encoding.UTF8))
                             return ReadCloudModels("opencode", reader.ReadToEnd()).ToArray();
                     }
-                    CloudModelPage page = (CloudModelPage)new DataContractJsonSerializer(typeof(CloudModelPage)).ReadObject(body);
+                    CloudModelPage page = (CloudModelPage)JsonCache.For(typeof(CloudModelPage)).ReadObject(body);
                     List<string> names = new List<string>();
                     if (page != null && page.Models != null) foreach (CloudModel model in page.Models) if (model != null && Chats(model.Id)) names.Add(model.Id);
                     return names.ToArray();
@@ -2232,7 +2252,7 @@ namespace CapriDesktop
             using (WebResponse response = NetGate.Response(request, redirects: false))
             using (Stream body = response.GetResponseStream())
             {
-                ModelList list = (ModelList)new DataContractJsonSerializer(typeof(ModelList)).ReadObject(body);
+                ModelList list = (ModelList)JsonCache.For(typeof(ModelList)).ReadObject(body);
                 List<string> names = new List<string>();
                 // A local server answering null, or with a null entry, must not end her startup worker.
                 if (list != null && list.Models != null) foreach (ModelInfo model in list.Models) if (model != null && !string.IsNullOrEmpty(model.Name) && model.Name.IndexOf("embed", StringComparison.OrdinalIgnoreCase) < 0) names.Add(model.Name);
@@ -2447,7 +2467,7 @@ namespace CapriDesktop
             try
             {
                 using (MemoryStream buffer = new MemoryStream(Encoding.UTF8.GetBytes(json)))
-                    page = (RouterModelPage)new DataContractJsonSerializer(typeof(RouterModelPage)).ReadObject(buffer);
+                    page = (RouterModelPage)JsonCache.For(typeof(RouterModelPage)).ReadObject(buffer);
             }
             catch (SerializationException) { return; }
             if (page == null || page.Models == null) return;
@@ -2477,7 +2497,7 @@ namespace CapriDesktop
             try
             {
                 using (MemoryStream buffer = new MemoryStream(Encoding.UTF8.GetBytes(json)))
-                    page = (CloudModelPage)new DataContractJsonSerializer(typeof(CloudModelPage)).ReadObject(buffer);
+                    page = (CloudModelPage)JsonCache.For(typeof(CloudModelPage)).ReadObject(buffer);
             }
             catch (SerializationException) { throw new BrainException(Cloud.CompanyOf(kind) + " sent an unreadable model list. Try Refresh.", true); }
             if (page == null || page.Models == null) throw new BrainException(Cloud.CompanyOf(kind) + " sent no model list. Try Refresh.", true);
@@ -4832,7 +4852,7 @@ namespace CapriDesktop
 
         private static ClaudeReply Read(string text)
         {
-            using (MemoryStream data = new MemoryStream(Encoding.UTF8.GetBytes(text))) return (ClaudeReply)new DataContractJsonSerializer(typeof(ClaudeReply)).ReadObject(data);
+            using (MemoryStream data = new MemoryStream(Encoding.UTF8.GetBytes(text))) return (ClaudeReply)JsonCache.For(typeof(ClaudeReply)).ReadObject(data);
         }
 
         // Written a little off from what her tools ask for, like a number for a string or keys as a list, a call still means the same.
@@ -4927,7 +4947,7 @@ namespace CapriDesktop
             using (WebResponse response = NetGate.Response(request, redirects: false))
             using (StreamReader lines = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
             {
-                DataContractJsonSerializer reader = new DataContractJsonSerializer(typeof(PullLine));
+                DataContractJsonSerializer reader = JsonCache.For(typeof(PullLine));
                 string line;
                 while ((line = lines.ReadLine()) != null)
                 {
@@ -5014,7 +5034,7 @@ namespace CapriDesktop
             {
                 using (MemoryStream data = new MemoryStream())
                 {
-                    new DataContractJsonSerializer(typeof(SavedChat)).WriteObject(data, new SavedChat { At = chattedAt.ToString("o", System.Globalization.CultureInfo.InvariantCulture), Messages = history.ToArray(), Seen = seen, Typed = history.Exists(message => message.Typed != null) ? history.ConvertAll(message => message.Typed).ToArray() : null });
+                    JsonCache.For(typeof(SavedChat)).WriteObject(data, new SavedChat { At = chattedAt.ToString("o", System.Globalization.CultureInfo.InvariantCulture), Messages = history.ToArray(), Seen = seen, Typed = history.Exists(message => message.Typed != null) ? history.ConvertAll(message => message.Typed).ToArray() : null });
                     File.WriteAllBytes(path, data.ToArray());
                 }
             }
@@ -5031,7 +5051,7 @@ namespace CapriDesktop
             try
             {
                 if (!File.Exists(path)) return;
-                using (FileStream data = File.OpenRead(path)) saved = (SavedChat)new DataContractJsonSerializer(typeof(SavedChat)).ReadObject(data);
+                using (FileStream data = File.OpenRead(path)) saved = (SavedChat)JsonCache.For(typeof(SavedChat)).ReadObject(data);
             }
             catch (IOException) { return; }
             catch (UnauthorizedAccessException) { return; }
@@ -5353,7 +5373,7 @@ namespace CapriDesktop
         {
             using (MemoryStream buffer = new MemoryStream())
             {
-                new DataContractJsonSerializer(body.GetType()).WriteObject(buffer, body);
+                JsonCache.For(body.GetType()).WriteObject(buffer, body);
                 return Whole(buffer.ToArray());
             }
         }
@@ -5438,10 +5458,10 @@ namespace CapriDesktop
                         {
                             byte[] whole;
                             using (MemoryStream copy = new MemoryStream()) { incoming.CopyTo(copy); whole = copy.ToArray(); }
-                            using (MemoryStream buffer = new MemoryStream(whole)) reply = (T)new DataContractJsonSerializer(typeof(T)).ReadObject(buffer);
+                            using (MemoryStream buffer = new MemoryStream(whole)) reply = (T)JsonCache.For(typeof(T)).ReadObject(buffer);
                             WithUsage(reply, UsageIn(whole));
                         }
-                        else reply = (T)new DataContractJsonSerializer(typeof(T)).ReadObject(incoming);
+                        else reply = (T)JsonCache.For(typeof(T)).ReadObject(incoming);
                         if (System.Threading.Interlocked.CompareExchange(ref expired, 0, 0) != 0) throw new WebException("The reply took too long.", WebExceptionStatus.Timeout);
                         Tally(url, payload, reply, took.ElapsedMilliseconds);
                         return reply;
@@ -5631,7 +5651,7 @@ namespace CapriDesktop
                 throw new BrainException("My brain couldn't finish its reply. Try again.", true);
             }
             CompletionReply chunk;
-            using (MemoryStream buffer = new MemoryStream(Encoding.UTF8.GetBytes(json))) chunk = (CompletionReply)new DataContractJsonSerializer(typeof(CompletionReply)).ReadObject(buffer);
+            using (MemoryStream buffer = new MemoryStream(Encoding.UTF8.GetBytes(json))) chunk = (CompletionReply)JsonCache.For(typeof(CompletionReply)).ReadObject(buffer);
             if (chunk.Choices == null) return chunk.Model;
             foreach (CompletionChoice part in chunk.Choices)
             {

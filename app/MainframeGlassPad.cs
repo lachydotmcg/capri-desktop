@@ -143,6 +143,59 @@ namespace CapriDesktop
         private static readonly GlassFont BubbleFont = new GlassFont(GlassFace.Mono, 400, 9.8f, 0, 12, false);
         private static readonly GlassFont PetTagFont = new GlassFont(GlassFace.Title, 700, 8f, .10f, 9.5f, true);
 
+        private static readonly RectangleF ShellBox = new RectangleF(0.5f, 0.5f, Wide - 1, High - 1);
+        private static readonly GlassPath ShellShape = GlassPath.CutBottomRight(ShellBox, 18);
+        private static readonly GlassPath ShellRim = GlassPath.RimBottomRight(ShellBox, 18, 1.2f);
+        private static readonly RectangleF ChatBox = new RectangleF(330, 17, 62, 28);
+        private static readonly GlassPath ChatShape = GlassPath.CutBottomRight(ChatBox, 7);
+        private static readonly GlassPath ChatRim = GlassPath.RimBottomRight(ChatBox, 7, 1);
+        private static readonly RectangleF BalBox = new RectangleF(398, 17, 102, 28);
+        private static readonly GlassPath BalShape = GlassPath.CutBottomRight(BalBox, 7);
+        private static readonly GlassPath BalRim = GlassPath.RimBottomRight(BalBox, 7, 1);
+        private static readonly RectangleF CloseBox = new RectangleF(508, 17, 52, 28);
+        private static readonly GlassPath CloseShape = GlassPath.CutBottomRight(CloseBox, 7);
+        private static readonly GlassPath CloseRim = GlassPath.RimBottomRight(CloseBox, 7, 1);
+        private static readonly RectangleF MapBox = new RectangleF(20, 96, 540, 304);
+        private static readonly GlassPath MapShape = GlassPath.CutBottomRight(MapBox, 14);
+        private static readonly GlassPath MapRim = GlassPath.RimBottomRight(MapBox, 14, 1.2f);
+        private static readonly RectangleF FridgeGlowBox = new RectangleF(158, 118, 48, 48);
+        private static readonly GlassPath FridgeGlowShape = GlassPath.Ellipse(FridgeGlowBox);
+        private static readonly RectangleF LampGlowBox = new RectangleF(108, 250, 92, 92);
+        private static readonly GlassPath LampGlowShape = GlassPath.Ellipse(LampGlowBox);
+        private static readonly RectangleF[] QuickBoxes = {
+            new RectangleF(114, 414, 132, 30),
+            new RectangleF(254, 414, 130, 30),
+            new RectangleF(392, 414, 76, 30),
+            new RectangleF(476, 414, 84, 30)
+        };
+        private static readonly GlassPath[] QuickShapes = MakeCutArray(QuickBoxes, 7);
+        private static readonly GlassPath[] QuickRims = MakeRimArray(QuickBoxes, 7, 1);
+        private static readonly RectangleF[] UpgradeBoxes = MakeUpgradeBoxes();
+        private static readonly GlassPath[] UpgradeShapes = MakeCutArray(UpgradeBoxes, 8);
+        private static readonly GlassPath[] UpgradeRims = MakeRimArray(UpgradeBoxes, 8, 1);
+
+        private static RectangleF[] MakeUpgradeBoxes()
+        {
+            RectangleF[] boxes = new RectangleF[5];
+            float cardW = 103f, gap = 6.25f;
+            for (int k = 0; k < 5; k++) boxes[k] = new RectangleF(20 + k * (cardW + gap), 476, cardW, 62);
+            return boxes;
+        }
+
+        private static GlassPath[] MakeCutArray(RectangleF[] boxes, float cut)
+        {
+            GlassPath[] arr = new GlassPath[boxes.Length];
+            for (int i = 0; i < boxes.Length; i++) arr[i] = GlassPath.CutBottomRight(boxes[i], cut);
+            return arr;
+        }
+
+        private static GlassPath[] MakeRimArray(RectangleF[] boxes, float cut, float width)
+        {
+            GlassPath[] arr = new GlassPath[boxes.Length];
+            for (int i = 0; i < boxes.Length; i++) arr[i] = GlassPath.RimBottomRight(boxes[i], cut, width);
+            return arr;
+        }
+
         // Ordered visually on the 5-card upgrade bar (Mini Fridge, Cozy Lamp, Alley Cat, Garden Plot, Backyard Coop)
         private static readonly int[] UpgradeOrder = {
             CapriCare.UpgradeMiniFridge,
@@ -398,13 +451,11 @@ namespace CapriDesktop
             lastTick = now;
             hits.Clear();
 
-            RectangleF shell = new RectangleF(0.5f, 0.5f, Wide - 1, High - 1);
-            GlassPath outer = GlassPath.CutBottomRight(shell, 18);
-            g.Fill(outer, Bg);
-            g.Fill(outer, GridY, shell);
-            g.Fill(outer, GridX, shell);
-            g.Fill(outer, Scanlines, shell);
-            g.Fill(GlassPath.RimBottomRight(shell, 18, 1.2f), Color.FromArgb(204, Red));
+            g.Fill(ShellShape, Bg);
+            g.Fill(ShellShape, GridY, ShellBox);
+            g.Fill(ShellShape, GridX, ShellBox);
+            g.Fill(ShellShape, Scanlines, ShellBox);
+            g.Fill(ShellRim, Color.FromArgb(204, Red));
             g.Fill(new RectangleF(20, 1, 96, 2), Cyan);
 
             DrawHeader(g);
@@ -424,31 +475,25 @@ namespace CapriDesktop
             g.Text(status, SubFont, Cyan, new RectangleF(20, 36, 304, 14), GlassAlign.Left, 1, true);
 
             // TALK button -> jump straight into chat with Capri about Neoni Pad / pets!
-            RectangleF chatBox = new RectangleF(330, 17, 62, 28);
-            AddHit("chat", chatBox);
+            AddHit("chat", ChatBox);
             bool chatHot = hoverId == "chat";
-            GlassPath chatShape = GlassPath.CutBottomRight(chatBox, 7);
-            g.Fill(chatShape, chatHot ? Color.FromArgb(68, 94, 240, 246) : Color.FromArgb(160, 10, 30, 38));
-            g.Fill(GlassPath.RimBottomRight(chatBox, 7, 1), chatHot ? Bright : Cyan);
-            g.Text("TALK", BtnFont, chatHot ? Bright : Cyan, new RectangleF(chatBox.X, chatBox.Y + 7.5f, chatBox.Width, 13), GlassAlign.Center, 1, false);
+            g.Fill(ChatShape, chatHot ? Color.FromArgb(68, 94, 240, 246) : Color.FromArgb(160, 10, 30, 38));
+            g.Fill(ChatRim, chatHot ? Bright : Cyan);
+            g.Text("TALK", BtnFont, chatHot ? Bright : Cyan, new RectangleF(ChatBox.X, ChatBox.Y + 7.5f, ChatBox.Width, 13), GlassAlign.Center, 1, false);
 
             // Points balance pill
             string balText = (shop != null ? shop.BalanceText : "0") + " PTS";
-            RectangleF balBox = new RectangleF(398, 17, 102, 28);
-            GlassPath balShape = GlassPath.CutBottomRight(balBox, 7);
-            g.Fill(balShape, Color.FromArgb(170, 32, 10, 18));
-            g.Fill(GlassPath.RimBottomRight(balBox, 7, 1), Color.FromArgb(165, Cyan));
-            GlassPoints.Pt(g, balBox.X + 10, balBox.Y + 8, 12, Cyan);
-            g.Text(balText, PillFont, Cyan, new RectangleF(balBox.X + 26, balBox.Y + 7, balBox.Width - 34, 14), GlassAlign.Right, 1, false);
+            g.Fill(BalShape, Color.FromArgb(170, 32, 10, 18));
+            g.Fill(BalRim, Color.FromArgb(165, Cyan));
+            GlassPoints.Pt(g, BalBox.X + 10, BalBox.Y + 8, 12, Cyan);
+            g.Text(balText, PillFont, Cyan, new RectangleF(BalBox.X + 26, BalBox.Y + 7, BalBox.Width - 34, 14), GlassAlign.Right, 1, false);
 
             // ESC close button
-            RectangleF closeBox = new RectangleF(508, 17, 52, 28);
-            AddHit("close", closeBox);
+            AddHit("close", CloseBox);
             bool hot = hoverId == "close";
-            GlassPath closeShape = GlassPath.CutBottomRight(closeBox, 7);
-            g.Fill(closeShape, hot ? Color.FromArgb(80, 255, 95, 88) : Color.FromArgb(150, 32, 10, 18));
-            g.Fill(GlassPath.RimBottomRight(closeBox, 7, 1), hot ? Bright : Red);
-            g.Text("ESC", BtnFont, hot ? Bright : Red, new RectangleF(closeBox.X, closeBox.Y + 7.5f, closeBox.Width, 13), GlassAlign.Center, 1, false);
+            g.Fill(CloseShape, hot ? Color.FromArgb(80, 255, 95, 88) : Color.FromArgb(150, 32, 10, 18));
+            g.Fill(CloseRim, hot ? Bright : Red);
+            g.Text("ESC", BtnFont, hot ? Bright : Red, new RectangleF(CloseBox.X, CloseBox.Y + 7.5f, CloseBox.Width, 13), GlassAlign.Center, 1, false);
         }
 
         private void DrawNeeds(GlassCanvas g)
@@ -475,33 +520,24 @@ namespace CapriDesktop
 
         private void DrawBlueprint(GlassCanvas g, double now)
         {
-            RectangleF map = new RectangleF(20, 96, 540, 304);
-            GlassPath mapPath = GlassPath.CutBottomRight(map, 14);
-            g.Fill(mapPath, BlueprintBg);
+            RectangleF map = MapBox;
+            g.Fill(MapShape, BlueprintBg);
 
             GlassImage art = PadArt();
             if (art != null)
             {
-                g.PushClip(mapPath);
+                g.PushClip(MapShape);
                 g.Image(art, map, 1f);
                 // Subtle warm lamp boost in Living Room/Bed or cyan mini-fridge shimmer when upgrades are owned
-                if (care.HasUpgrade(CapriCare.UpgradeMiniFridge))
-                {
-                    RectangleF fglow = new RectangleF(158, 118, 48, 48);
-                    g.Fill(GlassPath.Ellipse(fglow), DeskGlow, fglow);
-                }
-                if (care.HasUpgrade(CapriCare.UpgradeCozyLamp))
-                {
-                    RectangleF lglow = new RectangleF(108, 250, 92, 92);
-                    g.Fill(GlassPath.Ellipse(lglow), LampGlow, lglow);
-                }
-                g.Fill(mapPath, Scanlines, map);
+                if (care.HasUpgrade(CapriCare.UpgradeMiniFridge)) g.Fill(FridgeGlowShape, DeskGlow, FridgeGlowBox);
+                if (care.HasUpgrade(CapriCare.UpgradeCozyLamp)) g.Fill(LampGlowShape, LampGlow, LampGlowBox);
+                g.Fill(MapShape, Scanlines, map);
                 g.Pop();
             }
             else
             {
-                g.Fill(mapPath, BlueprintGridY, map);
-                g.Fill(mapPath, BlueprintGridX, map);
+                g.Fill(MapShape, BlueprintGridY, map);
+                g.Fill(MapShape, BlueprintGridX, map);
             }
 
             // Interactive room overlays (keep painted floorplan unobstructed: subtle rim + pill on active/hover, frosted lock on locked rooms!)
@@ -539,7 +575,7 @@ namespace CapriDesktop
                 }
             }
 
-            g.Fill(GlassPath.RimBottomRight(map, 14, 1.2f), Color.FromArgb(165, Cyan));
+            g.Fill(MapRim, Color.FromArgb(165, Cyan));
 
             // Visible keepsakes, animated named hens, shared cyber cat, and real mini Capri sprite!
             DrawKeepsakes(g, now);
@@ -874,20 +910,20 @@ namespace CapriDesktop
         {
             g.Text("QUICK CARE", LabelFont, Red, new RectangleF(20, 423, 88, 11), GlassAlign.Left, 1, false);
             int bal = shop != null ? shop.Balance : 0;
-            DrawQuickBtn(g, "quick.snack", new RectangleF(114, 414, 132, 30), "FEED SNACK \u00b7 8", bal >= 8, Gold);
-            DrawQuickBtn(g, "quick.rock", new RectangleF(254, 414, 130, 30), "GIFT ROCK \u00b7 25", bal >= 25, Pink);
-            DrawQuickBtn(g, "quick.nap", new RectangleF(392, 414, 76, 30), "NAP", true, Lavender);
-            DrawQuickBtn(g, "quick.wash", new RectangleF(476, 414, 84, 30), "WASH", true, Cyan);
+            DrawQuickBtn(g, 0, "quick.snack", "FEED SNACK \u00b7 8", bal >= 8, Gold);
+            DrawQuickBtn(g, 1, "quick.rock", "GIFT ROCK \u00b7 25", bal >= 25, Pink);
+            DrawQuickBtn(g, 2, "quick.nap", "NAP", true, Lavender);
+            DrawQuickBtn(g, 3, "quick.wash", "WASH", true, Cyan);
         }
 
-        private void DrawQuickBtn(GlassCanvas g, string id, RectangleF box, string label, bool enabled, Color accent)
+        private void DrawQuickBtn(GlassCanvas g, int idx, string id, string label, bool enabled, Color accent)
         {
+            RectangleF box = QuickBoxes[idx];
             AddHit(id, box);
             bool hot = enabled && hoverId == id;
-            GlassPath shape = GlassPath.CutBottomRight(box, 7);
             if (!enabled) g.PushOpacity(0.42f);
-            g.Fill(shape, hot ? Color.FromArgb(44, accent) : CardBg);
-            g.Fill(GlassPath.RimBottomRight(box, 7, 1), hot ? Bright : Color.FromArgb(165, accent));
+            g.Fill(QuickShapes[idx], hot ? Color.FromArgb(44, accent) : CardBg);
+            g.Fill(QuickRims[idx], hot ? Bright : Color.FromArgb(165, accent));
             g.Text(label, BtnFont, hot ? Bright : accent, new RectangleF(box.X, box.Y + 8.5f, box.Width, 13), GlassAlign.Center, 1, false);
             if (!enabled) g.Pop();
         }
@@ -899,24 +935,22 @@ namespace CapriDesktop
             g.Text(note, SubFont, !string.IsNullOrEmpty(statusHint) ? Cyan : Dim, new RectangleF(150, 457, 410, 13), GlassAlign.Right, 1, true);
 
             int bal = shop != null ? shop.Balance : 0;
-            float cardW = 103f, gap = 6.25f;
             for (int k = 0; k < UpgradeOrder.Length; k++)
             {
                 int id = UpgradeOrder[k];
                 TreatItem item = CapriCare.Catalog[id];
                 bool owned = care.HasUpgrade(id);
                 bool canBuy = !owned && bal >= item.Cost;
-                RectangleF card = new RectangleF(20 + k * (cardW + gap), 476, cardW, 62);
+                RectangleF card = UpgradeBoxes[k];
                 string hitId = "upg." + id;
                 AddHit(hitId, card);
                 bool hot = hoverId == hitId;
 
-                GlassPath shape = GlassPath.CutBottomRight(card, 8);
                 Color fill = owned ? CardOwned : hot && canBuy ? CardHot : CardBg;
                 Color rim = owned ? (id == CapriCare.UpgradeAlleyCat ? Pink : Cyan) : canBuy ? (hot ? Bright : Gold) : Color.FromArgb(85, Crimson);
                 if (!owned && !canBuy) g.PushOpacity(0.55f);
-                g.Fill(shape, fill);
-                g.Fill(GlassPath.RimBottomRight(card, 8, 1), rim);
+                g.Fill(UpgradeShapes[k], fill);
+                g.Fill(UpgradeRims[k], rim);
 
                 string cardTitle = id == CapriCare.UpgradeAlleyCat && owned ? (care.CatName ?? "CAT").ToUpperInvariant() : item.Name.ToUpperInvariant();
                 g.Text(cardTitle, UpgNameFont, owned ? (id == CapriCare.UpgradeAlleyCat ? Pink : Cyan) : Ink, new RectangleF(card.X + 3, card.Y + 8, card.Width - 6, 12.5f), GlassAlign.Center, 1, true);
