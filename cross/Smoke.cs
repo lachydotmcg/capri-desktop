@@ -184,6 +184,7 @@ namespace CapriDesktop
                 Uninstall.Checks(checks);
                 ShardChecks.Run(checks, Path.Combine(folder, "shard-checks"));
                 ReaderChecks.Run(pet, checks);
+                NativeAccount.Checks(checks);
                 OfflineChecks();
                 FakeCrash.Checks(checks);
                 FakeCrash.WindowChecks(checks);
