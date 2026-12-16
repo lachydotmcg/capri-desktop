@@ -2679,6 +2679,87 @@ namespace CapriDesktop
                 if (pet.FirstRunOpen || sent.Count != 1 || sent[0] != "open my notes" || pet.FirstJobWaiting != null) throw new Exception("An own job with her brain in wasn't sent straight away, tidied.");
                 checks.Add("PASS first run: a card quit part way comes back on the same screen, and a job typed or picked with her brain in goes to her right away as if typed");
                 if (pet.Saved.FirstRunStep != 0) throw new Exception("The first run step wasn't cleared.");
+                if (TerminalJobs.Supported)
+                {
+                    string claudeRoot = Path.Combine(folder, "first-run-claude"), claudeRuns = Path.Combine(claudeRoot, "runs"), claudeBin = Path.Combine(claudeRoot, "claude");
+                    Directory.CreateDirectory(claudeRuns);
+                    string overrideWas = ClaudePlanBrain.ClaudeOverride, folderWas = ClaudePlanBrain.FolderOverride;
+                    string problemWas = pet.MainframeProblem, kindWas = pet.Saved.PlanKind, claudeModelWas = pet.Saved.ClaudePlanModel;
+                    string savedProviderWas = pet.Saved.BrainProvider, savedServerWas = pet.Saved.BrainServer, savedCloudModelWas = pet.Saved.CloudModel;
+                    int? savedTierWas = pet.Saved.BrainTier;
+                    bool noAiWas = pet.Saved.NoAi, nativeWas = pet.Saved.NativePlan, offWas = Brain.Off, offlineWas = NetGate.Offline, brainNetWas = NetGate.On("brain");
+                    IBrainProvider providerWas = pet.Brain.Provider;
+                    Cloud remoteWas = pet.Brain.Remote;
+                    int tierWas = pet.MainframeTier;
+                    try
+                    {
+                        pet.Brain.Model = null;
+                        pet.Brain.Provider = null;
+                        pet.Brain.Remote = null;
+                        pet.Saved.FirstRunStep = 0;
+                        pet.Saved.NativePlan = false;
+                        pet.MainframeRefresh();
+                        pet.StartFirstRun(true);
+                        card = pet.FirstRunWindow;
+                        if (card == null || !card.Rows.ContainsKey("Claude plan") || !card.Rows.ContainsKey("ChatGPT plan") || card.Crowded() != null)
+                            throw new Exception("First run wake screen missed Claude plan or ChatGPT plan, or was crowded: " + card?.Crowded());
+                        card.Press("ChatGPT plan");
+                        card.UpdateLayout();
+                        if (!card.Rows.ContainsKey("Connect ChatGPT") || card.Crowded() != null || !card.NoteText.StartsWith("Press Connect ChatGPT", StringComparison.Ordinal))
+                            throw new Exception("ChatGPT plan option on first run was missing Connect ChatGPT or crowded: " + card.Crowded() + " / " + card.NoteText);
+                        card.Press("Claude plan");
+                        card.UpdateLayout();
+                        if (!card.Rows.ContainsKey("Connect Claude") || card.Crowded() != null || !card.NoteText.StartsWith("Press Connect Claude", StringComparison.Ordinal))
+                            throw new Exception("Claude plan option on first run was missing Connect Claude or crowded: " + card.Crowded() + " / " + card.NoteText);
+                        ClaudePlanBrain.ClaudeOverride = Path.Combine(claudeRoot, "missing-claude");
+                        card.Press("Connect Claude");
+                        card.Refresh();
+                        card.UpdateLayout();
+                        if (pet.Brain.Provider != null || pet.MainframeProblem != Plans.Missing(ClaudePlanBrain.Kind) || card.NoteText != Plans.Missing(ClaudePlanBrain.Kind) || card.Crowded() != null)
+                            throw new Exception("Missing Claude Code on first run did not report its install message cleanly: " + pet.MainframeProblem + " / " + card.NoteText + " / " + card.Crowded());
+                        File.WriteAllText(claudeBin, "#!/bin/sh\ncat >/dev/null\nprintf '{\"type\":\"result\",\"result\":\"OK\",\"is_error\":false}\\n'\n");
+                        File.SetUnixFileMode(claudeBin, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                        ClaudePlanBrain.ClaudeOverride = claudeBin;
+                        ClaudePlanBrain.FolderOverride = claudeRuns;
+                        Brain.Off = false;
+                        NetGate.Offline = false;
+                        NetGate.Set("brain", true);
+                        card.Press("Connect Claude");
+                        RemoteBridgeWait(() => !pet.MainframePlanConnecting, "first-run Claude plan check");
+                        card.Refresh();
+                        card.UpdateLayout();
+                        if (!(pet.Brain.Provider is ClaudePlanBrain) || !pet.FirstRunBrainReady || pet.MainframeBrainProviderId != ClaudePlanBrain.ProviderId
+                            || card.NoteText != "My brain's in and ready: " + pet.MainframeBrainName + "." || ((NeonButton)card.Rows["Connect Claude"]).IsEnabled || card.Crowded() != null)
+                            throw new Exception("First run Connect Claude did not select ClaudePlanBrain cleanly: " + pet.MainframeBrainProviderId + " / " + card.NoteText + " / " + card.Crowded());
+                        card.Close();
+                        checks.Add("PASS first run: Claude plan appears alongside ChatGPT plan, reports missing Claude Code cleanly, and selects ClaudePlanBrain when connected");
+                    }
+                    finally
+                    {
+                        if (pet.FirstRunWindow != null) pet.FirstRunWindow.Close();
+                        ClaudePlanBrain.ClaudeOverride = overrideWas;
+                        ClaudePlanBrain.FolderOverride = folderWas;
+                        NetGate.Offline = offlineWas;
+                        NetGate.Set("brain", brainNetWas);
+                        Brain.Off = offWas;
+                        pet.SetBrainTier(tierWas);
+                        pet.Saved.NoAi = noAiWas;
+                        pet.Saved.NativePlan = nativeWas;
+                        pet.Saved.PlanKind = kindWas;
+                        pet.Saved.ClaudePlanModel = claudeModelWas;
+                        pet.Saved.BrainTier = savedTierWas;
+                        pet.Saved.BrainProvider = savedProviderWas;
+                        pet.Saved.BrainServer = savedServerWas;
+                        pet.Saved.CloudModel = savedCloudModelWas;
+                        pet.Brain.Provider = providerWas;
+                        pet.Brain.Remote = remoteWas;
+                        pet.Brain.Model = modelWas;
+                        RemoteWire.Set(pet, "frameProblem", problemWas);
+                        pet.Saved.FirstRunStep = 0;
+                        pet.Save();
+                        if (Directory.Exists(claudeRoot)) Directory.Delete(claudeRoot, true);
+                    }
+                }
             }
             finally
             {
