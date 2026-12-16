@@ -13,52 +13,44 @@ using Avalonia.Controls;
 
 namespace CapriDesktop
 {
-    internal enum Chime { Sent, Heard, Listening }
-
     internal static class Chimes
     {
-        internal const int Rate = 48000;
-        internal static readonly string[] Sets = { "glass", "pulse", "air", "shard", "burst", "crush" };
-        internal static readonly string[] Titles = { "Glass", "Pulse", "Air", "Shard", "Burst", "Crush" };
-        internal static readonly string[] Names = { "sent", "heard", "listening" };
-        internal const int Glass = 0, Pulse = 1, Air = 2, Shard = 3, Burst = 4, Crush = 5;
-        internal static readonly int[] Picked = { Glass, Shard, Burst, Crush, Pulse, Air };
-        internal const int DefaultSet = Glass;
-        internal const int DefaultVolume = 40;
-        internal const int Gap = 300;
-        internal const int Again = 700;
-        internal const int Echo = 700;
-        internal const int After = 300;
+        internal const int Rate = ChimesShared.Rate;
+        internal static readonly string[] Sets = ChimesShared.Sets;
+        internal static readonly string[] Titles = ChimesShared.Titles;
+        internal static readonly string[] Names = ChimesShared.Names;
+        internal const int Glass = ChimesShared.Glass, Pulse = ChimesShared.Pulse, Air = ChimesShared.Air, Shard = ChimesShared.Shard, Burst = ChimesShared.Burst, Crush = ChimesShared.Crush;
+        internal static readonly int[] Picked = ChimesShared.Picked;
+        internal const int DefaultSet = ChimesShared.DefaultSet;
+        internal const int DefaultVolume = ChimesShared.DefaultVolume;
+        internal const int Gap = ChimesShared.Gap;
+        internal const int Again = ChimesShared.Again;
+        internal const int Echo = ChimesShared.Echo;
+        internal const int After = ChimesShared.After;
         internal const string NoPulsePlayer = "Her chimes need pacat or pw-cat. Install pulseaudio-utils or pipewire-bin.";
         internal const string NoMacPlayer = "Her chimes need afplay, which comes with macOS.";
 
-        internal static volatile bool On = true;
-        internal static volatile int Volume = DefaultVolume;
-        internal static volatile int Set = DefaultSet;
+        internal static bool On { get { return ChimesShared.On; } set { ChimesShared.On = value; } }
+        internal static int Volume { get { return ChimesShared.Volume; } set { ChimesShared.Volume = value; } }
+        internal static int Set { get { return ChimesShared.Set; } set { ChimesShared.Set = value; } }
         internal static bool Testing, Tested;
         internal static Action BeforePlay;
 
-        private static readonly object gate = new object();
-        private static readonly bool[] wanted = { true, true, true };
-        private static readonly long[] lastOf = { long.MinValue / 4, long.MinValue / 4, long.MinValue / 4 };
-        private static long last = long.MinValue / 4;
-        private static long maskUntil = long.MinValue / 4;
-        private static long maskFrom = long.MinValue / 4;
-        private static int masks, maskBody;
-        private static readonly int[] bodies = new int[Sets.Length * 3];
-        private static readonly float[][] made = new float[Sets.Length * 3][];
+        private static readonly object gate = ChimesShared.Gate;
         private static long leftUntil;
         private static int ticket, playTicket;
         private static Process current;
         private static bool warned;
-        internal static int Played;
+        internal static int Played { get { return ChimesShared.Played; } set { ChimesShared.Played = value; } }
 
         internal static Func<short[], bool> Out = PlaySound;
-        internal static Func<double> Left = delegate { return Remaining(); };
-        internal static Func<long> Clock = delegate { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; };
+        internal static Func<double> Left { get { return ChimesShared.Left; } set { ChimesShared.Left = value; } }
+        internal static Func<long> Clock { get { return ChimesShared.Clock; } set { ChimesShared.Clock = value; } }
 
-        internal static bool Wanted(Chime chime) { lock (gate) return wanted[(int)chime]; }
-        internal static void Want(Chime chime, bool on) { lock (gate) wanted[(int)chime] = on; }
+        static Chimes() { ChimesShared.Left = delegate { return Remaining(); }; }
+
+        internal static bool Wanted(Chime chime) { return ChimesShared.Wanted(chime); }
+        internal static void Want(Chime chime, bool on) { ChimesShared.Want(chime, on); }
 
         private static double Remaining()
         {
@@ -69,30 +61,18 @@ namespace CapriDesktop
 
         internal static bool Play(Chime chime, bool preview = false)
         {
-            Action before;
+            Action before = null;
             Func<short[], bool> output = Out;
-            int volume = Volume, set = Set;
-            if (output == null || !On || volume <= 0 || Testing && !Tested || !Wanted(chime) && !preview) return false;
-            short[] sound;
-            int mine;
-            lock (gate)
+            if (output == null || Testing && !Tested) return false;
+            int mine = 0;
+            short[] sound = ChimesShared.Begin(chime, preview, delegate(long now, short[] s)
             {
-                long now = Clock();
-                if (now - last < Gap || now - lastOf[(int)chime] < Again && !preview) return false;
-                Func<double> left = Left;
-                if (left != null && left() > 0) return false;
-                sound = Render(set, chime, volume);
                 mine = ++ticket;
                 playTicket = mine;
-                last = lastOf[(int)chime] = now;
-                maskUntil = now + sound.Length * 1000L / Rate + Echo;
-                maskFrom = now;
-                maskBody = Body(set, chime);
-                masks++;
-                Played++;
-                Interlocked.Exchange(ref leftUntil, now + sound.Length * 1000L / Rate);
+                Interlocked.Exchange(ref leftUntil, now + s.Length * 1000L / Rate);
                 before = BeforePlay;
-            }
+            });
+            if (sound == null) return false;
             try { if (before != null) before(); } catch (Exception) { }
             bool played;
             try { played = output(sound); }
@@ -103,422 +83,27 @@ namespace CapriDesktop
                 if (playTicket == mine)
                 {
                     Interlocked.Exchange(ref leftUntil, 0);
-                    maskUntil = 0;
-                    if (Played > 0) Played--;
+                    ChimesShared.ClearMask(true);
                 }
             }
             return false;
         }
 
-        internal static bool Masking { get { lock (gate) return Clock() < maskUntil; } }
+        internal static bool Masking { get { return ChimesShared.Masking; } }
 
-        internal static bool Holding { get { lock (gate) return Clock() < maskUntil + After; } }
+        internal static bool Holding { get { return ChimesShared.Holding; } }
 
-        internal static bool Mask(out int which, out long since, out int body)
-        {
-            lock (gate)
-            {
-                long now = Clock();
-                which = masks;
-                since = now - maskFrom;
-                body = maskBody;
-                return now < maskUntil;
-            }
-        }
+        internal static bool Mask(out int which, out long since, out int body) { return ChimesShared.Mask(out which, out since, out body); }
 
-        internal static void Reset()
-        {
-            lock (gate)
-            {
-                last = maskUntil = maskFrom = long.MinValue / 4;
-                for (int i = 0; i < lastOf.Length; i++) lastOf[i] = long.MinValue / 4;
-                Played = 0;
-                Interlocked.Exchange(ref leftUntil, 0);
-            }
-        }
+        internal static void Reset() { ChimesShared.Reset(delegate { Interlocked.Exchange(ref leftUntil, 0); }); }
 
-        internal static void Warm()
-        {
-            Stopwatch took = Stopwatch.StartNew();
-            for (int set = 0; set < Sets.Length; set++)
-                for (int chime = 0; chime < 3; chime++) Body(set, (Chime)chime);
-            Warmed = took.ElapsedMilliseconds;
-        }
+        internal static void Warm() { ChimesShared.Warm(); }
 
-        internal static long Warmed = -1;
+        internal static long Warmed { get { return ChimesShared.Warmed; } set { ChimesShared.Warmed = value; } }
 
-        internal static double Gain(int volume) { return Math.Pow(Math.Max(0, Math.Min(100, volume)) / 100.0, 1.5); }
+        internal static double Gain(int volume) { return ChimesShared.Gain(volume); }
 
-        internal static short[] Render(int set, Chime chime, int volume)
-        {
-            float[] shape = Made(set, chime);
-            double gain = Gain(volume);
-            short[] samples = new short[shape.Length];
-            for (int i = 0; i < shape.Length; i++) samples[i] = (short)Math.Round(Math.Max(-1, Math.Min(1, shape[i] * gain)) * 32767);
-            return samples;
-        }
-
-        private static int Body(int set, Chime chime)
-        {
-            set = Math.Max(0, Math.Min(Sets.Length - 1, set));
-            int at = set * 3 + (int)chime;
-            if (bodies[at] > 0) return bodies[at];
-            float[] shape = Made(set, chime);
-            int frame = Rate / 100, last = 0;
-            double most = 0;
-            double[] loud = new double[shape.Length / frame];
-            for (int f = 0; f < loud.Length; f++)
-            {
-                double sum = 0;
-                for (int i = f * frame; i < (f + 1) * frame; i++) sum += shape[i] * shape[i];
-                loud[f] = Math.Sqrt(sum / frame);
-                most = Math.Max(most, loud[f]);
-            }
-            for (int f = 0; f < loud.Length; f++) if (loud[f] >= most * 0.5) last = f;
-            bodies[at] = (last + 1) * 10;
-            return bodies[at];
-        }
-
-        private static float[] Made(int set, Chime chime)
-        {
-            set = Math.Max(0, Math.Min(Sets.Length - 1, set));
-            int at = set * 3 + (int)chime;
-            float[] shape = made[at];
-            if (shape != null) return shape;
-            shape = set == Pulse ? MakePulse(chime) : set == Air ? MakeAir(chime) : set == Shard ? MakeShard(chime) : set == Burst ? MakeBurst(chime) : set == Crush ? MakeCrush(chime) : MakeGlass(chime);
-            made[at] = shape;
-            return shape;
-        }
-
-        private const double D5 = 587.33, Fs5 = 739.99, A5 = 880.0, B5 = 987.77, D6 = 1174.66;
-        private const double A3 = 220.0, D4 = 293.66, Fs4 = 369.99, A4 = 440.0;
-
-        private static float[] MakeGlass(Chime chime)
-        {
-            double[] buffer = new double[Samples(0.34)];
-            if (chime == Chime.Sent)
-            {
-                Strike(buffer, 0, A5, 0.8, 0.07);
-                Strike(buffer, 0.045, D6, 1.0, 0.085);
-            }
-            else if (chime == Chime.Heard)
-            {
-                Strike(buffer, 0, D6, 0.75, 0.06);
-                Strike(buffer, 0.062, A5, 1.0, 0.1);
-            }
-            else
-            {
-                Strike(buffer, 0, Fs5, 0.6, 0.06);
-                Strike(buffer, 0.04, A5, 0.75, 0.065);
-                Strike(buffer, 0.08, D6, 1.0, 0.09);
-            }
-            return Finish(buffer, 0.42, 6000);
-        }
-
-        private static void Strike(double[] buffer, double at, double pitch, double loud, double decay)
-        {
-            double[] ratios = { 1, 2.76, 5.4 }, gains = { 1, 0.22, 0.07 }, fades = { 1, 1.9, 3.2 };
-            int start = Samples(at);
-            Random random = new Random((int)pitch * 7 + start);
-            for (int i = start; i < buffer.Length; i++)
-            {
-                double t = (double)(i - start) / Rate;
-                double attack = Math.Min(1, t / 0.0015);
-                double sum = 0;
-                for (int p = 0; p < ratios.Length; p++) sum += gains[p] * Math.Exp(-t * fades[p] / decay) * Math.Sin(2 * Math.PI * pitch * ratios[p] * t);
-                if (t < 0.004) sum += 0.12 * (1 - t / 0.004) * (random.NextDouble() * 2 - 1);
-                buffer[i] += loud * attack * sum;
-            }
-        }
-
-        private static float[] MakePulse(Chime chime)
-        {
-            double[] buffer = new double[Samples(0.36)];
-            if (chime == Chime.Sent) Synth(buffer, 0, D4, A4, 0.05, 1.0, 0.11);
-            else if (chime == Chime.Heard)
-            {
-                Synth(buffer, 0, A4, A4, 0, 0.8, 0.07);
-                Synth(buffer, 0.09, D4, D4, 0, 1.0, 0.1);
-            }
-            else
-            {
-                Synth(buffer, 0, D4, D4, 0, 0.6, 0.06);
-                Synth(buffer, 0.07, Fs4, Fs4, 0, 0.75, 0.06);
-                Synth(buffer, 0.14, A4, A4, 0, 1.0, 0.09);
-            }
-            return Finish(buffer, 0.5, 3200);
-        }
-
-        private static void Synth(double[] buffer, double at, double from, double to, double glide, double loud, double decay)
-        {
-            int start = Samples(at);
-            double phaseA = 0, phaseB = 0;
-            for (int i = start; i < buffer.Length; i++)
-            {
-                double t = (double)(i - start) / Rate;
-                double along = glide <= 0 ? 1 : Math.Min(1, t / glide);
-                double pitch = from * Math.Pow(to / from, 1 - Math.Pow(1 - along, 2));
-                phaseA += 2 * Math.PI * pitch * 1.0008 / Rate;
-                phaseB += 2 * Math.PI * pitch * 0.9992 / Rate;
-                double attack = Math.Min(1, t / 0.004);
-                double body = Math.Exp(-t / decay), bright = Math.Exp(-t / (decay * 0.35));
-                double wave = 0;
-                foreach (double phase in new[] { phaseA, phaseB })
-                    wave += Math.Sin(phase) + bright * (0.35 * Math.Sin(2 * phase) + 0.15 * Math.Sin(3 * phase) + 0.06 * Math.Sin(4 * phase));
-                buffer[i] += loud * attack * body * wave * 0.5;
-            }
-        }
-
-        private static float[] MakeAir(Chime chime)
-        {
-            double[] buffer = new double[Samples(0.36)];
-            if (chime == Chime.Sent) Chirp(buffer, 0, 1500, 2300, 0.07, 1.0, 0.05);
-            else if (chime == Chime.Heard)
-            {
-                Chirp(buffer, 0, 2300, 1750, 0.05, 0.8, 0.035);
-                Chirp(buffer, 0.085, 2000, 1500, 0.06, 1.0, 0.05);
-            }
-            else Chirp(buffer, 0, 1200, 2000, 0.16, 1.0, 0.08);
-            return Finish(buffer, 0.36, 8000);
-        }
-
-        private static void Chirp(double[] buffer, double at, double from, double to, double sweep, double loud, double decay)
-        {
-            int start = Samples(at);
-            Random random = new Random((int)from + start);
-            double phase = 0, low = 0, band = 0;
-            for (int i = start; i < buffer.Length; i++)
-            {
-                double t = (double)(i - start) / Rate;
-                double along = Math.Min(1, t / sweep);
-                double pitch = from * Math.Pow(to / from, along);
-                phase += 2 * Math.PI * pitch / Rate;
-                double envelope = Math.Min(1, t / 0.006) * (t < sweep ? 1 : Math.Exp(-(t - sweep) / decay));
-                double f = 2 * Math.Sin(Math.PI * Math.Min(pitch * 1.1, Rate / 6.0) / Rate);
-                double noise = random.NextDouble() * 2 - 1;
-                low += f * band;
-                double high = noise - low - 0.9 * band;
-                band += f * high;
-                buffer[i] += loud * envelope * (0.55 * Math.Sin(phase) + 0.18 * Math.Sin(2 * phase) + 0.5 * band);
-            }
-        }
-
-        private static float[] MakeShard(Chime chime)
-        {
-            double[] buffer = new double[Samples(0.36)];
-            if (chime == Chime.Sent)
-            {
-                double[] grain = new double[Samples(0.02)];
-                Strike(grain, 0, A5, 1.0, 0.05);
-                Repeat(buffer, grain, 0, 0.026, 3, 0.75);
-                Snapped(buffer, 0.085, D6, 1.0, 0.09, 0.03, 0.014, 2);
-            }
-            else if (chime == Chime.Heard)
-            {
-                Strike(buffer, 0, D6, 0.75, 0.05);
-                Strike(buffer, 0.06, A5, 1.0, 0.11);
-                Crushed(buffer, 0.11, 0.3, 2, 14, 5);
-            }
-            else
-            {
-                double[] note = new double[Samples(0.016)];
-                double[] pitches = { Fs5, A5, D6 };
-                for (int i = 0; i < 3; i++)
-                {
-                    Array.Clear(note, 0, note.Length);
-                    Strike(note, 0, pitches[i], 1.0, 0.04);
-                    Repeat(buffer, note, i * 0.055, 0.02, 2, 0.6 + i * 0.15);
-                }
-                Strike(buffer, 0.15, D6, 0.9, 0.08);
-            }
-            return Finish(buffer, 0.42, 7000);
-        }
-
-        private static float[] MakeBurst(Chime chime)
-        {
-            double[] buffer = new double[Samples(0.34)];
-            if (chime == Chime.Sent)
-            {
-                Stepped(buffer, 0, new double[] { 1175, 1319, 1480, 1760, 1976, 2349 }, 0.011, 0.6, 1.0, 0.012);
-                double[] tail = new double[Samples(0.03)];
-                Stepped(tail, 0, new double[] { 2349 }, 0.012, 1.0, 1.0, 0.004);
-                Repeat(buffer, tail, 0.08, 0.03, 3, 0.5);
-            }
-            else if (chime == Chime.Heard)
-            {
-                Blip(buffer, 0, 0.035, 2349, 1760, 0.9, 1.0, 0.03);
-                double[] blip = new double[Samples(0.034)];
-                Blip(blip, 0, 0.03, 1760, 1175, 1.0, 1.0, 0.004);
-                Repeat(buffer, blip, 0.06, 0.034, 3, 0.5);
-            }
-            else
-            {
-                double[] hops = { 1480, 1976, 1480, 1976, 1480, 1976, 1480, 1976, 2349 };
-                Hopping(buffer, 0, hops, 0.024, 0.0016, 0.55, 1.0, 0.05);
-            }
-            Crushed(buffer, 0, 0.34, 2, 2, 7);
-            return Finish(buffer, chime == Chime.Listening ? 0.2 : 0.27, 5500);
-        }
-
-        private static void Stepped(double[] buffer, double at, double[] pitches, double step, double loudFrom, double loudTo, double decay)
-        {
-            double[] lengths = new double[pitches.Length];
-            for (int i = 0; i < lengths.Length; i++) lengths[i] = step;
-            Hop(buffer, at, pitches, lengths, loudFrom, loudTo, decay);
-        }
-
-        private static void Hopping(double[] buffer, double at, double[] pitches, double step, double shrink, double loudFrom, double loudTo, double decay)
-        {
-            double[] lengths = new double[pitches.Length];
-            for (int i = 0; i < lengths.Length; i++) lengths[i] = Math.Max(0.008, step - i * shrink);
-            Hop(buffer, at, pitches, lengths, loudFrom, loudTo, decay);
-        }
-
-        private static void Hop(double[] buffer, double at, double[] pitches, double[] lengths, double loudFrom, double loudTo, double decay)
-        {
-            int start = Samples(at), edge = Samples(0.0015);
-            double total = 0;
-            foreach (double length in lengths) total += length;
-            int body = Samples(total), tail = Samples(decay * 4);
-            double phase = 0;
-            int step = 0;
-            double stepEnd = lengths[0];
-            for (int i = 0; i < body + tail && start + i < buffer.Length; i++)
-            {
-                double t = (double)i / Rate;
-                while (step < pitches.Length - 1 && t >= stepEnd) { step++; stepEnd += lengths[step]; }
-                phase += 2 * Math.PI * pitches[step] / Rate;
-                double loud = loudFrom + (loudTo - loudFrom) * Math.Min(1, t / total);
-                double envelope = Math.Min(1, (double)(i + 1) / edge) * (i < body ? 1 : Math.Exp(-(t - total) / decay) * (1 - (double)(i - body) / tail));
-                buffer[start + i] += loud * envelope * (Math.Sin(phase) + 0.15 * Math.Sin(3 * phase));
-            }
-        }
-
-        private static float[] MakeCrush(Chime chime)
-        {
-            double[] buffer = new double[Samples(0.36)];
-            if (chime == Chime.Sent)
-            {
-                Synth(buffer, 0, D4, A4, 0.09, 1.0, 0.12);
-                Crushed(buffer, 0, 0.36, 6, 6, 5);
-                Gate(buffer, 0.045, 0.012);
-                Gate(buffer, 0.085, 0.01);
-            }
-            else if (chime == Chime.Heard)
-            {
-                Synth(buffer, 0, A4, A4, 0, 0.8, 0.06);
-                Synth(buffer, 0.08, D4, D4, 0, 1.0, 0.12);
-                Crushed(buffer, 0.08, 0.36, 3, 16, 4);
-                Gate(buffer, 0.15, 0.012);
-                Gate(buffer, 0.19, 0.016);
-            }
-            else
-            {
-                Synth(buffer, 0, D4, D4, 0, 0.7, 0.3);
-                Synth(buffer, 0.12, A4, A4, 0, 0.8, 0.09);
-                Crushed(buffer, 0, 0.12, 10, 3, 4);
-                double[] gaps = { 0.016, 0.042, 0.064, 0.082, 0.096 };
-                foreach (double gap in gaps) Gate(buffer, gap, 0.012 - gap * 0.06);
-            }
-            return Finish(buffer, 0.45, 3500);
-        }
-
-        private static void Repeat(double[] buffer, double[] grain, double at, double gap, int count, double fade)
-        {
-            int edge = Samples(0.0015);
-            for (int copy = 0; copy < count; copy++)
-            {
-                int start = Samples(at + copy * gap);
-                double loud = Math.Pow(fade, copy);
-                for (int i = 0; i < grain.Length && start + i < buffer.Length; i++)
-                {
-                    double ramp = Math.Min(1, Math.Min((double)(i + 1) / edge, (double)(grain.Length - i) / edge));
-                    buffer[start + i] += grain[i] * loud * ramp;
-                }
-            }
-        }
-
-        private static void Snapped(double[] buffer, double at, double pitch, double loud, double decay, double snapAt, double snapFor, double ratio)
-        {
-            int start = Samples(at);
-            double phase = 0, upper = 0;
-            for (int i = start; i < buffer.Length; i++)
-            {
-                double t = (double)(i - start) / Rate;
-                double now = t >= snapAt && t < snapAt + snapFor ? pitch * ratio : pitch;
-                phase += 2 * Math.PI * now / Rate;
-                upper += 2 * Math.PI * now * 2.76 / Rate;
-                double attack = Math.Min(1, t / 0.0015);
-                buffer[i] += loud * attack * (Math.Exp(-t / decay) * Math.Sin(phase) + 0.2 * Math.Exp(-t * 1.9 / decay) * Math.Sin(upper));
-            }
-        }
-
-        private static void Blip(double[] buffer, double at, double length, double from, double to, double loud, double depth, double decay)
-        {
-            int start = Samples(at), count = Samples(length), edge = Samples(0.0015), tail = Samples(decay * 4);
-            double phase = 0, wobble = 0;
-            for (int i = 0; i < count + tail && start + i < buffer.Length; i++)
-            {
-                double t = (double)i / Rate;
-                double along = Math.Min(1, t / length);
-                double pitch = from * Math.Pow(to / from, along);
-                wobble += 2 * Math.PI * pitch * 0.5 / Rate;
-                phase += 2 * Math.PI * pitch / Rate + depth * Math.Exp(-t / 0.01) * Math.Sin(wobble) * 0.2;
-                double envelope = Math.Min(1, (double)(i + 1) / edge) * (i < count ? 1 : Math.Exp(-(t - length) / decay) * (1 - (double)(i - count) / tail));
-                buffer[start + i] += loud * envelope * (Math.Sin(phase) + 0.25 * Math.Sin(3 * phase));
-            }
-        }
-
-        private static void Crushed(double[] buffer, double from, double to, int holdFrom, int holdTo, int bits)
-        {
-            int start = Samples(from), end = Math.Min(buffer.Length, Samples(to));
-            double most = 0;
-            for (int i = start; i < end; i++) most = Math.Max(most, Math.Abs(buffer[i]));
-            if (most <= 0 || end <= start) return;
-            double steps = Math.Pow(2, bits - 1) / most, held = 0;
-            int left = 0;
-            for (int i = start; i < end; i++)
-            {
-                if (left-- <= 0)
-                {
-                    double along = (double)(i - start) / (end - start);
-                    left = (int)Math.Round(holdFrom + (holdTo - holdFrom) * along) - 1;
-                    held = Math.Round(buffer[i] * steps) / steps;
-                }
-                buffer[i] = held;
-            }
-        }
-
-        private static void Gate(double[] buffer, double at, double length)
-        {
-            int start = Samples(at), count = Samples(Math.Max(0.002, length)), edge = Samples(0.001);
-            for (int i = 0; i < count && start + i < buffer.Length; i++)
-            {
-                double depth = Math.Min(1, Math.Min((double)(i + 1) / edge, (double)(count - i) / edge));
-                buffer[start + i] *= 1 - depth;
-            }
-        }
-
-        private static float[] Finish(double[] buffer, double peak, double lowpass)
-        {
-            double smooth = 0, k = 1 - Math.Exp(-2 * Math.PI * lowpass / Rate), most = 0;
-            for (int i = 0; i < buffer.Length; i++)
-            {
-                smooth += k * (buffer[i] - smooth);
-                buffer[i] = smooth;
-                most = Math.Max(most, Math.Abs(smooth));
-            }
-            int fade = Samples(0.02);
-            float[] shape = new float[buffer.Length];
-            for (int i = 0; i < buffer.Length; i++)
-            {
-                double tail = Math.Min(1, (double)(buffer.Length - 1 - i) / fade);
-                shape[i] = (float)(most <= 0 ? 0 : buffer[i] / most * peak * tail);
-            }
-            return shape;
-        }
-
-        private static int Samples(double seconds) { return (int)Math.Round(seconds * Rate); }
+        internal static short[] Render(int set, Chime chime, int volume) { return ChimesShared.Render(set, chime, volume); }
 
         internal static bool Mac { get { return OperatingSystem.IsMacOS(); } }
 
@@ -593,35 +178,16 @@ namespace CapriDesktop
                 ticket++;
                 playTicket = ticket;
                 Interlocked.Exchange(ref leftUntil, 0);
-                maskUntil = 0;
+                ChimesShared.ClearMask(false);
                 playing = current;
                 current = null;
             }
             try { if (playing != null && !playing.HasExited) playing.Kill(true); } catch (Exception) { }
         }
 
-        internal static bool Same(short[] a, short[] b)
-        {
-            if (a == null || b == null || a.Length != b.Length) return false;
-            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
-            return true;
-        }
+        internal static bool Same(short[] a, short[] b) { return ChimesShared.Same(a, b); }
 
-        private static double Alike(short[] a, short[] b)
-        {
-            double energyA = 0, energyB = 0, best = 0;
-            foreach (short sample in a) energyA += (double)sample * sample;
-            foreach (short sample in b) energyB += (double)sample * sample;
-            if (energyA <= 0 || energyB <= 0) return 0;
-            int most = Rate / 100;
-            for (int lag = -most; lag <= most; lag += 4)
-            {
-                double sum = 0;
-                for (int i = Math.Max(0, -lag); i < a.Length && i + lag < b.Length; i++) sum += (double)a[i] * b[i + lag];
-                best = Math.Max(best, Math.Abs(sum) / Math.Sqrt(energyA * energyB));
-            }
-            return best;
-        }
+        private static double Alike(short[] a, short[] b) { return ChimesShared.Alike(a, b); }
 
         internal static void Checks(Pet pet, Mainframe frame, List<string> checks)
         {
