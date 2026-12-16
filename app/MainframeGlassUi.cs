@@ -263,7 +263,7 @@ namespace CapriDesktop
             pressSound = Scrolling = false;
             if (nextHot != Hot) dirty = true;
             Hot = nextHot;
-            WantCursor = nextClickable && Hot != null ? Cursors.Hand : null;
+            WantCursor = nextClickable && Hot != null ? Look.Hand : null;
             if (Pressed && Focus != null && (Hot == null || (!kinds.ContainsKey(Hot) && !Hot.StartsWith(Focus + ".", StringComparison.Ordinal)))) Focus = null;
             Pressed = Released = DoubleClick = false;
             Wheel = 0;
@@ -1693,6 +1693,12 @@ namespace CapriDesktop
             }
             dirty = true;
             return more;
+        }
+
+        internal float ScrollTarget(string id)
+        {
+            GlassScrollState s;
+            return scrolls.TryGetValue(id, out s) ? s.Target : 0;
         }
 
         internal void ScrollTo(string id, float y)

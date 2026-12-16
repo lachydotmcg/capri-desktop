@@ -20,7 +20,7 @@ namespace CapriDesktop
         internal static string ForgetBlock(int kind, string home, string local)
         {
             string usual = Path.Combine(local, "Capri");
-            bool shared = string.Equals(Path.GetFullPath(home ?? usual).TrimEnd('\\'), usual.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            bool shared = CapriSetup.Program.Same(home ?? usual, usual);
             if (kind == KindStore && !shared) return "Windows removes the Store copy's saved data when it uninstalls her.";
             if (kind != KindInstalled && File.Exists(Path.Combine(usual, ".capri-install"))) return "Capri is also installed on this PC. To delete what she knows, uninstall her in Settings > Apps > Installed apps.";
             return null;
@@ -95,7 +95,7 @@ namespace CapriDesktop
                 dialog.MaximizeBox = false;
                 dialog.MinimizeBox = false;
                 dialog.ShowInTaskbar = false;
-                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.StartPosition = FormStartPosition.Manual;
                 dialog.BackColor = Neon.Sheet;
                 dialog.ForeColor = Neon.SheetInk;
                 dialog.Font = Look.Mono(9f, FontStyle.Regular, GraphicsUnit.Point);
@@ -118,8 +118,12 @@ namespace CapriDesktop
                 cancel.Click += delegate { dialog.Close(); };
                 dialog.CancelButton = cancel;
                 dialog.Controls.AddRange(new Control[] { Heading("UNINSTALL CAPRI >", 12), say, wipe, wipeNote, go, cancel });
+                Form owner = MainframeGlass.VisibleWindow ?? (Form)this;
                 Fit(dialog);
-                dialog.ShowDialog(this);
+                Rectangle area = Screen.FromControl(owner).WorkingArea;
+                int x = owner.Left + (owner.Width - dialog.Width) / 2, y = owner.Top + (owner.Height - dialog.Height) / 2;
+                dialog.Location = new Point(Math.Max(area.Left, Math.Min(area.Right - dialog.Width, x)), Math.Max(area.Top, Math.Min(area.Bottom - dialog.Height, y)));
+                dialog.ShowDialog(owner);
             }
         }
 

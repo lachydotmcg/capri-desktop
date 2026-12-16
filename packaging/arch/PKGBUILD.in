@@ -8,7 +8,7 @@ url='https://github.com/lachydotmcg/capri-desktop'
 license=('LicenseRef-PolyForm-Noncommercial-1.0.0')
 depends=('glibc' 'gcc-libs' 'fontconfig' 'freetype2' 'libx11' 'libice' 'libsm'
          'libxrandr' 'libxext' 'libxcb' 'zlib' 'icu' 'openssl' 'wayland' 'libxkbcommon'
-         'glib2' 'libpulse' 'libarchive' 'ttf-font' 'python' 'bubblewrap' 'pipewire' 'ffmpeg' 'python-dbus' 'python-gobject')
+         'glib2' 'libpulse' 'libarchive' 'ttf-font' 'python' 'bubblewrap' 'pipewire' 'ffmpeg' 'python-gobject')
 makedepends=('dotnet-sdk' 'make' 'gcc' 'pkgconf' 'python')
 optdepends=('hyprland: native Wayland desktop integration'
             'grim: native Wayland screenshots'
