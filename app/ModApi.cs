@@ -460,6 +460,7 @@ namespace CapriDesktop
         {
             if (mod.Plugin) return PluginConsent(mod, hash);
             if (mod.Recipe != null) return ToolConsent(mod, hash);
+            if (mod.App != null) return AppConsent(mod, hash);
             string asks = "";
             foreach (string permission in mod.Permissions ?? new string[0]) asks += "\n- " + PermissionMeaning(permission);
             string reaches = "";
