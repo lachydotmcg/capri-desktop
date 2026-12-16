@@ -164,6 +164,7 @@ namespace CapriDesktop
                 Labwc.Checks(checks);
                 Resources.Checks(checks);
                 ModHookContractChecks.Checks(checks);
+                ModsShared.Checks(checks);
                 NameListeningChecks.Checks(pet, checks);
                 MacQuit.Checks(checks);
                 NewsChecks();
