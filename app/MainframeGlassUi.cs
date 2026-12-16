@@ -1695,6 +1695,12 @@ namespace CapriDesktop
             return more;
         }
 
+        internal float ScrollTarget(string id)
+        {
+            GlassScrollState s;
+            return scrolls.TryGetValue(id, out s) ? s.Target : 0;
+        }
+
         internal void ScrollTo(string id, float y)
         {
             GlassScrollState s;

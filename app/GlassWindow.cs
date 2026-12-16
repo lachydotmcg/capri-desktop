@@ -1269,7 +1269,7 @@ namespace CapriDesktop
             List<string> names = new List<string> { "frame", "home", "home-sort", "points-max", "points-treats", "points-daily", "points-onetime", "points-rewards", "pad",
                 "calls", "calls-live", "mods", "settings", "settings-adv", "settings-setup", "settings-help" };
             foreach (string id in GlassSettings.Samples) names.Add("settings-" + id);
-            foreach (string sheet in new[] { "resources", "spend", "remote", "security", "discord", "layers", "helpers" }) names.Add("sheet-" + sheet);
+            foreach (string sheet in new[] { "resources", "spend", "remote", "security", "discord", "layers", "helpers", "errors" }) names.Add("sheet-" + sheet);
             names.AddRange(new[] { "quick", "quick-use", "quick-toast", "card", "capri" });
             for (int step = 1; step <= 16; step++) names.Add("setup-" + step);
             return names.ToArray();

@@ -602,8 +602,8 @@ namespace CapriDesktop
                 "The Mainframe CALLS tab and the radial sigil when you hover over her let you start Holocall, Full size, Capri Camera, Room or Phone (Capri Remote) and see live call status and timer.", null, null),
             new Topic("Mainframe motion and sounds", "mainframe motion|mainframe sounds|reduced motion|light motion|ui sounds",
                 "Mainframe > Settings > HABITS > Mainframe motion picks Auto, Full, Light or Off (Auto follows Windows animation effects, and Home has a quick Motion button). Mainframe > Settings > SOUNDS > Mainframe sounds toggles UI sound effects.", null, null),
-            new Topic("Settings Help and Discord helpers", "settings help|status lights|copy for discord helpers|discord helpers|helper summary",
-                "Mainframe > Settings > HELP shows 8 live status lights (brain, ears and mic, voice, Discord bot, hologram, version, GPU and FPS, recent errors), what to try for each, a Legacy UI switch, and Copy for Discord helpers: a 10-line plain-text summary that leaves out keys, chats, names and file paths.", null, null),
+            new Topic("Settings Help and Discord helpers", "settings help|status lights|status for discord helpers|copy for discord helpers|discord helpers|helper summary|error log|recent errors|show all errors",
+                "Mainframe > Settings > HELP shows 8 live status lights (brain, ears and mic, voice, Discord bot, hologram, version, GPU and FPS, recent errors), what to try for each, a Legacy UI switch, and Status for Discord helpers: a 10-line plain-text summary that leaves out keys, chats, names and file paths. SHOW ALL on RECENT ERRORS opens her error log: the newest 300 entries of errors.txt in full, newest first, with COPY and SAVE AS FILE that leave out keys, emails, their name and their user folder.", null, null),
         };
 
         internal static string Tutorial

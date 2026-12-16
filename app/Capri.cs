@@ -50700,6 +50700,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGlassMods", delegate { GlassMods.Smoke(checks); });
             Section(checks, "SmokeGlassSettings", delegate { GlassSettings.Smoke(checks); });
             Section(checks, "SmokeGlassSheets", delegate { GlassSheet.Smoke(checks); });
+            Section(checks, "SmokeErrorLog", delegate { GlassErrorLogSheet.Smoke(checks, Path.Combine(output, "error-log")); });
             Section(checks, "SmokeGlassQuick", delegate { GlassQuick.Smoke(checks); });
             Section(checks, "SmokeGlassCasino", delegate { GlassCasino.Smoke(checks); });
             Section(checks, "SmokeTreats", delegate { CapriCare.Smoke(checks, Path.Combine(output, "treats")); });
