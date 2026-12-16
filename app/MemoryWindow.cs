@@ -167,6 +167,8 @@ namespace CapriDesktop
                 Controls.Add(viewport);
                 content = new MemoryPlate();
                 viewport.Controls.Add(content);
+                TouchPanFilter.Pan(this, delegate(Point screen) { return total > viewport.Height && viewport.RectangleToScreen(viewport.ClientRectangle).Contains(screen); },
+                    delegate(int pixels) { int was = offset; ScrollTo(offset - pixels); return was - offset; });
                 rail = new MemoryRail();
                 rail.Bounds = Box(726, 168, 6, ListTall);
                 rail.AccessibleName = "Scroll her memories";

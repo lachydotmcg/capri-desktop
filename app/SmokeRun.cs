@@ -91,13 +91,13 @@ namespace CapriDesktop
             {
                 "SmokeBrainLayout", "HologramChecks", "SmokeVault", "SmokeResources", "SmokeSpend", "SmokeSheetScale",
                 "SmokeFirstRun", "SmokePersonal", "SmokeTreeEyes", "SmokeBlockPlacer", "SmokeMainframeWheel", "SmokeMainframeFit",
-                "SmokeMainframeSlide", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
+                "SmokeMainframeSlide", "SmokeTouch", "SmokeMainframeKeyboard", "SmokeMainframeKey", "SmokeStartFailure", "SmokeInstallerErrors", "SmokeLongMenus", "SmokeMenuScreens", "SmokeMenuDismiss", "SmokeSettingsSearch",
                 "SmokeMainframeColours", "SmokeGlassPalette", "SmokeCursorScale", "SmokeTips", "SmokeOverlayDraw", "SmokeReader", "SmokeScanner", "SmokeScannerKeys", "SmokePanelTeleport", "SmokeSwitcherPerch", "SmokeNoteEditor",
                 "SmokeFileEditor", "SmokeMenuTidy", "SmokeMinis", "SmokeIcons", "SmokeChaosScreen", "SmokeMemoryWindow", "SmokeGifs",
                 "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",
                 "SmokeWorkspaceFolders", "SmokeWorkspaceWindow", "SmokeWorkspaceLook", "SmokeWorkspacePickers",
                 "SmokeWorkspaceWords", "SmokeSetupFiles", "SmokeSetupWindow", "SmokePackageMarker", "SmokePackaged",
-                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeGlassIcons", "SmokeGlassLive", "SmokeKeepSize", "SmokeMainframeIdle", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassSound", "SmokeMainframeMotion", "SmokeGlassText", "SmokeGlassQuick", "SmokeGlassCasino", "SmokeTreats", "SmokePad", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
+                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeGlassIcons", "SmokeGlassLive", "SmokeKeepSize", "SmokeMainframeIdle", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassSound", "SmokeMainframeMotion", "SmokeGlassText", "SmokeGlassQuick", "SmokeGlassCasino", "SmokeTreats", "SmokePad", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokeErrorLog", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
             }),
             new KeyValuePair<string, string[]>("Animations", new[]
             {

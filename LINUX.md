@@ -1,8 +1,8 @@
-# Linux native candidate
+# Capri on Linux
 
-This port integrates [Lachy’s Capri v0.8.6.1](https://github.com/lachydotmcg/capri-desktop/tree/87d5952305a14dea9defb0e9901b61911fe2c554), retaining its Avalonia Mainframe, artwork, fonts, shared behavior and credits. The original [mochiiwuff source](https://github.com/mochiiwuff/capri-desktop) remains credited. See LICENSE.md and THIRD-PARTY-NOTICES.md. Existing licenses and artwork credits remain unchanged.
+This port tracks [Capri v1.0.3](https://github.com/lachydotmcg/capri-desktop/tree/v1.0.3) (originally integrated from [v0.8.6.1](https://github.com/lachydotmcg/capri-desktop/tree/87d5952305a14dea9defb0e9901b61911fe2c554)), retaining its Avalonia Mainframe, artwork, fonts, shared behavior and credits. The original [mochiiwuff source](https://github.com/mochiiwuff/capri-desktop) remains credited. See LICENSE.md and THIRD-PARTY-NOTICES.md. Existing licenses and artwork credits remain unchanged.
 
-Native package/assembly identity is v0.8.6.1. Linux TALK uses the English Parakeet pack; Listen for Capri uses the separate retained Moonshine runtime.
+Native package/assembly identity is 1.0.3 (`cross/Capri.Cross.csproj`). Linux TALK uses the English Parakeet pack; Listen for Capri uses the separate retained Moonshine runtime.
 
 The native White-look menu correction supplies the pinned Fluent menu-item, state and submenu resources from the existing palette. It preserves typography, geometry, native host/input handling and renderer.
 
@@ -26,7 +26,7 @@ The retained voice adapter reads the existing immutable local profile and its do
 
 The separate opt-in Listen for Capri setting uses the retained local ASR name gate, answers lines with her name, and after her name on its own waits 10 seconds for one more line without it; it defaults off and offers a physical microphone chooser when one has not been selected. See [Listen for Capri](docs/NAME_LISTENING.md). Lock/session/account changes and Stop revoke name capture. Name ASR and retained speech run in separate, network-isolated bubblewrap children with only their exact model/runtime paths; the name decoder does not open an audio device.
 
-For an explicit new download or recovery, `tools/voice_pack_setup.py` retains the original checksum-bound download/stage/profile commands and `tools/kokoro-runtime.lock` pins the Python 3.14 Linux wheels for x64 and arm64. For Listen for Capri, `tools/asr_setup.py --directory NEW --lock tools/asr-models.lock.json` uses the retained Python 3.11 `tools/asr-requirements.lock` environment and verifies artifact hashes. The voice profile command requires an existing verified runtime profile. Speech never downloads during normal operation. Retain model files, runtime environments, manifests and applicable licenses for offline recovery. The native app requires no old Qt frontend or broad companion service for speech.
+For an explicit new download or recovery, `tools/voice_pack_setup.py` retains the original checksum-bound download/stage/profile commands and `tools/kokoro-runtime.lock` pins the Python 3.11 Linux wheels for x64 and arm64. For Listen for Capri, `tools/asr_setup.py --directory NEW --lock tools/asr-models.lock.json` uses the retained Python 3.11 `tools/asr-requirements.lock` environment and verifies artifact hashes. The voice profile command requires an existing verified runtime profile. Speech never downloads during normal operation. Retain model files, runtime environments, manifests and applicable licenses for offline recovery. The native app requires no old Qt frontend or broad companion service for speech.
 
 ## Native actions and limitations
 

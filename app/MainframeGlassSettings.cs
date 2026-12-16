@@ -646,7 +646,7 @@ namespace CapriDesktop
             ui.BeginRise(scanKey, 2, scanDir, GlassMoves.RiseX);
             RectangleF copyBox = new RectangleF(0, 96, 438, 42);
             bool copiedRecent = now - helpCopyAt < 700;
-            if (ui.Button("help.copy", copyBox, "COPY FOR DISCORD HELPERS", GlassButton.Cta, null, copiedRecent))
+            if (ui.Button("help.copy", copyBox, "STATUS FOR DISCORD HELPERS", GlassButton.Cta, null, copiedRecent))
             {
                 try { Clipboard.SetText(m.PlainText()); }
                 catch (Exception) { }
@@ -756,16 +756,23 @@ namespace CapriDesktop
                 case "brain": OpenSection("setup"); break;
                 case "ears": if (capri != null) capri.TestMic(); break;
                 case "voice": if (capri != null) capri.HearVoiceStyle(); break;
-                case "discord": if (sheetTo != null) { try { sheetTo("discord"); } catch (NotImplementedException) { } } break;
                 case "holo":
                     if (capri != null) capri.ToggleHologram();
                     helpModel = capri != null ? GlassHelpModel.Live(capri, Window) : GlassHelpModel.Sample();
                     Ask();
                     break;
                 case "version": if (capri != null) capri.CheckUpdates(); break;
-                case "gpu": if (sheetTo != null) { try { sheetTo("resources"); } catch (NotImplementedException) { } } break;
-                case "errors": if (sheetTo != null) { try { sheetTo("helpers"); } catch (NotImplementedException) { } } break;
+                default:
+                    string sheet = HelpSheet(id);
+                    if (sheet != null && sheetTo != null) { try { sheetTo(sheet); } catch (NotImplementedException) { } }
+                    break;
             }
+        }
+
+        // The sheet a Help row's button opens: SHOW ALL on RECENT ERRORS opens her full error log, not the status copy.
+        internal static string HelpSheet(string id)
+        {
+            return id == "discord" ? "discord" : id == "gpu" ? "resources" : id == "errors" ? "errors" : null;
         }
 
         private void DrawIndex(GlassUi ui, double now)
