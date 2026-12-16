@@ -19,17 +19,24 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // args: more switches, like the call test's fake mic.
 export const launch = async ({ port, width = 390, height = 844, args = [] }) => {
-  const profile = mkdtempSync(join(tmpdir(), 'capri-phone-chrome-'));
-  const chrome = spawn(chromePath(), ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--window-size=' + width + ',' + height, ...JSON.parse(process.env.CAPRI_CHROME_ARGS || '[]'), ...args, 'about:blank'], { stdio: 'ignore' });
-  let target = null;
-  for (let tries = 0; tries < 100 && !target; tries++) {
-    await wait(100);
-    try {
-      const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
-      target = list.find(item => item.type === 'page');
-    } catch {}
+  let chrome = null, profile = '', target = null;
+  for (let attempt = 0; attempt < 2 && !target; attempt++) {
+    profile = mkdtempSync(join(tmpdir(), 'capri-phone-chrome-'));
+    chrome = spawn(chromePath(), ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-dev-shm-usage', '--disable-gpu', '--window-size=' + width + ',' + height, ...JSON.parse(process.env.CAPRI_CHROME_ARGS || '[]'), ...args, 'about:blank'], { stdio: 'ignore' });
+    for (let tries = 0; tries < 250 && !target && chrome.exitCode === null; tries++) {
+      await wait(100);
+      try {
+        const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+        target = list.find(item => item.type === 'page');
+      } catch {}
+    }
+    if (!target) {
+      try { chrome.kill(); } catch {}
+      await wait(200);
+      try { rmSync(profile, { recursive: true, force: true }); } catch {}
+    }
   }
-  if (!target) { chrome.kill(); throw new Error('Chrome never opened its DevTools port'); }
+  if (!target) throw new Error('Chrome never opened its DevTools port');
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
   let next = 0;
@@ -66,7 +73,7 @@ export const launch = async ({ port, width = 390, height = 844, args = [] }) => 
       if (result.exceptionDetails) throw new Error((result.exceptionDetails.exception && result.exceptionDetails.exception.description) || result.exceptionDetails.text);
       return result.result.value;
     },
-    until: async (expression, what, ms = 8000) => {
+    until: async (expression, what, ms = 12000) => {
       const end = Date.now() + ms;
       for (;;) {
         let value = null;
