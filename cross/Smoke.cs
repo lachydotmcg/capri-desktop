@@ -187,6 +187,7 @@ namespace CapriDesktop
                 ReaderChecks.Run(pet, checks);
                 NativeAccount.Checks(checks);
                 OfflineChecks();
+                LookShared.Checks(checks);
                 FakeCrash.Checks(checks);
                 FakeCrash.WindowChecks(checks);
                 ProviderErrorChecks();
