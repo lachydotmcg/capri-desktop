@@ -62,6 +62,7 @@
     <Compile Include="../app/Reminders.cs" Link="Shared/Reminders.cs" />
     <Compile Include="../app/Weather.cs" Link="Shared/Weather.cs" />
     <Compile Include="../app/Hands.cs" Link="Shared/Hands.cs" />
+    <Compile Include="../app/InkShared.cs" Link="Shared/InkShared.cs" />
     <Compile Include="../app/Husk.cs" Link="Shared/Husk.cs" />
     <Compile Include="../app/Presence.cs" Link="Shared/Presence.cs" />
     <Compile Include="../app/Retention.cs" Link="Shared/Retention.cs" />
