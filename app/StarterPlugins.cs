@@ -22,6 +22,7 @@ namespace CapriDesktop
             new[] { "monday", "monday.com", "Reads and updates your monday.com boards and items. Sign in in your browser; your account admin may need to approve Capri and its redirect address.", "\"monday\":{\"type\":\"http\",\"url\":\"https://mcp.monday.com/mcp\"}", "\"accounts\",\"network\"", "", "Reads and updates your boards and items." },
             new[] { "miro", "Miro", "Reads and updates your Miro boards. Sign in and choose the team your boards belong to. Enterprise organizations may need an admin to enable MCP first.", "\"miro\":{\"type\":\"http\",\"url\":\"https://mcp.miro.com/\"}", "\"accounts\",\"network\"", "", "Reads and updates boards in your selected Miro team." },
             new[] { "cloudflare-docs", "Cloudflare Docs", "Searches public Cloudflare developer documentation. No account or sign-in is required.", "\"cloudflare-docs\":{\"type\":\"http\",\"url\":\"https://docs.mcp.cloudflare.com/mcp\"}", "\"network\"", "", "Searches public Cloudflare developer documentation. No account required." },
+            new[] { "keenable", "Keenable Web Search", "Searches the open web and fetches public pages through Keenable's hosted MCP service. No account or sign-in is required.", "\"keenable\":{\"type\":\"http\",\"url\":\"https://api.keenable.ai/mcp-public\"}", "\"network\"", "", "Searches the open web and reads pages. No account required." },
             new[] { "context7", "Context7", "Finds current library documentation and code examples. Add a Context7 API key from your dashboard; account limits and available libraries apply.", "\"context7\":{\"type\":\"http\",\"url\":\"https://mcp.context7.com/mcp\",\"auth\":{\"type\":\"token\"}}", "\"accounts\",\"network\"", "", "Finds current library documentation and code examples with your Context7 API key." }
         };
 
@@ -176,7 +177,10 @@ namespace CapriDesktop
 
         internal static bool PublicStarter(Mod mod)
         {
-            return mod != null && mod.Starter && mod.File.Id == "cloudflare-docs" && mod.Info != null && mod.Info.Servers.Length == 1 && mod.Info.Servers[0].Url == "https://docs.mcp.cloudflare.com/mcp" && !mod.Info.Servers[0].TokenEntry;
+            if (mod == null || !mod.Starter || mod.Info == null || mod.Info.Servers.Length != 1 || mod.Info.Servers[0].TokenEntry) return false;
+            string url = mod.Info.Servers[0].Url;
+            return (mod.File.Id == "cloudflare-docs" && url == "https://docs.mcp.cloudflare.com/mcp")
+                || (mod.File.Id == "keenable" && url == "https://api.keenable.ai/mcp-public");
         }
 
         internal static string TokenLabel(Mod mod) { return mod.Starter && mod.File.Id == "context7" ? "API key" : "Personal access token"; }
