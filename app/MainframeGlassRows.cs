@@ -485,12 +485,17 @@ namespace CapriDesktop
 
             section = GlassGroup("setup", "SET ONCE", "spark", "cy");
             GlassMenu(section, "freevoice", "Free voice", "pick", false, "Which of her free voices she uses.", freeVoices, freeMenu, "Free voice style", "VOICE", true, GlassFreeVoiceOption).Busy = delegate { return capri.SettingUpVoice || capri.GettingTongue != null; };
-            GlassRow hdOptions = new GlassRow { Id = "hd_voice_options", Label = "HD voice / more voices", Kind = "act", Hint = "Pick or replace an HD voice clip, use CPU for HD, or manage local voices." };
+            GlassRow hdOptions = new GlassRow { Id = "hd_voice_options", Label = "HD voice / more voices", Kind = "act", Hint = "Pick or replace an HD voice clip, or manage local voices." };
             hdOptions.Button = delegate { return "Voice options"; };
             hdOptions.Shown = delegate { return GlassShown(freeVoices); };
             hdOptions.Dimmed = delegate { return !GlassEnabled(freeVoices); };
             hdOptions.Press = delegate { GlassClick(freeVoices); };
             section.Rows.Add(hdOptions);
+            GlassRow hdCpu = new GlassRow { Id = "hd_cpu", Label = QwenVoice.CpuChoice, Kind = "pick", Hint = "Run her HD voice on your CPU instead of your graphics card. Slower, and 16 GB of RAM is best." };
+            hdCpu.Shown = delegate { return GlassShown(freeVoices); };
+            hdCpu.Dimmed = delegate { return !GlassEnabled(freeVoices); };
+            GlassSwitchLogic(hdCpu, delegate { return capri.HdCpu; }, delegate { return GlassEnabled(freeVoices); }, capri.ToggleHdCpu);
+            section.Rows.Add(hdCpu);
             GlassRow mic = GlassMenu(section, "mic", "Mic", "pickbtn", false, "The mic she listens to. Test it once.", mics, micMenu, "Microphone", "VOICE", true, delegate(ToolStripMenuItem item) { return item.Text != CheckingMics; });
             mic.Button = GlassText(micTest);
             mic.Press = delegate { GlassClick(micTest); };
@@ -935,6 +940,7 @@ namespace CapriDesktop
             Hide();
             try
             {
+                bool disabledHdCpu = capri.HdCpu;
                 Enabled = false;
                 foreach (GlassSection section in sections)
                 {
@@ -949,6 +955,7 @@ namespace CapriDesktop
                         if (row.Submit != null) row.Submit(row.Text());
                     }
                 }
+                if (capri.HdCpu != disabledHdCpu) throw new Exception("Glass Settings changed Use CPU for HD while disabled.");
                 checks.Add("PASS Glass Settings actions leave disabled controls alone");
                 Enabled = true;
 
@@ -1054,6 +1061,50 @@ namespace CapriDesktop
                 }
                 finally { CancelKeys(); }
                 checks.Add("PASS Glass Settings shows key actions while picking and hides them after Cancel");
+
+                GlassRow freeVoice = GlassSmokeRow(sections, "freevoice");
+                if (Array.IndexOf(freeVoice.Options(), QwenVoice.CpuChoice) >= 0)
+                    throw new Exception("Glass Free voice mixed Use CPU for HD into voice styles.");
+                GlassRow hdCpu = GlassSmokeRow(sections, "hd_cpu");
+                if (hdCpu.Label != QwenVoice.CpuChoice || hdCpu.Kind != "pick" || !hdCpu.Shown() || hdCpu.Dimmed() ||
+                    string.Join(",", hdCpu.Options()) != "Off,On" || hdCpu.On() != capri.HdCpu || hdCpu.Index() != (capri.HdCpu ? 1 : 0))
+                    throw new Exception("Glass Settings did not expose Use CPU for HD (slower) as an active switch.");
+                if (GlassRank(this, hdCpu.Label, "SET ONCE", hdCpu.Hint, QwenVoice.CpuChoice) <= 0)
+                    throw new Exception("Glass Settings search missed Use CPU for HD (slower).");
+                bool hdCpuWas = capri.HdCpu;
+                try
+                {
+                    hdCpu.Pick(hdCpuWas ? 0 : 1);
+                    if (hdCpu.On() == hdCpuWas || hdCpu.Index() != (hdCpuWas ? 0 : 1) || hdCpu.Value() != (hdCpuWas ? "Off" : "On") ||
+                        capri.HdCpu == hdCpuWas || capri.GlassHdCpuOnly == hdCpuWas || capri.GlassSmokePreferences().HdCpu == hdCpuWas ||
+                        FreeMenuShown.IndexOf(QwenVoice.CpuChoice, StringComparison.Ordinal) < 0 ||
+                        (FreeMenuShown.IndexOf(QwenVoice.CpuChoice + " (picked)", StringComparison.Ordinal) >= 0) != capri.HdCpu)
+                        throw new Exception("Glass Settings did not save Use CPU for HD (slower) or sync the legacy menu.");
+                    hdCpu.Step(1);
+                    if (hdCpu.On() != hdCpuWas || hdCpu.Index() != (hdCpuWas ? 1 : 0) || hdCpu.Value() != (hdCpuWas ? "On" : "Off") ||
+                        capri.HdCpu != hdCpuWas || capri.GlassHdCpuOnly != hdCpuWas || capri.GlassSmokePreferences().HdCpu != hdCpuWas ||
+                        (FreeMenuShown.IndexOf(QwenVoice.CpuChoice + " (picked)", StringComparison.Ordinal) >= 0) != capri.HdCpu)
+                        throw new Exception("Glass Settings did not restore Use CPU for HD (slower).");
+                    if (!PickFree(QwenVoice.CpuChoice) || hdCpu.On() == hdCpuWas || capri.HdCpu == hdCpuWas ||
+                        capri.GlassHdCpuOnly == hdCpuWas || capri.GlassSmokePreferences().HdCpu == hdCpuWas)
+                        throw new Exception("Legacy Use CPU for HD (slower) did not stay synchronized with Glass Settings.");
+                    hdCpu.Flip();
+                    if (hdCpu.On() != hdCpuWas || capri.HdCpu != hdCpuWas || capri.GlassHdCpuOnly != hdCpuWas || capri.GlassSmokePreferences().HdCpu != hdCpuWas)
+                        throw new Exception("Glass Settings did not flip Use CPU for HD (slower) back.");
+                    bool freeWas = GlassShown(freeVoices);
+                    try
+                    {
+                        freeVoices.Visible = false;
+                        if (hdCpu.Shown() || !hdCpu.Dimmed() || hdCpu.OptionEnabled(0) || hdCpu.OptionEnabled(1))
+                            throw new Exception("Use CPU for HD (slower) stayed active when Prebuilt local was hidden.");
+                        hdCpu.Flip();
+                        if (capri.HdCpu != hdCpuWas)
+                            throw new Exception("Use CPU for HD (slower) changed while Prebuilt local was hidden.");
+                    }
+                    finally { freeVoices.Visible = freeWas; }
+                }
+                finally { if (capri.HdCpu != hdCpuWas) capri.ToggleHdCpu(); }
+                checks.Add("PASS Glass Settings toggles and restores Use CPU for HD (slower) in sync with the legacy menu");
             }
             finally
             {
@@ -1074,6 +1125,7 @@ namespace CapriDesktop
     internal sealed partial class Companion
     {
         internal bool GlassEarsBusy { get { return settingUpEars; } }
+        internal bool GlassHdCpuOnly { get { return qwen.CpuOnly; } }
         internal Preferences GlassSmokePreferences() { return LoadPreferences(); }
     }
 }
