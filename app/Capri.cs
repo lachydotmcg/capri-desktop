@@ -104,6 +104,7 @@ namespace CapriDesktop
             SmokeOptions smokeOptions = smoke ? SmokeOptions.Parse(args) : null;
             bool bench = args.Length == 2 && args[0] == "--bench";
             if (args.Length == 1 && args[0] == "--stream") Computer.Streaming = Computer.StreamingAlways = true;
+            if (Array.IndexOf(args, "--speedrun") >= 0) { SpeedrunHud.Forced = true; Computer.TurboHands = true; }
             Mods.NoneThisRun = !smoke && Array.IndexOf(args, "--no-mods") >= 0;
             string identity = WindowsIdentity.GetCurrent().User.Value;
             bool first;
@@ -4202,6 +4203,12 @@ namespace CapriDesktop
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
             if (decisionEngine != null) decisionEngine.CustomFolder = preferences.DecisionFolder;
+            if (!smoke)
+            {
+                SpeedrunHud.Attach(this);
+                SpeedrunHud.Enabled = preferences.SpeedrunHud;
+                Computer.TurboHands = preferences.TurboHands || SpeedrunHud.Forced;
+            }
             NetGate.Bind(delegate { return preferences; }, delegate { Post(delegate { SavePreferences(); if (crashItem != null) crashItem.Text = CrashItemText; if (mainframe != null) mainframe.Sync(); }); }, delegate { Post(delegate { if (!quitting) Tell("offline", NetGate.OfflineLine); }); });
             MainframeGlass.Legacy = preferences.LegacyMainframe;
             if (smoke) MainframeGlass.ForceOff = true;
@@ -8999,6 +9006,26 @@ namespace CapriDesktop
             mainframe.Sync();
         }
 
+        internal bool TurboHandsOn { get { return preferences != null && preferences.TurboHands; } }
+
+        internal void ToggleTurboHands()
+        {
+            preferences.TurboHands = !preferences.TurboHands;
+            Computer.TurboHands = preferences.TurboHands || SpeedrunHud.Forced;
+            SavePreferences();
+            mainframe.Sync();
+        }
+
+        internal bool SpeedrunHudOn { get { return preferences != null && preferences.SpeedrunHud; } }
+
+        internal void ToggleSpeedrunHud()
+        {
+            preferences.SpeedrunHud = !preferences.SpeedrunHud;
+            SpeedrunHud.Enabled = preferences.SpeedrunHud;
+            SavePreferences();
+            mainframe.Sync();
+        }
+
         internal void ToggleClips()
         {
             preferences.ClipGames = !preferences.ClipGames;
@@ -13465,6 +13492,21 @@ namespace CapriDesktop
             if (Hands.StreamAsked(task) || !brain.WorksOut() && Hands.StreamAsked(asked)) Computer.Streaming = true;
             if (!Computer.Streaming)
             {
+                if (!testing && decisionBrain != null && decisionBrain.Enabled)
+                {
+                    System.Collections.Generic.List<ParallelLane> parallelLanes = ParallelHands.TrySplit(task) ?? ParallelHands.TrySplit(asked);
+                    if (parallelLanes != null && parallelLanes.Count >= 2)
+                    {
+                        ParallelHands.MatchWindows(parallelLanes, Hands.Windows());
+                        int matched = 0;
+                        foreach (ParallelLane pl in parallelLanes) if (pl.Window != IntPtr.Zero) matched++;
+                        if (matched >= 2)
+                        {
+                            ParallelResult pr = ParallelHands.Run(parallelLanes, decisionBrain);
+                            return pr.Summary;
+                        }
+                    }
+                }
                 Job plain = new Job(task, asked);
                 string finished = Work(plain);
                 Hands.Held(plain.Outcome == "waiting" ? finished : null);
@@ -20219,6 +20261,7 @@ namespace CapriDesktop
             qwen.Cancel = true;
             qwen.Stop();
             if (decisionEngine != null) decisionEngine.Stop();
+            SpeedrunHud.Close();
             engine.Stop();
             presence.Dispose();
             mainframe.Quitting = true;
@@ -51144,6 +51187,7 @@ namespace CapriDesktop
             Section(checks, "SmokeFrames", delegate { SmokeFrames(checks); });
             Section(checks, "SmokeGameKeys", delegate { SmokeGameKeys(checks); });
             Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); });
+            Section(checks, "SmokeParallel", delegate { ParallelHands.Smoke(checks, output); });
             Section(checks, "SmokeGameSpeed", delegate { SmokeGameSpeed(checks, output); });
             Section(checks, "SmokeScanKeys", delegate { SmokeScanKeys(checks); });
             Section(checks, "SmokeGameCombo", delegate { SmokeGameCombo(checks); });

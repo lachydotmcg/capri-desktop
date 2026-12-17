@@ -25,6 +25,8 @@ namespace CapriDesktop
         internal bool Line;
         // A web page's or app's document, as opposed to the tab strip, address bar and window buttons around it.
         internal bool Page;
+        // Live UIA handle from the current Sight snapshot for focus-free Invoke/Toggle/Value execution.
+        internal AutomationElement Element;
         internal Point Middle { get { return new Point(Box.Left + Box.Width / 2, Box.Top + Box.Height / 2); } }
         internal string Label { get { return "[" + Number + "] " + Role + (Name.Length > 0 ? " " + Voice.Quote(Name) : ""); } }
     }
@@ -536,6 +538,7 @@ namespace CapriDesktop
         [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
         [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr dc, int mode);
         [DllImport("gdi32.dll")] private static extern bool StretchBlt(IntPtr dst, int dx, int dy, int dw, int dh, IntPtr src, int sx, int sy, int sw, int sh, int rop);
+        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam);
 
         private static string Describe(int i, string ask) { return Specs[i, 0] == "ask" ? ask : Specs[i, 1]; }
 
@@ -1872,7 +1875,7 @@ namespace CapriDesktop
                     if (read is string) { text = (string)read; value = Regex.Replace(text, @"\s+", " ").Trim(); }
                     if (value != null && value.Length > 60) value = value.Substring(0, 57) + "...";
                 }
-                targets.Add(new Target { Id = FieldId(element), Role = Role(kind), Name = name, Value = value, Text = info.HasKeyboardFocus ? text : null, Box = shown, Secret = info.IsPassword, Focused = info.HasKeyboardFocus, Line = kind == ControlType.Edit || kind == ControlType.ComboBox, Page = kind == ControlType.Document });
+                targets.Add(new Target { Id = FieldId(element), Role = Role(kind), Name = name, Value = value, Text = info.HasKeyboardFocus ? text : null, Box = shown, Secret = info.IsPassword, Focused = info.HasKeyboardFocus, Line = kind == ControlType.Edit || kind == ControlType.ComboBox, Page = kind == ControlType.Document, Element = element });
             }
             Comparison<Target> reading = delegate(Target a, Target b) { int row = (a.Box.Top / 12).CompareTo(b.Box.Top / 12); return row != 0 ? row : a.Box.Left.CompareTo(b.Box.Left); };
             targets.Sort(reading);
@@ -2065,8 +2068,9 @@ namespace CapriDesktop
                 if (target == null) return "There's no number given to click.";
                 IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
                 ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
-                Click(target.Middle, args.Button);
-                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, 60, 700);
+                bool direct = TurboHands && (string.IsNullOrEmpty(args.Button) || args.Button == "left") && !GameWindow(sight) && TryUiaClick(target);
+                if (!direct) Click(target.Middle, args.Button);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, TurboHands ? 20 : 60, TurboHands ? 180 : 700);
                 return interrupted ? Why : "Clicked " + target.Label + ".";
             }
             if (tool == "type")
@@ -2075,19 +2079,24 @@ namespace CapriDesktop
                 string ready = KeysReady(sight, GameWindow(sight), false);
                 if (ready != null) return ready;
                 if (!Typist && ((target != null && target.Secret) || (target == null && sight.Targets.Exists(found => found.Focused && found.Secret)) || FocusedSecret())) return "Won't type in a password box. They type passwords themselves.";
+                if (TurboHands && target != null && !GameWindow(sight) && TryUiaType(target, args.Text, args.Enter == "yes"))
+                {
+                    SettleAction(IntPtr.Zero, sight.Window, sight.Bounds, 0, 20, 100);
+                    return interrupted ? Why : "Typed " + Voice.Quote(args.Text) + (args.Enter == "yes" ? " and pressed Enter." : ".");
+                }
                 if (target != null)
                 {
                     Click(target.Middle, "left");
-                    Pause(FastSettle ? 120 : 250);
-                    if (target.Line && !string.IsNullOrEmpty(target.Value) && !interrupted) { Keys("ctrl+a"); Pause(FastSettle ? 60 : 100); }
+                    Pause(TurboHands ? 25 : FastSettle ? 120 : 250);
+                    if (target.Line && !string.IsNullOrEmpty(target.Value) && !interrupted) { Keys("ctrl+a"); Pause(TurboHands ? 15 : FastSettle ? 60 : 100); }
                 }
                 if (interrupted) return Why;
                 if (!Typist && FocusedSecret()) return "Won't type in a password box. They type passwords themselves.";
                 IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
                 ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 Write(args.Text);
-                if (args.Enter == "yes" && !interrupted) { Pause(FastSettle ? 80 : 150); Keys("enter"); }
-                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, 90, 700);
+                if (args.Enter == "yes" && !interrupted) { Pause(TurboHands ? 15 : FastSettle ? 80 : 150); Keys("enter"); }
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, TurboHands ? 25 : 90, TurboHands ? 200 : 700);
                 return interrupted ? Why : "Typed " + Voice.Quote(args.Text) + (args.Enter == "yes" ? " and pressed Enter." : ".");
             }
             if (tool == "press")
@@ -2100,20 +2109,25 @@ namespace CapriDesktop
                 IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
                 ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 if (!Keys(keys)) return "There's no key called " + args.Keys + ".";
-                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, 60, 600);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, TurboHands ? 20 : 60, TurboHands ? 160 : 600);
                 return interrupted ? Why : "Pressed " + keys + ".";
             }
             if (tool == "scroll")
             {
+                if (TurboHands && !GameWindow(sight) && TryUiaScroll(sight.Window, args.Direction))
+                {
+                    Pause(30);
+                    return interrupted ? Why : "Scrolled " + (args.Direction == "up" ? "up" : "down") + ".";
+                }
                 Point at = target != null ? target.Middle : new Point(sight.Bounds.Left + sight.Bounds.Width / 2, sight.Bounds.Top + sight.Bounds.Height / 2);
                 IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
                 ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 Glide(at);
                 if (interrupted) return Why;
                 Borrow(at);
-                try { Wheel(args.Direction == "up" ? 5 : -5); Thread.Sleep(40); }
+                try { Wheel(args.Direction == "up" ? 5 : -5); Thread.Sleep(TurboHands ? 12 : 40); }
                 finally { GiveBack(); }
-                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, 60, 500);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, TurboHands ? 20 : 60, TurboHands ? 150 : 500);
                 return interrupted ? Why : "Scrolled " + (args.Direction == "up" ? "up" : "down") + ".";
             }
             return "There's no tool called " + tool + ".";
@@ -2291,6 +2305,147 @@ namespace CapriDesktop
         }
 
         internal static bool FastSettle = true;
+        // Turbo Hands skips decorative mouse glide and slow per-char typing, and prefers direct focus-free UIA patterns.
+        internal static volatile bool TurboHands;
+
+        // Reads any specific visible window's UIA tree without bringing it to the foreground.
+        internal static Sight LookWindow(IntPtr window)
+        {
+            if (window == IntPtr.Zero || !Alive(window)) return null;
+            Box rect;
+            if (!GetWindowRect(window, out rect)) return null;
+            Rectangle bounds = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            if (bounds.Width < 16 || bounds.Height < 16) return null;
+            StringBuilder titleBuf = new StringBuilder(256);
+            GetWindowText(window, titleBuf, titleBuf.Capacity);
+            int pid;
+            GetWindowThreadProcessId(window, out pid);
+            string program = pid > 0 ? Hands.ProgramName(pid) : "";
+            Sight sight = new Sight { Window = window, Title = titleBuf.ToString(), Program = program ?? "", Bounds = bounds };
+            try
+            {
+                List<Target> targets = Read(window, bounds, sight.Words);
+                if (targets != null) sight.Targets.AddRange(targets);
+            }
+            catch (Exception error)
+            {
+                sight.Problem = error.Message;
+            }
+            return sight;
+        }
+
+        // Focus-free, cursor-free UIA click via Toggle, Invoke, SelectionItem, or ExpandCollapse patterns (~2-6 ms),
+        // with focus-free WM_LBUTTONDOWN/UP fallback for classic Win32/WinForms control HWNDs whose UIA proxy requires focus.
+        internal static bool TryUiaClick(Target target)
+        {
+            if (target == null || target.Element == null) return false;
+            try
+            {
+                object pat;
+                if (target.Element.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
+                {
+                    ((TogglePattern)pat).Toggle();
+                    return true;
+                }
+                if (target.Element.TryGetCurrentPattern(InvokePattern.Pattern, out pat))
+                {
+                    ((InvokePattern)pat).Invoke();
+                    return true;
+                }
+                if (target.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat))
+                {
+                    ((SelectionItemPattern)pat).Select();
+                    return true;
+                }
+                if (target.Element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat))
+                {
+                    ExpandCollapsePattern exp = (ExpandCollapsePattern)pat;
+                    if (exp.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) exp.Expand();
+                    else exp.Collapse();
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    int nativeHwnd = target.Element.Current.NativeWindowHandle;
+                    if (nativeHwnd != 0)
+                    {
+                        IntPtr ch = new IntPtr(nativeHwnd);
+                        int cx = Math.Max(2, target.Box.Width / 2);
+                        int cy = Math.Max(2, target.Box.Height / 2);
+                        IntPtr lp = new IntPtr((cy << 16) | (cx & 0xFFFF));
+                        PostMessage(ch, 0x0201, new IntPtr(1), lp);
+                        PostMessage(ch, 0x0202, IntPtr.Zero, lp);
+                        return true;
+                    }
+                }
+                catch (Exception) { }
+            }
+            return false;
+        }
+
+        // Focus-free, cursor-free UIA text entry via ValuePattern (~2-5 ms), with optional WM_KEYDOWN Return.
+        internal static bool TryUiaType(Target target, string text, bool pressEnter)
+        {
+            if (target == null || target.Element == null || text == null) return false;
+            if (!Typist && target.Secret) return false;
+            try
+            {
+                object pat;
+                if (!target.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) return false;
+                ValuePattern vp = (ValuePattern)pat;
+                if (vp.Current.IsReadOnly) return false;
+                vp.SetValue(text);
+                if (pressEnter)
+                {
+                    int nativeHwnd = target.Element.Current.NativeWindowHandle;
+                    if (nativeHwnd != 0)
+                    {
+                        IntPtr h = new IntPtr(nativeHwnd);
+                        PostMessage(h, 0x0100, new IntPtr(0x0D), IntPtr.Zero);
+                        PostMessage(h, 0x0101, new IntPtr(0x0D), IntPtr.Zero);
+                    }
+                    else
+                    {
+                        // Element has no standalone HWND (for example a browser web box) and needs Enter, so let caller use keyboard if required.
+                        return false;
+                    }
+                }
+                return true;
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        // Focus-free UIA scroll on a specific window without moving the mouse cursor.
+        internal static bool TryUiaScroll(IntPtr window, string direction)
+        {
+            if (window == IntPtr.Zero || !Alive(window)) return false;
+            try
+            {
+                AutomationElement root = AutomationElement.FromHandle(window);
+                if (root == null) return false;
+                object pat;
+                if (root.TryGetCurrentPattern(ScrollPattern.Pattern, out pat) && ((ScrollPattern)pat).Current.VerticallyScrollable)
+                {
+                    ((ScrollPattern)pat).Scroll(ScrollAmount.NoAmount, direction == "up" ? ScrollAmount.LargeDecrement : ScrollAmount.LargeIncrement);
+                    return true;
+                }
+                AutomationElementCollection all = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true));
+                foreach (AutomationElement el in all)
+                {
+                    if (el.TryGetCurrentPattern(ScrollPattern.Pattern, out pat) && ((ScrollPattern)pat).Current.VerticallyScrollable)
+                    {
+                        ((ScrollPattern)pat).Scroll(ScrollAmount.NoAmount, direction == "up" ? ScrollAmount.LargeDecrement : ScrollAmount.LargeIncrement);
+                        return true;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
 
         // Lightweight 16x16 desktop sample hash for detecting when a window finishes reacting after an action.
         private static ulong WindowStamp(IntPtr window, Rectangle bounds)
@@ -2355,14 +2510,14 @@ namespace CapriDesktop
                     if (changed != 0 && now == changed) return;
                     changed = now;
                 }
-                Thread.Sleep(30);
+                Thread.Sleep(TurboHands ? 12 : 30);
             }
         }
 
         internal static void Pause(int milliseconds)
         {
             Stopwatch clock = Stopwatch.StartNew();
-            while (clock.ElapsedMilliseconds < milliseconds && !interrupted) Thread.Sleep(30);
+            while (clock.ElapsedMilliseconds < milliseconds && !interrupted) Thread.Sleep(TurboHands ? 10 : 30);
         }
 
         internal const int StepMs = 15;
@@ -2380,6 +2535,14 @@ namespace CapriDesktop
         // Her pointer glides on a human path; their mouse only comes along when she's dragging with a button held.
         internal static void Glide(Point to, bool carry = false)
         {
+            if (TurboHands && !carry)
+            {
+                if (interrupted) return;
+                herAt = to;
+                herPlaced = true;
+                Track(to);
+                return;
+            }
             Point from = HerAt;
             foreach (Point next in Path(from, to, Environment.TickCount))
             {
@@ -2410,7 +2573,7 @@ namespace CapriDesktop
             PutCursor(at);
             Steer(at);
             leftAt = at;
-            Thread.Sleep(10);
+            Thread.Sleep(TurboHands ? 2 : 10);
         }
 
         // Their mouse goes back where it was, unless they've moved it themselves since she borrowed it.
@@ -2481,7 +2644,7 @@ namespace CapriDesktop
         {
             Glide(at);
             if (interrupted) return false;
-            Thread.Sleep(60);
+            Thread.Sleep(TurboHands ? 5 : 60);
             Borrow(at);
             try
             {
@@ -2501,11 +2664,11 @@ namespace CapriDesktop
             {
                 Sfx.Play(Cue.Click);
                 // Games read the mouse once a frame, so a press has to outlast a slow frame or two, and the cursor has to settle first.
-                Thread.Sleep(50);
+                Thread.Sleep(TurboHands ? 8 : 50);
                 Mouse(down, 0);
-                Thread.Sleep(90);
+                Thread.Sleep(TurboHands ? 15 : 90);
                 Mouse(up, 0);
-                Thread.Sleep(90);
+                Thread.Sleep(TurboHands ? 12 : 90);
             }
         }
 
@@ -2595,7 +2758,7 @@ namespace CapriDesktop
                         new Input { Type = 1, Data = new InputUnion { Key = new KeyInput { Scan = (short)letter, Flags = 0x0004 | 0x0002 } } }
                     };
                     SendInput(2, inputs, Marshal.SizeOf(typeof(Input)));
-                    Thread.Sleep(18);
+                    Thread.Sleep(TurboHands ? 2 : 18);
                 }
         }
 
@@ -3213,9 +3376,21 @@ namespace CapriDesktop
         {
             InControl.Begin();
             Timeline.Hush(true);
+            if (SpeedrunHud.Enabled) SpeedrunHud.StartSingle(Words, Decide != null ? "NEMOTRON 8B" : "MAIN BRAIN");
             try { return Running(); }
             catch { Computer.Finish(); Show(null); throw; }
-            finally { FinishEdit(null); Timeline.Hush(false); Timeline.Ended(this, Outcome); InControl.End(); }
+            finally
+            {
+                if (SpeedrunHud.Enabled)
+                {
+                    SpeedrunLaneState st = Outcome == "done" ? SpeedrunLaneState.Done
+                        : Outcome == "waiting" || Outcome == "asked" ? SpeedrunLaneState.Held
+                        : SpeedrunLaneState.Failed;
+                    SpeedrunHud.FinishLane(0, st, Outcome ?? "done");
+                    SpeedrunHud.FinishAll(Outcome ?? "done");
+                }
+                FinishEdit(null); Timeline.Hush(false); Timeline.Ended(this, Outcome); InControl.End();
+            }
         }
 
         private string Running()
@@ -3300,13 +3475,17 @@ namespace CapriDesktop
                         if (trace != null) trace("  decision: " + fastStep.Summary);
                     }
                 }
+                double stepBrainMs = 0;
                 if (fastStep == null)
                 {
+                    Stopwatch thinkClock = Stopwatch.StartNew();
                     try { written = Think(Prompted(Computer.Prompt), Computer.Brief(Task, Steps, sight, notes, earlier) + asides + ChatWords(clock.Elapsed.TotalSeconds) + (lost > 0 ? "\nYour last reply had no tool call. Reply with only one tool call, or call done." : "") + nudged, calls); }
                     catch (System.Runtime.Serialization.SerializationException) { written = ""; calls.Clear(); }
                     catch (System.Xml.XmlException) { written = ""; calls.Clear(); }
                     // Their stop cut the turn off while it was still thinking.
                     catch (System.Net.WebException) { if (!Computer.Interrupted) throw; return End("stopped", Computer.Why); }
+                    thinkClock.Stop();
+                    stepBrainMs = thinkClock.Elapsed.TotalMilliseconds;
                     Show(null);
                     if (Computer.Interrupted) return End("stopped", Computer.Why);
                     if (Edited(revision)) continue;
@@ -3321,6 +3500,7 @@ namespace CapriDesktop
                 }
                 else
                 {
+                    stepBrainMs = fastStep.LatencyMs;
                     Show(null);
                     if (Computer.Interrupted) return End("stopped", Computer.Why);
                     if (Edited(revision)) continue;
@@ -3371,6 +3551,7 @@ namespace CapriDesktop
                 if (Edited(revision)) continue;
                 string result = Perform(tool, args, sight);
                 Track(tool, args, Computer.Failed(result));
+                if (SpeedrunHud.Enabled) SpeedrunHud.Step(0, Computer.Did(tool, args, sight), stepBrainMs, Computer.TurboHands);
                 if (Computer.Interrupted) return End("stopped", Computer.Why);
                 // A second Add to cart the job never asked for means the job was done before it.
                 if (result == Computer.NoCart && ++carts >= 2) return End("done", Summary() + " I didn't add anything to your cart.");

@@ -736,6 +736,28 @@ namespace CapriDesktop
             decisionRow.Step = delegate(int by) { if (Enabled) capri.SetDecisionMode((capri.DecisionModeIndex + by + Companion.DecisionModeLabels.Length) % Companion.DecisionModeLabels.Length); };
             decisionRow.Flip = delegate { if (Enabled) capri.SetDecisionMode((capri.DecisionModeIndex + 1) % Companion.DecisionModeLabels.Length); };
             section.Rows.Add(decisionRow);
+            GlassRow turboRow = new GlassRow
+            {
+                Id = "turbo_hands",
+                Label = "Turbo hands",
+                Kind = "pick",
+                Advanced = false,
+                Hint = "Skips slow cursor glides and typing delays, preferring instant background clicks."
+            };
+            turboRow.Dimmed = delegate { return !Enabled; };
+            GlassSwitchLogic(turboRow, delegate { return capri.TurboHandsOn; }, delegate { return Enabled; }, capri.ToggleTurboHands);
+            section.Rows.Add(turboRow);
+            GlassRow hudRow = new GlassRow
+            {
+                Id = "speedrun_hud",
+                Label = "Speedrun timer HUD",
+                Kind = "pick",
+                Advanced = false,
+                Hint = "Shows a live top-right stopwatch with per-step latency and parallel lanes."
+            };
+            hudRow.Dimmed = delegate { return !Enabled; };
+            GlassSwitchLogic(hudRow, delegate { return capri.SpeedrunHudOn; }, delegate { return Enabled; }, capri.ToggleSpeedrunHud);
+            section.Rows.Add(hudRow);
             GlassSlide(section, "replies", "Replies", "pick", false, "Reply length. No limit lets her run on, and jobs keep more room when they need it.", replies);
             GlassSlide(section, "memory", "Memory", "pick", false, "How much of the chat she keeps.", recall);
             GlassSlide(section, "bubble", "Bubble", "pick", false, "How long her replies stay up.", bubble);
