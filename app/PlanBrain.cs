@@ -16,13 +16,13 @@ namespace CapriDesktop
     // tools gets them, and her hands run what it writes back.
     internal static class PlanBrain
     {
-        internal const int Wait = 120000;
-        private const int Most = 4 * 1024 * 1024;
+        internal const int Wait = PlanBrainShared.Wait;
+        private const int Most = PlanBrainShared.Most;
         // For her smoke test: the app to run in place of the one on this PC, and where its runs go.
         internal static string ClaudeOverride, CodexOverride, FolderOverride;
         // Claude Code without their CLAUDE.md files, hooks, plugins, skills or slash commands, so it's only her brain. Husk mode's
         // hooks don't fire for her own replies either.
-        private static readonly string[] Newer = { "--safe-mode", "--disable-slash-commands" };
+        private static readonly string[] Newer = PlanBrainShared.ClaudeNewerFlags;
         private static readonly HashSet<string> dropped = new HashSet<string>(StringComparer.Ordinal);
 
         // For her smoke test: back to trying every newer flag.
@@ -87,7 +87,7 @@ namespace CapriDesktop
                 string rules = Path.Combine(run, "system.txt");
                 File.WriteAllText(rules, system, new UTF8Encoding(false));
                 args.AddRange(new[] { "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--tools", "", "--strict-mcp-config",
-                    "--no-session-persistence", "--setting-sources", "project", "--system-prompt", "You are Capri.", "--append-system-prompt-file", rules });
+                    "--no-session-persistence", "--setting-sources", "project", "--system-prompt", PlanBrainShared.SystemPrompt, "--append-system-prompt-file", rules });
                 if (!string.IsNullOrEmpty(model)) { args.Add("--model"); args.Add(model); }
                 Ran claude;
                 while (true)
@@ -96,9 +96,9 @@ namespace CapriDesktop
                     lock (dropped) foreach (string flag in Newer) if (!dropped.Contains(flag)) asked.Add(flag);
                     claude = Start(kind, app, asked, Streamed(prompt, pictures, mime), run, cancelled);
                     // An older Claude Code that doesn't know one of the newer flags runs again without it, and keeps running without it.
-                    Match unknown = Regex.Match(claude.Errors + claude.Output, @"unknown option '(--[a-z-]+)'");
-                    if (!unknown.Success || Array.IndexOf(Newer, unknown.Groups[1].Value) < 0) break;
-                    lock (dropped) if (!dropped.Add(unknown.Groups[1].Value)) break;
+                    string unknown = PlanBrainShared.UnknownOption(claude.Errors + claude.Output);
+                    if (unknown == null || Array.IndexOf(Newer, unknown) < 0) break;
+                    lock (dropped) if (!dropped.Add(unknown)) break;
                 }
                 string said = null;
                 bool failed = false;
@@ -132,65 +132,35 @@ namespace CapriDesktop
         // system prompt of its own to set, so hers goes at the top, and it's told not to use its own tools.
         internal static string Prompt(List<ChatMessage> messages, bool codex, out string system, out List<string> pictures)
         {
-            StringBuilder rules = new StringBuilder();
-            pictures = new List<string>();
-            List<ChatMessage> chat = new List<ChatMessage>();
-            foreach (ChatMessage message in messages)
-            {
-                if (message == null) continue;
-                if (message.Images != null) pictures.AddRange(message.Images);
-                if (message.Role == "system") { if (rules.Length > 0) rules.Append("\n\n"); rules.Append(message.Content); }
-                else chat.Add(message);
-            }
-            system = rules.ToString();
-            string asked;
-            // A message that starts with / would be one of the app's own commands.
-            if (chat.Count == 1 && chat[0].Role == "user") asked = (chat[0].Content ?? "").TrimStart().StartsWith("/", StringComparison.Ordinal) ? "Them: " + chat[0].Content : chat[0].Content ?? "";
-            else
-            {
-                StringBuilder transcript = new StringBuilder("The chat so far, oldest first. Write only Capri's next message.\n");
-                foreach (ChatMessage message in chat) transcript.Append('\n').Append(message.Role == "assistant" ? "Capri: " : "Them: ").Append(message.Content ?? "");
-                asked = transcript.ToString();
-            }
-            if (!codex) return asked;
-            return "<instructions>\n" + system + "\nAnswer with text only, as Capri. Don't run commands, read files or change anything: her own tools are listed above when she has any.\n</instructions>\n\n" + asked;
+            return PlanBrainShared.Prompt(messages, codex, out system, out pictures);
         }
 
         // Claude Code's stream-json input: one message from them, with any screenshots as pictures.
         internal static string Streamed(string prompt, List<string> pictures, string mime = "image/jpeg")
         {
-            List<object> blocks = new List<object>();
-            foreach (string picture in pictures) blocks.Add(HuskJson.Map("type", "image", "source", HuskJson.Map("type", "base64", "media_type", mime, "data", picture)));
-            blocks.Add(HuskJson.Map("type", "text", "text", prompt));
-            return HuskJson.Write(HuskJson.Map("type", "user", "message", HuskJson.Map("role", "user", "content", blocks))) + "\n";
+            return PlanBrainShared.Streamed(prompt, pictures, mime);
         }
 
         internal enum Failure { Other, SignIn, Limit }
 
         internal static Failure ProblemKind(string output)
         {
-            string text = Regex.Replace(output ?? "", @"\s+", " ").Trim();
-            if (Regex.IsMatch(text, @"not (?:logged|signed) in|log ?in|sign ?in|authenticat|oauth|unauthori[sz]ed|invalid api key|\b401\b|credential", RegexOptions.IgnoreCase))
-                return Failure.SignIn;
-            if (Regex.IsMatch(text, @"usage limit|limit reached|hit your limit|rate.?limit|quota|too many requests|\b429\b|limit will reset|resets? at|\breset(?:s|ting)?\s+\d", RegexOptions.IgnoreCase))
-                return Failure.Limit;
-            return Failure.Other;
+            return (Failure)PlanBrainShared.ProblemKind(output);
         }
 
         // What went wrong, in her words: signed out, out of plan for now, or the app's own reason.
         internal static BrainException Problem(string kind, string output)
         {
-            string text = Regex.Replace(Brain.Redacted(Brain.Scrubbed(output)), @"\s+", " ").Trim();
+            string text = PlanBrainShared.CollapseSpace(Brain.Redacted(Brain.Scrubbed(output)));
             string app = Plans.App(kind);
             Failure failure = ProblemKind(text);
+            string summary = PlanBrainShared.ProblemSummary(kind, (PlanBrainShared.PlanFailure)failure);
             if (failure == Failure.SignIn)
-                return new BrainException(kind == "codex" ? "Codex isn't signed in. Run codex login first." : "Claude Code isn't signed in. Run claude and sign in.", true);
+                return new BrainException(summary, true);
             if (failure == Failure.Limit)
-                return new BrainException("Your " + Plans.Plan(kind) + " is out of messages for now.", true) { Detail = app + " says: " + Short(text) };
-            return new BrainException(app + " couldn't answer" + (text.Length == 0 ? "." : ": " + Short(text)), true);
+                return new BrainException(summary, true) { Detail = app + " says: " + PlanBrainShared.Short(text) };
+            return new BrainException(app + " couldn't answer" + (text.Length == 0 ? "." : ": " + PlanBrainShared.Short(text)), true);
         }
-
-        private static string Short(string text) { return text.Length > 160 ? text.Substring(0, 157) + "..." : text; }
 
         private sealed class Ran
         {
@@ -264,8 +234,8 @@ namespace CapriDesktop
             // Their plan, so an API key in their environment doesn't get billed instead, and none of Claude Code's extra traffic.
             start.EnvironmentVariables.Remove(kind == "codex" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY");
             start.EnvironmentVariables.Remove("CODEX_API_KEY");
-            start.EnvironmentVariables["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1";
-            start.EnvironmentVariables["NO_COLOR"] = "1";
+            start.EnvironmentVariables[PlanBrainShared.NonEssentialTrafficEnv] = "1";
+            start.EnvironmentVariables[PlanBrainShared.NoColorEnv] = "1";
             StringBuilder output = new StringBuilder(), errors = new StringBuilder();
             using (Process process = new Process { StartInfo = start })
             {
