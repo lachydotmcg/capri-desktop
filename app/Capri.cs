@@ -3707,6 +3707,16 @@ namespace CapriDesktop
         private readonly Engine engine;
         private DecisionEngine decisionEngine;
         private DecisionBrain decisionBrain;
+        private volatile bool decisionInstalling, decisionCudaInstalling;
+        private string decisionProgress, decisionError;
+        private string cachedDecisionPackValue = "", cachedDecisionFolderValue = "", cachedDecisionCudaValue = "";
+
+        private static string KeepText(ref string cache, string next)
+        {
+            string value = next ?? "";
+            if (!string.Equals(cache, value, StringComparison.Ordinal)) cache = value;
+            return cache;
+        }
         private Machine machine;
         private Pick fit;
         private bool ollamaRunning;
@@ -8985,7 +8995,322 @@ namespace CapriDesktop
 
         internal string DecisionModeNote
         {
-            get { return decisionBrain != null ? decisionBrain.StatusNote() : "Off."; }
+            get
+            {
+                if (decisionInstalling && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
+                if (decisionCudaInstalling && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
+                return decisionBrain != null ? decisionBrain.StatusNote() : "Off.";
+            }
+        }
+
+        internal bool DecisionInstalling { get { return decisionInstalling; } }
+        internal bool DecisionCudaInstalling { get { return decisionCudaInstalling; } }
+        internal bool DecisionBusy { get { return decisionInstalling || decisionCudaInstalling; } }
+        internal bool DecisionInstalled { get { return decisionEngine != null && decisionEngine.ReadyOnDisk; } }
+
+        internal string DecisionPackValue
+        {
+            get
+            {
+                if (decisionInstalling) return KeepText(ref cachedDecisionPackValue, "");
+                Pick installed = decisionEngine != null ? decisionEngine.Installed() : null;
+                if (installed != null)
+                    return KeepText(ref cachedDecisionPackValue, (installed == DecisionEngine.Q8 ? "Q8" : "Q4") + " · " + decisionEngine.BackendTag);
+                Pick rec = DecisionEngine.RecommendedPick(machine);
+                return KeepText(ref cachedDecisionPackValue, (rec == DecisionEngine.Q8 ? "Q8" : "Q4") + " · " + Engine.Amount(rec.Size));
+            }
+        }
+
+        internal string DecisionPackButton
+        {
+            get
+            {
+                if (decisionInstalling) return "Cancel";
+                return DecisionInstalled ? "Remove" : "Install";
+            }
+        }
+
+        internal string DecisionPackNote
+        {
+            get
+            {
+                if (decisionInstalling && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
+                if (!string.IsNullOrEmpty(decisionError)) return decisionError;
+                if (DecisionInstalled)
+                    return "Ready (" + decisionEngine.BackendTag + ").";
+                Pick rec = DecisionEngine.RecommendedPick(machine);
+                return Engine.Amount(rec.Size) + " download; turns on Auto when ready.";
+            }
+        }
+
+        internal string DecisionFolderValue
+        {
+            get
+            {
+                string custom = preferences != null ? preferences.DecisionFolder : null;
+                if (string.IsNullOrWhiteSpace(custom)) return KeepText(ref cachedDecisionFolderValue, "Default");
+                string trimmed = custom.Trim().TrimEnd('\\', '/');
+                if (trimmed.Length <= 22) return KeepText(ref cachedDecisionFolderValue, trimmed);
+                string root = Path.GetPathRoot(trimmed) ?? "";
+                string leaf = Path.GetFileName(trimmed);
+                if (!string.IsNullOrEmpty(leaf))
+                {
+                    string shortPath = root + "...\\" + leaf;
+                    if (shortPath.Length <= 24) return KeepText(ref cachedDecisionFolderValue, shortPath);
+                }
+                return KeepText(ref cachedDecisionFolderValue, "..." + trimmed.Substring(trimmed.Length - 19));
+            }
+        }
+
+        internal string DecisionFolderPath
+        {
+            get { return decisionEngine != null ? decisionEngine.Root : ""; }
+        }
+
+        internal string DecisionFolderNote
+        {
+            get { return "Folder: " + DecisionFolderPath; }
+        }
+
+        internal bool ShowDecisionCudaRow
+        {
+            get
+            {
+                if (decisionEngine == null || !decisionEngine.ReadyOnDisk || decisionEngine.HasCudaServer) return false;
+                if (decisionCudaInstalling) return true;
+                string gpu = machine != null ? machine.Gpu : null;
+                return !string.IsNullOrEmpty(gpu) && gpu.IndexOf("nvidia", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        internal string DecisionCudaValue
+        {
+            get { return KeepText(ref cachedDecisionCudaValue, decisionCudaInstalling ? "" : Engine.Amount(DecisionEngine.CudaTotalSize) + " · NVIDIA"); }
+        }
+
+        internal string DecisionCudaButton
+        {
+            get { return decisionCudaInstalling ? "Cancel" : "Install"; }
+        }
+
+        internal string DecisionCudaNote
+        {
+            get
+            {
+                if (decisionCudaInstalling && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
+                if (!string.IsNullOrEmpty(decisionError)) return decisionError;
+                return "Optional NVIDIA CUDA 12.4 engine for ~2-3x faster local decision steps.";
+            }
+        }
+
+        internal string SetDecisionFolder(string folder)
+        {
+            if (DecisionBusy) return "Wait for the current decision model download to finish or cancel it first.";
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                preferences.DecisionFolder = null;
+            }
+            else
+            {
+                string full;
+                try { full = Path.GetFullPath(folder.Trim()); Directory.CreateDirectory(full); }
+                catch (Exception ex) { return "Couldn't use that folder: " + ex.Message; }
+                preferences.DecisionFolder = full;
+            }
+            if (decisionEngine != null)
+            {
+                decisionEngine.Stop();
+                decisionEngine.CustomFolder = preferences.DecisionFolder;
+                if (decisionEngine.ReadyOnDisk && DecisionBrain.NormalizeMode(preferences.DecisionMode) == DecisionBrain.ModeOff)
+                    preferences.DecisionMode = DecisionBrain.ModeAuto;
+            }
+            decisionError = null;
+            SavePreferences();
+            mainframe.Sync();
+            return null;
+        }
+
+        internal void StartOrToggleDecisionInstall()
+        {
+            if (decisionEngine == null) return;
+            if (decisionInstalling)
+            {
+                decisionEngine.Cancel = true;
+                decisionProgress = "Cancelling...";
+                mainframe.Sync();
+                return;
+            }
+            if (decisionCudaInstalling) return;
+            if (decisionEngine.ReadyOnDisk)
+            {
+                DialogResult answer = MessageBox.Show(mainframe, "Remove the downloaded Nemotron 3.5 Decision model and engine from " + decisionEngine.Root + "?", "Fast decision model", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (answer != DialogResult.Yes) return;
+                decisionEngine.Uninstall();
+                decisionError = null;
+                if (DecisionBrain.NormalizeMode(preferences.DecisionMode) == DecisionBrain.ModeLocal)
+                {
+                    preferences.DecisionMode = DecisionBrain.ModeOff;
+                    SavePreferences();
+                }
+                mainframe.Sync();
+                return;
+            }
+            string blocked = NetGate.Check(new Uri(DecisionEngine.ZipUrl));
+            if (blocked != null)
+            {
+                decisionError = "Downloads are blocked by Privacy (" + blocked + ").";
+                mainframe.Sync();
+                return;
+            }
+            Pick pick = DecisionEngine.RecommendedPick(machine);
+            decisionInstalling = true;
+            decisionError = null;
+            decisionProgress = "Starting download...";
+            decisionEngine.Cancel = false;
+            mainframe.Sync();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                long lastUi = 0;
+                Action<string, long, long> progress = delegate(string label, long done, long total)
+                {
+                    long nowTick = Environment.TickCount;
+                    if (total > 0 && done < total && unchecked((uint)(nowTick - lastUi)) < 250u) return;
+                    lastUi = nowTick;
+                    string line;
+                    if (total > 0)
+                    {
+                        int pct = (int)Math.Max(0, Math.Min(100, (done * 100L) / total));
+                        line = pct + "% · " + Engine.Amount(done) + " / " + Engine.Amount(total);
+                    }
+                    else line = string.IsNullOrEmpty(label) ? "Preparing..." : label;
+                    Post(delegate
+                    {
+                        if (!decisionInstalling) return;
+                        decisionProgress = line;
+                        mainframe.Sync();
+                    });
+                };
+                try
+                {
+                    decisionEngine.Install(pick, progress);
+                    Post(delegate
+                    {
+                        decisionInstalling = false;
+                        decisionProgress = null;
+                        decisionError = null;
+                        if (DecisionBrain.NormalizeMode(preferences.DecisionMode) == DecisionBrain.ModeOff)
+                        {
+                            preferences.DecisionMode = DecisionBrain.ModeAuto;
+                            SavePreferences();
+                        }
+                        mainframe.Sync();
+                        Say("Nemotron 3.5 Decision is installed and ready.");
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    Post(delegate
+                    {
+                        decisionInstalling = false;
+                        decisionProgress = null;
+                        decisionError = "Download cancelled. Click Install to resume where it left off.";
+                        mainframe.Sync();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Brain.Log("decision setup", -1, Brain.Redacted(ex.Message));
+                    string msg = ex.Message;
+                    Post(delegate
+                    {
+                        decisionInstalling = false;
+                        decisionProgress = null;
+                        decisionError = string.IsNullOrEmpty(msg) ? "Decision model download failed." : msg;
+                        mainframe.Sync();
+                    });
+                }
+            });
+        }
+
+        internal void StartOrCancelDecisionCuda()
+        {
+            if (decisionEngine == null || decisionInstalling) return;
+            if (decisionCudaInstalling)
+            {
+                decisionEngine.Cancel = true;
+                decisionProgress = "Cancelling...";
+                mainframe.Sync();
+                return;
+            }
+            string blocked = NetGate.Check(new Uri(DecisionEngine.CudaZipUrl));
+            if (blocked != null)
+            {
+                decisionError = "Downloads are blocked by Privacy (" + blocked + ").";
+                mainframe.Sync();
+                return;
+            }
+            decisionCudaInstalling = true;
+            decisionError = null;
+            decisionProgress = "Starting CUDA download...";
+            decisionEngine.Cancel = false;
+            mainframe.Sync();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                long lastUi = 0;
+                Action<string, long, long> progress = delegate(string label, long done, long total)
+                {
+                    long nowTick = Environment.TickCount;
+                    if (total > 0 && done < total && unchecked((uint)(nowTick - lastUi)) < 250u) return;
+                    lastUi = nowTick;
+                    string line;
+                    if (total > 0)
+                    {
+                        int pct = (int)Math.Max(0, Math.Min(100, (done * 100L) / total));
+                        line = pct + "% · " + Engine.Amount(done) + " / " + Engine.Amount(total);
+                    }
+                    else line = string.IsNullOrEmpty(label) ? "Unpacking CUDA..." : label;
+                    Post(delegate
+                    {
+                        if (!decisionCudaInstalling) return;
+                        decisionProgress = line;
+                        mainframe.Sync();
+                    });
+                };
+                try
+                {
+                    decisionEngine.InstallCuda(progress);
+                    Post(delegate
+                    {
+                        decisionCudaInstalling = false;
+                        decisionProgress = null;
+                        decisionError = null;
+                        mainframe.Sync();
+                        Say("CUDA decision engine is installed and ready.");
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    Post(delegate
+                    {
+                        decisionCudaInstalling = false;
+                        decisionProgress = null;
+                        decisionError = "CUDA download cancelled.";
+                        mainframe.Sync();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Brain.Log("decision cuda", -1, Brain.Redacted(ex.Message));
+                    string msg = ex.Message;
+                    Post(delegate
+                    {
+                        decisionCudaInstalling = false;
+                        decisionProgress = null;
+                        decisionError = string.IsNullOrEmpty(msg) ? "CUDA download failed." : msg;
+                        mainframe.Sync();
+                    });
+                }
+            });
         }
 
         internal void SetDecisionMode(int index)
@@ -18425,6 +18750,90 @@ namespace CapriDesktop
                 CheckEars(clock.Elapsed.TotalSeconds);
             }
             checks.Add("PASS rapid voice companion integration: wake-word bypass, always-hot ears during STT/thinking, FIFO rapid-burst queue, and instant stop flush");
+        }
+
+        private void SmokeDecisionUi(System.Collections.Generic.List<string> checks, string output)
+        {
+            string modeWas = preferences.DecisionMode;
+            string folderWas = preferences.DecisionFolder;
+            string customWas = decisionEngine != null ? decisionEngine.CustomFolder : null;
+            Machine machineWas = machine;
+            bool instWas = decisionInstalling, cudaInstWas = decisionCudaInstalling;
+            string progWas = decisionProgress, errWas = decisionError;
+            string emptyDir = Path.Combine(output, "decision-ui-empty");
+            string readyDir = Path.Combine(output, "decision-ui-ready");
+            string uiDir = Path.Combine(output, "decision-ui");
+            Directory.CreateDirectory(emptyDir);
+            Directory.CreateDirectory(readyDir);
+            Directory.CreateDirectory(uiDir);
+            try
+            {
+                machine = new Machine { Ram = 16L << 30, Vram = 8L << 30, Gpu = "NVIDIA GeForce RTX 3060" };
+                preferences.DecisionMode = DecisionBrain.ModeOff;
+                decisionInstalling = false;
+                decisionCudaInstalling = false;
+                decisionProgress = null;
+                decisionError = null;
+                if (SetDecisionFolder(emptyDir) != null) throw new Exception("SetDecisionFolder rejected a valid empty folder.");
+                if (DecisionInstalled || DecisionPackButton != "Install" || DecisionPackValue.IndexOf("Q4", StringComparison.Ordinal) < 0 || ShowDecisionCudaRow)
+                    throw new Exception("Uninstalled decision UI state was wrong: " + DecisionPackValue + " / " + DecisionPackButton);
+
+                System.Text.StringBuilder scan = new System.Text.StringBuilder();
+                GlassSettings.LiveScene installScene = new GlassSettings.LiveScene(mainframe.GlassSections(), "brainx");
+                installScene.Select("decision_pack");
+                int problems = GlassShot.ScanScrolling("decision install", installScene, installScene.Ui, scan);
+                foreach (int pct in new[] { 100, 150 })
+                    GlassGpu.Shot(installScene, 1.0, pct / 100f, Path.Combine(uiDir, "settings-brainx-install-" + pct + ".png"));
+
+                // Downloading / Busy state
+                decisionInstalling = true;
+                decisionProgress = "42% · 2.2 GB / 5.2 GB";
+                if (DecisionPackButton != "Cancel" || DecisionPackValue != "")
+                    throw new Exception("Busy decision UI state was wrong: " + DecisionPackButton + " / " + DecisionPackValue);
+                GlassSettings.LiveScene busyScene = new GlassSettings.LiveScene(mainframe.GlassSections(), "brainx");
+                busyScene.Select("decision_pack");
+                problems += GlassShot.ScanScrolling("decision busy", busyScene, busyScene.Ui, scan);
+                GlassGpu.Shot(busyScene, 1.0, 1.0f, Path.Combine(uiDir, "settings-brainx-busy-100.png"));
+
+                // Installed Vulkan on NVIDIA -> auto-enables Auto on SetDecisionFolder and exposes optional CUDA speedup row
+                decisionInstalling = false;
+                decisionProgress = null;
+                Directory.CreateDirectory(Path.Combine(readyDir, "engine-" + DecisionEngine.Build));
+                Directory.CreateDirectory(Path.Combine(readyDir, "models"));
+                File.WriteAllText(Path.Combine(readyDir, "engine-" + DecisionEngine.Build, "llama-server.exe"), "fake");
+                File.WriteAllText(Path.Combine(readyDir, "models", DecisionEngine.Q4.File), "fake");
+                if (SetDecisionFolder(readyDir) != null) throw new Exception("SetDecisionFolder rejected an installed folder.");
+                if (!DecisionInstalled || DecisionPackButton != "Remove" || DecisionPackValue != "Q4 · Vulkan" || !ShowDecisionCudaRow || preferences.DecisionMode != DecisionBrain.ModeAuto)
+                    throw new Exception("Installed Vulkan NVIDIA UI state was wrong: " + DecisionPackValue + " / cuda=" + ShowDecisionCudaRow + " / mode=" + preferences.DecisionMode);
+                GlassSettings.LiveScene readyScene = new GlassSettings.LiveScene(mainframe.GlassSections(), "brainx");
+                readyScene.Select("decision_cuda");
+                problems += GlassShot.ScanScrolling("decision ready nvidia", readyScene, readyScene.Ui, scan);
+                GlassGpu.Shot(readyScene, 1.0, 1.0f, Path.Combine(uiDir, "settings-brainx-ready-cuda-100.png"));
+
+                // Adding CUDA server hides optional CUDA row and switches pack status to Q4 · CUDA
+                Directory.CreateDirectory(Path.Combine(readyDir, "engine-" + DecisionEngine.Build + "-cuda"));
+                File.WriteAllText(Path.Combine(readyDir, "engine-" + DecisionEngine.Build + "-cuda", "llama-server.exe"), "fake");
+                if (ShowDecisionCudaRow || DecisionPackValue != "Q4 · CUDA")
+                    throw new Exception("CUDA-installed decision UI state was wrong: " + DecisionPackValue + " / cudaRow=" + ShowDecisionCudaRow);
+
+                if (problems > 0) throw new Exception("Decision Settings UI text overlap/clipping detected:\n" + scan.ToString());
+                checks.Add("PASS decision model installer UI: 1-click Install/Cancel/Remove, drive folder picker with auto-Auto, optional NVIDIA CUDA speedup row, and zero overlap across 100% and 150% DPI");
+            }
+            finally
+            {
+                machine = machineWas;
+                decisionInstalling = instWas;
+                decisionCudaInstalling = cudaInstWas;
+                decisionProgress = progWas;
+                decisionError = errWas;
+                preferences.DecisionMode = modeWas;
+                preferences.DecisionFolder = folderWas;
+                if (decisionEngine != null) decisionEngine.CustomFolder = customWas;
+                SavePreferences();
+                mainframe.Sync();
+                try { Directory.Delete(emptyDir, true); } catch (Exception) { }
+                try { Directory.Delete(readyDir, true); } catch (Exception) { }
+            }
         }
 
         private void OpenLink()
@@ -51601,7 +52010,7 @@ namespace CapriDesktop
             Section(checks, "SmokeLooseCalls", delegate { SmokeLooseCalls(checks); });
             Section(checks, "SmokeFrames", delegate { SmokeFrames(checks); });
             Section(checks, "SmokeGameKeys", delegate { SmokeGameKeys(checks); });
-            Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); });
+            Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); SmokeDecisionUi(checks, output); });
             Section(checks, "SmokeParallel", delegate { ParallelHands.Smoke(checks, output); });
             Section(checks, "SmokeRapidVoice", delegate { SmokeRapidVoice(checks, output); });
             Section(checks, "SmokeMinecraftPilot", delegate { MinecraftPilot.Smoke(checks, output); });

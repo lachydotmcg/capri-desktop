@@ -747,6 +747,51 @@ namespace CapriDesktop
             decisionRow.Step = delegate(int by) { if (Enabled) capri.SetDecisionMode((capri.DecisionModeIndex + by + Companion.DecisionModeLabels.Length) % Companion.DecisionModeLabels.Length); };
             decisionRow.Flip = delegate { if (Enabled) capri.SetDecisionMode((capri.DecisionModeIndex + 1) % Companion.DecisionModeLabels.Length); };
             section.Rows.Add(decisionRow);
+            GlassRow decisionPackRow = new GlassRow
+            {
+                Id = "decision_pack",
+                Label = "Decision model pack",
+                Kind = "act",
+                Advanced = false,
+                Hint = "Local Nemotron 3.5 Decision 8B + Vulkan engine."
+            };
+            decisionPackRow.Value = delegate { return capri.DecisionPackValue; };
+            decisionPackRow.Button = delegate { return capri.DecisionPackButton; };
+            decisionPackRow.Note = delegate { return capri.DecisionPackNote; };
+            decisionPackRow.Busy = delegate { return capri.DecisionInstalling; };
+            decisionPackRow.Dimmed = delegate { return !Enabled || capri.DecisionCudaInstalling; };
+            decisionPackRow.Press = delegate { if (Enabled && !capri.DecisionCudaInstalling) capri.StartOrToggleDecisionInstall(); };
+            section.Rows.Add(decisionPackRow);
+            GlassRow decisionFolderRow = new GlassRow
+            {
+                Id = "decision_folder",
+                Label = "Decision model folder",
+                Kind = "act",
+                Advanced = false,
+                Hint = "Pick another drive if C: is low on space (~5.5 GB for Q4, ~9.5 GB for Q8)."
+            };
+            decisionFolderRow.Value = delegate { return capri.DecisionFolderValue; };
+            decisionFolderRow.Button = delegate { return "Choose"; };
+            decisionFolderRow.Note = delegate { return capri.DecisionFolderNote; };
+            decisionFolderRow.Dimmed = delegate { return !Enabled || capri.DecisionBusy; };
+            decisionFolderRow.Press = delegate { if (Enabled && !capri.DecisionBusy) PickDecisionFolder(); };
+            section.Rows.Add(decisionFolderRow);
+            GlassRow decisionCudaRow = new GlassRow
+            {
+                Id = "decision_cuda",
+                Label = "CUDA speedup",
+                Kind = "act",
+                Advanced = false,
+                Hint = "Optional NVIDIA CUDA 12.4 engine for ~2-3x faster local decision steps."
+            };
+            decisionCudaRow.Shown = delegate { return capri.ShowDecisionCudaRow; };
+            decisionCudaRow.Value = delegate { return capri.DecisionCudaValue; };
+            decisionCudaRow.Button = delegate { return capri.DecisionCudaButton; };
+            decisionCudaRow.Note = delegate { return capri.DecisionCudaNote; };
+            decisionCudaRow.Busy = delegate { return capri.DecisionCudaInstalling; };
+            decisionCudaRow.Dimmed = delegate { return !Enabled || capri.DecisionInstalling; };
+            decisionCudaRow.Press = delegate { if (Enabled && !capri.DecisionInstalling) capri.StartOrCancelDecisionCuda(); };
+            section.Rows.Add(decisionCudaRow);
             GlassRow turboRow = new GlassRow
             {
                 Id = "turbo_hands",

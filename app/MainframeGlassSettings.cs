@@ -1057,7 +1057,7 @@ namespace CapriDesktop
                 if (words.Length > 0)
                 {
                     float noteX = x + 10 + Wide(ui, row.Label, fLabel) + 12;
-                    float controlW = row.Kind == "slide" ? 220 : row.Kind == "pickbtn" ? 198 : 180;
+                    float controlW = row.Kind == "slide" ? 220 : row.Kind == "pickbtn" ? 198 : row.Kind == "act" ? 104 : 180;
                     float noteW = right - controlW - 8 - noteX;
                     if (noteW >= 24) ui.G.Text(words, fNote, Cyan, new RectangleF(noteX, y + 12, noteW, 12), GlassAlign.Left, 1, true);
                 }

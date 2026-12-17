@@ -95,6 +95,13 @@ namespace CapriDesktop
         internal const string ZipUrl = "https://github.com/ggml-org/llama.cpp/releases/download/b13385/llama-b13385-bin-win-vulkan-x64.zip";
         internal const string ZipSha = "ac22c05456292832788abea7e6f904e540d4dd3051be223dee4287c86ba3916e";
         internal const long ZipSize = 30794111;
+        internal const string CudaZipUrl = "https://github.com/ggml-org/llama.cpp/releases/download/b13385/llama-b13385-bin-win-cuda-12.4-x64.zip";
+        internal const string CudaZipSha = "f2cf227a24a7664f54cf96e8919499819a1b34decce31d54c074979702f567b7";
+        internal const long CudaZipSize = 390083261;
+        internal const string CudartZipUrl = "https://github.com/ggml-org/llama.cpp/releases/download/b13385/cudart-llama-bin-win-cuda-12.4-x64.zip";
+        internal const string CudartZipSha = "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6";
+        internal const long CudartZipSize = 391443627;
+        internal const long CudaTotalSize = CudaZipSize + CudartZipSize;
         internal const string Revision = "3a8af44e3716e3bf0ee0fc62e019b4cb4a4dab67";
         internal const string NvidiaModelId = "nvidia/nemotron-3.5-decision-8b";
         internal const int DefaultContext = 4096;
@@ -126,6 +133,8 @@ namespace CapriDesktop
         private int serverTier = -1;
         private int gpuTier;
         private string serverModel;
+        private bool vulkanProbed;
+        private string vulkanDevice;
         private readonly Stopwatch quiet = Stopwatch.StartNew();
         internal volatile bool Cancel;
         internal volatile bool CpuOnly;
@@ -146,6 +155,11 @@ namespace CapriDesktop
             if (machine.Vram >= 11 * Gb) return Q8;
             if (machine.Vram >= 6 * Gb || machine.Ram >= 14 * Gb) return Q4;
             return null;
+        }
+
+        internal static Pick RecommendedPick(Machine machine)
+        {
+            return Fit(machine) ?? Q4;
         }
 
         internal string Root
@@ -197,19 +211,33 @@ namespace CapriDesktop
             return FindModel(out found) != null ? found : null;
         }
 
+        internal bool HasCudaServer
+        {
+            get
+            {
+                string serverPath = FindServer();
+                if (string.IsNullOrEmpty(serverPath)) return false;
+                string dir = Path.GetFileName(Path.GetDirectoryName(serverPath)) ?? "";
+                return dir.IndexOf("cuda", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        internal string BackendTag { get { return HasCudaServer ? "CUDA" : "Vulkan"; } }
+
         internal bool ReadyOnDisk { get { return Installed() != null; } }
         internal bool Running { get { lock (gate) return server != null && !server.HasExited; } }
         internal string Address { get { lock (gate) return port > 0 ? "http://127.0.0.1:" + port : null; } }
 
-        internal static ProcessStartInfo StartInfo(string serverPath, string modelPath, bool cpu, int number, int contextSize = DefaultContext, int gpuLimit = 0, int gpuLayers = 999, bool noRepack = false)
+        internal static ProcessStartInfo StartInfo(string serverPath, string modelPath, bool cpu, int number, int contextSize = DefaultContext, int gpuLimit = 0, int gpuLayers = 999, bool noRepack = false, string vulkanDevice = null)
         {
             int threads = Engine.Threads(Machine.Cores);
             int ctx = Math.Max(1024, contextSize);
             // Decision models only run output.weight on the single trailing [MASK] token (< 1 ms on CPU);
             // keeping output.weight on CPU saves 420 MiB VRAM and avoids Vulkan's 420 MiB staging allocation failure.
+            string pickDev = !cpu && !string.IsNullOrEmpty(vulkanDevice) ? " --device " + vulkanDevice : "";
             string device = cpu
                 ? " --device none -ngl 0 --no-repack"
-                : " -ngl " + Math.Max(1, gpuLayers) + " -ot \"output\\.weight=CPU\""
+                : pickDev + " -ngl " + Math.Max(1, gpuLayers) + " -ot \"output\\.weight=CPU\""
                     + (noRepack ? " --no-repack -fit off" : Engine.Fit(gpuLimit, Interlocked.Read(ref Brain.Vram), 0));
             ProcessStartInfo info = new ProcessStartInfo(
                 serverPath,
@@ -223,36 +251,130 @@ namespace CapriDesktop
             return info;
         }
 
+        private static void ExtractOverwrite(string zipPath, string targetDir)
+        {
+            string fullRoot = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+            {
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name)) continue;
+                    string dest = Path.GetFullPath(Path.Combine(targetDir, entry.FullName));
+                    if (!dest.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase)) continue;
+                    string parent = Path.GetDirectoryName(dest);
+                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                    entry.ExtractToFile(dest, true);
+                }
+            }
+        }
+
         internal void Install(Pick pick, Action<string, long, long> progress)
         {
             if (pick == null) pick = Q4;
+            Cancel = false;
             string baseDir = Root;
             Directory.CreateDirectory(baseDir);
             string serverPath = FindServer();
             string modelDir = Path.Combine(baseDir, "models");
+            Pick existingModel;
+            string foundModel = FindModel(out existingModel);
+            bool needModel = foundModel == null || existingModel != pick;
             string modelTarget = Path.Combine(modelDir, pick.File);
-            long needed = (serverPath != null ? 0 : ZipSize * 4) + (File.Exists(modelTarget) ? 0 : pick.Size) + (256L << 20);
+            long needed = (serverPath != null ? 0 : ZipSize * 4) + (needModel && !File.Exists(modelTarget) ? pick.Size : 0) + (256L << 20);
             string drive = Path.GetPathRoot(Path.GetFullPath(baseDir));
             if (new DriveInfo(drive).AvailableFreeSpace < needed)
-                throw new IOException("Storage too full: the decision model needs " + Engine.Amount(needed) + " free on " + drive.TrimEnd('\\') + ".");
+                throw new IOException("Storage too full: the decision model needs " + Engine.Amount(needed) + " free on " + drive.TrimEnd('\\') + ". Pick another folder below.");
             if (serverPath == null)
             {
                 string zip = Path.Combine(baseDir, "engine-" + Build + ".zip");
                 string folder = Path.Combine(baseDir, "engine-" + Build);
                 string staging = folder + ".new";
-                Engine.Fetch(ZipUrl, zip, ZipSize, ZipSha, "the decision engine", progress, delegate { return Cancel; });
-                if (Directory.Exists(staging)) Directory.Delete(staging, true);
-                ZipFile.ExtractToDirectory(zip, staging);
-                if (!File.Exists(Path.Combine(staging, "llama-server.exe"))) throw new IOException(Engine.ServerGone);
-                if (Directory.Exists(folder)) Directory.Delete(folder, true);
-                Directory.Move(staging, folder);
-                File.Delete(zip);
+                try
+                {
+                    Engine.Fetch(ZipUrl, zip, ZipSize, ZipSha, "the decision engine", progress, delegate { return Cancel; });
+                    if (progress != null) progress("Unpacking decision engine...", 0, 0);
+                    if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                    Directory.CreateDirectory(staging);
+                    ExtractOverwrite(zip, staging);
+                    if (!File.Exists(Path.Combine(staging, "llama-server.exe"))) throw new IOException(Engine.ServerGone);
+                    if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                    Directory.Move(staging, folder);
+                    try { File.Delete(zip); } catch (Exception) { }
+                }
+                catch (Exception)
+                {
+                    try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch (Exception) { }
+                    throw;
+                }
             }
-            if (!File.Exists(modelTarget))
+            if (needModel && !File.Exists(modelTarget))
             {
                 Directory.CreateDirectory(modelDir);
                 Engine.Fetch(pick.Url, modelTarget, pick.Size, pick.Sha256, pick.Name, progress, delegate { return Cancel; });
             }
+            lock (gate) { vulkanProbed = false; gpuTier = 0; }
+        }
+
+        internal void InstallCuda(Action<string, long, long> progress)
+        {
+            Cancel = false;
+            string baseDir = Root;
+            Directory.CreateDirectory(baseDir);
+            long needed = CudaTotalSize * 3 + (256L << 20);
+            string drive = Path.GetPathRoot(Path.GetFullPath(baseDir));
+            if (new DriveInfo(drive).AvailableFreeSpace < needed)
+                throw new IOException("Storage too full: CUDA speedup needs " + Engine.Amount(needed) + " free on " + drive.TrimEnd('\\') + ".");
+            string cudaZip = Path.Combine(baseDir, "engine-" + Build + "-cuda.zip");
+            string cudartZip = Path.Combine(baseDir, "cudart-" + Build + "-cuda.zip");
+            string folder = Path.Combine(baseDir, "engine-" + Build + "-cuda");
+            string staging = folder + ".new";
+            try
+            {
+                Engine.Fetch(CudaZipUrl, cudaZip, CudaZipSize, CudaZipSha, "CUDA decision engine (1/2)", progress, delegate { return Cancel; });
+                Engine.Fetch(CudartZipUrl, cudartZip, CudartZipSize, CudartZipSha, "CUDA runtime (2/2)", progress, delegate { return Cancel; });
+                if (progress != null) progress("Unpacking CUDA engine...", 0, 0);
+                if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                Directory.CreateDirectory(staging);
+                ExtractOverwrite(cudaZip, staging);
+                ExtractOverwrite(cudartZip, staging);
+                if (!File.Exists(Path.Combine(staging, "llama-server.exe"))) throw new IOException(Engine.ServerGone);
+                Stop();
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                Directory.Move(staging, folder);
+                try { File.Delete(cudaZip); } catch (Exception) { }
+                try { File.Delete(cudartZip); } catch (Exception) { }
+                lock (gate) { vulkanProbed = false; gpuTier = 0; }
+            }
+            catch (Exception)
+            {
+                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch (Exception) { }
+                throw;
+            }
+        }
+
+        internal void Uninstall()
+        {
+            Stop();
+            string baseDir = Root;
+            if (string.IsNullOrEmpty(baseDir) || !Directory.Exists(baseDir)) return;
+            string[] engineDirs =
+            {
+                Path.Combine(baseDir, "engine-" + Build + "-cuda"),
+                Path.Combine(baseDir, "llama-" + Build + "-cuda"),
+                Path.Combine(baseDir, "engine-" + Build),
+                Path.Combine(baseDir, "llama-" + Build)
+            };
+            foreach (string dir in engineDirs)
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception) { }
+            string[] modelDirs = { Path.Combine(baseDir, "models"), Path.Combine(baseDir, "gguf"), baseDir };
+            foreach (Pick candidate in Picks)
+                foreach (string dir in modelDirs)
+                {
+                    string path = Path.Combine(dir, candidate.File);
+                    try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+                    try { if (File.Exists(path + ".part")) File.Delete(path + ".part"); } catch (Exception) { }
+                }
+            lock (gate) { vulkanProbed = false; vulkanDevice = null; gpuTier = 0; }
         }
 
         internal string Ensure()
@@ -286,7 +408,19 @@ namespace CapriDesktop
                 int ctx = tier == 0 ? (vram > 0 && vram <= (10L << 30) ? 2048 : DefaultContext) : tier == 1 ? 2048 : tier == 2 ? 1536 : 1024;
                 int ngl = tier == 0 ? 999 : tier == 1 ? 24 : tier == 2 ? 12 : tier == 3 ? 8 : 0;
                 bool noRepack = tier >= 1;
-                try { server = Spawn(StartInfo(serverPath, modelPath, tier >= 4, port, ctx, Brain.GpuLimit, ngl, noRepack)); }
+                string chosenDevice = null;
+                if (tier < 4 && !HasCudaServer)
+                {
+                    if (!vulkanProbed)
+                    {
+                        vulkanProbed = true;
+                        vulkanDevice = Engine.PickBestVulkan(Engine.ListDevices(serverPath));
+                        if (!string.IsNullOrEmpty(vulkanDevice))
+                            Brain.Log("decision", -1, "Multiple Vulkan devices found; selecting " + vulkanDevice + " for decision server.");
+                    }
+                    chosenDevice = vulkanDevice;
+                }
+                try { server = Spawn(StartInfo(serverPath, modelPath, tier >= 4, port, ctx, Brain.GpuLimit, ngl, noRepack, chosenDevice)); }
                 catch (Exception error)
                 {
                     Brain.Log("decision", -1, "decision engine couldn't start: " + error.Message);
@@ -421,12 +555,13 @@ namespace CapriDesktop
             Pick installed = LocalEngine != null ? LocalEngine.Installed() : null;
             string key = NvidiaKey != null ? NvidiaKey() : null;
             bool hasNvidia = !string.IsNullOrEmpty(key) && key.StartsWith("nvapi-", StringComparison.Ordinal);
-            if (mode == ModeOff) return installed != null ? "Installed locally (off)." : "Main brain runs every step.";
-            if (mode == ModeLocal) return installed != null ? "Ready on this PC." : "Not downloaded yet.";
+            string tag = LocalEngine != null ? LocalEngine.BackendTag : "Vulkan";
+            if (mode == ModeOff) return installed != null ? "Installed locally (" + tag + ", off)." : "Main brain runs every step.";
+            if (mode == ModeLocal) return installed != null ? "Ready on this PC (" + tag + ")." : "Not downloaded yet. Click Install below.";
             if (mode == ModeNvidia) return hasNvidia ? "Ready on your free NVIDIA key." : "Add a free NVIDIA key in Brain.";
-            if (installed != null) return "Using local Nemotron 8B.";
+            if (installed != null) return "Using local Nemotron 8B (" + tag + ").";
             if (hasNvidia) return "Using your free NVIDIA key.";
-            return "Needs local model or NVIDIA key.";
+            return "Click Install below or add a free NVIDIA key.";
         }
 
         internal bool ResolveEndpoint(out string url, out string bearer, out string backend)
@@ -1025,33 +1160,47 @@ namespace CapriDesktop
 
         internal static void Smoke(List<string> checks, string folder)
         {
-            // 1. Pinned engine & GGUF metadata + bidirectional launch args + custom folder discovery.
-            if (DecisionEngine.Build != "b13385" || DecisionEngine.ZipSha.Length != 64 || DecisionEngine.ZipSize < (10 << 20))
-                throw new Exception("DecisionEngine build is not pinned.");
+            // 1. Pinned engine & GGUF metadata + CUDA 12.4 metadata + bidirectional launch args + custom folder discovery + safe uninstall.
+            if (DecisionEngine.Build != "b13385" || DecisionEngine.ZipSha.Length != 64 || DecisionEngine.ZipSize < (10 << 20)
+                || DecisionEngine.CudaZipSha.Length != 64 || DecisionEngine.CudartZipSha.Length != 64
+                || DecisionEngine.CudaZipSize < (100 << 20) || DecisionEngine.CudartZipSize < (100 << 20))
+                throw new Exception("DecisionEngine build or CUDA archives are not pinned.");
             foreach (Pick p in DecisionEngine.Picks)
                 if (!p.Url.StartsWith("https://huggingface.co/", StringComparison.Ordinal) || p.Url.IndexOf("/resolve/main/", StringComparison.Ordinal) >= 0 || p.Sha256.Length != 64 || p.Size < (1L << 30))
                     throw new Exception("Decision GGUF pick is not pinned: " + p.Name);
             if (DecisionEngine.Fit(new Machine { Vram = 12L << 30, Ram = 32L << 30 }) != DecisionEngine.Q8
                 || DecisionEngine.Fit(new Machine { Vram = 8L << 30, Ram = 16L << 30 }) != DecisionEngine.Q4
-                || DecisionEngine.Fit(new Machine { Vram = 2L << 30, Ram = 8L << 30 }) != null)
+                || DecisionEngine.Fit(new Machine { Vram = 2L << 30, Ram = 8L << 30 }) != null
+                || DecisionEngine.RecommendedPick(new Machine { Vram = 2L << 30, Ram = 8L << 30 }) != DecisionEngine.Q4
+                || DecisionEngine.RecommendedPick(new Machine { Vram = 12L << 30, Ram = 32L << 30 }) != DecisionEngine.Q8)
                 throw new Exception("DecisionEngine VRAM fit selected the wrong quantization.");
 
             string testRoot = Path.Combine(folder, "decision-smoke");
             string srvDir = Path.Combine(testRoot, "llama-" + DecisionEngine.Build);
             string ggufDir = Path.Combine(testRoot, "gguf");
+            string unrelated = Path.Combine(testRoot, "keep-me.txt");
             Directory.CreateDirectory(srvDir);
             Directory.CreateDirectory(ggufDir);
             string fakeServer = Path.Combine(srvDir, "llama-server.exe");
             string fakeModel = Path.Combine(ggufDir, DecisionEngine.Q4.File);
             File.WriteAllText(fakeServer, "fake");
             File.WriteAllText(fakeModel, "fake");
+            File.WriteAllText(unrelated, "user-data");
             DecisionEngine eng = new DecisionEngine(folder, testRoot);
-            if (eng.Installed() != DecisionEngine.Q4) throw new Exception("DecisionEngine failed to discover custom-drive model layout.");
-            ProcessStartInfo launch = DecisionEngine.StartInfo(fakeServer, fakeModel, false, 45678, 4096, 0);
+            if (eng.Installed() != DecisionEngine.Q4 || eng.HasCudaServer || eng.BackendTag != "Vulkan")
+                throw new Exception("DecisionEngine failed to discover custom-drive Vulkan model layout.");
+            ProcessStartInfo launch = DecisionEngine.StartInfo(fakeServer, fakeModel, false, 45678, 4096, 0, 999, false, "Vulkan0");
             if (launch.Arguments.IndexOf("-c 4096 -b 4096 -ub 4096", StringComparison.Ordinal) < 0
                 || launch.Arguments.IndexOf("--no-warmup", StringComparison.Ordinal) < 0
+                || launch.Arguments.IndexOf("--device Vulkan0", StringComparison.Ordinal) < 0
                 || launch.Arguments.IndexOf("output\\.weight=CPU", StringComparison.Ordinal) < 0)
                 throw new Exception("DecisionEngine launch arguments missed bidirectional/Vulkan-safe settings: " + launch.Arguments);
+
+            string cudaDir = Path.Combine(testRoot, "engine-" + DecisionEngine.Build + "-cuda");
+            Directory.CreateDirectory(cudaDir);
+            File.WriteAllText(Path.Combine(cudaDir, "llama-server.exe"), "fake-cuda");
+            if (!eng.HasCudaServer || eng.BackendTag != "CUDA")
+                throw new Exception("DecisionEngine did not prefer CUDA server when present.");
 
             // 2. Request JSON + Response JSON parsing matching live llama-b13385 /v1/systemone output.
             DecisionResponse parsed = ParseResponseJson("{\"model\":\"nemotron\",\"answers\":{\"move\":{\"type\":\"choice\",\"choice\":\"type:t6\",\"probabilities\":{\"type:t6\":0.997,\"escalate\":0.0003},\"confidence\":0.997},\"safe\":{\"noul\":0.97},\"risk\":{\"score\":0.15}},\"usage\":{\"input_tokens\":691,\"output_tokens\":0}}");
@@ -1155,6 +1304,11 @@ namespace CapriDesktop
                 DecisionRoute route = db.RouteUtterance("open Spotify and build me a synthwave playlist", false);
                 if (route == null || route.Kind != "computer_use" || route.Confidence < 0.9)
                     throw new Exception("RouteUtterance failed to classify computer_use.");
+
+                // 8. Uninstall removes only Capri's decision files and preserves unrelated user files.
+                eng.Uninstall();
+                if (eng.Installed() != null || Directory.Exists(srvDir) || Directory.Exists(cudaDir) || File.Exists(fakeModel) || !File.Exists(unrelated))
+                    throw new Exception("DecisionEngine.Uninstall failed to clean decision files cleanly without touching user files.");
             }
             finally
             {

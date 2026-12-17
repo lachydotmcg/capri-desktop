@@ -1181,6 +1181,20 @@ namespace CapriDesktop
             }
         }
 
+        internal void PickDecisionFolder()
+        {
+            using (FolderBrowserDialog picker = new FolderBrowserDialog())
+            {
+                picker.Description = "Choose where Capri stores the Nemotron 3.5 Decision model (needs ~5.5 GB free)";
+                string current = capri.DecisionFolderPath;
+                if (!string.IsNullOrEmpty(current) && System.IO.Directory.Exists(current)) picker.SelectedPath = current;
+                picker.ShowNewFolderButton = true;
+                if (picker.ShowDialog(this) != DialogResult.OK) return;
+                string problem = capri.SetDecisionFolder(picker.SelectedPath);
+                if (problem != null) MessageBox.Show(this, problem, "Fast decision model", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
         private static Label Heading(string text, int y) { return new Lettering { Text = text, Bounds = new Rectangle(16, y, 488, 18), ForeColor = Neon.Amber, Font = Look.Mono(9f, FontStyle.Bold, GraphicsUnit.Point) }; }
 
         private static Label Hint(string text, int y, int height) { return new Lettering { Text = text, Bounds = new Rectangle(16, y, 488, height), ForeColor = Neon.SheetDim }; }
