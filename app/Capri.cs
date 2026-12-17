@@ -3707,9 +3707,9 @@ namespace CapriDesktop
         private readonly Engine engine;
         private DecisionEngine decisionEngine;
         private DecisionBrain decisionBrain;
-        private volatile bool decisionInstalling, decisionCudaInstalling;
+        private volatile bool decisionInstalling, decisionCudaInstalling, decisionRocmInstalling;
         private string decisionProgress, decisionError;
-        private string cachedDecisionPackValue = "", cachedDecisionFolderValue = "", cachedDecisionCudaValue = "";
+        private string cachedDecisionPackValue = "", cachedDecisionFolderValue = "", cachedDecisionCudaValue = "", cachedDecisionRocmValue = "";
 
         private static string KeepText(ref string cache, string next)
         {
@@ -8997,15 +8997,15 @@ namespace CapriDesktop
         {
             get
             {
-                if (decisionInstalling && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
-                if (decisionCudaInstalling && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
+                if ((decisionInstalling || decisionCudaInstalling || decisionRocmInstalling) && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
                 return decisionBrain != null ? decisionBrain.StatusNote() : "Off.";
             }
         }
 
         internal bool DecisionInstalling { get { return decisionInstalling; } }
         internal bool DecisionCudaInstalling { get { return decisionCudaInstalling; } }
-        internal bool DecisionBusy { get { return decisionInstalling || decisionCudaInstalling; } }
+        internal bool DecisionRocmInstalling { get { return decisionRocmInstalling; } }
+        internal bool DecisionBusy { get { return decisionInstalling || decisionCudaInstalling || decisionRocmInstalling; } }
         internal bool DecisionInstalled { get { return decisionEngine != null && decisionEngine.ReadyOnDisk; } }
 
         internal string DecisionPackValue
@@ -9076,10 +9076,9 @@ namespace CapriDesktop
         {
             get
             {
-                if (decisionEngine == null || !decisionEngine.ReadyOnDisk || decisionEngine.HasCudaServer) return false;
+                if (decisionEngine == null || !decisionEngine.ReadyOnDisk || decisionEngine.HasAcceleratedServer) return false;
                 if (decisionCudaInstalling) return true;
-                string gpu = machine != null ? machine.Gpu : null;
-                return !string.IsNullOrEmpty(gpu) && gpu.IndexOf("nvidia", StringComparison.OrdinalIgnoreCase) >= 0;
+                return machine != null && DecisionEngine.SupportsCuda(machine.Gpu);
             }
         }
 
@@ -9099,7 +9098,37 @@ namespace CapriDesktop
             {
                 if (decisionCudaInstalling && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
                 if (!string.IsNullOrEmpty(decisionError)) return decisionError;
-                return "Optional NVIDIA CUDA 12.4 engine for ~2-3x faster local decision steps.";
+                return "Auto-falls back to Vulkan if unsupported.";
+            }
+        }
+
+        internal bool ShowDecisionRocmRow
+        {
+            get
+            {
+                if (decisionEngine == null || !decisionEngine.ReadyOnDisk || decisionEngine.HasAcceleratedServer) return false;
+                if (decisionRocmInstalling) return true;
+                return machine != null && DecisionEngine.SupportsRocm(machine.Gpu);
+            }
+        }
+
+        internal string DecisionRocmValue
+        {
+            get { return KeepText(ref cachedDecisionRocmValue, decisionRocmInstalling ? "" : Engine.Amount(DecisionEngine.RocmZipSize) + " · AMD"); }
+        }
+
+        internal string DecisionRocmButton
+        {
+            get { return decisionRocmInstalling ? "Cancel" : "Install"; }
+        }
+
+        internal string DecisionRocmNote
+        {
+            get
+            {
+                if (decisionRocmInstalling && !string.IsNullOrEmpty(decisionProgress)) return decisionProgress;
+                if (!string.IsNullOrEmpty(decisionError)) return decisionError;
+                return "Auto-falls back to Vulkan if unsupported.";
             }
         }
 
@@ -9140,7 +9169,7 @@ namespace CapriDesktop
                 mainframe.Sync();
                 return;
             }
-            if (decisionCudaInstalling) return;
+            if (decisionCudaInstalling || decisionRocmInstalling) return;
             if (decisionEngine.ReadyOnDisk)
             {
                 DialogResult answer = MessageBox.Show(mainframe, "Remove the downloaded Nemotron 3.5 Decision model and engine from " + decisionEngine.Root + "?", "Fast decision model", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
@@ -9234,7 +9263,7 @@ namespace CapriDesktop
 
         internal void StartOrCancelDecisionCuda()
         {
-            if (decisionEngine == null || decisionInstalling) return;
+            if (decisionEngine == null || decisionInstalling || decisionRocmInstalling) return;
             if (decisionCudaInstalling)
             {
                 decisionEngine.Cancel = true;
@@ -9307,6 +9336,87 @@ namespace CapriDesktop
                         decisionCudaInstalling = false;
                         decisionProgress = null;
                         decisionError = string.IsNullOrEmpty(msg) ? "CUDA download failed." : msg;
+                        mainframe.Sync();
+                    });
+                }
+            });
+        }
+
+        internal void StartOrCancelDecisionRocm()
+        {
+            if (decisionEngine == null || decisionInstalling || decisionCudaInstalling) return;
+            if (decisionRocmInstalling)
+            {
+                decisionEngine.Cancel = true;
+                decisionProgress = "Cancelling...";
+                mainframe.Sync();
+                return;
+            }
+            string blocked = NetGate.Check(new Uri(DecisionEngine.RocmZipUrl));
+            if (blocked != null)
+            {
+                decisionError = "Downloads are blocked by Privacy (" + blocked + ").";
+                mainframe.Sync();
+                return;
+            }
+            decisionRocmInstalling = true;
+            decisionError = null;
+            decisionProgress = "Starting ROCm download...";
+            decisionEngine.Cancel = false;
+            mainframe.Sync();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                long lastUi = 0;
+                Action<string, long, long> progress = delegate(string label, long done, long total)
+                {
+                    long nowTick = Environment.TickCount;
+                    if (total > 0 && done < total && unchecked((uint)(nowTick - lastUi)) < 250u) return;
+                    lastUi = nowTick;
+                    string line;
+                    if (total > 0)
+                    {
+                        int pct = (int)Math.Max(0, Math.Min(100, (done * 100L) / total));
+                        line = pct + "% · " + Engine.Amount(done) + " / " + Engine.Amount(total);
+                    }
+                    else line = string.IsNullOrEmpty(label) ? "Unpacking ROCm..." : label;
+                    Post(delegate
+                    {
+                        if (!decisionRocmInstalling) return;
+                        decisionProgress = line;
+                        mainframe.Sync();
+                    });
+                };
+                try
+                {
+                    decisionEngine.InstallRocm(progress);
+                    Post(delegate
+                    {
+                        decisionRocmInstalling = false;
+                        decisionProgress = null;
+                        decisionError = null;
+                        mainframe.Sync();
+                        Say("ROCm decision engine is installed and ready.");
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    Post(delegate
+                    {
+                        decisionRocmInstalling = false;
+                        decisionProgress = null;
+                        decisionError = "ROCm download cancelled.";
+                        mainframe.Sync();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Brain.Log("decision rocm", -1, Brain.Redacted(ex.Message));
+                    string msg = ex.Message;
+                    Post(delegate
+                    {
+                        decisionRocmInstalling = false;
+                        decisionProgress = null;
+                        decisionError = string.IsNullOrEmpty(msg) ? "ROCm download failed." : msg;
                         mainframe.Sync();
                     });
                 }
@@ -18758,7 +18868,7 @@ namespace CapriDesktop
             string folderWas = preferences.DecisionFolder;
             string customWas = decisionEngine != null ? decisionEngine.CustomFolder : null;
             Machine machineWas = machine;
-            bool instWas = decisionInstalling, cudaInstWas = decisionCudaInstalling;
+            bool instWas = decisionInstalling, cudaInstWas = decisionCudaInstalling, rocmInstWas = decisionRocmInstalling;
             string progWas = decisionProgress, errWas = decisionError;
             string emptyDir = Path.Combine(output, "decision-ui-empty");
             string readyDir = Path.Combine(output, "decision-ui-ready");
@@ -18772,10 +18882,11 @@ namespace CapriDesktop
                 preferences.DecisionMode = DecisionBrain.ModeOff;
                 decisionInstalling = false;
                 decisionCudaInstalling = false;
+                decisionRocmInstalling = false;
                 decisionProgress = null;
                 decisionError = null;
                 if (SetDecisionFolder(emptyDir) != null) throw new Exception("SetDecisionFolder rejected a valid empty folder.");
-                if (DecisionInstalled || DecisionPackButton != "Install" || DecisionPackValue.IndexOf("Q4", StringComparison.Ordinal) < 0 || ShowDecisionCudaRow)
+                if (DecisionInstalled || DecisionPackButton != "Install" || DecisionPackValue.IndexOf("Q4", StringComparison.Ordinal) < 0 || ShowDecisionCudaRow || ShowDecisionRocmRow)
                     throw new Exception("Uninstalled decision UI state was wrong: " + DecisionPackValue + " / " + DecisionPackButton);
 
                 System.Text.StringBuilder scan = new System.Text.StringBuilder();
@@ -18803,27 +18914,44 @@ namespace CapriDesktop
                 File.WriteAllText(Path.Combine(readyDir, "engine-" + DecisionEngine.Build, "llama-server.exe"), "fake");
                 File.WriteAllText(Path.Combine(readyDir, "models", DecisionEngine.Q4.File), "fake");
                 if (SetDecisionFolder(readyDir) != null) throw new Exception("SetDecisionFolder rejected an installed folder.");
-                if (!DecisionInstalled || DecisionPackButton != "Remove" || DecisionPackValue != "Q4 · Vulkan" || !ShowDecisionCudaRow || preferences.DecisionMode != DecisionBrain.ModeAuto)
+                if (!DecisionInstalled || DecisionPackButton != "Remove" || DecisionPackValue != "Q4 · Vulkan" || !ShowDecisionCudaRow || ShowDecisionRocmRow || preferences.DecisionMode != DecisionBrain.ModeAuto)
                     throw new Exception("Installed Vulkan NVIDIA UI state was wrong: " + DecisionPackValue + " / cuda=" + ShowDecisionCudaRow + " / mode=" + preferences.DecisionMode);
                 GlassSettings.LiveScene readyScene = new GlassSettings.LiveScene(mainframe.GlassSections(), "brainx");
                 readyScene.Select("decision_cuda");
                 problems += GlassShot.ScanScrolling("decision ready nvidia", readyScene, readyScene.Ui, scan);
                 GlassGpu.Shot(readyScene, 1.0, 1.0f, Path.Combine(uiDir, "settings-brainx-ready-cuda-100.png"));
 
-                // Adding CUDA server hides optional CUDA row and switches pack status to Q4 · CUDA
+                // Installed Vulkan on AMD Radeon RX 9060 XT -> exposes optional ROCm speedup row and hides CUDA row
+                machine = new Machine { Ram = 32L << 30, Vram = 16L << 30, Gpu = "AMD Radeon RX 9060 XT" };
+                if (ShowDecisionCudaRow || !ShowDecisionRocmRow || DecisionRocmValue.IndexOf("AMD", StringComparison.Ordinal) < 0)
+                    throw new Exception("Installed Vulkan AMD RX 9060 XT UI state was wrong: cuda=" + ShowDecisionCudaRow + " / rocm=" + ShowDecisionRocmRow + " / val=" + DecisionRocmValue);
+                GlassSettings.LiveScene rocmScene = new GlassSettings.LiveScene(mainframe.GlassSections(), "brainx");
+                rocmScene.Select("decision_rocm");
+                problems += GlassShot.ScanScrolling("decision ready amd rocm", rocmScene, rocmScene.Ui, scan);
+                foreach (int pct in new[] { 100, 150 })
+                    GlassGpu.Shot(rocmScene, 1.0, pct / 100f, Path.Combine(uiDir, "settings-brainx-ready-rocm-" + pct + ".png"));
+
+                // Adding ROCm server hides optional ROCm row and switches pack status to Q4 · ROCm
+                Directory.CreateDirectory(Path.Combine(readyDir, "engine-" + DecisionEngine.Build + "-rocm"));
+                File.WriteAllText(Path.Combine(readyDir, "engine-" + DecisionEngine.Build + "-rocm", "llama-server.exe"), "fake");
+                if (ShowDecisionRocmRow || ShowDecisionCudaRow || DecisionPackValue != "Q4 · ROCm")
+                    throw new Exception("ROCm-installed decision UI state was wrong: " + DecisionPackValue + " / rocmRow=" + ShowDecisionRocmRow);
+
+                // Adding CUDA server switches pack status to Q4 · CUDA
                 Directory.CreateDirectory(Path.Combine(readyDir, "engine-" + DecisionEngine.Build + "-cuda"));
                 File.WriteAllText(Path.Combine(readyDir, "engine-" + DecisionEngine.Build + "-cuda", "llama-server.exe"), "fake");
-                if (ShowDecisionCudaRow || DecisionPackValue != "Q4 · CUDA")
+                if (ShowDecisionCudaRow || ShowDecisionRocmRow || DecisionPackValue != "Q4 · CUDA")
                     throw new Exception("CUDA-installed decision UI state was wrong: " + DecisionPackValue + " / cudaRow=" + ShowDecisionCudaRow);
 
                 if (problems > 0) throw new Exception("Decision Settings UI text overlap/clipping detected:\n" + scan.ToString());
-                checks.Add("PASS decision model installer UI: 1-click Install/Cancel/Remove, drive folder picker with auto-Auto, optional NVIDIA CUDA speedup row, and zero overlap across 100% and 150% DPI");
+                checks.Add("PASS decision model installer UI: 1-click Install/Cancel/Remove, drive folder picker with auto-Auto, optional NVIDIA CUDA + AMD ROCm speedup rows, and zero overlap across 100% and 150% DPI");
             }
             finally
             {
                 machine = machineWas;
                 decisionInstalling = instWas;
                 decisionCudaInstalling = cudaInstWas;
+                decisionRocmInstalling = rocmInstWas;
                 decisionProgress = progWas;
                 decisionError = errWas;
                 preferences.DecisionMode = modeWas;

@@ -525,18 +525,24 @@ namespace CapriDesktop
             catch (Exception) { return null; }
         }
 
-        // On APU + discrete GPU systems (e.g. Ryzen 5600G + RX 570 or Intel UHD + RTX), llama-server without --device
-        // splits across the tiny iGPU and the discrete card. Pick the discrete Vulkan device with the most VRAM.
+        // On APU + discrete GPU systems (e.g. Ryzen 5600G + RX 570, Ryzen 9000 + RX 9060 XT, or Intel UHD + RTX),
+        // llama-server without --device splits across the tiny iGPU and the discrete card. Pick the discrete device with the most VRAM.
         internal static string PickBestVulkan(string listed)
+        {
+            return PickBestGpu(listed, "Vulkan");
+        }
+
+        internal static string PickBestGpu(string listed, string backendPattern = "(?:Vulkan|ROCm|CUDA)")
         {
             if (string.IsNullOrEmpty(listed)) return null;
             System.Collections.Generic.List<string> ids = new System.Collections.Generic.List<string>();
             System.Collections.Generic.List<int> tiers = new System.Collections.Generic.List<int>();
             System.Collections.Generic.List<long> totals = new System.Collections.Generic.List<long>();
             System.Collections.Generic.List<long> frees = new System.Collections.Generic.List<long>();
+            string pattern = @"\b(" + backendPattern + @"\d+):\s*(.+?)(?:\s*\((\d+)\s*MiB(?:,\s*(\d+)\s*MiB free)?\))?\s*\z";
             foreach (string raw in listed.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                Match m = Regex.Match(raw, @"\b(Vulkan\d+):\s*(.+?)(?:\s*\((\d+)\s*MiB(?:,\s*(\d+)\s*MiB free)?\))?\s*\z", RegexOptions.CultureInvariant);
+                Match m = Regex.Match(raw, pattern, RegexOptions.CultureInvariant);
                 if (!m.Success) continue;
                 string id = m.Groups[1].Value;
                 string name = m.Groups[2].Value.Trim();

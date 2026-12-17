@@ -881,6 +881,32 @@ namespace CapriDesktop
             float bx = Math.Max(map.X + 8f, Math.Min(map.Right - bw - 8f, cx - bw * 0.5f));
             float by = cy - 56f - bh;
             if (by < map.Y + 8f) by = cy + 16f;
+            // Avoid overlapping the active/hovered room's top-left label pill or locked-room labels.
+            RectangleF candidate = new RectangleF(bx, by, bw, bh);
+            for (int i = 0; i < CapriCare.Rooms.Length; i++)
+            {
+                PadRoomInfo info = CapriCare.Rooms[i];
+                bool unlocked = care.RoomUnlocked(info.Room);
+                bool active = care.CurrentRoom == info.Room;
+                bool hot = hoverId == "room." + i;
+                RectangleF labelZone = RectangleF.Empty;
+                if (!unlocked)
+                {
+                    float rcy = info.Bounds.Y + info.Bounds.Height * 0.5f;
+                    labelZone = new RectangleF(info.Bounds.X + 2, rcy - 22, info.Bounds.Width - 4, 44);
+                }
+                else if (active || hot)
+                {
+                    float tw = Math.Min(info.Bounds.Width - 8, g.Measure(info.Name, RoomFont, 200, 1).Width + 12);
+                    labelZone = new RectangleF(info.Bounds.X + 2, info.Bounds.Y + 2, tw + 4, 19);
+                }
+                if (labelZone.IsEmpty || !candidate.IntersectsWith(labelZone)) continue;
+                float rightX = labelZone.Right + 6f;
+                if (rightX + bw <= map.Right - 8f) bx = rightX;
+                else if (labelZone.Bottom + 4f + bh <= map.Bottom - 8f) by = labelZone.Bottom + 4f;
+                else if (labelZone.Top - bh - 4f >= map.Y + 8f) by = labelZone.Top - bh - 4f;
+                candidate = new RectangleF(bx, by, bw, bh);
+            }
 
             g.PushOpacity(alpha);
             RectangleF box = new RectangleF(bx, by, bw, bh);

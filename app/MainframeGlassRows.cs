@@ -759,8 +759,8 @@ namespace CapriDesktop
             decisionPackRow.Button = delegate { return capri.DecisionPackButton; };
             decisionPackRow.Note = delegate { return capri.DecisionPackNote; };
             decisionPackRow.Busy = delegate { return capri.DecisionInstalling; };
-            decisionPackRow.Dimmed = delegate { return !Enabled || capri.DecisionCudaInstalling; };
-            decisionPackRow.Press = delegate { if (Enabled && !capri.DecisionCudaInstalling) capri.StartOrToggleDecisionInstall(); };
+            decisionPackRow.Dimmed = delegate { return !Enabled || capri.DecisionCudaInstalling || capri.DecisionRocmInstalling; };
+            decisionPackRow.Press = delegate { if (Enabled && !capri.DecisionCudaInstalling && !capri.DecisionRocmInstalling) capri.StartOrToggleDecisionInstall(); };
             section.Rows.Add(decisionPackRow);
             GlassRow decisionFolderRow = new GlassRow
             {
@@ -782,16 +782,32 @@ namespace CapriDesktop
                 Label = "CUDA speedup",
                 Kind = "act",
                 Advanced = false,
-                Hint = "Optional NVIDIA CUDA 12.4 engine for ~2-3x faster local decision steps."
+                Hint = "Optional NVIDIA CUDA 12.4 engine for faster local steps (~200 ms)."
             };
             decisionCudaRow.Shown = delegate { return capri.ShowDecisionCudaRow; };
             decisionCudaRow.Value = delegate { return capri.DecisionCudaValue; };
             decisionCudaRow.Button = delegate { return capri.DecisionCudaButton; };
             decisionCudaRow.Note = delegate { return capri.DecisionCudaNote; };
             decisionCudaRow.Busy = delegate { return capri.DecisionCudaInstalling; };
-            decisionCudaRow.Dimmed = delegate { return !Enabled || capri.DecisionInstalling; };
-            decisionCudaRow.Press = delegate { if (Enabled && !capri.DecisionInstalling) capri.StartOrCancelDecisionCuda(); };
+            decisionCudaRow.Dimmed = delegate { return !Enabled || capri.DecisionInstalling || capri.DecisionRocmInstalling; };
+            decisionCudaRow.Press = delegate { if (Enabled && !capri.DecisionInstalling && !capri.DecisionRocmInstalling) capri.StartOrCancelDecisionCuda(); };
             section.Rows.Add(decisionCudaRow);
+            GlassRow decisionRocmRow = new GlassRow
+            {
+                Id = "decision_rocm",
+                Label = "ROCm speedup",
+                Kind = "act",
+                Advanced = false,
+                Hint = "Optional AMD ROCm 10.0 engine for RDNA GPUs (RX 5000-9000)."
+            };
+            decisionRocmRow.Shown = delegate { return capri.ShowDecisionRocmRow; };
+            decisionRocmRow.Value = delegate { return capri.DecisionRocmValue; };
+            decisionRocmRow.Button = delegate { return capri.DecisionRocmButton; };
+            decisionRocmRow.Note = delegate { return capri.DecisionRocmNote; };
+            decisionRocmRow.Busy = delegate { return capri.DecisionRocmInstalling; };
+            decisionRocmRow.Dimmed = delegate { return !Enabled || capri.DecisionInstalling || capri.DecisionCudaInstalling; };
+            decisionRocmRow.Press = delegate { if (Enabled && !capri.DecisionInstalling && !capri.DecisionCudaInstalling) capri.StartOrCancelDecisionRocm(); };
+            section.Rows.Add(decisionRocmRow);
             GlassRow turboRow = new GlassRow
             {
                 Id = "turbo_hands",

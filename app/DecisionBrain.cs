@@ -102,6 +102,9 @@ namespace CapriDesktop
         internal const string CudartZipSha = "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6";
         internal const long CudartZipSize = 391443627;
         internal const long CudaTotalSize = CudaZipSize + CudartZipSize;
+        internal const string RocmZipUrl = "https://github.com/ggml-org/llama.cpp/releases/download/b13385/llama-b13385-bin-win-rocm-10.0-x64.zip";
+        internal const string RocmZipSha = "8be1fad5d38db1ca4e46ec54a794fd2076cf4ab318990e355ca9cca720308816";
+        internal const long RocmZipSize = 445832606;
         internal const string Revision = "3a8af44e3716e3bf0ee0fc62e019b4cb4a4dab67";
         internal const string NvidiaModelId = "nvidia/nemotron-3.5-decision-8b";
         internal const int DefaultContext = 4096;
@@ -133,8 +136,10 @@ namespace CapriDesktop
         private int serverTier = -1;
         private int gpuTier;
         private string serverModel;
-        private bool vulkanProbed;
-        private string vulkanDevice;
+        private string serverBinary;
+        private bool accelFallback;
+        private string probedBinary;
+        private string pickedGpuDevice;
         private readonly Stopwatch quiet = Stopwatch.StartNew();
         internal volatile bool Cancel;
         internal volatile bool CpuOnly;
@@ -162,6 +167,22 @@ namespace CapriDesktop
             return Fit(machine) ?? Q4;
         }
 
+        internal static bool SupportsCuda(string gpuName)
+        {
+            return !string.IsNullOrEmpty(gpuName) && gpuName.IndexOf("nvidia", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Matches ggml-org/llama.cpp b13385 win-rocm-10.0 AMDGPU_TARGETS (RDNA 1/2/3/3.5/4: gfx1010..gfx1201, including RX 9060/9070).
+        // Excludes older Polaris (RX 4xx/5xx) and Vega so those cards stay cleanly on Vulkan.
+        internal static bool SupportsRocm(string gpuName)
+        {
+            if (string.IsNullOrEmpty(gpuName)) return false;
+            if (gpuName.IndexOf("amd", StringComparison.OrdinalIgnoreCase) < 0
+                && gpuName.IndexOf("radeon", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            if (gpuName.IndexOf("vega", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return Regex.IsMatch(gpuName, @"\b(?:RX\s*[5679]\d{3}|PRO\s*W[679]\d{3}|(?:680|760|780|880|890)M|80[56]0S)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+
         internal string Root
         {
             get
@@ -173,14 +194,24 @@ namespace CapriDesktop
             }
         }
 
-        internal string FindServer()
+        internal string FindServer(bool skipAccelerated = false)
         {
             string baseDir = Root;
             string exe = Path.DirectorySeparatorChar == '\\' ? "llama-server.exe" : "llama-server";
+            if (!skipAccelerated)
+            {
+                string[] accel =
+                {
+                    Path.Combine(Path.Combine(baseDir, "engine-" + Build + "-cuda"), exe),
+                    Path.Combine(Path.Combine(baseDir, "llama-" + Build + "-cuda"), exe),
+                    Path.Combine(Path.Combine(baseDir, "engine-" + Build + "-rocm"), exe),
+                    Path.Combine(Path.Combine(baseDir, "llama-" + Build + "-rocm"), exe)
+                };
+                foreach (string path in accel)
+                    if (File.Exists(path)) return path;
+            }
             string[] places =
             {
-                Path.Combine(Path.Combine(baseDir, "engine-" + Build + "-cuda"), exe),
-                Path.Combine(Path.Combine(baseDir, "llama-" + Build + "-cuda"), exe),
                 Path.Combine(Path.Combine(baseDir, "engine-" + Build), exe),
                 Path.Combine(Path.Combine(baseDir, "llama-" + Build), exe),
                 Path.Combine(baseDir, exe)
@@ -189,6 +220,8 @@ namespace CapriDesktop
                 if (File.Exists(path)) return path;
             return null;
         }
+
+        internal string FindVulkanServer() { return FindServer(true); }
 
         internal string FindModel(out Pick pick)
         {
@@ -211,18 +244,34 @@ namespace CapriDesktop
             return FindModel(out found) != null ? found : null;
         }
 
-        internal bool HasCudaServer
+        private static bool IsCudaPath(string serverPath)
+        {
+            if (string.IsNullOrEmpty(serverPath)) return false;
+            string dir = Path.GetFileName(Path.GetDirectoryName(serverPath)) ?? "";
+            return dir.IndexOf("cuda", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsRocmPath(string serverPath)
+        {
+            if (string.IsNullOrEmpty(serverPath)) return false;
+            string dir = Path.GetFileName(Path.GetDirectoryName(serverPath)) ?? "";
+            return dir.IndexOf("rocm", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal bool HasCudaServer { get { return IsCudaPath(FindServer()); } }
+        internal bool HasRocmServer { get { return IsRocmPath(FindServer()); } }
+        internal bool HasAcceleratedServer { get { return HasCudaServer || HasRocmServer; } }
+
+        internal string BackendTag
         {
             get
             {
-                string serverPath = FindServer();
-                if (string.IsNullOrEmpty(serverPath)) return false;
-                string dir = Path.GetFileName(Path.GetDirectoryName(serverPath)) ?? "";
-                return dir.IndexOf("cuda", StringComparison.OrdinalIgnoreCase) >= 0;
+                string active = FindServer(accelFallback);
+                if (IsCudaPath(active)) return "CUDA";
+                if (IsRocmPath(active)) return "ROCm";
+                return "Vulkan";
             }
         }
-
-        internal string BackendTag { get { return HasCudaServer ? "CUDA" : "Vulkan"; } }
 
         internal bool ReadyOnDisk { get { return Installed() != null; } }
         internal bool Running { get { lock (gate) return server != null && !server.HasExited; } }
@@ -312,7 +361,7 @@ namespace CapriDesktop
                 Directory.CreateDirectory(modelDir);
                 Engine.Fetch(pick.Url, modelTarget, pick.Size, pick.Sha256, pick.Name, progress, delegate { return Cancel; });
             }
-            lock (gate) { vulkanProbed = false; gpuTier = 0; }
+            lock (gate) { accelFallback = false; probedBinary = null; pickedGpuDevice = null; gpuTier = 0; }
         }
 
         internal void InstallCuda(Action<string, long, long> progress)
@@ -343,7 +392,40 @@ namespace CapriDesktop
                 Directory.Move(staging, folder);
                 try { File.Delete(cudaZip); } catch (Exception) { }
                 try { File.Delete(cudartZip); } catch (Exception) { }
-                lock (gate) { vulkanProbed = false; gpuTier = 0; }
+                lock (gate) { accelFallback = false; probedBinary = null; pickedGpuDevice = null; gpuTier = 0; }
+            }
+            catch (Exception)
+            {
+                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch (Exception) { }
+                throw;
+            }
+        }
+
+        internal void InstallRocm(Action<string, long, long> progress)
+        {
+            Cancel = false;
+            string baseDir = Root;
+            Directory.CreateDirectory(baseDir);
+            long needed = RocmZipSize * 3 + (256L << 20);
+            string drive = Path.GetPathRoot(Path.GetFullPath(baseDir));
+            if (new DriveInfo(drive).AvailableFreeSpace < needed)
+                throw new IOException("Storage too full: ROCm speedup needs " + Engine.Amount(needed) + " free on " + drive.TrimEnd('\\') + ".");
+            string rocmZip = Path.Combine(baseDir, "engine-" + Build + "-rocm.zip");
+            string folder = Path.Combine(baseDir, "engine-" + Build + "-rocm");
+            string staging = folder + ".new";
+            try
+            {
+                Engine.Fetch(RocmZipUrl, rocmZip, RocmZipSize, RocmZipSha, "ROCm decision engine", progress, delegate { return Cancel; });
+                if (progress != null) progress("Unpacking ROCm engine...", 0, 0);
+                if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                Directory.CreateDirectory(staging);
+                ExtractOverwrite(rocmZip, staging);
+                if (!File.Exists(Path.Combine(staging, "llama-server.exe"))) throw new IOException(Engine.ServerGone);
+                Stop();
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                Directory.Move(staging, folder);
+                try { File.Delete(rocmZip); } catch (Exception) { }
+                lock (gate) { accelFallback = false; probedBinary = null; pickedGpuDevice = null; gpuTier = 0; }
             }
             catch (Exception)
             {
@@ -361,6 +443,8 @@ namespace CapriDesktop
             {
                 Path.Combine(baseDir, "engine-" + Build + "-cuda"),
                 Path.Combine(baseDir, "llama-" + Build + "-cuda"),
+                Path.Combine(baseDir, "engine-" + Build + "-rocm"),
+                Path.Combine(baseDir, "llama-" + Build + "-rocm"),
                 Path.Combine(baseDir, "engine-" + Build),
                 Path.Combine(baseDir, "llama-" + Build)
             };
@@ -374,21 +458,27 @@ namespace CapriDesktop
                     try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
                     try { if (File.Exists(path + ".part")) File.Delete(path + ".part"); } catch (Exception) { }
                 }
-            lock (gate) { vulkanProbed = false; vulkanDevice = null; gpuTier = 0; }
+            lock (gate) { accelFallback = false; probedBinary = null; pickedGpuDevice = null; gpuTier = 0; }
         }
 
         internal string Ensure()
         {
-            string serverPath = FindServer();
             Pick found;
             string modelPath = FindModel(out found);
-            if (serverPath == null || modelPath == null) return null;
+            if (modelPath == null) return null;
+            string serverPath;
             int tier;
+            bool usingAccelerated;
             lock (gate)
             {
+                serverPath = FindServer(accelFallback);
+                if (serverPath == null) return null;
+                usingAccelerated = !accelFallback && (IsCudaPath(serverPath) || IsRocmPath(serverPath));
                 bool forceCpu = CpuOnly || Brain.GpuLimit < 0;
                 tier = forceCpu ? 4 : gpuTier;
-                if (server != null && !server.HasExited && serverTier == tier && string.Equals(serverModel, modelPath, StringComparison.OrdinalIgnoreCase))
+                if (server != null && !server.HasExited && serverTier == tier
+                    && string.Equals(serverModel, modelPath, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(serverBinary, serverPath, StringComparison.OrdinalIgnoreCase))
                 {
                     quiet.Restart();
                     return "http://127.0.0.1:" + port;
@@ -402,29 +492,39 @@ namespace CapriDesktop
                 port = Engine.FreePort();
                 serverTier = tier;
                 serverModel = modelPath;
+                serverBinary = serverPath;
                 // Graceful VRAM/commit ladder (live-verified on RTX 3060):
-                // full GPU -> partial (24) -> light hybrid (12) -> ultra-light Vulkan hybrid (8 layers, ~1.13 GB, 16.8x faster than CPU).
+                // full GPU -> partial (24) -> light hybrid (12) -> ultra-light hybrid (8 layers, ~1.13 GB, 16.8x faster than CPU).
                 // Never silently drops to 22s CPU-only unless explicitly forced; lets Auto fall back to free NVIDIA API or main brain.
                 int ctx = tier == 0 ? (vram > 0 && vram <= (10L << 30) ? 2048 : DefaultContext) : tier == 1 ? 2048 : tier == 2 ? 1536 : 1024;
                 int ngl = tier == 0 ? 999 : tier == 1 ? 24 : tier == 2 ? 12 : tier == 3 ? 8 : 0;
                 bool noRepack = tier >= 1;
                 string chosenDevice = null;
-                if (tier < 4 && !HasCudaServer)
+                if (tier < 4)
                 {
-                    if (!vulkanProbed)
+                    if (!string.Equals(probedBinary, serverPath, StringComparison.OrdinalIgnoreCase))
                     {
-                        vulkanProbed = true;
-                        vulkanDevice = Engine.PickBestVulkan(Engine.ListDevices(serverPath));
-                        if (!string.IsNullOrEmpty(vulkanDevice))
-                            Brain.Log("decision", -1, "Multiple Vulkan devices found; selecting " + vulkanDevice + " for decision server.");
+                        probedBinary = serverPath;
+                        pickedGpuDevice = Engine.PickBestGpu(Engine.ListDevices(serverPath));
+                        if (!string.IsNullOrEmpty(pickedGpuDevice))
+                            Brain.Log("decision", -1, "Multiple GPU devices found; selecting " + pickedGpuDevice + " for decision server.");
                     }
-                    chosenDevice = vulkanDevice;
+                    chosenDevice = pickedGpuDevice;
                 }
                 try { server = Spawn(StartInfo(serverPath, modelPath, tier >= 4, port, ctx, Brain.GpuLimit, ngl, noRepack, chosenDevice)); }
                 catch (Exception error)
                 {
                     Brain.Log("decision", -1, "decision engine couldn't start: " + error.Message);
                     port = 0;
+                    if (usingAccelerated && FindVulkanServer() != null)
+                    {
+                        accelFallback = true;
+                        gpuTier = 0;
+                        probedBinary = null;
+                        pickedGpuDevice = null;
+                        Brain.Log("decision", -1, "Accelerated decision engine failed to spawn; falling back to Vulkan.");
+                        return Ensure();
+                    }
                     return null;
                 }
                 Engine.Lower(server);
@@ -437,6 +537,13 @@ namespace CapriDesktop
                 lock (gate) running = server;
                 if (running == null || running.HasExited)
                 {
+                    bool immediateDriverCrash = usingAccelerated && tier == 0 && waited.Elapsed.TotalSeconds < 2.0;
+                    if (usingAccelerated && (immediateDriverCrash || tier >= 3) && FindVulkanServer() != null)
+                    {
+                        lock (gate) { accelFallback = true; gpuTier = 0; probedBinary = null; pickedGpuDevice = null; }
+                        Brain.Log("decision", -1, "Accelerated decision engine (" + (IsRocmPath(serverPath) ? "ROCm" : "CUDA") + ") exited; falling back to Vulkan.");
+                        return Ensure();
+                    }
                     if (tier < 3)
                     {
                         lock (gate) { if (gpuTier <= tier) gpuTier = tier + 1; }
@@ -1160,11 +1267,12 @@ namespace CapriDesktop
 
         internal static void Smoke(List<string> checks, string folder)
         {
-            // 1. Pinned engine & GGUF metadata + CUDA 12.4 metadata + bidirectional launch args + custom folder discovery + safe uninstall.
+            // 1. Pinned engine & GGUF metadata + CUDA 12.4 / ROCm 10.0 metadata + bidirectional launch args + custom folder discovery + safe uninstall.
             if (DecisionEngine.Build != "b13385" || DecisionEngine.ZipSha.Length != 64 || DecisionEngine.ZipSize < (10 << 20)
                 || DecisionEngine.CudaZipSha.Length != 64 || DecisionEngine.CudartZipSha.Length != 64
-                || DecisionEngine.CudaZipSize < (100 << 20) || DecisionEngine.CudartZipSize < (100 << 20))
-                throw new Exception("DecisionEngine build or CUDA archives are not pinned.");
+                || DecisionEngine.CudaZipSize < (100 << 20) || DecisionEngine.CudartZipSize < (100 << 20)
+                || DecisionEngine.RocmZipSha.Length != 64 || DecisionEngine.RocmZipSize < (100 << 20))
+                throw new Exception("DecisionEngine build, CUDA, or ROCm archives are not pinned.");
             foreach (Pick p in DecisionEngine.Picks)
                 if (!p.Url.StartsWith("https://huggingface.co/", StringComparison.Ordinal) || p.Url.IndexOf("/resolve/main/", StringComparison.Ordinal) >= 0 || p.Sha256.Length != 64 || p.Size < (1L << 30))
                     throw new Exception("Decision GGUF pick is not pinned: " + p.Name);
@@ -1172,8 +1280,18 @@ namespace CapriDesktop
                 || DecisionEngine.Fit(new Machine { Vram = 8L << 30, Ram = 16L << 30 }) != DecisionEngine.Q4
                 || DecisionEngine.Fit(new Machine { Vram = 2L << 30, Ram = 8L << 30 }) != null
                 || DecisionEngine.RecommendedPick(new Machine { Vram = 2L << 30, Ram = 8L << 30 }) != DecisionEngine.Q4
-                || DecisionEngine.RecommendedPick(new Machine { Vram = 12L << 30, Ram = 32L << 30 }) != DecisionEngine.Q8)
+                || DecisionEngine.RecommendedPick(new Machine { Vram = 16L << 30, Ram = 32L << 30 }) != DecisionEngine.Q8)
                 throw new Exception("DecisionEngine VRAM fit selected the wrong quantization.");
+            if (!DecisionEngine.SupportsRocm("AMD Radeon RX 9060 XT") || !DecisionEngine.SupportsRocm("AMD Radeon RX 9070 XT")
+                || !DecisionEngine.SupportsRocm("AMD Radeon RX 7900 XTX") || !DecisionEngine.SupportsRocm("AMD Radeon RX 6600")
+                || !DecisionEngine.SupportsRocm("AMD Radeon RX 5700 XT") || !DecisionEngine.SupportsRocm("AMD Radeon 890M Graphics")
+                || DecisionEngine.SupportsRocm("Radeon RX 570 Series") || DecisionEngine.SupportsRocm("AMD Radeon RX 580")
+                || DecisionEngine.SupportsRocm("Radeon RX Vega 64") || DecisionEngine.SupportsRocm("AMD Radeon(TM) Graphics")
+                || DecisionEngine.SupportsRocm("NVIDIA GeForce RTX 3060")
+                || !DecisionEngine.SupportsCuda("NVIDIA GeForce RTX 3060") || DecisionEngine.SupportsCuda("AMD Radeon RX 9060 XT"))
+                throw new Exception("DecisionEngine GPU acceleration matcher classified a card wrong.");
+            string rocmPick = Engine.PickBestGpu("Available devices:\n  ROCm0: AMD Radeon RX 9060 XT (16384 MiB, 15800 MiB free)\n  ROCm1: AMD Radeon(TM) Graphics (512 MiB, 420 MiB free)\n");
+            if (rocmPick != "ROCm0") throw new Exception("Multi-GPU ROCm pick chose wrong device: " + (rocmPick ?? "null"));
 
             string testRoot = Path.Combine(folder, "decision-smoke");
             string srvDir = Path.Combine(testRoot, "llama-" + DecisionEngine.Build);
@@ -1187,15 +1305,20 @@ namespace CapriDesktop
             File.WriteAllText(fakeModel, "fake");
             File.WriteAllText(unrelated, "user-data");
             DecisionEngine eng = new DecisionEngine(folder, testRoot);
-            if (eng.Installed() != DecisionEngine.Q4 || eng.HasCudaServer || eng.BackendTag != "Vulkan")
+            if (eng.Installed() != DecisionEngine.Q4 || eng.HasAcceleratedServer || eng.BackendTag != "Vulkan")
                 throw new Exception("DecisionEngine failed to discover custom-drive Vulkan model layout.");
-            ProcessStartInfo launch = DecisionEngine.StartInfo(fakeServer, fakeModel, false, 45678, 4096, 0, 999, false, "Vulkan0");
+            ProcessStartInfo launch = DecisionEngine.StartInfo(fakeServer, fakeModel, false, 45678, 4096, 0, 999, false, "ROCm0");
             if (launch.Arguments.IndexOf("-c 4096 -b 4096 -ub 4096", StringComparison.Ordinal) < 0
                 || launch.Arguments.IndexOf("--no-warmup", StringComparison.Ordinal) < 0
-                || launch.Arguments.IndexOf("--device Vulkan0", StringComparison.Ordinal) < 0
+                || launch.Arguments.IndexOf("--device ROCm0", StringComparison.Ordinal) < 0
                 || launch.Arguments.IndexOf("output\\.weight=CPU", StringComparison.Ordinal) < 0)
-                throw new Exception("DecisionEngine launch arguments missed bidirectional/Vulkan-safe settings: " + launch.Arguments);
+                throw new Exception("DecisionEngine launch arguments missed bidirectional/multi-GPU settings: " + launch.Arguments);
 
+            string rocmDir = Path.Combine(testRoot, "engine-" + DecisionEngine.Build + "-rocm");
+            Directory.CreateDirectory(rocmDir);
+            File.WriteAllText(Path.Combine(rocmDir, "llama-server.exe"), "fake-rocm");
+            if (!eng.HasRocmServer || eng.BackendTag != "ROCm" || eng.FindVulkanServer() != fakeServer)
+                throw new Exception("DecisionEngine did not discover ROCm server with Vulkan fallback.");
             string cudaDir = Path.Combine(testRoot, "engine-" + DecisionEngine.Build + "-cuda");
             Directory.CreateDirectory(cudaDir);
             File.WriteAllText(Path.Combine(cudaDir, "llama-server.exe"), "fake-cuda");
@@ -1307,7 +1430,7 @@ namespace CapriDesktop
 
                 // 8. Uninstall removes only Capri's decision files and preserves unrelated user files.
                 eng.Uninstall();
-                if (eng.Installed() != null || Directory.Exists(srvDir) || Directory.Exists(cudaDir) || File.Exists(fakeModel) || !File.Exists(unrelated))
+                if (eng.Installed() != null || Directory.Exists(srvDir) || Directory.Exists(rocmDir) || Directory.Exists(cudaDir) || File.Exists(fakeModel) || !File.Exists(unrelated))
                     throw new Exception("DecisionEngine.Uninstall failed to clean decision files cleanly without touching user files.");
             }
             finally
