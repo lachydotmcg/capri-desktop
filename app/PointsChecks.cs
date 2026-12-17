@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Runtime.Serialization.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 #if !CROSS
 using System.Windows.Forms;
@@ -489,6 +491,113 @@ namespace CapriDesktop
             if (!shop.SetDouble(false) || !shop.Job() || pays[12].Flip != -1 || shop.Balance != 137 || shop.FlipsLeft(now) != 9)
                 throw new Exception("Turning the switch off still used a flip.");
             checks.Add("PASS Points flip only the new payout, use ten flips per day and leave the mission limits alone");
+        }
+
+        internal static void ProofRecovery(List<string> checks, string output)
+        {
+            Func<bool> allowedWas = MaxPass.Allowed;
+            MaxPass.Transport runWas = MaxPass.Run;
+            Func<long> clockWas = MaxPass.UtcNowMs;
+            string dir = Path.Combine(output, "max-proof-recovery");
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            Directory.CreateDirectory(dir);
+            try
+            {
+                MaxPass.Allowed = delegate { return true; };
+                MaxPass.ResetClockOffset();
+                long serverNow = 1797500000000L;
+                long localClock = serverNow - 10800000L; // 3 hours behind server
+                MaxPass.UtcNowMs = delegate { return localClock; };
+
+                const string id1 = "11111111-1111-4111-8111-111111111111";
+                const string id2 = "22222222-2222-4222-8222-222222222222";
+                const string id3 = "33333333-3333-4333-8333-333333333333";
+                string registeredPub = null;
+                string activeId = id1;
+                int deviceCalls = 0, treatCalls = 0, stateCalls = 0;
+                bool forceReplay = false;
+                Regex tsRx = new Regex("\"timestamp\"\\s*:\\s*(\\d+)");
+                Regex pubRx = new Regex("\"public_key\"\\s*:\\s*\"([^\"]+)\"");
+                Regex devRx = new Regex("\"device\"\\s*:\\s*\"([^\"]+)\"");
+
+                MaxPass.Run = delegate(string path, string body, out int status)
+                {
+                    if (path == "/max/device")
+                    {
+                        deviceCalls++;
+                        Match pm = pubRx.Match(body);
+                        registeredPub = pm.Success ? pm.Groups[1].Value : null;
+                        status = 200;
+                        return "{\"device\":\"" + activeId + "\"}";
+                    }
+                    if (path == "/points/treat") treatCalls++;
+                    if (path == "/points/state") stateCalls++;
+                    if (forceReplay)
+                    {
+                        status = 401;
+                        return "{\"error\":\"bad_proof\",\"reason\":\"replay\",\"server_time\":" + serverNow + ",\"message\":\"That device proof was refused.\"}";
+                    }
+                    Match tm = tsRx.Match(body);
+                    long sentTs = tm.Success ? long.Parse(tm.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+                    if (Math.Abs(serverNow - sentTs) > 120000)
+                    {
+                        status = 401;
+                        return "{\"error\":\"bad_proof\",\"reason\":\"clock_skew\",\"server_time\":" + serverNow + ",\"message\":\"Your PC clock is out of sync. Sync your system time and try again.\"}";
+                    }
+                    Match dm = devRx.Match(body);
+                    string sentDev = dm.Success ? dm.Groups[1].Value : "";
+                    if (sentDev != activeId)
+                    {
+                        status = 401;
+                        return "{\"error\":\"bad_proof\",\"reason\":\"key_mismatch\",\"server_time\":" + serverNow + ",\"message\":\"That device proof was refused.\"}";
+                    }
+                    status = 200;
+                    return "{\"ok\":true,\"balance\":345,\"lifetime\":500,\"treat\":0,\"count\":1,\"treats\":{\"0\":1}}";
+                };
+
+                // 1) Clock 3 hours behind: first /points/treat gets clock_skew, auto-syncs and retries to 200; next call succeeds on try 1.
+                PointsServerResult treatRes = MaxPass.PointsTreat(dir, 0);
+                if (!treatRes.Ok || treatRes.Balance != 345 || treatCalls != 2 || deviceCalls != 1 || string.IsNullOrEmpty(registeredPub))
+                    throw new Exception("Clock-skew auto-sync failed: ok=" + treatRes.Ok + ", treatCalls=" + treatCalls + ", deviceCalls=" + deviceCalls);
+                PointsServerResult stateRes = MaxPass.PointsState(dir);
+                if (!stateRes.Ok || stateCalls != 1)
+                    throw new Exception("Cached clock offset was not reused on the next request: stateCalls=" + stateCalls);
+
+                // 2) Corrupt max-device.key while max-device.id remains: regenerates key, backs up id1 -> max-device.id.old, registers id2.
+                activeId = id2;
+                File.WriteAllBytes(Path.Combine(dir, "max-device.key"), new byte[] { 1, 2, 3, 4 });
+                PointsServerResult afterCorrupt = MaxPass.PointsState(dir);
+                string savedId2 = File.ReadAllText(Path.Combine(dir, "max-device.id")).Trim();
+                string backedUp = File.ReadAllText(Path.Combine(dir, "max-device.id.old"));
+                if (!afterCorrupt.Ok || savedId2 != id2 || backedUp.IndexOf(id1, StringComparison.Ordinal) < 0 || deviceCalls != 2)
+                    throw new Exception("Corrupted device key did not recover cleanly: id=" + savedId2 + ", old=" + backedUp + ", deviceCalls=" + deviceCalls);
+
+                // 3) Pre-upgrade mismatched install (no max-device.pub yet, server rejects id2 with key_mismatch): recovers via /max/device to id3 and retries.
+                File.Delete(Path.Combine(dir, "max-device.pub"));
+                activeId = id3;
+                int beforeTreat = treatCalls;
+                PointsServerResult afterMismatch = MaxPass.PointsTreat(dir, 0);
+                string savedId3 = File.ReadAllText(Path.Combine(dir, "max-device.id")).Trim();
+                string backedUp2 = File.ReadAllText(Path.Combine(dir, "max-device.id.old"));
+                if (!afterMismatch.Ok || savedId3 != id3 || !File.Exists(Path.Combine(dir, "max-device.pub")) || treatCalls != beforeTreat + 2 || backedUp2.IndexOf(id2, StringComparison.Ordinal) < 0)
+                    throw new Exception("Server key_mismatch did not auto-recover: ok=" + afterMismatch.Ok + ", id=" + savedId3 + ", treatCalls=" + treatCalls);
+
+                // 4) Replay refusal does not overwrite max-device.id or call /max/device.
+                forceReplay = true;
+                int devBeforeReplay = deviceCalls;
+                PointsServerResult replayRes = MaxPass.PointsState(dir);
+                if (replayRes.Ok || deviceCalls != devBeforeReplay || File.ReadAllText(Path.Combine(dir, "max-device.id")).Trim() != id3)
+                    throw new Exception("Replay refusal unexpectedly re-registered or modified max-device.id.");
+
+                checks.Add("PASS Max device proof recovery: clock skew auto-syncs and caches offset, corrupt or mismatched keys re-register while preserving max-device.id.old, and replays never overwrite the device ID");
+            }
+            finally
+            {
+                MaxPass.Allowed = allowedWas;
+                MaxPass.Run = runWas;
+                MaxPass.UtcNowMs = clockWas;
+                MaxPass.ResetClockOffset();
+            }
         }
     }
 }

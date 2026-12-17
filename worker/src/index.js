@@ -118,24 +118,40 @@ const maxBase64 = (text, length) => {
 const maxPublicKey = bytes => crypto.subtle.importKey('raw', bytes, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
 
 const maxProof = async (env, request, path, device, purpose, proof) => {
+  const now = Date.now();
   if (!proof || typeof proof !== 'object' || typeof proof.timestamp !== 'number' || !Number.isSafeInteger(proof.timestamp) ||
-      typeof proof.nonce !== 'string' || !maxUuid.test(proof.nonce) || proof.nonce.length !== 36 ||
-      Math.abs(Date.now() - proof.timestamp) > maxProofAge) return false;
+      typeof proof.nonce !== 'string' || !maxUuid.test(proof.nonce) || proof.nonce.length !== 36)
+    return { ok: false, reason: 'malformed', serverTime: now };
   const signature = maxBase64(proof.signature, 64);
-  if (!signature) return false;
+  if (!signature) return { ok: false, reason: 'malformed', serverTime: now };
+  if (Math.abs(now - proof.timestamp) > maxProofAge) return { ok: false, reason: 'clock_skew', serverTime: now };
   const found = await env.DB.prepare('SELECT public_key FROM max_devices WHERE id = ?').bind(device).first();
-  if (!found) return false;
+  if (!found) return { ok: false, reason: 'key_mismatch', serverTime: now };
   const key = await maxPublicKey(maxBase64(found.public_key, 65));
   const text = ['capri-max-v1', request.method, path, device, proof.timestamp, proof.nonce, purpose].join('\n');
-  if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signature, maxBytes(text))) return false;
-  const now = Date.now();
-  if (Math.abs(now - proof.timestamp) > maxProofAge) return false;
+  if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signature, maxBytes(text)))
+    return { ok: false, reason: 'key_mismatch', serverTime: now };
+  const after = Date.now();
+  if (Math.abs(after - proof.timestamp) > maxProofAge) return { ok: false, reason: 'clock_skew', serverTime: after };
   const used = await env.DB.batch([
-    env.DB.prepare('DELETE FROM max_proofs WHERE expires < ?').bind(now),
+    env.DB.prepare('DELETE FROM max_proofs WHERE expires < ?').bind(after),
     env.DB.prepare('INSERT INTO max_proofs (device, nonce, expires) VALUES (?, ?, ?) ON CONFLICT (device, nonce) DO NOTHING').bind(device, proof.nonce, proof.timestamp + maxProofAge + maxWait)
   ]);
-  return used[1].meta.changes === 1;
+  return used[1].meta.changes === 1
+    ? { ok: true }
+    : { ok: false, reason: 'replay', serverTime: after };
 };
+
+const maxProofMessage = check => check.reason === 'clock_skew'
+  ? 'Your PC clock is out of sync. Sync your system time and try again.'
+  : 'That device proof was refused.';
+
+const maxProofReply = check => ({
+  error: 'bad_proof',
+  reason: check.reason,
+  server_time: check.serverTime,
+  message: maxProofMessage(check)
+});
 
 const maxIpv4 = parts => ({ address: parts.join('.'), network: parts.slice(0, 3).join('.') + '.0/24' });
 
@@ -240,7 +256,8 @@ const pointsRoute = async (request, env, path) => {
     purpose = `flip\n${sent.stake}\n${sent.coins}`;
   }
 
-  if (!await maxProof(env, request, path, device, purpose, sent.proof)) return reply({ error: 'bad_proof', message: 'That device proof was refused.' }, 401);
+  const proofCheck = await maxProof(env, request, path, device, purpose, sent.proof);
+  if (!proofCheck.ok) return reply(maxProofReply(proofCheck), 401);
 
   const now = Date.now(), day = maxDayText(now);
   await ensurePoints(env, device, day, now);
@@ -400,7 +417,8 @@ const maxRoute = async (request, env, path) => {
   if ((!['hour', 'day'].includes(pass) && !isEmber) || typeof device !== 'string' || !maxUuid.test(device) || device.length !== 36 ||
       typeof redemption !== 'string' || !maxUuid.test(redemption) || redemption.length !== 36) return reply({ error: 'Bad request' }, 400);
   if (!prefixes) return reply({ error: "Couldn't check your network." }, 403);
-  if (!await maxProof(env, request, path, device, pass + '\n' + redemption, sent.proof)) return reply({ error: 'bad_proof', message: 'That device proof was refused.' }, 401);
+  const proofCheck = await maxProof(env, request, path, device, pass + '\n' + redemption, sent.proof);
+  if (!proofCheck.ok) return reply(maxProofReply(proofCheck), 401);
   const now = Date.now(), day = maxDayText(now);
   if (isEmber && !emberOpen(env, now)) return reply({ error: 'ember_ended', message: emberClosed }, 503);
   const key = await crypto.subtle.importKey('raw', maxBytes(env.MAX_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -681,7 +699,8 @@ const codeBrain = async (request, env, ctx, path) => {
     try { raw = models ? '' : await maxText(request, 16 * 1024 * 1024); }
     catch { return fail(400, 'invalid_request_error', 'Bad request'); }
     if (raw === null) return fail(413, 'request_too_large', 'That Max request is too large.');
-    if (!await maxProof(env, request, path, row.device, code.plain + '\n' + await sha256(raw), proof)) return fail(401, 'authentication_error', 'That device proof was refused.');
+    const proofCheck = await maxProof(env, request, path, row.device, code.plain + '\n' + await sha256(raw), proof);
+    if (!proofCheck.ok) return fail(401, 'authentication_error', maxProofMessage(proofCheck));
   }
   if (models) return Response.json({ data: [{ type: 'model', id: codeModel, display_name: ember ? 'Meta Muse Ember 1.1 (Promo)' : 'Claude Haiku 5.5' }], has_more: false, first_id: codeModel, last_id: codeModel }, { headers });
   const emberKey = (env.EMBER_API_KEY || '').trim();

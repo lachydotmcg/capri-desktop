@@ -891,8 +891,27 @@ try {
   await maxError(await call('/max/device', 'POST', { public_key: first.public_key }, { ...maxHeaders, Origin: 'null' }, maxEnv), 403, 'Use the Capri app.');
   await maxError(await call('/max/redeem', 'OPTIONS', undefined, { Origin: 'https://local.test' }, maxEnv), 404, 'Not found');
   await maxError(await redeem(initial, undefined, { ...maxEnv, MAX_OFF: '1' }), 503, 'max_off');
-  await maxError(await redeem(await redeemBody(first, 'hour', undefined, now - 120001)), 401, 'bad_proof');
-  await maxError(await redeem({ ...initial, pass: 'day' }), 401, 'bad_proof');
+  const skewRes = await redeem(await redeemBody(first, 'hour', undefined, now - 120001));
+  assert.equal(skewRes.status, 401);
+  noCors(skewRes);
+  const skewBody = await skewRes.json();
+  assert.equal(skewBody.error, 'bad_proof');
+  assert.equal(skewBody.reason, 'clock_skew');
+  assert.equal(skewBody.server_time, now);
+  assert.match(skewBody.message, /clock/i);
+  const futureSkew = await (await call('/points/state', 'POST', { device: first.device, proof: await sign(first, 'POST', '/points/state', 'state', now + 180000) }, maxHeaders, maxEnv)).json();
+  assert.equal(futureSkew.error, 'bad_proof');
+  assert.equal(futureSkew.reason, 'clock_skew');
+  assert.equal(futureSkew.server_time, now);
+  const mismatchRes = await redeem({ ...initial, pass: 'day' });
+  assert.equal(mismatchRes.status, 401);
+  const mismatchBody = await mismatchRes.json();
+  assert.equal(mismatchBody.error, 'bad_proof');
+  assert.equal(mismatchBody.reason, 'key_mismatch');
+  assert.equal(mismatchBody.server_time, now);
+  const unknownDevice = await (await call('/points/state', 'POST', { device: crypto.randomUUID(), proof: await sign(first, 'POST', '/points/state', 'state') }, maxHeaders, maxEnv)).json();
+  assert.equal(unknownDevice.error, 'bad_proof');
+  assert.equal(unknownDevice.reason, 'key_mismatch');
   assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS count FROM max_proofs').get().count, proofsBefore);
 
   // Server-side points validation: zero-balance device MUST be refused on /max/redeem, then earn/buy/flip/redeem end-to-end!

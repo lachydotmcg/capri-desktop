@@ -57258,6 +57258,7 @@ namespace CapriDesktop
         private void SmokePoints(List<string> checks, string output)
         {
             PointsChecks.Off(checks, output);
+            PointsChecks.ProofRecovery(checks, output);
             PointsChecks.Passes(checks);
             SmokePointsPass(checks);
             SmokePointsPassViews(checks);
