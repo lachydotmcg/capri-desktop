@@ -18093,6 +18093,7 @@ namespace CapriDesktop
 
             if (VoiceStop(text))
             {
+                MinecraftPilot.ReleaseAll();
                 rapidQueue.Clear();
                 SpeedrunHud.SetQueued(0);
                 if (MidJob(job)) StopJob(Lines.Pick(Lines.Stopped));
@@ -18105,6 +18106,77 @@ namespace CapriDesktop
             {
                 Hear(text, text, "> you: ", 0, false, null, true);
                 return;
+            }
+
+            // Hands-free Minecraft Java pilot: zero-LLM instant scan-code reflexes + exact options.txt camera snaps
+            // + live continuous movement/bridge/shield/mine holds + local Nemotron 3.5 Decision 8B tactical fallback!
+            Sight mcSight;
+            if (!testing && MinecraftPilot.IsMinecraftFront(out mcSight))
+            {
+                MinecraftCommand mcCmd = MinecraftPilot.TryCommand(text);
+                if (mcCmd != null)
+                {
+                    int mcTicket = ++asking;
+                    heard = text;
+                    box.Prompt = "> you: ";
+                    SpeedrunHud.StartVoiceReflex(text, sttMs, mcCmd.Label, "MINECRAFT · REFLEX");
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        double execMs = 0;
+                        string result;
+                        try { result = MinecraftPilot.Execute(mcCmd, mcSight, out execMs); }
+                        catch (Exception error) { result = Hands.Problem(error); }
+                        bool held = Security.IsHold(result);
+                        SpeedrunHud.FinishVoiceReflex(result, execMs, Math.Max(1, mcCmd.Count), held, true);
+                        Post(delegate
+                        {
+                            if (mcTicket == asking) Answer(mcTicket, Hands.Shown(result), TalkState.Talking, !held);
+                            CheckEars(clock.Elapsed.TotalSeconds);
+                        });
+                    });
+                    return;
+                }
+                if (decisionBrain != null && decisionBrain.Enabled && !rapidBusy && !MidJob(job) && RapidVoice.LooksLikeAction(text))
+                {
+                    rapidBusy = true;
+                    int mcTicket = ++asking;
+                    heard = text;
+                    box.Prompt = "> you: ";
+                    SpeedrunHud.NoteVoice(text, sttMs, rapidQueue.Count);
+                    SpeedrunHud.StartSingle(text, "MINECRAFT · NEMOTRON 8B");
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        double decMs = 0;
+                        string tactical = null;
+                        try { tactical = MinecraftPilot.RunTacticalStep(text, mcSight, decisionBrain, out decMs); }
+                        catch (Exception) { tactical = null; }
+                        if (tactical != null)
+                        {
+                            SpeedrunHud.FinishAll(tactical);
+                            Post(delegate
+                            {
+                                rapidBusy = false;
+                                if (mcTicket == asking) Answer(mcTicket, Hands.Shown(tactical), TalkState.Talking, true);
+                                CheckEars(clock.Elapsed.TotalSeconds);
+                                DrainRapidQueue();
+                            });
+                            return;
+                        }
+                        // Nemotron escalated (e.g. inventory crafting or distant visual search) -> fall through to full job.
+                        string result;
+                        try { result = RunJob(text, text); }
+                        catch (Exception error) { result = Hands.Problem(error); }
+                        bool held = Security.IsHold(result) || (job != null && job.Outcome == "waiting");
+                        Post(delegate
+                        {
+                            rapidBusy = false;
+                            if (mcTicket == asking) Answer(mcTicket, Hands.Shown(Security.Said(result)), TalkState.Talking, !held);
+                            CheckEars(clock.Elapsed.TotalSeconds);
+                            DrainRapidQueue();
+                        });
+                    });
+                    return;
+                }
             }
 
             string quickTool = null;
@@ -51501,6 +51573,7 @@ namespace CapriDesktop
             Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); });
             Section(checks, "SmokeParallel", delegate { ParallelHands.Smoke(checks, output); });
             Section(checks, "SmokeRapidVoice", delegate { SmokeRapidVoice(checks, output); });
+            Section(checks, "SmokeMinecraftPilot", delegate { MinecraftPilot.Smoke(checks, output); });
             Section(checks, "SmokeGameSpeed", delegate { SmokeGameSpeed(checks, output); });
             Section(checks, "SmokeScanKeys", delegate { SmokeScanKeys(checks); });
             Section(checks, "SmokeGameCombo", delegate { SmokeGameCombo(checks); });

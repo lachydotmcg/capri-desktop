@@ -857,6 +857,64 @@ namespace CapriDesktop
             return new DecisionRoute { Kind = ans.Choice, Confidence = ans.EffectiveConfidence, LatencyMs = res.LatencyMs, Backend = res.Backend };
         }
 
+        // Fast System-1 tactical decision for Minecraft Java Edition driven by local HUD/log/F3 telemetry (~500 ms on RTX 3060).
+        // Escalates cleanly (returns null) when raw visual inspection (inventory crafting, exploring far terrain) is required.
+        internal DecisionStep DecideMinecraftStep(string goal, List<string> steps, MinecraftTelemetry telemetry)
+        {
+            if (!Enabled || string.IsNullOrWhiteSpace(goal) || telemetry == null) return null;
+            StringBuilder state = new StringBuilder(768);
+            state.Append("Goal: ").Append(goal).Append('\n');
+            state.Append(telemetry.FormatForBrain());
+            if (steps != null && steps.Count > 0)
+            {
+                state.Append("Steps completed so far:\n");
+                for (int i = Math.Max(0, steps.Count - 5); i < steps.Count; i++)
+                    state.Append("- ").Append(steps[i]).Append('\n');
+            }
+
+            List<KeyValuePair<string, string>> choices = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("sprint_jump", "Sprint-jump forward (do NOT use if lava is ahead)."),
+                new KeyValuePair<string, string>("walk_back", "Back away from lava, fire, or danger ahead."),
+                new KeyValuePair<string, string>("turn_180", "Turn 180 degrees around."),
+                new KeyValuePair<string, string>("turn_left", "Turn left 45 deg."),
+                new KeyValuePair<string, string>("turn_right", "Turn right 45 deg."),
+                new KeyValuePair<string, string>("mine_block", "Mine or chop the targeted block."),
+                new KeyValuePair<string, string>("jump_crit", "Jump critical attack."),
+                new KeyValuePair<string, string>("place_block", "Place block or use item."),
+                new KeyValuePair<string, string>("eat_food", "Eat food to restore hunger or heal."),
+                new KeyValuePair<string, string>("raise_shield", "Raise shield to block damage."),
+                new KeyValuePair<string, string>("pillar_up", "Pillar up 2 blocks."),
+                new KeyValuePair<string, string>("water_clutch", "Water bucket clutch straight down."),
+                new KeyValuePair<string, string>("stop_all", "Stop all held movement."),
+                new KeyValuePair<string, string>("escalate", "Escalate for inventory crafting or distant visual search.")
+            };
+
+            DecisionResponse res = Query(state.ToString(), new List<DecisionQuestion>
+            {
+                DecisionQuestion.Choice("move", "Pick the single best immediate Minecraft action from the live telemetry, or escalate if visual scene inspection is required.", choices)
+            });
+            DecisionAnswer ans;
+            if (res == null || !res.Answers.TryGetValue("move", out ans) || string.IsNullOrEmpty(ans.Choice)
+                || ans.Choice == "escalate" || ans.EffectiveConfidence < 0.72)
+            {
+                Escalations++;
+                return null;
+            }
+            FastSteps++;
+            return new DecisionStep
+            {
+                Tool = ans.Choice,
+                Args = new ToolArguments(),
+                ActionConfidence = ans.ChoiceConfidence,
+                TargetConfidence = ans.EffectiveConfidence,
+                SafeProbability = ans.EffectiveConfidence,
+                LatencyMs = res.LatencyMs,
+                Backend = res.Backend,
+                Summary = res.Backend + " " + res.LatencyMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms -> " + ans.Choice
+            };
+        }
+
         // Minimal, allocation-light recursive-descent JSON parser for /v1/systemone responses (C# 5, zero external deps).
         internal static class MiniJson
         {

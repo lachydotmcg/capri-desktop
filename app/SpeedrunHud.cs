@@ -42,6 +42,7 @@ namespace CapriDesktop
         internal double VoiceSttMs;
         internal double ReflexMs;
         internal int QueuedCount;
+        internal string ActiveState;
         internal double ElapsedMs;
         internal double AvgDecisionMs;
         internal int TotalSteps;
@@ -70,6 +71,7 @@ namespace CapriDesktop
         private static double voiceSttMs;
         private static double reflexMs;
         private static int queuedCount;
+        private static string activeState = "";
         private static double elapsedBaseMs;
         private static string pendingVoiceHeard = "";
         private static double pendingVoiceSttMs;
@@ -155,7 +157,19 @@ namespace CapriDesktop
             lock (gate) queuedCount = Math.Max(0, queued);
         }
 
-        internal static void StartVoiceReflex(string transcript, double sttMs, string label)
+        internal static void SetActiveState(string state)
+        {
+            if (!Enabled) return;
+            bool wake = false;
+            lock (gate)
+            {
+                activeState = Shorten(state ?? "", 36);
+                if (activeState.Length > 0) { holdClock.Reset(); wake = true; }
+            }
+            if (wake) Show();
+        }
+
+        internal static void StartVoiceReflex(string transcript, double sttMs, string label, string customBadge = null)
         {
             if (!Enabled) return;
             lock (gate)
@@ -170,7 +184,7 @@ namespace CapriDesktop
                 LaneTrack lane = new LaneTrack { Label = Shorten(label, 28), Action = Shorten(label, 38), State = SpeedrunLaneState.Running };
                 lane.Clock.Start();
                 lanes.Add(lane);
-                badge = "RAPID VOICE · REFLEX";
+                badge = string.IsNullOrEmpty(customBadge) ? "RAPID VOICE · REFLEX" : customBadge.ToUpperInvariant();
                 summary = "";
                 running = true;
                 finished = false;
@@ -392,6 +406,7 @@ namespace CapriDesktop
                 snap.VoiceSttMs = voiceSttMs;
                 snap.ReflexMs = reflexMs;
                 snap.QueuedCount = queuedCount;
+                snap.ActiveState = activeState;
                 snap.Running = running;
                 snap.TotalSteps = totalSteps;
                 snap.AvgDecisionMs = decisionCount > 0 ? decisionSumMs / decisionCount : 0;
@@ -416,7 +431,7 @@ namespace CapriDesktop
                 }
                 snap.AllDone = !running && finished && allDone;
                 snap.AnyFailed = anyFail;
-                if (!running && finished)
+                if (!running && finished && string.IsNullOrEmpty(activeState))
                 {
                     double held = holdClock.Elapsed.TotalSeconds;
                     if (held > 5.5)
@@ -468,14 +483,16 @@ namespace CapriDesktop
             float s = Math.Max(0.75f, Math.Min(2.5f, scale));
             bool multi = snap.Lanes.Count > 1;
             bool hasVoice = !string.IsNullOrEmpty(snap.VoiceHeard);
+            bool hasHold = !string.IsNullOrEmpty(snap.ActiveState);
             int pad = (int)Math.Round(10 * s);
-            int panelW = (int)Math.Round((multi ? 428 : hasVoice ? 388 : 348) * s);
+            int panelW = (int)Math.Round((multi ? 428 : (hasVoice || hasHold) ? 396 : 348) * s);
             int headerH = (int)Math.Round(56 * s);
             int subH = (int)Math.Round(24 * s);
             int voiceH = hasVoice ? (int)Math.Round(24 * s) : 0;
+            int holdH = hasHold ? (int)Math.Round(24 * s) : 0;
             int laneH = (int)Math.Round(38 * s);
             int lanesH = multi ? snap.Lanes.Count * laneH + (int)Math.Round(8 * s) : (int)Math.Round(30 * s);
-            int panelH = headerH + subH + voiceH + lanesH + (int)Math.Round(10 * s);
+            int panelH = headerH + subH + voiceH + holdH + lanesH + (int)Math.Round(10 * s);
             int bmpW = panelW + pad * 2;
             int bmpH = panelH + pad * 2;
 
@@ -583,6 +600,15 @@ namespace CapriDesktop
                     y += voiceH;
                     using (Pen vsep = new Pen(Color.FromArgb((int)(42 * snap.Opacity), GlassLook.Border), 1f))
                         g.DrawLine(vsep, innerX, y - 2 * s, innerX + innerW, y - 2 * s);
+                }
+                if (hasHold)
+                {
+                    float holdTagW = 46 * s;
+                    DrawEllipsis(g, "HOLD", fStat, new RectangleF(innerX, y + 2 * s, holdTagW, 18 * s), Color.FromArgb(alphaScale, GlassLook.Gold), StringAlignment.Near);
+                    DrawEllipsis(g, snap.ActiveState, fLaneTitle, new RectangleF(innerX + holdTagW + 4 * s, y + 1 * s, innerW - holdTagW - 4 * s, 20 * s), Color.FromArgb(alphaScale, GlassLook.Gold), StringAlignment.Near);
+                    y += holdH;
+                    using (Pen hsep = new Pen(Color.FromArgb((int)(42 * snap.Opacity), GlassLook.Border), 1f))
+                        g.DrawLine(hsep, innerX, y - 2 * s, innerX + innerW, y - 2 * s);
                 }
                 if (!multi)
                 {

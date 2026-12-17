@@ -1946,6 +1946,7 @@ namespace CapriDesktop
 
         internal static void Interrupt(string reason)
         {
+            MinecraftPilot.ReleaseAll();
             if (interrupted) return;
             why = reason;
             interrupted = true;
@@ -1957,6 +1958,7 @@ namespace CapriDesktop
 
         internal static void Close()
         {
+            MinecraftPilot.ReleaseAll();
             Stopwatch waited = Stopwatch.StartNew();
             lock (inputGate) closing = true;
             Interrupt("Capri is closing, so I stopped.");
@@ -2375,6 +2377,11 @@ namespace CapriDesktop
                     if (nativeHwnd != 0)
                     {
                         IntPtr ch = new IntPtr(nativeHwnd);
+                        if (target.Role == "button")
+                        {
+                            PostMessage(ch, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+                            return true;
+                        }
                         int cx = Math.Max(2, target.Box.Width / 2);
                         int cy = Math.Max(2, target.Box.Height / 2);
                         IntPtr lp = new IntPtr((cy << 16) | (cx & 0xFFFF));
