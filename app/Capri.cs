@@ -10126,11 +10126,17 @@ namespace CapriDesktop
         internal void SetGpuLimit(int value)
         {
             int limit = Array.IndexOf(Brain.GpuLimits, value) >= 0 ? value : 0;
-            if (limit == Brain.GpuLimit) return;
+            bool retried = limit >= 0 && engine.RetryGpu();
+            if (limit == Brain.GpuLimit && !retried) return;
             Brain.GpuLimit = limit;
             preferences.GpuLimit = limit;
             SavePreferences();
-            ThreadPool.QueueUserWorkItem(delegate { if (engine.Rest(0)) Brain.Log("brain", -1, "llama-server stopped to load again with Brain VRAM at " + Brain.GpuLimitNames[Array.IndexOf(Brain.GpuLimits, limit)]); });
+            string label = Brain.GpuLimitNames[Array.IndexOf(Brain.GpuLimits, limit)];
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                if (engine.Rest(0))
+                    Brain.Log("brain", -1, "llama-server stopped to " + (retried ? "retry GPU" : "load again") + " with Brain VRAM at " + label);
+            });
         }
 
         internal int ReplyLength { get { return Brain.ReplyLength; } }
@@ -17729,10 +17735,10 @@ namespace CapriDesktop
             {
                 bool rapid = RapidVoiceActive;
                 if (!local || !earsReady || dictation != null || MicShutsEars || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying && !rapid) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
-                // The room's level is its quietest moment: it drops straight to anything quieter and creeps up 2% a chunk between lines, never mid-line. It starts no higher than the old fixed level allows.
+                // The room's level is its quietest moment: it drops straight to anything quieter and creeps up gently (0.5% a chunk) between lines, never mid-line. It starts no higher than the old fixed level allows.
                 if (room < 0) room = Math.Min(Math.Max(level, 0.0003), WakeLevel / RoomMargin);
                 else if (level < room) room = Math.Max(level, 0.0003);
-                else if (utterance == null && !echo) room = Math.Min(level, room * 1.02);
+                else if (utterance == null && !echo) room = Math.Min(level, room * 1.005);
                 double wake = RoomWake();
                 bool loud = appLoud || level >= wake;
                 bool starts = appLoud || loud && !echo;
@@ -17819,10 +17825,11 @@ namespace CapriDesktop
                 if (capped)
                 {
                     // 15 seconds without a pause is the room, not a line: its quietest chunk after the lead-in becomes the room's level.
+                    // While splitting continuous speech/game audio for her name or a call, cap the jump so talking for 15 s never deafens her.
                     double quietest = 1;
                     CallChunk[] cappedCall = callPart == null ? null : CallLine(taken);
                     for (int i = 4; i < taken.Length; i++) quietest = Math.Min(quietest, VoiceLevel(cappedCall == null ? taken[i] : cappedCall[i].User));
-                    room = Math.Max(room, quietest);
+                    room = Math.Max(room, split ? Math.Min(quietest, 0.025) : quietest);
                     nameOver = false;
                     if (!split)
                     {
@@ -17889,13 +17896,14 @@ namespace CapriDesktop
 
         // A finished line goes to her ears if it sounds like speech at the wake level. Within a minute of a line that came through, one under the old fixed level and over 10 dB quieter than it is someone else or the TV, not them.
         // On a call the quieter voice is the call, so a line with the call's sound in it counts and leaves their own level as it was.
+        // While listening for her name alone, short crisp "Capri" calls (200 ms) still pass and a loud spike never locks out quieter name calls for a minute.
         private bool LineCounts(short[][] taken, double wake, double now, bool callSound = false)
         {
             if (callSound) return true;
-            if (!Speech(taken, wake)) return false;
+            if (!Speech(taken, wake, NameMode)) return false;
             double loudest = 0;
             foreach (short[] piece in taken) loudest = Math.Max(loudest, VoiceLevel(piece));
-            if (now - lineAt < 60 && loudest < lineLevel / 3.16 && !Speech(taken)) return false;
+            if (!NameOnly && now - lineAt < 60 && loudest < lineLevel / 3.16 && !Speech(taken)) return false;
             lineAt = now;
             lineLevel = loudest;
             return true;
@@ -17915,7 +17923,7 @@ namespace CapriDesktop
             return Math.Sqrt(sum / samples.Length) / 32768.0;
         }
 
-        private static bool Speech(short[][] taken, double wake = WakeLevel)
+        private static bool Speech(short[][] taken, double wake = WakeLevel, bool shortWake = false)
         {
             int voiced = 0;
             double low = 1;
@@ -17928,7 +17936,7 @@ namespace CapriDesktop
                 low = Math.Min(low, level);
                 high = Math.Max(high, level);
             }
-            int minVoiced = RapidVoice.MinVoicedSamples;
+            int minVoiced = shortWake || RapidVoice.Active ? RapidVoice.RapidMinVoiced : RapidVoice.NormalMinVoiced;
             return voiced >= minVoiced && (voiced < Ears.Rate * 8 / 10 || high >= low * 1.2);
         }
 
@@ -17941,9 +17949,9 @@ namespace CapriDesktop
             // Mid-job a line was heard with her ears open, so her voice starting since doesn't make it hers. On a call a line heard
             // before her newest turn, or while she thinks or talks, still counts: it takes her next turn.
             bool busy = !CallModeOn && !rapid && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
-            if (MicShutsEars || busy || (!CallTranscript.HasSound(callLine) && !Speech(taken, wake)))
+            if (MicShutsEars || busy || (!CallTranscript.HasSound(callLine) && !Speech(taken, wake, NameMode)))
             {
-                if (busy && !MicShutsEars && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
+                if (busy && !MicShutsEars && Speech(taken, wake, NameMode)) Interlocked.Increment(ref earsBusy);
                 nameOver = false;
                 NextLine();
                 CheckEars(clock.Elapsed.TotalSeconds);
@@ -43285,6 +43293,29 @@ namespace CapriDesktop
                 }
                 finally { Brain.OllamaShape = vramShapeWas; Brain.GpuLimit = vramLimitWas; Brain.MemorySize = 0; Brain.Vram = 0; }
                 checks.Add("PASS Brain VRAM: a limit gives llama-server a free-memory target that keeps her brain and eyes under it, RAM only runs on the CPU, and Ollama gets the layers that fit, none, or its own fit on Auto");
+                string apuList = "Available devices:\n  Vulkan0: AMD Radeon RX 570 Series (RADV POLARIS10) (8192 MiB, 7800 MiB free)\n  Vulkan1: AMD Radeon(TM) Graphics (512 MiB, 420 MiB free)\n";
+                string laptopList = "Available devices:\n  Vulkan0: Intel(R) UHD Graphics (128 MiB, 128 MiB free)\n  Vulkan1: NVIDIA GeForce RTX 3060 (12288 MiB, 11400 MiB free)\n";
+                string singleList = "Available devices:\n  Vulkan0: NVIDIA GeForce RTX 3060 (8250 MiB, 7470 MiB free)\n";
+                if (Engine.PickBestVulkan(apuList) != "Vulkan0" || Engine.PickBestVulkan(laptopList) != "Vulkan1" || Engine.PickBestVulkan(singleList) != null)
+                    throw new Exception("Vulkan discrete GPU picker returned wrong device: " + Engine.PickBestVulkan(apuList) + " / " + Engine.PickBestVulkan(laptopList));
+                Brain.Vram = 8L << 30;
+                string apuArgs = builtIn.StartInfo(Engine.Picks[0], true, false, 32123, 16384, 6, "Vulkan0").Arguments;
+                Brain.Vram = 0;
+                if (!apuArgs.Contains(" --device Vulkan0 -fitt ") || apuArgs.Contains("--device none"))
+                    throw new Exception("Picked Vulkan device did not reach llama-server launch: " + apuArgs);
+                string retryDir = Path.Combine(Environment.CurrentDirectory, "out", "retry-gpu-check-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Engine pinned = new Engine(retryDir);
+                    string markPath = Path.Combine(Path.GetDirectoryName(pinned.StartInfo(Engine.Picks[0], false, false, 32123).FileName), "cpu-only.txt");
+                    Directory.CreateDirectory(Path.GetDirectoryName(markPath));
+                    File.WriteAllText(markPath, "Her brain runs on the CPU.\nReason: llama-server stopped while loading Gemma 4 E4B with exit code 0xC0000005, restarting it on the CPU\nVersion: " + News.Version + "\n");
+                    Engine stuck = new Engine(retryDir);
+                    if (!stuck.CpuOnly || !stuck.RetryGpu() || stuck.CpuOnly || File.Exists(markPath))
+                        throw new Exception("RetryGpu did not clear a pinned cpu-only.txt fallback.");
+                }
+                finally { if (Directory.Exists(retryDir)) Directory.Delete(retryDir, true); }
+                checks.Add("PASS Vulkan multi-GPU pick and VRAM GPU retry: APU + discrete cards select the discrete Vulkan device without splitting onto the iGPU, single-GPU PCs keep default args, and RetryGpu clears a pinned cpu-only.txt fallback");
                 string memoryWords = SelfKnow.Matching("Explain the Memory size setting");
                 if (memoryWords == null || !memoryWords.Contains("Auto starts at 16K") || !memoryWords.Contains("about 12 GB of RAM or more") || !memoryWords.Contains("graphics card with less than about 7 GB") || !memoryWords.Contains("4K with Short Memory or 8K with Medium or Long") || !memoryWords.Contains("up to 32K") || memoryWords.Contains("loading fails")) throw new Exception("Her memory size help kept the old Auto sizes.");
                 checks.Add("PASS memory size help says where Auto starts and grows, with smaller sizes on smaller PCs");
@@ -70920,6 +70951,37 @@ namespace CapriDesktop
                 if (!Hands.HeardName(joinedName)) throw new Exception("Listen for Capri missed " + joinedName);
             if (SelfKnow.Matching("How does Listen for Capri work?") == null) throw new Exception("Listen for Capri has no help topic.");
             checks.Add("PASS Listen for Capri matches her name anywhere, all sixteen c/k and single/double p spellings, Kopri and Recovery from her recognition checks, all six scripts, adjacent Chinese/Japanese words and Korean particles; Capri Sun counts, caprese and capricorn do not");
+            foreach (string phonetic in new[] { "cabri", "kabri", "copri", "cupri", "kupri", "kipri", "kepri", "capre", "gapri", "gabri", "ca pri", "ka pri", "ca pree", "cuh pree", "ca-pri" })
+                if (!Hands.HeardName("hey " + phonetic + " open chrome")) throw new Exception("Listen for Capri missed phonetic spelling: " + phonetic);
+            foreach (string falseHit in new[] { "go pry", "cobra", "copper", "coppery", "caper", "copy", "capybara", "capricious", "gabriel", "gabrielle", "every", "pretty" })
+                if (Hands.HeardName(falseHit)) throw new Exception("Listen for Capri false-matched: " + falseHit);
+            bool nameWas = preferences.ListenCapri, chatWas = voiceChat;
+            try
+            {
+                preferences.ListenCapri = true;
+                voiceChat = false;
+                short[] crisp = new short[Ears.Chunk];
+                short[] quietVoice = new short[Ears.Chunk];
+                for (int i = 0; i < Ears.Chunk; i++)
+                {
+                    crisp[i] = (short)(Math.Sin(i * 0.25) * 4000);
+                    quietVoice[i] = (short)(Math.Sin(i * 0.25) * 700);
+                }
+                short[][] shortCall = { crisp, crisp };
+                short[][] softAfterLoud = { quietVoice, quietVoice, quietVoice };
+                lock (waking)
+                {
+                    lineAt = clock.Elapsed.TotalSeconds;
+                    lineLevel = 0.25;
+                    if (!LineCounts(shortCall, WakeLevel, lineAt + 5))
+                        throw new Exception("A crisp 200 ms Capri call was dropped in Listen for Capri.");
+                    if (!LineCounts(softAfterLoud, QuietWake, lineAt + 10))
+                        throw new Exception("A normal-volume Capri call was locked out for 60 s after a loud spike.");
+                    lineAt = -100;
+                }
+            }
+            finally { preferences.ListenCapri = nameWas; voiceChat = chatWas; }
+            checks.Add("PASS Listen for Capri reliability: Parakeet phonetic variants and two-word splits match with zero common-word false hits, crisp 200 ms calls pass, and loud spikes do not suppress name calls for 60 s");
 
             bool listenWas = preferences.ListenCapri, toldWas = preferences.ListenCapriTold, freeToldWas = preferences.FreeChatTold;
             bool quietWas = preferences.Quiet, silentWas = preferences.Silent, freeChatWas = FreeChatOn;

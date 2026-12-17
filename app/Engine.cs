@@ -174,6 +174,8 @@ namespace CapriDesktop
         private bool retryGpu;
         private string fallbackReason;
         private bool fallbackPinned;
+        private bool vulkanProbed;
+        private string vulkanDevice;
 
         internal bool Loading { get { return Interlocked.CompareExchange(ref loading, 0, 0) > 0; } }
 
@@ -245,6 +247,28 @@ namespace CapriDesktop
                 fallbackPinned = keep && KeepCpu(reason, code);
                 retryGpu = false;
                 CpuOnly = true;
+            }
+        }
+
+        // Changing Brain VRAM back onto the graphics card clears a pinned CPU fallback for this version so the new limit gets a try.
+        internal bool RetryGpu()
+        {
+            lock (gate)
+            {
+                bool hadMark = false;
+                try { hadMark = File.Exists(CpuMark); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                if (!CpuOnly && !fallbackPinned && !hadMark) return false;
+                CpuOnly = false;
+                fallbackPinned = false;
+                fallbackReason = null;
+                retryGpu = true;
+                vulkanProbed = false;
+                try { if (hadMark) File.Delete(CpuMark); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                return true;
             }
         }
 
@@ -465,10 +489,94 @@ namespace CapriDesktop
             return margin > 1024 ? " -fitt " + margin : "";
         }
 
-        internal ProcessStartInfo StartInfo(Pick pick, bool eyes, bool cpu, int number, int window = 4096, int limit = 0)
+        internal static Func<string, string> ListDevices = RunListDevices;
+
+        private static string RunListDevices(string exe)
+        {
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+            try
+            {
+                if (new FileInfo(exe).Length < 4096) return null;
+                ProcessStartInfo info = new ProcessStartInfo(exe, "--list-devices")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WorkingDirectory = Path.GetDirectoryName(exe)
+                };
+                using (Process proc = Process.Start(info))
+                {
+                    if (proc == null) return null;
+                    StringBuilder output = new StringBuilder();
+                    proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
+                    proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
+                    if (!proc.WaitForExit(3000))
+                    {
+                        try { proc.Kill(); } catch (Exception) { }
+                        return null;
+                    }
+                    proc.WaitForExit();
+                    lock (output) return output.ToString();
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        // On APU + discrete GPU systems (e.g. Ryzen 5600G + RX 570 or Intel UHD + RTX), llama-server without --device
+        // splits across the tiny iGPU and the discrete card. Pick the discrete Vulkan device with the most VRAM.
+        internal static string PickBestVulkan(string listed)
+        {
+            if (string.IsNullOrEmpty(listed)) return null;
+            System.Collections.Generic.List<string> ids = new System.Collections.Generic.List<string>();
+            System.Collections.Generic.List<int> tiers = new System.Collections.Generic.List<int>();
+            System.Collections.Generic.List<long> totals = new System.Collections.Generic.List<long>();
+            System.Collections.Generic.List<long> frees = new System.Collections.Generic.List<long>();
+            foreach (string raw in listed.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                Match m = Regex.Match(raw, @"\b(Vulkan\d+):\s*(.+?)(?:\s*\((\d+)\s*MiB(?:,\s*(\d+)\s*MiB free)?\))?\s*\z", RegexOptions.CultureInvariant);
+                if (!m.Success) continue;
+                string id = m.Groups[1].Value;
+                string name = m.Groups[2].Value.Trim();
+                long total = 0, free = 0;
+                if (m.Groups[3].Success) long.TryParse(m.Groups[3].Value, out total);
+                if (m.Groups[4].Success) long.TryParse(m.Groups[4].Value, out free);
+                ids.Add(id);
+                tiers.Add(VulkanTier(name, total));
+                totals.Add(total);
+                frees.Add(free);
+            }
+            if (ids.Count < 2) return null;
+            int best = 0;
+            for (int i = 1; i < ids.Count; i++)
+            {
+                if (tiers[i] > tiers[best]
+                    || tiers[i] == tiers[best] && totals[i] > totals[best]
+                    || tiers[i] == tiers[best] && totals[i] == totals[best] && frees[i] > frees[best])
+                    best = i;
+            }
+            return tiers[best] > 0 ? ids[best] : null;
+        }
+
+        private static int VulkanTier(string name, long totalMiB)
+        {
+            string n = name ?? "";
+            if (Regex.IsMatch(n, @"Microsoft Basic Render|llvmpipe|lavapipe|SwiftShader|WARP", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                return 0;
+            bool explicitDiscrete = Regex.IsMatch(n, @"\b(?:RTX|GTX|RX\s+\d|Radeon\s+(?:PRO|R9|R7|VII)|Arc\s+A|Arc\s+B|Quadro|Tesla|TITAN|GeForce|FIREPRO)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (explicitDiscrete) return 2;
+            bool integrated = Regex.IsMatch(n, @"Intel\(R\)\s*(?:UHD|HD|Iris|Graphics)|Radeon\(TM\)\s+Graphics|\bAMD\s+Radeon\s+Graphics\b|\bVega\s+\d+\s+Graphics\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (integrated) return 1;
+            return totalMiB >= 2048 ? 2 : 1;
+        }
+
+        internal ProcessStartInfo StartInfo(Pick pick, bool eyes, bool cpu, int number, int window = 4096, int limit = 0, string device = null)
         {
             int threads = Threads(Machine.Cores);
-            ProcessStartInfo info = new ProcessStartInfo(Server, "-m \"" + ModelPath(pick) + "\"" + (eyes ? " --mmproj \"" + EyesPath(pick) + "\"" : "") + " --host 127.0.0.1 --port " + number + " -c " + window + " -np 1 -a capri --jinja --reasoning off --no-webui --sleep-idle-seconds 900 --log-disable -t " + threads + " -tb " + threads + " -b 256 -ub 128 --poll 0 --poll-batch 0" + (cpu ? " --device none -ngl 0 --no-mmproj-offload" : Fit(limit, Interlocked.Read(ref Brain.Vram), eyes ? pick.EyesSize : 0)));
+            string gpuArgs = (string.IsNullOrEmpty(device) ? "" : " --device " + device) + Fit(limit, Interlocked.Read(ref Brain.Vram), eyes ? pick.EyesSize : 0);
+            ProcessStartInfo info = new ProcessStartInfo(Server, "-m \"" + ModelPath(pick) + "\"" + (eyes ? " --mmproj \"" + EyesPath(pick) + "\"" : "") + " --host 127.0.0.1 --port " + number + " -c " + window + " -np 1 -a capri --jinja --reasoning off --no-webui --sleep-idle-seconds 900 --log-disable -t " + threads + " -tb " + threads + " -b 256 -ub 128 --poll 0 --poll-batch 0" + (cpu ? " --device none -ngl 0 --no-mmproj-offload" : gpuArgs));
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
             info.WorkingDirectory = Folder;
@@ -554,10 +662,17 @@ namespace CapriDesktop
                 // The try is marked before it starts, so a load that takes Capri or the PC down with it leaves her on the CPU for
                 // this version.
                 if (retryGpu && !serverCpu) KeepCpu("trying the graphics card again");
+                if (!serverCpu && !vulkanProbed)
+                {
+                    vulkanProbed = true;
+                    vulkanDevice = PickBestVulkan(ListDevices(Server));
+                    if (!string.IsNullOrEmpty(vulkanDevice)) Brain.Log("brain", -1, "Multiple Vulkan devices found; selecting " + vulkanDevice + " for llama-server.");
+                }
+                string chosenDevice = serverCpu ? null : vulkanDevice;
 #if CROSS
-                server = Spawn(StartInfo(pick, eyes, serverCpu, port, window, limit));
+                server = Spawn(StartInfo(pick, eyes, serverCpu, port, window, limit, chosenDevice));
 #else
-                try { server = Spawn(StartInfo(pick, eyes, serverCpu, port, window, limit)); }
+                try { server = Spawn(StartInfo(pick, eyes, serverCpu, port, window, limit, chosenDevice)); }
                 catch (System.ComponentModel.Win32Exception error)
                 {
                     Brain.Log("brain", -1, "llama-server couldn't start: Windows error " + error.NativeErrorCode + Guards());
