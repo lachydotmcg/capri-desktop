@@ -17,6 +17,8 @@ namespace CapriDesktop
         [DataMember(EmitDefaultValue = false)] public bool SpeedrunHud;
         // Turbo Hands removes slow decorative mouse glide and per-character typing delays, preferring direct UIA patterns.
         [DataMember(EmitDefaultValue = false)] public bool TurboHands;
+        // Rapid Voice tightens mic endpointing (300 ms), keeps ears hot with no repeat wake word, and routes fast commands directly.
+        [DataMember(EmitDefaultValue = false)] public bool RapidVoice;
     }
 
     internal enum SpeedrunLaneState { Queued, Running, Done, Held, Failed }
@@ -36,6 +38,10 @@ namespace CapriDesktop
     {
         internal string Badge;
         internal string Summary;
+        internal string VoiceHeard;
+        internal double VoiceSttMs;
+        internal double ReflexMs;
+        internal int QueuedCount;
         internal double ElapsedMs;
         internal double AvgDecisionMs;
         internal int TotalSteps;
@@ -60,6 +66,14 @@ namespace CapriDesktop
         private static readonly Stopwatch holdClock = new Stopwatch();
         private static string badge = "FAST HANDS";
         private static string summary = "";
+        private static string voiceHeard = "";
+        private static double voiceSttMs;
+        private static double reflexMs;
+        private static int queuedCount;
+        private static double elapsedBaseMs;
+        private static string pendingVoiceHeard = "";
+        private static double pendingVoiceSttMs;
+        private static int pendingVoiceTick;
         private static bool running;
         private static bool finished;
         private static double frozenMs;
@@ -101,16 +115,138 @@ namespace CapriDesktop
             owner = control;
         }
 
+        internal static void NoteVoice(string transcript, double sttMs, int queued = 0)
+        {
+            if (!Enabled) return;
+            lock (gate)
+            {
+                pendingVoiceHeard = Shorten(transcript, 46);
+                pendingVoiceSttMs = Math.Max(0, sttMs);
+                pendingVoiceTick = Environment.TickCount;
+                queuedCount = Math.Max(0, queued);
+                if (!running)
+                {
+                    voiceHeard = pendingVoiceHeard;
+                    voiceSttMs = pendingVoiceSttMs;
+                    reflexMs = 0;
+                    elapsedBaseMs = voiceSttMs;
+                    lanes.Clear();
+                    LaneTrack lane = new LaneTrack { Label = "Voice", Action = "Routing command...", State = SpeedrunLaneState.Running };
+                    lane.Clock.Start();
+                    lanes.Add(lane);
+                    badge = "RAPID VOICE";
+                    summary = "";
+                    running = true;
+                    finished = false;
+                    frozenMs = 0;
+                    decisionSumMs = 0;
+                    decisionCount = 0;
+                    totalSteps = 0;
+                    holdClock.Reset();
+                    master.Restart();
+                }
+            }
+            Show();
+        }
+
+        internal static void SetQueued(int queued)
+        {
+            if (!Enabled) return;
+            lock (gate) queuedCount = Math.Max(0, queued);
+        }
+
+        internal static void StartVoiceReflex(string transcript, double sttMs, string label)
+        {
+            if (!Enabled) return;
+            lock (gate)
+            {
+                pendingVoiceHeard = "";
+                pendingVoiceSttMs = 0;
+                voiceHeard = Shorten(transcript, 46);
+                voiceSttMs = Math.Max(0, sttMs);
+                reflexMs = 0;
+                elapsedBaseMs = voiceSttMs;
+                lanes.Clear();
+                LaneTrack lane = new LaneTrack { Label = Shorten(label, 28), Action = Shorten(label, 38), State = SpeedrunLaneState.Running };
+                lane.Clock.Start();
+                lanes.Add(lane);
+                badge = "RAPID VOICE · REFLEX";
+                summary = "";
+                running = true;
+                finished = false;
+                frozenMs = 0;
+                decisionSumMs = 0;
+                decisionCount = 0;
+                totalSteps = 0;
+                holdClock.Reset();
+                master.Restart();
+            }
+            Show();
+        }
+
+        internal static void FinishVoiceReflex(string note, double execMs, int steps, bool held, bool directUia)
+        {
+            if (!Enabled) return;
+            lock (gate)
+            {
+                reflexMs = Math.Max(0, execMs);
+                totalSteps = Math.Max(1, steps);
+                if (lanes.Count > 0)
+                {
+                    LaneTrack lane = lanes[0];
+                    lane.DirectUia = directUia;
+                    lane.Steps = totalSteps;
+                    lane.Action = Shorten(note, 38);
+                    lane.State = held ? SpeedrunLaneState.Held : SpeedrunLaneState.Done;
+                    if (lane.Clock.IsRunning)
+                    {
+                        lane.Clock.Stop();
+                        lane.FrozenMs = elapsedBaseMs + lane.Clock.Elapsed.TotalMilliseconds;
+                    }
+                }
+                if (master.IsRunning)
+                {
+                    master.Stop();
+                    frozenMs = elapsedBaseMs + Math.Max(execMs, master.Elapsed.TotalMilliseconds);
+                }
+                running = false;
+                finished = true;
+                summary = note ?? "";
+                holdClock.Restart();
+            }
+        }
+
+        private static void ConsumePendingVoiceLocked()
+        {
+            if (!string.IsNullOrEmpty(pendingVoiceHeard) && unchecked(Environment.TickCount - pendingVoiceTick) <= 3000)
+            {
+                voiceHeard = pendingVoiceHeard;
+                voiceSttMs = pendingVoiceSttMs;
+                elapsedBaseMs = voiceSttMs;
+            }
+            else
+            {
+                voiceHeard = "";
+                voiceSttMs = 0;
+                elapsedBaseMs = 0;
+            }
+            reflexMs = 0;
+            pendingVoiceHeard = "";
+            pendingVoiceSttMs = 0;
+        }
+
         internal static void StartSingle(string label, string backendBadge)
         {
             if (!Enabled) return;
             lock (gate)
             {
+                ConsumePendingVoiceLocked();
                 lanes.Clear();
                 LaneTrack lane = new LaneTrack { Label = Shorten(label, 28), Action = "Starting...", State = SpeedrunLaneState.Running };
                 lane.Clock.Start();
                 lanes.Add(lane);
-                badge = string.IsNullOrEmpty(backendBadge) ? "FAST HANDS" : backendBadge.ToUpperInvariant();
+                badge = (!string.IsNullOrEmpty(voiceHeard) ? "RAPID VOICE · " : "")
+                    + (string.IsNullOrEmpty(backendBadge) ? "FAST HANDS" : backendBadge.ToUpperInvariant());
                 summary = "";
                 running = true;
                 finished = false;
@@ -129,6 +265,7 @@ namespace CapriDesktop
             if (!Enabled) return;
             lock (gate)
             {
+                ConsumePendingVoiceLocked();
                 lanes.Clear();
                 if (labels != null)
                 {
@@ -205,7 +342,7 @@ namespace CapriDesktop
                 if (master.IsRunning)
                 {
                     master.Stop();
-                    frozenMs = master.Elapsed.TotalMilliseconds;
+                    frozenMs = elapsedBaseMs + master.Elapsed.TotalMilliseconds;
                 }
                 for (int i = 0; i < lanes.Count; i++)
                 {
@@ -251,10 +388,14 @@ namespace CapriDesktop
                 SpeedrunSnapshot snap = new SpeedrunSnapshot();
                 snap.Badge = badge;
                 snap.Summary = summary;
+                snap.VoiceHeard = voiceHeard;
+                snap.VoiceSttMs = voiceSttMs;
+                snap.ReflexMs = reflexMs;
+                snap.QueuedCount = queuedCount;
                 snap.Running = running;
                 snap.TotalSteps = totalSteps;
                 snap.AvgDecisionMs = decisionCount > 0 ? decisionSumMs / decisionCount : 0;
-                snap.ElapsedMs = running ? master.Elapsed.TotalMilliseconds : frozenMs;
+                snap.ElapsedMs = running ? elapsedBaseMs + master.Elapsed.TotalMilliseconds : frozenMs;
                 bool allDone = lanes.Count > 0;
                 bool anyFail = false;
                 for (int i = 0; i < lanes.Count; i++)
@@ -326,13 +467,15 @@ namespace CapriDesktop
             if (snap == null) snap = new SpeedrunSnapshot { Badge = "FAST HANDS" };
             float s = Math.Max(0.75f, Math.Min(2.5f, scale));
             bool multi = snap.Lanes.Count > 1;
+            bool hasVoice = !string.IsNullOrEmpty(snap.VoiceHeard);
             int pad = (int)Math.Round(10 * s);
-            int panelW = (int)Math.Round((multi ? 412 : 348) * s);
+            int panelW = (int)Math.Round((multi ? 428 : hasVoice ? 388 : 348) * s);
             int headerH = (int)Math.Round(56 * s);
             int subH = (int)Math.Round(24 * s);
+            int voiceH = hasVoice ? (int)Math.Round(24 * s) : 0;
             int laneH = (int)Math.Round(38 * s);
             int lanesH = multi ? snap.Lanes.Count * laneH + (int)Math.Round(8 * s) : (int)Math.Round(30 * s);
-            int panelH = headerH + subH + lanesH + (int)Math.Round(10 * s);
+            int panelH = headerH + subH + voiceH + lanesH + (int)Math.Round(10 * s);
             int bmpW = panelW + pad * 2;
             int bmpH = panelH + pad * 2;
 
@@ -407,7 +550,7 @@ namespace CapriDesktop
                 using (Pen div = new Pen(Color.FromArgb((int)(72 * snap.Opacity), GlassLook.Border), Math.Max(1f, s)))
                     g.DrawLine(div, innerX, divY, innerX + innerW, divY);
 
-                // Subheader telemetry strip (real step count + real avg decision ms).
+                // Subheader telemetry strip (real voice STT ms + action/lane count + real avg decision or reflex ms).
                 string leftStat = snap.TotalSteps == 1 ? "1 ACTION" : snap.TotalSteps + " ACTIONS";
                 if (snap.Lanes.Count > 1)
                 {
@@ -415,16 +558,32 @@ namespace CapriDesktop
                     for (int i = 0; i < snap.Lanes.Count; i++) if (snap.Lanes[i].State == SpeedrunLaneState.Done) doneCount++;
                     leftStat = doneCount + "/" + snap.Lanes.Count + " LANES · " + leftStat;
                 }
-                string rightStat = snap.AvgDecisionMs > 0
-                    ? "AVG " + ((int)Math.Round(snap.AvgDecisionMs)).ToString(CultureInfo.InvariantCulture) + " ms"
-                    : (snap.Running ? "LIVE" : "READY");
-                RectangleF statLeft = new RectangleF(innerX, divY + 4 * s, innerW * 0.62f, subH - 4 * s);
-                RectangleF statRight = new RectangleF(innerX + innerW * 0.62f, divY + 4 * s, innerW * 0.38f, subH - 4 * s);
+                if (snap.VoiceSttMs > 0)
+                    leftStat = "STT " + ((int)Math.Round(snap.VoiceSttMs)).ToString(CultureInfo.InvariantCulture) + " ms · " + leftStat;
+                if (snap.QueuedCount > 0)
+                    leftStat += " · +" + snap.QueuedCount + " QUEUED";
+                string rightStat = snap.ReflexMs > 0
+                    ? "REFLEX " + ((int)Math.Round(snap.ReflexMs)).ToString(CultureInfo.InvariantCulture) + " ms"
+                    : snap.AvgDecisionMs > 0
+                        ? "AVG " + ((int)Math.Round(snap.AvgDecisionMs)).ToString(CultureInfo.InvariantCulture) + " ms"
+                        : (snap.Running ? "LIVE" : "READY");
+                RectangleF statLeft = new RectangleF(innerX, divY + 4 * s, innerW * 0.66f, subH - 4 * s);
+                RectangleF statRight = new RectangleF(innerX + innerW * 0.66f, divY + 4 * s, innerW * 0.34f, subH - 4 * s);
                 DrawEllipsis(g, leftStat, fStat, statLeft, Color.FromArgb(alphaScale, GlassLook.Dim), StringAlignment.Near);
                 DrawEllipsis(g, rightStat, fStat, statRight, Color.FromArgb(alphaScale, GlassLook.Ink), StringAlignment.Far);
 
-                // Lane area.
+                // Optional live heard utterance strip (only shown when triggered by voice).
                 float y = divY + subH + 4 * s;
+                if (hasVoice)
+                {
+                    string micTag = "HEARD";
+                    float tagW = 46 * s;
+                    DrawEllipsis(g, micTag, fStat, new RectangleF(innerX, y + 2 * s, tagW, 18 * s), Color.FromArgb(alphaScale, GlassLook.Cyan), StringAlignment.Near);
+                    DrawEllipsis(g, "\"" + snap.VoiceHeard + "\"", fLaneSub, new RectangleF(innerX + tagW + 4 * s, y + 1 * s, innerW - tagW - 4 * s, 20 * s), Color.FromArgb(alphaScale, GlassLook.White), StringAlignment.Near);
+                    y += voiceH;
+                    using (Pen vsep = new Pen(Color.FromArgb((int)(42 * snap.Opacity), GlassLook.Border), 1f))
+                        g.DrawLine(vsep, innerX, y - 2 * s, innerX + innerW, y - 2 * s);
+                }
                 if (!multi)
                 {
                     SpeedrunLaneSnapshot single = snap.Lanes.Count > 0 ? snap.Lanes[0] : null;

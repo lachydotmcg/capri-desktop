@@ -131,7 +131,7 @@ namespace CapriDesktop
                 "SmokeVoiceBack", "SmokeQuietMic", "SmokeTongueVoices", "SmokePiperVoices", "SmokePiperVoiceRun", "SmokeSound", "SmokeDeviceChoices",
                 "SmokeSlowDevices", "SmokeDucking", "SmokeVoiceInMic", "SmokeCallMic", "SmokeMicDelivery",
                 "SmokeMicSources", "SmokeMicTest", "SmokeHearingStatus", "SmokeSoundWarnings", "SmokeFreeze",
-                "SmokeListenCapri", "ListenCapriChecks", "SmokeAppVolume", "SmokeCallMode", "SmokeCallApps",
+                "SmokeListenCapri", "ListenCapriChecks", "SmokeRapidVoice", "SmokeAppVolume", "SmokeCallMode", "SmokeCallApps",
                 "SmokeCallErrands", "SmokeCallFriends", "SmokeCallModeUi", "SmokeHusk", "SmokeCallDisplay", "SmokeHolo",
                 "SmokeCallJob", "SmokeCallRestart", "SmokeListen", "SmokeTalkLogic", "SmokeTalkSettings",
                 "SmokeTalkBrain", "SmokeVoiceDetails", "SmokeHearingReasons", "SmokeCallHearing", "SmokeCallNoise",

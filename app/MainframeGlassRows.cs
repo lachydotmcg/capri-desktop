@@ -581,6 +581,17 @@ namespace CapriDesktop
             GlassSlide(section, "robot", "Robot", "slide", true, "How robotic her voice sounds.", robotSlider);
             GlassSlide(section, "glitch", "Glitch", "slide", true, "How much her voice glitches.", glitchSlider);
             GlassSwitch(section, "listen", "Listen for Capri", false, "Say her name anywhere to chat. Keep the mic open; say her name anywhere in your sentence and she answers.", listenCapri);
+            GlassRow rapidVoiceRow = new GlassRow
+            {
+                Id = "rapid_voice",
+                Label = "Rapid voice commands",
+                Kind = "pick",
+                Advanced = false,
+                Hint = "Fast 300 ms voice cutoff, no repeat wake word, and instant hands routing."
+            };
+            rapidVoiceRow.Dimmed = delegate { return !Enabled; };
+            GlassSwitchLogic(rapidVoiceRow, delegate { return capri.RapidVoiceOn; }, delegate { return Enabled; }, capri.ToggleRapidVoice);
+            section.Rows.Add(rapidVoiceRow);
             GlassRow hearing = GlassMenu(section, "hearing", "Hearing", "pick", false, "Which engine turns your voice into words.", hearingChoice, hearingMenu);
             hearing.Note = GlassText(hearingNote);
             hearing.Busy = delegate { return capri.GlassEarsBusy; };

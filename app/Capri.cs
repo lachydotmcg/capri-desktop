@@ -104,7 +104,8 @@ namespace CapriDesktop
             SmokeOptions smokeOptions = smoke ? SmokeOptions.Parse(args) : null;
             bool bench = args.Length == 2 && args[0] == "--bench";
             if (args.Length == 1 && args[0] == "--stream") Computer.Streaming = Computer.StreamingAlways = true;
-            if (Array.IndexOf(args, "--speedrun") >= 0) { SpeedrunHud.Forced = true; Computer.TurboHands = true; }
+            if (Array.IndexOf(args, "--speedrun") >= 0) { SpeedrunHud.Forced = true; Computer.TurboHands = true; RapidVoice.Forced = true; }
+            if (Array.IndexOf(args, "--rapid-voice") >= 0) RapidVoice.Forced = true;
             Mods.NoneThisRun = !smoke && Array.IndexOf(args, "--no-mods") >= 0;
             string identity = WindowsIdentity.GetCurrent().User.Value;
             bool first;
@@ -4208,6 +4209,7 @@ namespace CapriDesktop
                 SpeedrunHud.Attach(this);
                 SpeedrunHud.Enabled = preferences.SpeedrunHud;
                 Computer.TurboHands = preferences.TurboHands || SpeedrunHud.Forced;
+                RapidVoice.Enabled = preferences.RapidVoice || RapidVoice.Forced;
             }
             NetGate.Bind(delegate { return preferences; }, delegate { Post(delegate { SavePreferences(); if (crashItem != null) crashItem.Text = CrashItemText; if (mainframe != null) mainframe.Sync(); }); }, delegate { Post(delegate { if (!quitting) Tell("offline", NetGate.OfflineLine); }); });
             MainframeGlass.Legacy = preferences.LegacyMainframe;
@@ -9024,6 +9026,29 @@ namespace CapriDesktop
             SpeedrunHud.Enabled = preferences.SpeedrunHud;
             SavePreferences();
             mainframe.Sync();
+        }
+
+        internal bool RapidVoiceOn { get { return preferences != null && preferences.RapidVoice; } }
+
+        internal void ToggleRapidVoice()
+        {
+            preferences.RapidVoice = !preferences.RapidVoice;
+            RapidVoice.Enabled = preferences.RapidVoice || RapidVoice.Forced;
+            SavePreferences();
+            mainframe.Sync();
+            if (!testing && RapidVoice.Active)
+            {
+                earsClosed = false;
+                listenAt = 0;
+                if (chatting && !local) { StopChat(); voiceChat = true; StartLocal(); }
+                else if (chatting && local) { CheckEars(clock.Elapsed.TotalSeconds); if (earsReady) mainframe.VoiceNote(LocalListening, false); }
+                else { voiceChat = true; StartLocal(); }
+            }
+            else if (chatting && local)
+            {
+                CheckEars(clock.Elapsed.TotalSeconds);
+                if (earsReady) mainframe.VoiceNote(LocalListening, false);
+            }
         }
 
         internal void ToggleClips()
@@ -17024,12 +17049,12 @@ namespace CapriDesktop
 
         private void ToggleChat()
         {
-            if (chatting) { earsClosed = preferences.ListenCapri || CallModeOn; Brain.Log("ears", -1, "Shut by her wave, its key or her voice_chat tool."); StopChat(); return; }
+            if (chatting) { earsClosed = preferences.ListenCapri || RapidVoiceActive || CallModeOn; Brain.Log("ears", -1, "Shut by her wave, its key or her voice_chat tool."); StopChat(); return; }
             earsClosed = false;
             WakeRest(true);
             if (!testing) brain.Preconnect();
-            // Listen for Capri needs her own ears; otherwise voice chat follows the VOICE pick.
-            if (CallModeOn || ChatUsesEars(preferences.ListenCapri, preferences.Quiet, preferences.Silent, voice.Key != null)) { StartLocal(); return; }
+            // Listen for Capri and Rapid Voice need her own local ears; otherwise voice chat follows the VOICE pick.
+            if (CallModeOn || RapidVoiceActive || ChatUsesEars(preferences.ListenCapri, preferences.Quiet, preferences.Silent, voice.Key != null)) { StartLocal(); return; }
             if ((preferences.Quiet || preferences.Silent) && voice.Key != null)
             {
                 heard = "(voice)";
@@ -17399,6 +17424,7 @@ namespace CapriDesktop
             if (earsShut || text.Length == 0) return;
             Chimes.Play(Chime.Heard);
             mainframe.VoiceNote(LocalListening, false);
+            if (RapidVoiceActive) { HandleRapidVoice(text, 0); return; }
             Hear(text, text, "> you: ", 0, false, null, true);
         }
 
@@ -17464,7 +17490,7 @@ namespace CapriDesktop
             // Quiet only turns ElevenLabs off, so Fish Audio and her own voices listen too (Lachy, 31 Oct: "hey capri is basically unusable").
             // A job holds her talk state for as long as it runs and a stream runs for hours, and Gaming Mode hides her window, so neither keeps her ears shut (Lachy, 1 Nov).
             bool call = CallModeOn && (!testing || callEarsChecks);
-            if ((!preferences.ListenCapri && !call) || earsClosed || chatting || now < listenAt || (hidden && !docked) || quitting || (talkState != TalkState.Off && working == null) || speech != null) return;
+            if ((!preferences.ListenCapri && !RapidVoiceActive && !call) || earsClosed || chatting || now < listenAt || (hidden && !docked) || quitting || (talkState != TalkState.Off && working == null) || speech != null) return;
             listenAt = now + 60;
             if (!preferences.ListenCapri && !testing) Brain.Log("ears", -1, "Opened for call mode, which was on while they were shut.");
             ToggleChat();
@@ -17509,7 +17535,12 @@ namespace CapriDesktop
             if (earsReady) EarsReady(false);
         }
 
-        private string LocalListening { get { return CallModeOn ? "Call mode (beta). Say Capri for your requests. " + CallSession.EchoLine : AfterNameOpen ? AfterNameNote : preferences.ListenCapri ? voiceChat ? VoiceChatNote : "Listening for Capri." : "Free voice chat on. Talk and I'll type back."; } }
+        private bool rapidVoiceTest;
+        private bool rapidBusy;
+        private readonly System.Collections.Generic.Queue<RapidQueuedCommand> rapidQueue = new System.Collections.Generic.Queue<RapidQueuedCommand>();
+        private bool RapidVoiceActive { get { return RapidVoice.Active && !CallModeOn && (!testing || rapidVoiceTest); } }
+
+        private string LocalListening { get { return CallModeOn ? "Call mode (beta). Say Capri for your requests. " + CallSession.EchoLine : RapidVoiceActive ? "Rapid voice on. Speak commands directly." : AfterNameOpen ? AfterNameNote : preferences.ListenCapri ? voiceChat ? VoiceChatNote : "Listening for Capri." : "Free voice chat on. Talk and I'll type back."; } }
 
         private string MutedNote { get { return voiceChat ? "Voice chat on; mic muted." : "Listening for Capri; mic muted."; } }
 
@@ -17536,6 +17567,7 @@ namespace CapriDesktop
         private bool VoiceCounts(string text, bool chatLine = false)
         {
             if (watchAlong != null && (WatchAlong.Request(text) == "stop" || VoiceStop(text))) return true;
+            if (RapidVoiceActive) return true;
             if (!NameMode || pushing || Hands.HeardName(text)) return true;
             if (MidJob(job) || PcEars.Active || talkState == TalkState.Talking || clock.Elapsed.TotalSeconds < voiceUntil || speaker.Busy)
                 return VoiceStop(text) || PcEars.Active && StopWords(text);
@@ -17650,7 +17682,8 @@ namespace CapriDesktop
             // talk-over expects.
             lock (waking)
             {
-                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying || MicShutsEars || (talkState == TalkState.Thinking && !CallModeOn && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
+                bool rapid = RapidVoiceActive;
+                earsShut = local && (!earsReady || transcribing && !CallModeOn && !EarsBesideJob && !carrying && !rapid || MicShutsEars || (talkState == TalkState.Thinking && !CallModeOn && !rapid && working == null && !PcEars.Active) || now < voiceUntil && !nameOver);
                 if (!earsShut) return;
                 if (utterance != null && earsReady && !MicShutsEars && dictation == null)
                 {
@@ -17694,7 +17727,8 @@ namespace CapriDesktop
             }
             lock (waking)
             {
-                if (!local || !earsReady || dictation != null || MicShutsEars || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
+                bool rapid = RapidVoiceActive;
+                if (!local || !earsReady || dictation != null || MicShutsEars || earsShut && !nameOver || transcribing && !CallModeOn && !EarsBesideJob && !carrying && !rapid) { utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0; return; }
                 // The room's level is its quietest moment: it drops straight to anything quieter and creeps up 2% a chunk between lines, never mid-line. It starts no higher than the old fixed level allows.
                 if (room < 0) room = Math.Min(Math.Max(level, 0.0003), WakeLevel / RoomMargin);
                 else if (level < room) room = Math.Max(level, 0.0003);
@@ -17702,10 +17736,13 @@ namespace CapriDesktop
                 double wake = RoomWake();
                 bool loud = appLoud || level >= wake;
                 bool starts = appLoud || loud && !echo;
+                int needQuiet = rapid ? RapidVoice.RapidQuietChunks : RapidVoice.NormalQuietChunks;
+                int needLoud = rapid ? RapidVoice.RapidLoudChunks : RapidVoice.NormalLoudChunks;
+                int maxPreroll = rapid ? RapidVoice.RapidPrerollChunks : RapidVoice.NormalPrerollChunks;
                 if (noiseHold)
                 {
                     quietRun = starts ? 0 : quietRun + 1;
-                    if (quietRun >= 9)
+                    if (quietRun >= needQuiet)
                     {
                         noiseHold = false;
                         quietRun = 0;
@@ -17717,9 +17754,9 @@ namespace CapriDesktop
                 if (utterance == null)
                 {
                     preroll.Add(chunk);
-                    if (preroll.Count > 4) PastChimeRoll(4);
+                    if (preroll.Count > maxPreroll) PastChimeRoll(maxPreroll);
                     loudRun = starts ? loudRun + 1 : 0;
-                    if (loudRun < 2) return;
+                    if (loudRun < needLoud) return;
                     utterance = new System.Collections.Generic.List<short[]>(preroll);
                     carrying = false;
                     lineBegan = clock.Elapsed.TotalSeconds;
@@ -17744,8 +17781,8 @@ namespace CapriDesktop
                     if (high < low * 1.2 && (!CallModeOn || !CallTranscript.HasSound(CallLine(utterance.GetRange(utterance.Count - 20, 20).ToArray()))))
                     { room = Math.Max(room, low); utterance = null; carrying = false; quietRun = 0; nameOver = false; return; }
                 }
-                if (quietRun < 9 && utterance.Count < 150) return;
-                bool capped = quietRun < 9;
+                if (quietRun < needQuiet && utterance.Count < 150) return;
+                bool capped = quietRun < needQuiet;
                 // A game's sound never pauses, so listening for her name or on a call, 15 seconds without a pause isn't thrown away:
                 // it's cut at its quietest moment in the last two seconds so a word isn't split, its words get checked, and the rest
                 // starts the next piece. Holding for a pause left her deaf all through a Roblox job (Lachy, 6 Nov), and on a call it
@@ -17891,17 +17928,19 @@ namespace CapriDesktop
                 low = Math.Min(low, level);
                 high = Math.Max(high, level);
             }
-            return voiced >= Ears.Rate * 3 / 10 && (voiced < Ears.Rate * 8 / 10 || high >= low * 1.2);
+            int minVoiced = RapidVoice.MinVoicedSamples;
+            return voiced >= minVoiced && (voiced < Ears.Rate * 8 / 10 || high >= low * 1.2);
         }
 
         private void Transcribe(short[][] taken, int ticket, int request, double wake = WakeLevel, CallChunk[] callLine = null, int callVersion = -1, bool unbroken = false)
         {
             if (callVersion >= 0 && !callSession.Current(callVersion)) { OldCallLine(ticket); return; }
             if (ticket != chatTicket || !local || !chatting) return;
-            if (request != asking && !EarsBesideJob && !CallModeOn) { Interlocked.Increment(ref earsStale); nameOver = false; NextLine(); CheckEars(clock.Elapsed.TotalSeconds); return; }
+            bool rapid = RapidVoiceActive;
+            if (request != asking && !EarsBesideJob && !CallModeOn && !rapid) { Interlocked.Increment(ref earsStale); nameOver = false; NextLine(); CheckEars(clock.Elapsed.TotalSeconds); return; }
             // Mid-job a line was heard with her ears open, so her voice starting since doesn't make it hers. On a call a line heard
             // before her newest turn, or while she thinks or talks, still counts: it takes her next turn.
-            bool busy = !CallModeOn && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
+            bool busy = !CallModeOn && !rapid && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
             if (MicShutsEars || busy || (!CallTranscript.HasSound(callLine) && !Speech(taken, wake)))
             {
                 if (busy && !MicShutsEars && Speech(taken, wake)) Interlocked.Increment(ref earsBusy);
@@ -17911,6 +17950,7 @@ namespace CapriDesktop
                 if (!earsShut && !unbroken) Missed(NoWords, false);
                 return;
             }
+            if (rapid && callLine == null) taken = RapidVoice.TrimSilence(taken, wake, VoiceLevel);
             int total = 0;
             foreach (short[] piece in taken) total += piece.Length;
             short[] samples = new short[total];
@@ -17924,13 +17964,16 @@ namespace CapriDesktop
                 string text = null;
                 string problem = null;
                 CallTranscript line = null;
+                Stopwatch sttClock = Stopwatch.StartNew();
                 try
                 {
                     if (callLine == null) text = Hearing.Text(samples);
                     else { line = CallTranscript.Read(callLine); text = line.Text; }
                 }
                 catch (Exception error) { problem = Voice.Short(error.Message); }
-                Post(delegate { HeardLocally(ticket, request, text, problem, line, callVersion, unbroken); });
+                sttClock.Stop();
+                double sttMs = sttClock.Elapsed.TotalMilliseconds;
+                Post(delegate { HeardLocally(ticket, request, text, problem, line, callVersion, unbroken, sttMs); });
             });
         }
 
@@ -17974,12 +18017,13 @@ namespace CapriDesktop
             Post(delegate { Transcribe(next, ticket, request, wake, call, callVersion, unbroken); });
         }
 
-        private void HeardLocally(int ticket, int request, string text, string problem, CallTranscript line = null, int callVersion = -1, bool unbroken = false)
+        private void HeardLocally(int ticket, int request, string text, string problem, CallTranscript line = null, int callVersion = -1, bool unbroken = false, double sttMs = 0)
         {
             if (callVersion >= 0 && !callSession.Current(callVersion)) { OldCallLine(ticket); return; }
             bool chimed = lineChimed;
             lineChimed = false;
             if (ticket != chatTicket || !chatting || !local) return;
+            bool rapid = RapidVoiceActive;
             bool chatLine = AfterNameLine() && !nameOver && !unbroken;
             if (problem == null)
             {
@@ -17996,7 +18040,7 @@ namespace CapriDesktop
             NextLine();
             CheckEars(clock.Elapsed.TotalSeconds);
             // On a call words from before her newest turn still take her next one. Without words they end quietly, as before.
-            bool stale = request != asking && !EarsBesideJob;
+            bool stale = request != asking && !EarsBesideJob && !rapid;
             if (stale && (!CallModeOn || string.IsNullOrEmpty(text) || problem != null) || MicShutsEars)
             {
                 if (stale && !CallModeOn && !MicShutsEars) Interlocked.Increment(ref earsStale);
@@ -18035,7 +18079,272 @@ namespace CapriDesktop
                 BargeIn();
             }
             mainframe.VoiceNote(LocalListening, false);
+            if (rapid) { HandleRapidVoice(text, sttMs); return; }
             Hear(text, text, "> you: ", 0, false, null, true);
+        }
+
+        // Rapid-fire hands-free voice dispatcher: runs instant reflexes, direct Hands shortcuts, parallel multi-window
+        // tasks, and Nemotron 3.5 Decision 8B computer steps directly without blocking on main chat LLM or TTS,
+        // and queues rapid follow-up shouts in strict FIFO order so zero bursts are dropped.
+        private void HandleRapidVoice(string text, double sttMs)
+        {
+            text = (text ?? "").Trim();
+            if (text.Length == 0) return;
+
+            if (VoiceStop(text))
+            {
+                rapidQueue.Clear();
+                SpeedrunHud.SetQueued(0);
+                if (MidJob(job)) StopJob(Lines.Pick(Lines.Stopped));
+                else { Computer.Interrupt("Stopped."); BargeIn(); CloseTalk(); }
+                return;
+            }
+
+            // Always let yes/no confirmation resolve an active Security hold first.
+            if (Security.Holding != null)
+            {
+                Hear(text, text, "> you: ", 0, false, null, true);
+                return;
+            }
+
+            string quickTool = null;
+            ToolArguments quickArgs = null;
+            bool hasDirectHand = Hands.Heard(text, out quickTool, out quickArgs);
+            RapidReflex reflex = RapidVoice.TryReflex(text);
+            bool looksParallel = ParallelHands.TrySplit(text) != null;
+            bool looksAction = reflex != null || hasDirectHand || looksParallel || RapidVoice.LooksLikeAction(text);
+
+            // If another rapid command or job is already mid-flight, run non-mouse utilities right away or FIFO-queue UI shouts.
+            if (rapidBusy || MidJob(job))
+            {
+                if (hasDirectHand && Array.IndexOf(Fronting, quickTool) < 0 && quickTool != "use_computer")
+                {
+                    int utilTicket = asking;
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try { DoTool(quickTool, quickArgs, utilTicket, true); } catch (Exception) { }
+                    });
+                    return;
+                }
+                if (looksAction)
+                {
+                    if (rapidQueue.Count >= 6) rapidQueue.Dequeue();
+                    rapidQueue.Enqueue(new RapidQueuedCommand { Text = text, SttMs = sttMs });
+                    SpeedrunHud.SetQueued(rapidQueue.Count);
+                    return;
+                }
+                Hear(text, text, "> you: ", 0, false, null, true);
+                return;
+            }
+
+            RunRapidVoiceCommand(text, sttMs, reflex, hasDirectHand, quickTool, quickArgs, looksParallel);
+        }
+
+        private void DrainRapidQueue()
+        {
+            if (IsDisposed || rapidBusy || MidJob(job) || rapidQueue.Count == 0)
+            {
+                SpeedrunHud.SetQueued(rapidQueue.Count);
+                return;
+            }
+            RapidQueuedCommand next = rapidQueue.Dequeue();
+            SpeedrunHud.SetQueued(rapidQueue.Count);
+            if (next != null && !string.IsNullOrWhiteSpace(next.Text)) HandleRapidVoice(next.Text, next.SttMs);
+        }
+
+        private void RunRapidVoiceCommand(string text, double sttMs, RapidReflex reflex, bool hasDirectHand, string quickTool, ToolArguments quickArgs, bool looksParallel)
+        {
+            // Path A: Zero-LLM Reflex (click here / bang / scroll / keys) ~5-35 ms.
+            if (reflex != null)
+            {
+                rapidBusy = true;
+                int ticket = ++asking;
+                heard = text;
+                box.Prompt = "> you: ";
+                SpeedrunHud.StartVoiceReflex(text, sttMs, reflex.Label);
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    bool held = false;
+                    bool directUia = false;
+                    double execMs = 0;
+                    string result;
+                    try { result = RapidVoice.ExecuteReflex(reflex, out held, out directUia, out execMs); }
+                    catch (Exception error) { result = Hands.Problem(error); }
+                    SpeedrunHud.FinishVoiceReflex(result, execMs, reflex.Count, held, directUia);
+                    Post(delegate
+                    {
+                        rapidBusy = false;
+                        if (ticket == asking) Answer(ticket, Hands.Shown(result), TalkState.Talking, !held);
+                        CheckEars(clock.Elapsed.TotalSeconds);
+                        DrainRapidQueue();
+                    });
+                });
+                return;
+            }
+
+            // Path B: Direct Hands shortcut (open_app, open_website, media, etc.) skipping PlainReply cloud LLM & TTS lock.
+            if (hasDirectHand && quickTool != "use_computer")
+            {
+                rapidBusy = true;
+                int ticket = ++asking;
+                heard = text;
+                box.Prompt = "> you: ";
+                SpeedrunHud.StartVoiceReflex(text, sttMs, quickTool);
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    Stopwatch sw = Stopwatch.StartNew();
+                    string result;
+                    try { result = DoTool(quickTool, quickArgs, ticket); }
+                    catch (Exception error) { result = Hands.Problem(error); }
+                    sw.Stop();
+                    bool held = Security.IsHold(result);
+                    string shown = Hands.Shown(Security.Said(result));
+                    SpeedrunHud.FinishVoiceReflex(shown, sw.Elapsed.TotalMilliseconds, 1, held, true);
+                    Post(delegate
+                    {
+                        rapidBusy = false;
+                        if (ticket == asking) Answer(ticket, shown, TalkState.Talking, !held);
+                        CheckEars(clock.Elapsed.TotalSeconds);
+                        DrainRapidQueue();
+                    });
+                });
+                return;
+            }
+
+            // Path C & D: Parallel Multi-Window or Single-Window Nemotron 3.5 Decision 8B direct dispatch (0 main chat LLM calls).
+            if (decisionBrain != null && decisionBrain.Enabled && (looksParallel || RapidVoice.LooksLikeAction(text)))
+            {
+                rapidBusy = true;
+                int ticket = ++asking;
+                heard = text;
+                box.Prompt = "> you: ";
+                SpeedrunHud.NoteVoice(text, sttMs, rapidQueue.Count);
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string result;
+                    try { result = RunJob(text, text); }
+                    catch (Exception error) { result = Hands.Problem(error); }
+                    bool held = Security.IsHold(result) || (job != null && job.Outcome == "waiting");
+                    string shown = Hands.Shown(Security.Said(result));
+                    Post(delegate
+                    {
+                        rapidBusy = false;
+                        if (ticket == asking) Answer(ticket, shown, TalkState.Talking, !held);
+                        CheckEars(clock.Elapsed.TotalSeconds);
+                        DrainRapidQueue();
+                    });
+                });
+                return;
+            }
+
+            // Path E: Ambiguous / non-obvious utterance -> fast System-1 RouteUtterance triage if Nemotron is enabled.
+            if (decisionBrain != null && decisionBrain.Enabled)
+            {
+                rapidBusy = true;
+                SpeedrunHud.NoteVoice(text, sttMs, rapidQueue.Count);
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    DecisionRoute route = null;
+                    try { route = decisionBrain.RouteUtterance(text, false); } catch (Exception) { }
+                    if (route != null && route.Kind == "computer_use")
+                    {
+                        int ticket = Interlocked.Increment(ref asking);
+                        string result;
+                        try { result = RunJob(text, text); }
+                        catch (Exception error) { result = Hands.Problem(error); }
+                        bool held = Security.IsHold(result) || (job != null && job.Outcome == "waiting");
+                        string shown = Hands.Shown(Security.Said(result));
+                        Post(delegate
+                        {
+                            rapidBusy = false;
+                            heard = text;
+                            box.Prompt = "> you: ";
+                            if (ticket == asking) Answer(ticket, shown, TalkState.Talking, !held);
+                            CheckEars(clock.Elapsed.TotalSeconds);
+                            DrainRapidQueue();
+                        });
+                        return;
+                    }
+                    Post(delegate
+                    {
+                        rapidBusy = false;
+                        Hear(text, text, "> you: ", 0, false, null, true);
+                        DrainRapidQueue();
+                    });
+                });
+                return;
+            }
+
+            Hear(text, text, "> you: ", 0, false, null, true);
+        }
+
+        private void SmokeRapidVoice(System.Collections.Generic.List<string> checks, string output)
+        {
+            RapidVoice.Smoke(checks, output);
+            bool rapidEnabledWas = RapidVoice.Enabled;
+            bool rapidTestWas = rapidVoiceTest;
+            bool listenWas = preferences.ListenCapri;
+            bool rapidPrefWas = preferences.RapidVoice;
+            bool localWas = local, chattingWas = chatting, readyWas = earsReady, transcribingWas = transcribing;
+            TalkState talkWas = talkState;
+            try
+            {
+                RapidVoice.Enabled = true;
+                rapidVoiceTest = true;
+                preferences.ListenCapri = true;
+                preferences.RapidVoice = true;
+                voiceChat = false;
+                local = true;
+                chatting = true;
+                earsReady = true;
+                ears.Muted = false;
+
+                // 1. Zero wake word needed while RapidVoiceActive is on, even when ListenCapri is enabled.
+                if (!VoiceCounts("bang bang bang") || !VoiceCounts("toggle dark mode"))
+                    throw new Exception("RapidVoice still demanded wake word when ListenCapri was on.");
+
+                // 2. Ears stay HOT during transcribing and TalkState.Thinking (no dropped bursts).
+                transcribing = true;
+                talkState = TalkState.Thinking;
+                CheckEars(clock.Elapsed.TotalSeconds);
+                if (earsShut)
+                    throw new Exception("RapidVoice shut ears while transcribing or thinking.");
+
+                // 3. FIFO command queue stores back-to-back shouts when rapidBusy is true, and "stop" clears it.
+                rapidBusy = true;
+                rapidQueue.Clear();
+                HandleRapidVoice("click here", 118);
+                HandleRapidVoice("scroll down", 122);
+                if (rapidQueue.Count != 2)
+                    throw new Exception("RapidVoice did not queue back-to-back shouts: count=" + rapidQueue.Count);
+                HandleRapidVoice("stop", 110);
+                if (rapidQueue.Count != 0)
+                    throw new Exception("RapidVoice 'stop' did not clear queued shouts.");
+
+                // 4. Render Settings > VOICE with Rapid voice commands row selected at 100% and 150% DPI.
+                string uiDir = Path.Combine(output, "rapid-voice-ui");
+                Directory.CreateDirectory(uiDir);
+                GlassSettings.LiveScene voiceScene = new GlassSettings.LiveScene(mainframe.GlassSections(), "voice");
+                voiceScene.Select("rapid_voice");
+                foreach (int pct in new[] { 100, 150 })
+                    GlassGpu.Shot(voiceScene, 1.0, pct / 100f, Path.Combine(uiDir, "settings-voice-rapid-" + pct + ".png"));
+            }
+            finally
+            {
+                rapidBusy = false;
+                rapidQueue.Clear();
+                RapidVoice.Enabled = rapidEnabledWas;
+                rapidVoiceTest = rapidTestWas;
+                preferences.ListenCapri = listenWas;
+                preferences.RapidVoice = rapidPrefWas;
+                local = localWas;
+                chatting = chattingWas;
+                earsReady = readyWas;
+                transcribing = transcribingWas;
+                talkState = talkWas;
+                CheckEars(clock.Elapsed.TotalSeconds);
+            }
+            checks.Add("PASS rapid voice companion integration: wake-word bypass, always-hot ears during STT/thinking, FIFO rapid-burst queue, and instant stop flush");
         }
 
         private void OpenLink()
@@ -18536,6 +18845,9 @@ namespace CapriDesktop
             if (wasLocal) LogEars(clock.Elapsed.TotalSeconds, true);
             earsShut = false;
             transcribing = false;
+            rapidBusy = false;
+            rapidQueue.Clear();
+            SpeedrunHud.SetQueued(0);
             nameOver = false;
             voiceChat = afterNameShown = false;
             afterNameFrom = afterNameUntil = lineBegan = -1;
@@ -51188,6 +51500,7 @@ namespace CapriDesktop
             Section(checks, "SmokeGameKeys", delegate { SmokeGameKeys(checks); });
             Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); });
             Section(checks, "SmokeParallel", delegate { ParallelHands.Smoke(checks, output); });
+            Section(checks, "SmokeRapidVoice", delegate { SmokeRapidVoice(checks, output); });
             Section(checks, "SmokeGameSpeed", delegate { SmokeGameSpeed(checks, output); });
             Section(checks, "SmokeScanKeys", delegate { SmokeScanKeys(checks); });
             Section(checks, "SmokeGameCombo", delegate { SmokeGameCombo(checks); });

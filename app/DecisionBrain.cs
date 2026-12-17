@@ -668,6 +668,7 @@ namespace CapriDesktop
                 if (!allowClose && Computer.WindowButton(sight, target)) continue;
                 if (target.Page && target.Role == "document") continue;
                 int score = 0;
+                if (target.UnderCursor) score += 45;
                 if (target.Focused) score += 20;
                 if (target.Line) score += 15;
                 if (target.Role == "button" || target.Role == "box" || target.Role == "link" || target.Role == "tab" || target.Role == "menuitem") score += 10;
@@ -699,12 +700,17 @@ namespace CapriDesktop
                     || nudge.IndexOf("The page now shows results for", StringComparison.Ordinal) >= 0);
             if (still > 0 || (!string.IsNullOrEmpty(nudge) && !benignNudge)) { Escalations++; return null; }
 
+            Target underCursor = RapidVoice.MentionsCursor(task) ? RapidVoice.TagCursorTarget(sight, RapidVoice.CursorAtFunc()) : null;
             List<Target> shortlist = ShortlistTargets(sight, task, MaxTargets);
             if (shortlist.Count == 0) { Escalations++; return null; }
 
             string literal = ExtractLiteralText(task);
             StringBuilder state = new StringBuilder(1024);
             state.Append("Goal: ").Append(task ?? "").Append('\n');
+            if (underCursor != null)
+                state.Append("Control under mouse cursor right now: [").Append(underCursor.Number).Append("] ")
+                    .Append(underCursor.Role ?? "item")
+                    .Append(string.IsNullOrEmpty(underCursor.Name) ? "" : " " + Voice.Quote(underCursor.Name)).Append('\n');
             if (literal != null) state.Append("Literal text available to type: ").Append(Voice.Quote(literal)).Append('\n');
             state.Append("Active window: ").Append(sight.Title ?? "").Append(" (").Append(sight.Program ?? "").Append(")\n");
             if (steps != null && steps.Count > 0)
@@ -740,7 +746,8 @@ namespace CapriDesktop
                 string desc = "[" + t.Number + "] " + (t.Role ?? "item")
                     + (string.IsNullOrEmpty(t.Name) ? "" : " " + Voice.Quote(t.Name))
                     + (t.Line && !string.IsNullOrEmpty(t.Value) ? " val=" + Voice.Quote(t.Value) : "")
-                    + (t.Focused ? " *" : "");
+                    + (t.Focused ? " *" : "")
+                    + (t.UnderCursor ? " [UNDER CURSOR]" : "");
                 state.Append(desc).Append('\n');
                 byKey[key] = t;
                 if (literal != null && t.Line)

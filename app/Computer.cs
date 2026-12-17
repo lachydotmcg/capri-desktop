@@ -27,6 +27,8 @@ namespace CapriDesktop
         internal bool Page;
         // Live UIA handle from the current Sight snapshot for focus-free Invoke/Toggle/Value execution.
         internal AutomationElement Element;
+        // True when the live mouse pointer sits over this control during a deictic voice command ("click here" / "this").
+        internal bool UnderCursor;
         internal Point Middle { get { return new Point(Box.Left + Box.Width / 2, Box.Top + Box.Height / 2); } }
         internal string Label { get { return "[" + Number + "] " + Role + (Name.Length > 0 ? " " + Voice.Quote(Name) : ""); } }
     }

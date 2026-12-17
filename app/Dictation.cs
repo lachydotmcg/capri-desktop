@@ -146,6 +146,10 @@ namespace CapriDesktop
             SpeechRecognitionCompilationResult compiled = made.CompileConstraintsAsync().AsTask().Result;
             if (compiled.Status != SpeechRecognitionResultStatus.Success) throw new IOException("Windows speech recognition couldn't load (" + compiled.Status + ").");
             try { made.ContinuousRecognitionSession.AutoStopSilenceTimeout = TimeSpan.FromMinutes(30); } catch (ArgumentException) { }
+            if (RapidVoice.Active)
+            {
+                try { made.Timeouts.EndSilenceTimeout = TimeSpan.FromMilliseconds(350); } catch (Exception) { }
+            }
             made.ContinuousRecognitionSession.ResultGenerated += Result;
             made.HypothesisGenerated += Guessed;
             made.ContinuousRecognitionSession.Completed += Ended;

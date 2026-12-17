@@ -1479,6 +1479,8 @@ namespace CapriDesktop
                 page.playAt = -100000;
             }
 
+            internal void Select(string rowId) { page.sel = rowId; }
+
             public SizeF Size { get { return GlassUi.Page; } }
 
             public void Draw(GlassCanvas g, double now)
