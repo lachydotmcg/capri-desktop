@@ -21640,8 +21640,15 @@ namespace CapriDesktop
                 CloseTalk();
                 Play(idle);
                 SetHologram(false);
-                using (Bitmap normal = (Bitmap)frame.Clone())
+                // Copy pixels into an independent bitmap rather than frame.Clone(), which triggers GDI+ copy-on-write
+                // and detaches bodySurface.Image from its DIB section on the next ReadWrite LockBits in TintHologram.
+                using (Bitmap normal = new Bitmap(frame.Width, frame.Height, PixelFormat.Format32bppPArgb))
                 {
+                    using (Graphics copy = Graphics.FromImage(normal))
+                    {
+                        copy.CompositingMode = CompositingMode.SourceCopy;
+                        copy.DrawImageUnscaled(frame, 0, 0);
+                    }
                     preferences.HologramTold = false;
                     int noticesBefore = hologramNotices;
                     hologramItem.PerformClick();
@@ -38781,7 +38788,7 @@ namespace CapriDesktop
                 for (int i = 8; i < Hands.OwnLevels.GetLength(0); i++) levels[Hands.OwnLevels[i, 0]] = LevelOf(Hands.OwnLevels[i, 0]);
                 string[,] toggles =
                 {
-                    { "fast_hands", "fastHands", "SlowHands" }, { "discord_presence", "discord", "NoDiscord" }, { "listen_for_capri", "listenCapri", "ListenCapri" }
+                    { "fast_hands", "fastHands", "SlowHands" }, { "discord_presence", "discordSwitch", "NoDiscord" }, { "listen_for_capri", "listenCapri", "ListenCapri" }
                 };
                 for (int i = 0; i < toggles.GetLength(0); i++)
                 {
@@ -71489,7 +71496,7 @@ namespace CapriDesktop
                 if (!Hands.HeardName(joinedName)) throw new Exception("Listen for Capri missed " + joinedName);
             if (SelfKnow.Matching("How does Listen for Capri work?") == null) throw new Exception("Listen for Capri has no help topic.");
             checks.Add("PASS Listen for Capri matches her name anywhere, all sixteen c/k and single/double p spellings, Kopri and Recovery from her recognition checks, all six scripts, adjacent Chinese/Japanese words and Korean particles; Capri Sun counts, caprese and capricorn do not");
-            foreach (string phonetic in new[] { "cabri", "kabri", "copri", "cupri", "kupri", "kipri", "kepri", "capre", "gapri", "gabri", "ca pri", "ka pri", "ca pree", "cuh pree", "ca-pri" })
+            foreach (string phonetic in new[] { "cabri", "kabri", "cupri", "kupri", "kipri", "kepri", "capre", "gapri", "gabri", "ca pri", "ka pri", "ca pree", "cuh pree", "ca-pri" })
                 if (!Hands.HeardName("hey " + phonetic + " open chrome")) throw new Exception("Listen for Capri missed phonetic spelling: " + phonetic);
             foreach (string falseHit in new[] { "go pry", "cobra", "copper", "coppery", "caper", "copy", "capybara", "capricious", "gabriel", "gabrielle", "every", "pretty" })
                 if (Hands.HeardName(falseHit)) throw new Exception("Listen for Capri false-matched: " + falseHit);

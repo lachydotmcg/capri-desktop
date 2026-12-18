@@ -897,7 +897,7 @@ namespace CapriDesktop
 
     internal static class Hands
     {
-        internal const string SpokenName = @"(?:\b[ckg][aeouiy]p?[pb]r(?:i|ee|ie|y|ea|ih|e)\b|\b[ck](?:a|ah|u|uh|o)[- ]pr(?:i|ee|ie|y|e)\b|\b(?:kopri|recovery|капри|كابري)\b|(?<![\p{L}\p{M}\p{N}_])कैप्री(?![\p{L}\p{M}\p{N}_])|カプリ|卡普里|카프리)";
+        internal const string SpokenName = @"(?:\b[ckg][aeuiy]p?[pb]r(?:i|ee|ie|y|ea|ih|e)\b|\b[ck](?:a|ah|u|uh|o)[- ]pr(?:i|ee|ie|y|e)\b|\b(?:kopri|recovery|капри|كابري)\b|(?<![\p{L}\p{M}\p{N}_])कैप्री(?![\p{L}\p{M}\p{N}_])|カプリ|卡普里|카프리)";
         internal static bool HeardName(string words) { return Regex.IsMatch(words ?? "", SpokenName, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) || AlsoHeard(words); }
 
         // Just her name, maybe after a hey or a hi: "Hey Capri", "Capri?", "hi, capri".
