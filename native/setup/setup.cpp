@@ -11,7 +11,7 @@
 
 static const wchar_t* Host = L"github.com";
 static const wchar_t* Base = L"/lachydotmcg/capri-desktop/releases/latest/download/";
-static const char* StarterSha = "c29d978a851b66e99535b4c3f6b468025b46f6a33047a30f3945fe84fcc76b22";
+static const char* StarterSha = "77837698f8fbcbb56a58bc1625b8716866bdfe881f3c02206e2328dcc4e7523d";
 
 static HWND window, label;
 static bool quiet;

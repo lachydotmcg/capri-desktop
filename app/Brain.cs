@@ -34,26 +34,22 @@ namespace CapriDesktop
     // fixed text she shows without a brain all read it, so the next release only edits these lines.
     internal static class News
     {
-        internal const string Version = "1.0.3";
+        internal const string Version = "1.0.4";
 #if CROSS
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
-            + "Turn my brain off or back on directly in Mainframe. Your saved provider stays in place.\n"
-            + "Open Lite features in Settings to choose what stays running. PNG only keeps a still character. My setup brings back your choices.\n"
-            + "Privacy has an Offline switch and individual controls for Points, updates, voice and other services.\n"
-            + "Ask me to keep an eye on a topic. Under Website checks, review it and press Save & start for background alerts while I’m running.\n"
-            + "Use your signed-in Claude Code installation as a brain. The Claude plan option needs the local CLI.";
-        internal static readonly string Line = "I'm on " + Version + ". Try Lite features for a still version of me, or set me a website to check.";
+            + "Points and rewards now recover automatically from system clock drift or device key mismatches, and preserve pre-seal 1.0 points.\n"
+            + "Keenable zero-account web search is included out of the box as a starter plug-in.\n"
+            + "Includes stability, privacy and points reliability improvements across Mac and Linux.";
+        internal static readonly string Line = "I'm on " + Version + ". Points sync auto-recovers from clock drift and Keenable web search is ready out of the box.";
 #else
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
-            + "Turn my brain off or back on with one click on Home. Privacy lets you go Offline or switch off individual services, including Points.\n"
-            + "Open Capri Lite to choose what runs. PNG only keeps a still character. My setup brings back your choices.\n"
-            + "Open Characters to preview, switch or make a companion from a drawing. Share prepares a public pull request for your approval.\n"
-            + "Block Placer turns a picture into a mosaic. Build, rotate and save blueprints, or inspect an image locally for text and possible objects.\n"
-            + "Ask me to keep an eye on a topic. Under Website checks, review it and press Save & start for background alerts while I’m running.\n"
-            + "After chess, review each move and see missed wins and suggested lines.\n"
-            + "Try Nudge in hide-and-seek under Games. I can also climb up to close a window you asked me to close.\n"
-            + "Glass Mainframe respects more theme colours, rests when idle and lets you undo a resize. Quick Tools releases the mouse when dismissed.";
-        internal static readonly string Line = "I'm on " + Version + ". Try Characters, turn a picture into a block mosaic or set me a website to check. Ask me what's new.";
+            + "Install the Fast decision model (Nemotron 3.5 Decision 8B) in one click under Settings > BRAIN, with drive picker plus optional NVIDIA CUDA and AMD ROCm speedup.\n"
+            + "Try Turbo hands, parallel multi-window tasks and the live Speedrun timer HUD under Settings > BRAIN.\n"
+            + "Try Rapid voice commands under Settings > VOICE for fast hands-free bursts, plus Minecraft Java voice piloting.\n"
+            + "Sprite rendering, 4K capture downscaling, click hit-testing and Quick Tools fades are dramatically faster with fewer antivirus false positives.\n"
+            + "Multi-GPU PCs pick the dedicated Vulkan or ROCm card automatically, Brain VRAM resets CPU fallback, and Listen for Capri stays reliable over long sessions.\n"
+            + "Neoni Pad uses doorway pathfinding, points sync auto-recovers from clock drift or key resets, Keenable web search ships built in, and Voice has a native Use CPU for HD voice switch.";
+        internal static readonly string Line = "I'm on " + Version + ". Try the 1-click Fast decision model, Turbo hands and Rapid voice commands in Settings, or ask me what's new.";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 

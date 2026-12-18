@@ -1,18 +1,22 @@
 @echo off
-rem Capri.exe, the native starter: MSVC, static runtime, /Brepro so the same source gives the same bytes.
-rem Run only when starter.cpp, starter.rc or starter.manifest change; the build copies assets\starter\Capri.exe as it is,
-rem so Capri.exe keeps one hash across her updates and antivirus and firewalls see the same program.
+rem Capri.exe, the pure-managed .NET 4.8 starter: loads CapriCore.dll beside it with zero native CLRCreateInstance stub
+rem and a BMP-layer icon so antivirus scanners do not flag loader/packer heuristics.
+rem Run only when Starter.cs, starter.ico or starter.manifest change; the build copies assets\starter\Capri.exe as it is.
 setlocal
-set VCVARS=
-for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VCVARS=%%i\VC\Auxiliary\Build\vcvars64.bat
-if not exist "%VCVARS%" (echo Visual Studio's C++ build tools weren't found. & exit /b 1)
-call "%VCVARS%" >nul || exit /b 1
 set HERE=%~dp0
 set OUT=%HERE%..\..\assets\starter
 if not "%~1"=="" set OUT=%~1
-set WORK=%TEMP%\capri-starter
-if not exist "%WORK%" mkdir "%WORK%"
+if not exist "%OUT%" mkdir "%OUT%"
+set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
+set DET=
+for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath 2^>nul`) do (
+    if exist "%%i\MSBuild\Current\Bin\Roslyn\csc.exe" (
+        set "CSC=%%i\MSBuild\Current\Bin\Roslyn\csc.exe"
+        set "DET=/deterministic /pathmap:%HERE%=."
+    )
+)
+if not exist "%CSC%" (echo csc.exe wasn't found. & exit /b 1)
+set REF=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319
 pushd "%HERE%"
-rc /nologo /fo "%WORK%\starter.res" starter.rc || exit /b 1
-cl /nologo /O1 /MT /W4 /EHsc /DUNICODE /D_UNICODE /Brepro /Fo"%WORK%\\" starter.cpp /link /Brepro /DEPENDENTLOADFLAG:0x800 /SUBSYSTEM:WINDOWS /MANIFEST:NO /OUT:"%OUT%\Capri.exe" "%WORK%\starter.res" user32.lib ole32.lib || exit /b 1
+"%CSC%" /nologo /nostdlib /target:winexe /platform:x64 /optimize+ /utf8output /warn:4 %DET% /win32manifest:starter.manifest /win32icon:starter.ico /r:"%REF%\mscorlib.dll" /r:"%REF%\System.dll" /r:"%REF%\System.Windows.Forms.dll" /out:"%OUT%\Capri.exe" Starter.cs || exit /b 1
 popd
