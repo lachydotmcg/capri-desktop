@@ -9,7 +9,7 @@ namespace CapriDesktop
     internal sealed class FishSpeaker : ISpeaker
     {
         internal const string Default = "https://api.fish.audio";
-        internal const string Free = "s2.1-pro-free";
+        internal const string Free = FishFreeModel.Free;
         internal const string OldDefault = "Capri Default";
         internal const int Rate = 24000;
         internal volatile string Url = Default;

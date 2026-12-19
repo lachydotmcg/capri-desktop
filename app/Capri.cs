@@ -3643,6 +3643,8 @@ namespace CapriDesktop
         private Action<string> closeNotice;
         // Settings that couldn't be read at start: the tray says so once, and where the old file is kept.
         private string unreadableNotice;
+        private bool fishRenewed;
+        private Action<string> fishShown;
         private Action<string> unreadableShown;
         private bool updating;
         private bool updateStarted;
@@ -4746,6 +4748,7 @@ namespace CapriDesktop
                 CheckChat(clock.Elapsed.TotalSeconds);
                 if (!testing) CheckHearing(clock.Elapsed.TotalSeconds);
                 if (!testing) CheckSoundNotice();
+                if (!testing && clock.Elapsed.TotalSeconds >= 20) ShowFishMoved();
                 CheckEars(clock.Elapsed.TotalSeconds);
                 CheckCallLines();
                 CheckWake(clock.Elapsed.TotalSeconds);
@@ -4896,6 +4899,21 @@ namespace CapriDesktop
             balloonUpdate = false;
             balloonMainframe = true;
             tray.ShowBalloonTip(15000, "Capri's settings were reset", notice, ToolTipIcon.Warning);
+        }
+
+        internal const string FishMoved = "Fish Audio replaced its free voice model, so I moved you to " + FishFreeModel.Free + ". It's still free, and your voice and key stayed the same.";
+
+        private void ShowFishMoved()
+        {
+            if (!fishRenewed || quitting) return;
+            fishRenewed = false;
+            SavePreferences();
+            if (fishShown != null) { fishShown(FishMoved); return; }
+            if (testing) return;
+            balloonPage = null;
+            balloonUpdate = false;
+            balloonMainframe = true;
+            tray.ShowBalloonTip(12000, "Fish Audio's free model changed", FishMoved, ToolTipIcon.Info);
         }
 
         private void Settled()
@@ -16937,7 +16955,7 @@ namespace CapriDesktop
                 preferences.ServerUrl = server.Url = address;
                 server.Api = api;
                 preferences.ServerApi = api == VoiceServer.OpenAi ? null : api;
-                preferences.ServerModel = server.Model = Typed(model);
+                preferences.ServerModel = server.Model = RenewedFish(address, api, Typed(model));
                 preferences.ServerSpeaker = server.Speaker = Typed(speaker);
                 if (typed != null)
                 {
@@ -16995,8 +17013,17 @@ namespace CapriDesktop
             return null;
         }
 
+        private string RenewedFish(string url, string api, string model)
+        {
+            string now = VoiceServer.Renewed(url, api, model);
+            if (now != model) fishRenewed = true;
+            return now;
+        }
+
         private void LoadServer()
         {
+            preferences.ServerModel = RenewedFish(preferences.ServerUrl, preferences.ServerApi, preferences.ServerModel);
+            preferences.AsideModel = RenewedFish(preferences.AsideUrl, preferences.AsideApi, preferences.AsideModel);
             lock (server.Changing)
             {
                 server.Url = preferences.ServerUrl ?? VoiceServer.Address;
@@ -68336,7 +68363,7 @@ namespace CapriDesktop
                             string vsMenu, vsOpened, vsCloudFields, vsKokoro, vsTyped, vsTested, vsUsedNote, vsUsedMenu, vsSliders, vsPage, vsFellNote, vsFellState, vsOnceNote, vsKept, vsForgot, vsSly, vsTestBody, vsUseBody;
                             string vsCloudChoices, vsCloudSwitch, vsCustomChoices, vsCustomRows, vsCloudRows, vsCloudKept, vsAsideTail = null, vsAsideUrl = null, vsBackRows, vsCloudLast, vsCloudFirst, vsCloudKeyed;
                             string vsCloudPending, vsCloudFresh, vsHintPlace;
-                            bool vsHasBoth, vsSwapped, vsSwappedBack, vsRowBack, vsScaledToScreen;
+                            bool vsHasBoth, vsSwapped, vsSwappedBack, vsRowBack, vsScaledToScreen, vsFishRenewed;
                             string vsHostBody, vsFishNote, vsFileShown, vsFileTaken, vsFishList, vsListBody, vsFishPicked, vsCloned, vsClonedBody, vsFileClip, vsHostTest = null;
                             bool vsTestSpoke, vsTestUnsaved, vsUseSpoke, vsFellSpoke, vsOnceSpoke, vsSealed, vsRound, vsOldRound, vsSlyOff, vsHdOff, vsHostDropped;
                             int vsAskedBefore;
@@ -68581,9 +68608,34 @@ namespace CapriDesktop
                                 string vsAsideApi, vsAsideModel, vsAsideSpeaker;
                                 vsHasBoth = HasServer(true, VoiceServer.Fish) && !HasServer(true, VoiceServer.OpenAi) && HasServer(false, null) && SavedServer(true, out vsAsideApi, out vsAsideUrl, out vsAsideModel, out vsAsideSpeaker, out vsAsideTail)
                                     && vsAsideApi == VoiceServer.Fish && vsAsideModel == VoiceServer.FishFree;
+                                int vsFishTold = 0;
+                                fishShown = delegate(string vsFishSaid) { if (vsFishSaid == FishMoved) vsFishTold++; };
+                                try
+                                {
+                                    LoadServer();
+                                    ShowFishMoved();
+                                    bool vsFishQuiet = vsFishTold == 0;
+                                    preferences.AsideModel = "s2.1-pro";
+                                    LoadServer();
+                                    ShowFishMoved();
+                                    bool vsFishPaid = preferences.AsideModel == "s2.1-pro" && vsFishTold == 0;
+                                    preferences.AsideModel = FishFreeModel.FreeBefore;
+                                    LoadServer();
+                                    ShowFishMoved();
+                                    ShowFishMoved();
+                                    vsFishRenewed = vsFishQuiet && vsFishPaid && preferences.AsideModel == VoiceServer.FishFree && vsFishTold == 1 && preferences.ServerModel == "kokoro"
+                                        && VoiceServer.Renewed("http://127.0.0.1:8080", VoiceServer.Fish, FishFreeModel.FreeBefore) == FishFreeModel.FreeBefore
+                                        && VoiceServer.Renewed(VoiceServer.OpenAiCloud, VoiceServer.OpenAi, FishFreeModel.FreeBefore) == FishFreeModel.FreeBefore
+                                        && VoiceServer.Renewed(null, VoiceServer.Fish, FishFreeModel.FreeBefore) == FishFreeModel.FreeBefore;
+                                }
+                                finally { fishShown = null; }
                                 Bring(true);
                                 vsSwapped = preferences.ServerUrl == VoiceServer.FishCloud && preferences.ServerApi == VoiceServer.Fish && server.Url == VoiceServer.FishCloud && server.Key == "fish-aside-4321"
                                     && preferences.AsideUrl == vsElsewhere && preferences.AsideKey == null && preferences.ServerVoice;
+                                preferences.ServerModel = FishFreeModel.FreeBefore;
+                                LoadServer();
+                                vsFishRenewed = vsFishRenewed && preferences.ServerModel == VoiceServer.FishFree && server.Model == VoiceServer.FishFree && server.Key == "fish-aside-4321" && fishRenewed;
+                                fishRenewed = false;
                                 ShowVoice();
                                 vsCloudRows = mainframe.VoiceTierStatus + " / " + mainframe.CloudShown;
                                 vsFishNote = mainframe.VoiceNoteText;
@@ -68676,6 +68728,8 @@ namespace CapriDesktop
                                 || vsCloudFresh != "Fish Audio" || vsCloudPending != "CLOUD VOICE | Fish Audio | - | fold 36 / Fish Audio | Set up Fish Audio... | - / Fish Audio, ElevenLabs, OpenAI")
                                 throw new Exception("CUSTOM LOCAL and CLOUD VOICE didn't each keep their own: " + vsHasBoth + " / " + vsAsideUrl + " / " + vsAsideTail + " / swapped " + vsSwapped + ", back " + vsSwappedBack + " / " + vsCloudRows + " / " + vsFishNote + " / " + vsCloudKept + " / row back " + vsRowBack + " / " + vsBackRows
                                     + " / cloud menu " + vsCloudLast + ", " + vsCloudFirst + ", " + vsCloudKeyed + ", fresh " + vsCloudFresh + " / " + vsCloudPending);
+                            if (!vsFishRenewed) throw new Exception("A saved old free Fish Audio model didn't move to the new one, once and with a note, or another model moved too.");
+                            checks.Add("PASS Fish Audio's free model: a saved s2.1-pro-free moves to s3-pro-free in use or kept aside and she says so once, while paid models and other servers stay");
                             // A server that isn't running.
                             vsServer.Stop();
                             byte[] vsGone = vsOff(vsVoice.Or(vsFree, vsNoted), "Hello?");

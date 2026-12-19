@@ -96,15 +96,15 @@ internal static class Program
         Check("picker contains exactly six radio rows in order", names.SequenceEqual(expected) && Items(fallback[0]).All(x => Prop(x, "ToggleType").ToString() == "Radio"), string.Join(" | ", names));
         bool Row(object[] rows, string label, bool enabled) => rows.Any(r => Header(r) == label && Equals(Prop(r, "IsEnabled"), enabled));
         object[] fish = With("fish");
-        Check("Fish rows before key", Row(fish, "Add Fish Audio key...", true) && Row(fish, "Voice: Fish Audio's default...", true) && Row(fish, "Model: s2.1-pro-free", false) && Row(fish, "Test voice", false) && Equals(Prop(Prop(pet, "Speaker"), "Name"), "Fish Audio"));
+        Check("Fish rows before key", Row(fish, "Add Fish Audio key...", true) && Row(fish, "Voice: Fish Audio's default...", true) && Row(fish, "Model: s3-pro-free", false) && Row(fish, "Test voice", false) && Equals(Prop(Prop(pet, "Speaker"), "Name"), "Fish Audio"));
         object[] open = With("openai");
         Check("OpenAI rows before key", Row(open, "Add OpenAI key...", true) && Row(open, "Voice: marin...", true) && Row(open, "Model: gpt-4o-mini-tts", false) && Row(open, "Test voice", false) && Equals(Prop(Prop(pet, "Speaker"), "Name"), "OpenAI"));
-        Check("Fish lifetime and text fallback disclosed before key", Row(fish, "Free window advertised through 30 November 2026", false) && Row(fish, "Availability after that is unconfirmed", false) && Row(fish, "If voice fails, I type; no automatic paid fallback", false));
+        Check("Fish lifetime and text fallback disclosed before key", Row(fish, "Free under Fish Audio's fair-use limits", false) && Row(fish, "Fish Audio hasn't said how long it stays free", false) && Row(fish, "If voice fails, I type; no automatic paid fallback", false));
         Check("OpenAI sunset and separate migration disclosed before key", Row(open, "Speech model shuts down 6 January 2027", false) && Row(open, "Needs a separate Realtime migration", false) && Row(open, "Changing the model here cannot migrate it", false) && Row(open, "If voice fails, I type; no automatic paid fallback", false));
         Set(Get(pet, "fishVoice"), "Key", "fixture-f123"); Set(Get(pet, "fishVoice"), "Reference", Fish);
         Set(Get(pet, "openAiVoice"), "Key", "fixture-o123"); Set(Get(pet, "openAiVoice"), "VoiceName", "cedar");
         fish = With("fish"); open = With("openai");
-        Check("configured providers retain their lifetime notices", Row(fish, "Free window advertised through 30 November 2026", false) && Row(fish, "Availability after that is unconfirmed", false) && Row(open, "Speech model shuts down 6 January 2027", false) && Row(open, "Needs a separate Realtime migration", false));
+        Check("configured providers retain their lifetime notices", Row(fish, "Free under Fish Audio's fair-use limits", false) && Row(fish, "Fish Audio hasn't said how long it stays free", false) && Row(open, "Speech model shuts down 6 January 2027", false) && Row(open, "Needs a separate Realtime migration", false));
         Check("configured providers enable Test and show their independently chosen voices", Row(fish, "Change Fish Audio key...", true) && Row(fish, "Voice: " + Fish + "...", true) && Row(fish, "Test voice", true) && Row(open, "Change OpenAI key...", true) && Row(open, "Voice: cedar...", true) && Row(open, "Test voice", true));
     }
 
@@ -209,7 +209,7 @@ internal static class Program
                 byte[] result = (byte[])Call(speaker.GetType(), speaker, "Speak", fish ? spoken : fromBrain);
                 var head = request.GetAwaiter().GetResult();
                 string expected = fish ? "{\"text\":\"[whispering] A fresh voice.\",\"format\":\"wav\",\"sample_rate\":24000}" : "{\"model\":\"gpt-4o-mini-tts\",\"input\":\"A fresh voice.\",\"voice\":\"cedar\",\"response_format\":\"wav\"}";
-                Check(provider + " independent cue/header/body and non-24 kHz PCM", spoken == (fish ? "[whispering] A fresh voice." : plain) && head.Start == (fish ? "POST /v1/tts" : "POST /v1/audio/speech") && head.Auth == "Bearer fixture-key" && head.Agent == "Capri-Desktop" && head.Type == "application/json" && head.Model == (fish ? "s2.1-pro-free" : null) && head.Body == expected && result.SequenceEqual(original), head.Body + " rate=" + BitConverter.ToInt32(result, 24));
+                Check(provider + " independent cue/header/body and non-24 kHz PCM", spoken == (fish ? "[whispering] A fresh voice." : plain) && head.Start == (fish ? "POST /v1/tts" : "POST /v1/audio/speech") && head.Auth == "Bearer fixture-key" && head.Agent == "Capri-Desktop" && head.Type == "application/json" && head.Model == (fish ? "s3-pro-free" : null) && head.Body == expected && result.SequenceEqual(original), head.Body + " rate=" + BitConverter.ToInt32(result, 24));
             }
         }
         Error("FishSpeaker", 402, "{\"detail\":\"no credits\"}", "Fish Audio said HTTP 402: no credits");
