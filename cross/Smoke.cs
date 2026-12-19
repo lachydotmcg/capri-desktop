@@ -201,6 +201,7 @@ namespace CapriDesktop
                 LookoutShared.Checks(checks);
                 Watching.Checks(checks);
                 AnimationsShared.Checks(checks);
+                ChimesShared.Checks(checks);
                 RemoteCoreChecks();
                 RemoteBridgeChecks();
                 RemoteBrainChecks();
