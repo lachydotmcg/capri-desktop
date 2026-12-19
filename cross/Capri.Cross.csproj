@@ -47,6 +47,7 @@
     <Compile Include="../app/Timeline.cs" Link="Shared/Timeline.cs" />
     <Compile Include="../app/TimelineChecks.cs" Link="Shared/TimelineChecks.cs" />
     <Compile Include="../app/Files.cs" Link="Shared/Files.cs" />
+    <Compile Include="../app/FavouritesShared.cs" Link="Shared/FavouritesShared.cs" />
     <Compile Include="../app/SelfKnow.cs" Link="Shared/SelfKnow.cs" />
     <Compile Include="../app/Network.cs" Link="Shared/Network.cs" />
     <Compile Include="../app/Websites.cs" Link="Shared/Websites.cs" />

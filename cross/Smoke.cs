@@ -162,6 +162,7 @@ namespace CapriDesktop
                 checks.Add("PASS startup voice: her giggle greetings for the morning, late at night and the rest of the day are packed in the app");
                 MacFiles.Checks(checks);
                 FileToolChecks();
+                FavouritesShared.Checks(checks);
                 FavouritesChecks();
                 X11Safety.Checks(checks);
                 SpeechAudio.Checks(checks);
