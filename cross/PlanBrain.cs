@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -12,7 +11,7 @@ namespace CapriDesktop
 {
     internal sealed class PlanBrain : IBrainProvider
     {
-        internal const string Proposal = "\nReturn only a JSON object with text (string) and calls (array, at most 4). Each call has name and arguments conforming to exactly one available function. Use calls=[] for no action. Never claim execution; these are proposals checked by the native app. The function catalog is: ";
+        internal const string Proposal = PlanBrainShared.Proposal;
         private readonly string python, accounts, model, visionModel, effort, visionEffort;
         private readonly int? tokens, visionTokens;
         private readonly bool ownsAccount;
@@ -59,21 +58,10 @@ namespace CapriDesktop
                     List<object> content = new List<object> { new { type = message.Role == "assistant" ? "output_text" : "input_text", text = message.Content ?? "" } };
                     if (message.Content == "@capri-image@")
                     {
-                        if (parts == null) throw new BrainException("Image content is missing.");
                         content.Clear();
-                        using JsonDocument images = JsonDocument.Parse(parts);
-                        foreach (JsonElement part in images.RootElement.EnumerateArray())
-                        {
-                            string type = part.GetProperty("type").GetString();
-                            if (type == "text") content.Add(new { type = "input_text", text = part.GetProperty("text").GetString() });
-                            else
-                            {
-                                string url = type == "image_url" ? part.GetProperty("image_url").GetProperty("url").GetString()
-                                    : type == "image" ? "data:" + part.GetProperty("source").GetProperty("media_type").GetString() + ";base64," + part.GetProperty("source").GetProperty("data").GetString() : null;
-                                if (url == null || !(url.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal) || url.StartsWith("data:image/png;base64,", StringComparison.Ordinal))) throw new BrainException("Only captured image bytes are supported.");
-                                content.Add(new { type = "input_image", image_url = url, detail = "original" });
-                            }
-                        }
+                        foreach (KeyValuePair<string, string> part in PlanBrainShared.ReadParts(parts))
+                            if (part.Key == "text") content.Add(new { type = "input_text", text = part.Value });
+                            else content.Add(new { type = "input_image", image_url = "data:" + part.Key + ";base64," + part.Value, detail = "original" });
                     }
                     if (message.Images != null) foreach (string image in message.Images)
                         content.Add(new { type = "input_image", image_url = "data:" + (message.ImageMime ?? "image/jpeg") + ";base64," + image, detail = "original" });
@@ -131,59 +119,7 @@ namespace CapriDesktop
 
         internal static string Proposals(string answer, string catalog, List<KeyValuePair<string, ToolArguments>> calls)
         {
-            using JsonDocument schema = JsonDocument.Parse(catalog);
-            using JsonDocument reply = JsonDocument.Parse(answer);
-            JsonElement root = reply.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2 || !root.TryGetProperty("text", out JsonElement text) || text.ValueKind != JsonValueKind.String
-                || !root.TryGetProperty("calls", out JsonElement proposed) || proposed.ValueKind != JsonValueKind.Array || proposed.GetArrayLength() > 4)
-                throw new BrainException("The model returned an invalid action proposal.");
-            List<KeyValuePair<string, ToolArguments>> checkedCalls = new List<KeyValuePair<string, ToolArguments>>();
-            foreach (JsonElement call in proposed.EnumerateArray())
-            {
-                if (call.ValueKind != JsonValueKind.Object || call.EnumerateObject().Count() != 2) throw new BrainException("Invalid action fields.");
-                string name = call.GetProperty("name").GetString();
-                JsonElement function = schema.RootElement.EnumerateArray().Select(item => item.GetProperty("function")).FirstOrDefault(item => item.GetProperty("name").GetString() == name);
-                if (function.ValueKind == JsonValueKind.Undefined) throw new BrainException("The proposed action is not enabled.");
-                JsonElement args = call.GetProperty("arguments");
-                Validate(args, function.GetProperty("parameters"), 0);
-                using MemoryStream encoded = new MemoryStream(Encoding.UTF8.GetBytes(args.GetRawText()));
-                checkedCalls.Add(new KeyValuePair<string, ToolArguments>(name, (ToolArguments)new DataContractJsonSerializer(typeof(ToolArguments)).ReadObject(encoded)));
-            }
-            calls.AddRange(checkedCalls);
-            return text.GetString();
-        }
-
-        private static void Validate(JsonElement value, JsonElement schema, int depth)
-        {
-            if (depth > 8) throw new BrainException("Action nesting exceeded its limit.");
-            string type = schema.TryGetProperty("type", out JsonElement typed) ? typed.GetString() : null;
-            bool valid = type == "object" ? value.ValueKind == JsonValueKind.Object : type == "array" ? value.ValueKind == JsonValueKind.Array : type == "string" ? value.ValueKind == JsonValueKind.String
-                : type == "boolean" ? value.ValueKind == JsonValueKind.True || value.ValueKind == JsonValueKind.False : type == "number" ? value.ValueKind == JsonValueKind.Number : type == "integer" && value.TryGetInt64(out _);
-            if (!valid) throw new BrainException("An action argument has the wrong type.");
-            if (schema.TryGetProperty("enum", out JsonElement options) && !options.EnumerateArray().Any(item => item.GetRawText() == value.GetRawText())) throw new BrainException("An action option is not allowed.");
-            if (type == "string" && value.GetString().Length > 16000) throw new BrainException("An action string is too long.");
-            if (type == "object")
-            {
-                JsonElement properties = schema.GetProperty("properties");
-                HashSet<string> seen = new HashSet<string>();
-                foreach (JsonProperty field in value.EnumerateObject())
-                {
-                    if (!seen.Add(field.Name) || !properties.TryGetProperty(field.Name, out JsonElement rule)) throw new BrainException("An action contains unknown or duplicate arguments.");
-                    Validate(field.Value, rule, depth + 1);
-                }
-                if (schema.TryGetProperty("required", out JsonElement required)) foreach (JsonElement field in required.EnumerateArray())
-                    if (!seen.Contains(field.GetString())) throw new BrainException("An action omitted a required argument.");
-            }
-            if (type == "array")
-            {
-                if (value.GetArrayLength() > 128) throw new BrainException("An action array is too long.");
-                foreach (JsonElement item in value.EnumerateArray()) Validate(item, schema.GetProperty("items"), depth + 1);
-            }
-            if (value.ValueKind == JsonValueKind.Number)
-            {
-                double number = value.GetDouble();
-                if (!double.IsFinite(number) || schema.TryGetProperty("minimum", out JsonElement min) && number < min.GetDouble() || schema.TryGetProperty("maximum", out JsonElement max) && number > max.GetDouble()) throw new BrainException("An action number is outside its bounds.");
-            }
+            return PlanBrainShared.Proposals(answer, catalog, calls);
         }
 
         public void Cancel()

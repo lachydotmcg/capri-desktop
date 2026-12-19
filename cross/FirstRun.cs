@@ -52,6 +52,7 @@ namespace CapriDesktop
         private NeonCaption note, line;
         private FirstBar bar;
         private NeonEntry keyBox, nameBox, jobBox;
+        private NeonButton planConnect;
         private NeonButton[] vibes, jobs;
         private NeonSwatch[] swatches;
         private NeonCaption vibeNote, lookName;
@@ -74,8 +75,9 @@ namespace CapriDesktop
             vibe = Onboarding.VibeOf(Brain.Wordiness);
             look = Onboarding.LookOf(pet.ModList.ColoursNow);
             if (look < 0) look = 0;
+            pet.SettingsChanged += Refresh;
             Opened += delegate { tick.Start(); };
-            Closed += delegate { closed = true; tick.Stop(); };
+            Closed += delegate { closed = true; tick.Stop(); pet.SettingsChanged -= Refresh; };
             tick.Tick += delegate { Program.Guard(Refresh); };
             Go(Math.Max(Wake, Math.Min(Last, screen)), false);
         }
@@ -118,7 +120,7 @@ namespace CapriDesktop
             pet.FirstRunAt(screen);
             Page.Children.Clear();
             Rows.Clear();
-            note = null; bar = null; keyBox = null; vibes = null; jobs = null; swatches = null; vibeNote = null; lookName = null; line = null;
+            note = null; bar = null; keyBox = null; planConnect = null; vibes = null; jobs = null; swatches = null; vibeNote = null; lookName = null; line = null;
             NeonCaption title = Add(new NeonCaption { Text = "SET UP", Ink = MainframeTheme.Rose, Size = 64.0 / 3, Bold = true, Display = true }, 24, 15, 160, 29, "Title");
             NeonCaption count = Words("Count", screen + " OF " + Last, 244, 20, 112, 22, MainframeTheme.Cyan, MainframeTheme.Size, true);
             count.Align = TextAlignment.Right;
@@ -147,7 +149,11 @@ namespace CapriDesktop
             line = Words("Line", Brained ? "My brain's already in. Nothing to download." : Hello, 28, 84, 324, 36, MainframeTheme.White, 12.5);
             List<string> names = new List<string> { "On this computer", "Free key" };
             List<string> hints = new List<string> { "Free, private", "About a minute" };
-            if (TerminalJobs.Supported) { names.Add("ChatGPT plan"); hints.Add("Sign in"); }
+            if (TerminalJobs.Supported)
+            {
+                names.Add("Claude plan"); hints.Add("Claude Code");
+                names.Add("ChatGPT plan"); hints.Add("Sign in");
+            }
             double y = 126;
             for (int i = 0; i < names.Count; i++)
             {
@@ -170,7 +176,12 @@ namespace CapriDesktop
             }
             else if (pick == 2)
             {
-                Key("Connect ChatGPT", "Connect ChatGPT", 28, y, 324, 28, pet.UsePlan, true);
+                planConnect = Key("Connect Claude", "Connect Claude", 28, y, 324, 28, pet.UseClaudePlan, true);
+                y += 36;
+            }
+            else if (pick == 3)
+            {
+                planConnect = Key("Connect ChatGPT", "Connect ChatGPT", 28, y, 324, 28, pet.UsePlan, true);
                 y += 36;
             }
             note = Words("Note", "", 28, y, 324, 36, MainframeTheme.Faint, 34.0 / 3);
@@ -309,16 +320,19 @@ namespace CapriDesktop
             string problem = pet.MainframeProblem;
             if (pet.MainframePulling) return pet.MainframeProgress;
             if (pet.MainframeConnecting) return "Checking the key...";
+            if (pet.MainframePlanConnecting) return problem ?? "Connecting plan...";
             if (Brained) return "My brain's in and ready: " + pet.MainframeBrainName + ".";
             if (problem != null) return problem;
             if (pick == 1) return "Press Get a free key, make one, paste it here and press Connect.";
-            if (pick == 2) return "Press Connect ChatGPT and sign in. You can keep going while it connects.";
+            if (pick == 2) return "Press Connect Claude to check Claude Code. You can keep going while it connects.";
+            if (pick == 3) return "Press Connect ChatGPT and sign in. You can keep going while it connects.";
             return "Next starts my own brain downloading. You can keep going while it does.";
         }
 
         internal void Refresh()
         {
             if (closed) return;
+            if (planConnect != null) planConnect.IsEnabled = !pet.MainframePlanConnecting && !(pick == 2 && pet.Brain.Provider is ClaudePlanBrain) && !(pick == 3 && pet.Brain.Provider is PlanBrain);
             if (note != null)
             {
                 note.Text = BrainNote();
@@ -441,7 +455,7 @@ namespace CapriDesktop
                 if (FirstRunBrainReady) SendFirstJob(job);
                 else { firstJob = job; FirstRunSays(Onboarding.JobQueuedLine); }
             }
-            if (!FirstRunBrainReady && !pulling && brainPending == 0 && !OperatingSystem.IsLinux() && Program.Smoke == null) OpenMainframe();
+            if (!FirstRunBrainReady && !pulling && brainPending == 0 && !MainframePlanConnecting && !OperatingSystem.IsLinux() && Program.Smoke == null) OpenMainframe();
         }
 
         private void SendFirstJob(string job)
