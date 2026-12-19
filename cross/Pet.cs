@@ -5441,9 +5441,17 @@ namespace CapriDesktop
         private void CheckGlance(double now)
         {
             if (!Saved.Watch || glancing || Hushed) return;
-            if (nextGlance < 0) nextGlance = now + Math.Min(20, GlanceGap);
+            Cloud remote = Brain.Remote;
+            bool luna = remote != null && remote.Luna;
+            if (luna && remote.LunaRead && remote.LunaGlancesLeft <= 0 && remote.LunaResets > DateTimeOffset.UtcNow)
+            {
+                nextGlance = Math.Max(nextGlance, now + 60);
+                return;
+            }
+            int gap = luna ? Math.Max(GlanceGap, Math.Max(30, remote.LunaWatchMin)) : GlanceGap;
+            if (nextGlance < 0) nextGlance = now + Math.Min(20, gap);
             if (now < nextGlance || Brain.Model == null || away || dragging || pressed || !Talk.Quiet) return;
-            nextGlance = now + GlanceGap * (0.8 + random.NextDouble() * 0.4);
+            nextGlance = now + gap * (0.8 + random.NextDouble() * 0.4);
             if (Unseeing() != null) return;
             Glance(now);
         }
@@ -5455,6 +5463,7 @@ namespace CapriDesktop
             int ticket = asking;
             int watch = watchTicket;
             bool force = lastGlance < 0 || now - lastGlance >= 300;
+            bool lunaGlance = Brain.Remote != null && Brain.Remote.Luna;
             byte[] before = lastPrint;
             string ask = Glances.Ask(RecentGlances(now)) + NightCity.GlanceFor(NightCity.Running);
             Func<byte[], string, string> seeing = Seeing ?? delegate(byte[] shot, string question) { return Brain.See(shot, Brain.Persona + Brain.Speech(), question, 140); };
@@ -5464,6 +5473,7 @@ namespace CapriDesktop
                 string said = null, saw = null, problem = null;
                 byte[] print = null;
                 bool looked = false, blind = false;
+                Brain.PassiveGlance = lunaGlance;
                 try
                 {
                     // Not while they've been away from the computer for 10 minutes, like on Windows.
@@ -5474,7 +5484,7 @@ namespace CapriDesktop
                         if (print == null) blind = true;
                         else if (force || Glances.Moved(print, before))
                         {
-                            byte[] shot = Eyes.Jpeg(picture, 1280);
+                            byte[] shot = Eyes.Jpeg(picture, lunaGlance ? 768 : 1280);
                             looked = shot != null;
                             if (looked) said = Glances.Reply(seeing(shot, ask), out saw);
                         }
@@ -5490,6 +5500,7 @@ namespace CapriDesktop
                         problem = error.GetType().Name + ": " + error.Message;
                     }
                 }
+                finally { Brain.PassiveGlance = false; }
                 Dispatcher.UIThread.Post(delegate { FinishGlance(ticket, watch, print, looked, blind, said, saw, problem); });
             });
         }

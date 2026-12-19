@@ -16,10 +16,10 @@ namespace CapriDesktop
     internal static class FirstRun
     {
         internal const int None = 0, Pick = 1, Key = 2, Online = 3, Voice = 4, Extras = 5, Plan = 6, Wait = 7, Alone = 8, Me = 9, Job = 10, Get = 11, Ears = 12, DiscordStep = 13, Holo = 14, Lite = 15, Done = 16;
-        internal const int Free = 0, Local = 1, Own = 2, NoAi = 3;
+        internal const int Free = 0, Local = 1, Own = 2, NoAi = 3, Luna = 4;
         internal const int NoBrain = 0, Coming = 1, Connecting = 2, Ready = 3, Stopped = 4;
 
-        internal const string Hello = "Hey, choom. I'm Capri, an AI who lives on your PC. I need a brain before I can talk back. Pick one.";
+        internal const string Hello = "Hey, choom. I'm Capri, an AI who lives on your PC. Pick my brain; Free GPT-6 Luna works right away.";
         internal const string GoogleLine = "Sign in, press Create API key and copy it. Then press Paste and I'll connect.";
         internal const string KeyLine = "Sign in, make a key and copy it. Then press Paste and I'll connect.";
         internal const string PlanLine = "Got a Claude or ChatGPT plan, or a key of your own? Pick it and I'll plug in.";
@@ -276,7 +276,7 @@ namespace CapriDesktop
             internal Action Waking, Shutting, Minimising, Placing;
             internal Action<Cursor> CursorWanted;
             internal int Screen = FirstRun.None;
-            internal int Picked = FirstRun.Local;
+            internal int Picked = FirstRun.Luna;
             internal int Brain = FirstRun.NoBrain;
             internal int Provider;
             internal bool ExtrasSeen, BrainSkipped, Finished;
@@ -698,7 +698,8 @@ namespace CapriDesktop
                 else if (Screen == FirstRun.Pick)
                 {
                     BrainSkipped = false;
-                    if (Picked == FirstRun.Local) { StartLocal(); Go(FirstRun.Me); }
+                    if (Picked == FirstRun.Luna) { StartLuna(); Go(FirstRun.Me); }
+                    else if (Picked == FirstRun.Local) { StartLocal(); Go(FirstRun.Me); }
                     else if (Picked == FirstRun.Free) { Provider = 0; capri.FirstRunPage(0); Go(FirstRun.Key); }
                     else if (Picked == FirstRun.NoAi) { capri.FirstRunNoAi(); Go(FirstRun.Alone); }
                     else Go(FirstRun.Plan);
@@ -774,9 +775,17 @@ namespace CapriDesktop
                 if (!pendingLocal && capri.BrainModel != null && !capri.SettingUp) capri.FirstRunGreet();
             }
 
+            private void StartLuna()
+            {
+                if (Mock) { Brain = FirstRun.Ready; return; }
+                Brain = FirstRun.Connecting;
+                capri.FirstRunLuna();
+            }
+
             internal void Resume(int screen)
             {
                 if (Picked == FirstRun.Local && capri.BrainModel == null && (screen == FirstRun.Me || screen == FirstRun.Voice || screen == FirstRun.Ears || screen == FirstRun.DiscordStep || screen == FirstRun.Holo || screen == FirstRun.Lite || screen == FirstRun.Extras || screen == FirstRun.Job || screen == FirstRun.Wait)) StartLocal();
+                else if (Picked == FirstRun.Luna && capri.BrainModel == null && (screen == FirstRun.Me || screen == FirstRun.Voice || screen == FirstRun.Ears || screen == FirstRun.DiscordStep || screen == FirstRun.Extras || screen == FirstRun.Job)) StartLuna();
                 else if (capri.BrainModel != null) Brain = FirstRun.Ready;
                 ExtrasSeen = screen == FirstRun.Wait;
             }
@@ -1216,25 +1225,25 @@ namespace CapriDesktop
             private float PagePick(GlassUi ui)
             {
                 GlassCanvas g = ui.G;
-                int[] order = { FirstRun.Local, FirstRun.Free, FirstRun.Own, FirstRun.NoAi };
-                string[] names = { "ON THIS PC", "FREE KEY", "MY PLAN OR KEY", "NO AI" };
-                string[] about = { FitLine(), "Google AI Studio, NVIDIA or OpenRouter key.", "Claude or ChatGPT plan, key or Ollama.", "No download, nothing sent. No replies." };
-                string[] tags = { "START HERE", Mock ? "1 MIN" : "ABOUT 1 MIN", Mock ? "1 MIN" : "ABOUT 1 MIN", null };
-                for (int i = 0; i < 4; i++)
+                int[] order = { FirstRun.Luna, FirstRun.Local, FirstRun.Free, FirstRun.Own, FirstRun.NoAi };
+                string[] names = { "FREE GPT-6 LUNA", "ON THIS PC", "FREE KEY", "MY PLAN OR KEY", "NO AI" };
+                string[] about = { "No download or key. 20/day.", FitLine(), "Google AI Studio, NVIDIA or OpenRouter key.", "Claude or ChatGPT plan, key or Ollama.", "No download, nothing sent. No replies." };
+                string[] tags = { "INSTANT", "OFFLINE", Mock ? "1 MIN" : "ABOUT 1 MIN", Mock ? "1 MIN" : "ABOUT 1 MIN", null };
+                for (int i = 0; i < order.Length; i++)
                 {
                     ui.BeginRise(playKey, i, dir, GlassMoves.RiseX);
                     if (ui.BrainCard("fr.brain." + i, R(0, i * 52, 438, 44), names[i], about[i], tags[i], Picked == order[i])) PickBrain(order[i]);
                     ui.EndRise();
                 }
-                ui.BeginRise(playKey, 4, dir, GlassMoves.RiseX);
-                Rule(g, "I'LL TALK IN", 226);
+                ui.BeginRise(playKey, 5, dir, GlassMoves.RiseX);
+                Rule(g, "I'LL TALK IN", 274);
                 string language = Mock ? "English" : Mainframe.LanguageName(capri.Language);
-                if (ui.Button("fr.lang", R(0, 248, 438, 32), language, GlassButton.K)) langOpen = !langOpen;
-                float end = 284;
+                if (ui.Button("fr.lang", R(0, 296, 438, 32), language, GlassButton.K)) langOpen = !langOpen;
+                float end = 336;
                 if (langOpen)
                 {
                     int count = Brain_Languages();
-                    RectangleF list = R(0, 284, 438, 170);
+                    RectangleF list = R(0, 332, 438, 170);
                     ui.Card(list);
                     ui.BeginScroll("fr.langs", list, count * 28);
                     for (int i = 0; i < count; i++)
@@ -1253,7 +1262,7 @@ namespace CapriDesktop
                         }
                     }
                     ui.EndScroll();
-                    end = 454;
+                    end = 506;
                 }
                 ui.EndRise();
                 return end;
@@ -1777,7 +1786,7 @@ namespace CapriDesktop
                 if (!int.TryParse(tail, out n) || n < 1 || n > screens.Length) return null;
                 FirstRunView view = new FirstRunView(null);
                 view.Settled = true;
-                view.Picked = FirstRun.Local;
+                view.Picked = FirstRun.Luna;
                 view.Go(screens[n - 1]);
                 return view;
             }
@@ -1822,7 +1831,7 @@ namespace CapriDesktop
             {
                 preferences.Welcomed = true;
                 preferences.FirstRunStep = FirstRun.Get;
-                preferences.FirstRunPick = FirstRun.Local;
+                preferences.FirstRunPick = FirstRun.Luna;
                 SetWanderLevel(1);
                 nextWander = -1;
                 SavePreferences();
@@ -1850,7 +1859,7 @@ namespace CapriDesktop
             if (FirstRunShowing) firstRun.Dispose();
             // Picking up after a quit: her brain-online screen has had its turn, and the free key page isn't opened again.
             int screen = step == FirstRun.Online ? FirstRun.Voice : step < FirstRun.Pick || step > FirstRun.Done ? FirstRun.Get : step;
-            if (pick < FirstRun.Free || pick > FirstRun.NoAi) pick = FirstRun.Local;
+            if (pick < FirstRun.Free || pick > FirstRun.Luna) pick = FirstRun.Luna;
             if (screen == FirstRun.Wait && pick == FirstRun.Local && (engine.Installed() != null || brain.Model != null)) { FirstRunDone(false); return null; }
             firstRun = mainframe.NewFirstRun(scale);
             firstRun.Picked = pick;
@@ -1906,6 +1915,11 @@ namespace CapriDesktop
             if (FirstRunSetUp != null) FirstRunSetUp();
             else SetUpBrain();
             return true;
+        }
+
+        internal void FirstRunLuna()
+        {
+            ConnectLuna();
         }
 
         // The key goes where its kind belongs: a free one under MEDIUM, a paid one under MAX, with no Move to MAX step.
@@ -2072,7 +2086,7 @@ namespace CapriDesktop
             get
             {
                 Cloud remote = brain.Remote;
-                if (remote != null && remote.Kind != "local") return remote.Name + " · " + (remote.Plan ? "your plan" : Cloud.MediumKind(remote.Kind) ? "free key" : "your key");
+                if (remote != null && remote.Kind != "local") return remote.Name + " · " + (remote.Luna ? "built-in free" : remote.Plan ? "your plan" : Cloud.MediumKind(remote.Kind) ? "free key" : "your key");
                 return (brain.Model ?? "My brain") + " · on this PC";
             }
         }

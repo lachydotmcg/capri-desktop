@@ -143,9 +143,15 @@ namespace CapriDesktop
         internal const int EmberFirst = 2;
         internal static readonly string[] EmberPasses = { "1 HOUR", "1 DAY" };
         internal static readonly int[] EmberPrices = { 15, 45 }, EmberReplies = { 150, 500 };
+        internal const int LunaFirst = 4;
+        internal static readonly string[] LunaPasses = { "1 DAY", "7 DAYS" };
+        internal static readonly int[] LunaPrices = { 25, 75 }, LunaChats = { 250, 150 }, LunaGlances = { 150, 100 };
+        internal static readonly string[] LunaDetails = { "250 replies · 150 glances", "150/day · 100 glances/day" };
         internal static bool IsEmberPass(int id) { return id >= EmberFirst && id < EmberFirst + EmberPasses.Length; }
+        internal static bool IsLunaPass(int id) { return id >= LunaFirst && id < LunaFirst + LunaPasses.Length; }
         internal static int PassCost(int id)
         {
+            if (IsLunaPass(id)) return LunaPrices[id - LunaFirst];
             if (IsEmberPass(id)) return EmberPrices[id - EmberFirst];
             return id >= 0 && id < PassPrices.Length ? PassPrices[id] : 0;
         }
@@ -231,10 +237,51 @@ namespace CapriDesktop
         internal string ReadyLine { get { return Ember ? "Ember 1.1 is on until " + MaxEnds.ToLocalTime().ToString("t") + "." : "Max is on until " + MaxEnds.ToLocalTime().ToString("t") + ". I'm on Claude now."; } }
         internal string FailedLine(int id) { return "The " + (IsEmberPass(id) ? "Ember" : "Max") + " pass worked but I couldn't switch to it. I'm still on your old brain."; }
         internal bool EmberOpen { get; set; }
+        private bool lunaOpen = true;
+        internal bool LunaOpen { get { return lunaOpen; } set { lunaOpen = value; } }
+        internal string LunaTier = "free";
+        internal int LunaChatsLeft = 20, LunaChatsMax = 20, LunaGlancesLeft = 20, LunaGlancesMax = 20, LunaWatchMin = 45, LunaStreak = 1;
+        internal long LunaExpiresMs;
+        internal bool LunaPassActive { get { return Enabled && LunaExpiresMs > 0 && DateTimeOffset.FromUnixTimeMilliseconds(LunaExpiresMs) > Now; } }
+        internal DateTimeOffset LunaEnds { get { return LunaExpiresMs > 0 && LunaExpiresMs <= 253402300799999L ? DateTimeOffset.FromUnixTimeMilliseconds(LunaExpiresMs) : DateTimeOffset.MinValue; } }
+        internal string LunaReadyLine(int id)
+        {
+            return id == LunaFirst + 1
+                ? "Luna Week Pass is on! 150 replies + 100 glances a day for 7 days."
+                : "Luna Day Pass is on! 250 replies + 150 glances for the next 24 hours.";
+        }
+        internal void SyncLunaFromCloud(Cloud remote)
+        {
+            if (remote == null || !remote.Luna || !remote.LunaRead) return;
+            LunaTier = remote.LunaTier;
+            LunaChatsLeft = remote.LunaChatsLeft;
+            LunaChatsMax = remote.LunaChatsMax;
+            LunaGlancesLeft = remote.LunaGlancesLeft;
+            LunaGlancesMax = remote.LunaGlancesMax;
+            LunaWatchMin = remote.LunaWatchMin;
+            LunaStreak = remote.LunaStreak;
+            LunaExpiresMs = remote.LunaExpiresMs;
+            Changed();
+        }
+        internal void ApplyLunaPass(int id, DateTimeOffset expires, int chatLimit, int glanceLimit, int watchMin)
+        {
+            LunaTier = id == LunaFirst + 1 ? "luna_week" : "luna_day";
+            LunaExpiresMs = expires.ToUnixTimeMilliseconds();
+            LunaChatsMax = chatLimit > 0 ? chatLimit : LunaChats[id - LunaFirst];
+            LunaChatsLeft = Math.Max(LunaChatsLeft, LunaChatsMax);
+            LunaGlancesMax = glanceLimit > 0 ? glanceLimit : LunaGlances[id - LunaFirst];
+            LunaGlancesLeft = Math.Max(LunaGlancesLeft, LunaGlancesMax);
+            LunaWatchMin = watchMin > 0 ? watchMin : 30;
+            Redeeming = false;
+            MaxNote = id == LunaFirst + 1 ? "Luna Week Pass active" : "Luna Day Pass active";
+            Changed();
+        }
         internal bool MaxReady { get { return Enabled && FundedMax && !HasPass && !Redeeming && Balance >= PassPrices[0]; } }
         internal bool CanBuyPass(int id)
         {
-            if (!Enabled || !FundedMax || HasPass || Redeeming) return false;
+            if (!Enabled || !FundedMax || Redeeming) return false;
+            if (IsLunaPass(id)) return LunaOpen && !LunaPassActive && Balance >= LunaPrices[id - LunaFirst];
+            if (HasPass) return false;
             if (IsEmberPass(id)) return EmberOpen && Balance >= EmberPrices[id - EmberFirst];
             return id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id];
         }
@@ -272,6 +319,7 @@ namespace CapriDesktop
                 prefs.PointsBalance = Math.Min(prefs.PointsBalance, 500);
                 prefs.PointsLifetime = Math.Max(prefs.PointsBalance, Math.Min(prefs.PointsLifetime, 500));
                 if (res.HasEmber) EmberOpen = res.EmberOpen;
+                ApplyLunaServer(res);
                 Write();
                 if (res.Treats != null && TreatsSynced != null) TreatsSynced(res.Treats);
                 Changed();
@@ -284,6 +332,7 @@ namespace CapriDesktop
             prefs.PointsMilestones = res.Milestones;
             prefs.PointsFlips = res.Flips;
             if (res.HasEmber) EmberOpen = res.EmberOpen;
+            ApplyLunaServer(res);
             if (res.Today != null && res.Today.Length == Missions.Length)
             {
                 prefs.PointsDay = Day(Now);
@@ -335,11 +384,31 @@ namespace CapriDesktop
             else ThreadPool.QueueUserWorkItem(work);
         }
 
+        private void ApplyLunaServer(PointsServerResult res)
+        {
+            if (res == null || !res.HasLuna) return;
+            LunaOpen = res.LunaOpen;
+            if (!string.IsNullOrEmpty(res.LunaTier)) LunaTier = res.LunaTier;
+            if (res.LunaChatsMax > 0)
+            {
+                LunaChatsLeft = Math.Max(0, res.LunaChatsLeft);
+                LunaChatsMax = res.LunaChatsMax;
+            }
+            if (res.LunaGlancesMax > 0)
+            {
+                LunaGlancesLeft = Math.Max(0, res.LunaGlancesLeft);
+                LunaGlancesMax = res.LunaGlancesMax;
+            }
+            if (res.LunaWatchMin > 0) LunaWatchMin = res.LunaWatchMin;
+            if (res.LunaStreak > 0) LunaStreak = res.LunaStreak;
+            LunaExpiresMs = res.LunaExpires;
+        }
+
         internal bool BeginRedeem(int id)
         {
             if (!CanBuyPass(id)) return false;
             Redeeming = true;
-            MaxNote = IsEmberPass(id) ? "Redeeming Ember 1.1 promo pass..." : "Redeeming Max pass...";
+            MaxNote = IsLunaPass(id) ? "Redeeming GPT-6 Luna pass..." : IsEmberPass(id) ? "Redeeming Ember 1.1 promo pass..." : "Redeeming Max pass...";
             Changed();
             return true;
         }

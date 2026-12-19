@@ -3,7 +3,7 @@
   "main": "src/index.js",
   "compatibility_date": "2026-10-19",
   "workers_dev": true,
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
   "ai": { "binding": "AI" },
   "d1_databases": [
     {

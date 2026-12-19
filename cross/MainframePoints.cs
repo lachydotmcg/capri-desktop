@@ -81,6 +81,19 @@ namespace CapriDesktop
             Text(Max, "Pool", "", 28, 304, 200, 18, MainframeTheme.Cyan, 34.0 / 3, true);
             Text(Max, "Pool note", "shared daily pool", 232, 304, 124, 18, MainframeTheme.Faint, 34.0 / 3, false, TextAlignment.Right);
             Wrapped(Max, "Max note", "Max passes come from a shared daily pool, and her Claude brain stays on until yours ends.", 28, 330, 328, 34);
+            Head(Max, "GPT-6 LUNA PASSES >", "no API key", 374);
+            for (int i = 0; i < PointsShop.LunaPasses.Length; i++)
+            {
+                int passId = PointsShop.LunaFirst + i, y = 404 + 56 * i;
+                Text(Max, "Luna name " + i, PointsShop.LunaPasses[i], 28, y, 80, 22, MainframeTheme.Cyan, 44.0 / 3, true);
+                Text(Max, "Luna info " + i, PointsShop.LunaDetails[i], 112, y + 2, 158, 18, MainframeTheme.Faint, 34.0 / 3);
+                NeonButton lpass = Key(Max, "Pass " + passId, PointsShop.LunaPrices[i] + " PTS", 276, y, 80, 24, delegate { pet.RedeemPointsPass(passId); });
+                lpass.Accent = MainframeTheme.Cyan;
+                AutomationProperties.SetName(lpass, "Redeem a " + PointsShop.LunaPasses[i].ToLowerInvariant() + " Luna pass for " + PointsShop.LunaPrices[i] + " points");
+                Text(Max, "Pass why " + passId, "", 28, y + 26, 328, 18, Gold, 34.0 / 3);
+            }
+            Text(Max, "Luna state", "", 28, 518, 328, 18, MainframeTheme.Cyan, 34.0 / 3, true);
+            tall[Max] = 550;
 
             Head(Daily, "DAILY >", null);
             Text(Daily, "Today", "", 150, 116, 206, 18, MainframeTheme.Cyan, 34.0 / 3, false, TextAlignment.Right);
@@ -226,6 +239,14 @@ namespace CapriDesktop
         {
             if (!shop.Enabled) return MaxPass.OffMessage;
             if (!PointsShop.FundedMax) return PointsShop.PassLock;
+            if (PointsShop.IsLunaPass(i))
+            {
+                if (!shop.LunaOpen) return "GPT-6 Luna is offline right now";
+                if (shop.Redeeming) return "Redeeming...";
+                if (shop.LunaPassActive) return "Luna pass already active";
+                int needLuna = PointsShop.PassCost(i) - shop.Balance;
+                return needLuna > 0 ? "Need " + needLuna + " more points" : null;
+            }
             if (shop.Redeeming) return "Redeeming...";
             if (shop.HasPass) return "One pass at a time";
             int need = PointsShop.PassPrices[i] - shop.Balance;
@@ -272,6 +293,16 @@ namespace CapriDesktop
                     Rows["Pass " + i].IsEnabled = why == null;
                     ((NeonCaption)Rows["Pass why " + i]).Text = why ?? "";
                 }
+                for (int i = 0; i < PointsShop.LunaPasses.Length; i++)
+                {
+                    int passId = PointsShop.LunaFirst + i;
+                    string why = PassWhy(shop, passId);
+                    Rows["Pass " + passId].IsEnabled = why == null;
+                    ((NeonCaption)Rows["Pass why " + passId]).Text = why ?? "";
+                }
+                ((NeonCaption)Rows["Luna state"]).Text = shop.LunaPassActive
+                    ? "LUNA PASS: " + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " replies · " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " glances"
+                    : "FREE LUNA: " + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " replies · " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " glances today";
                 var pool = (NeonCaption)Rows["Pool"];
                 pool.Text = shop.MaxActive ? shop.PassPill : shop.MaxNote == null ? "MAX PASSES OPEN" : shop.Redeeming ? "SWITCHING TO YOUR PASS" : "PASS NOT ACTIVE";
                 ((NeonCaption)Rows["Max note"]).Text = shop.MaxNote ?? "Max passes come from a shared daily pool, and her Claude brain stays on until yours ends.";

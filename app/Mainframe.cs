@@ -6446,6 +6446,7 @@ namespace CapriDesktop
             private readonly ContextMenuStrip customModelMenu;
             private readonly Key customRefresh;
             private readonly Key noAiUse;
+            private readonly Key lunaUse;
             private readonly Label note;
             private readonly Key doneButton;
             private string selectedId;
@@ -6557,6 +6558,8 @@ namespace CapriDesktop
 
                 noAiUse = Make("Use No AI", 372, 140, 188, delegate { owner.capri.SetNoAi(true); Sync(); });
                 noAiUse.Accent = Hot;
+                lunaUse = Make("Use Free GPT-6 Luna", 372, 140, 224, delegate { owner.capri.ConnectLuna(); Sync(); });
+                lunaUse.Accent = Cyan;
 
                 note = Caption("", 372, 354, 384, 52, Mainframe.Type(9f), Faint);
                 doneButton = Make("Close", 656, 428, 100, delegate { Close(); });
@@ -6687,7 +6690,8 @@ namespace CapriDesktop
                     selectedId = BrainProviders.ResolveSheetSelection(selectedId, active, pendingCloudKind, selectedId == "new-custom", endpoints);
                     RebuildRows(endpoints, active);
 
-                    bool isCloud = BrainProviders.ValidCloudKind(selectedId);
+                    bool isLuna = selectedId == "luna";
+                    bool isCloud = !isLuna && BrainProviders.ValidCloudKind(selectedId);
                     bool isDual = selectedId == "google" || selectedId == "openrouter";
                     bool isLocal = selectedId == "local";
                     bool isPlan = selectedId == "claude-plan" || selectedId == "chatgpt-plan";
@@ -6775,7 +6779,16 @@ namespace CapriDesktop
                     }
 
                     noAiUse.Visible = isNoAi;
-                    AcceptButton = isCloud ? (IButtonControl)cloudConnect : isCustom ? (IButtonControl)customSaveUse : (IButtonControl)doneButton;
+                    lunaUse.Visible = isLuna;
+                    if (isLuna)
+                    {
+                        lunaUse.Text = active == "luna" ? "Reconnect GPT-6 Luna" : "Use Free GPT-6 Luna";
+                        PointsShop shop = owner.capri.Points;
+                        note.Text = string.IsNullOrEmpty(lastCloudProblem)
+                            ? (shop != null ? (shop.LunaPassActive ? "Luna Pass active · " : "Free daily tier · ") + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " replies and " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " screen glances left today." : "Free built-in GPT-6 Luna. No API key needed.")
+                            : lastCloudProblem;
+                    }
+                    AcceptButton = isCloud ? (IButtonControl)cloudConnect : isLuna ? (IButtonControl)lunaUse : isCustom ? (IButtonControl)customSaveUse : (IButtonControl)doneButton;
                 }
                 finally { syncingSheet = false; }
             }

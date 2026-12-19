@@ -23,6 +23,7 @@ namespace CapriDesktop
         internal DateTimeOffset Expires;
         internal string Message;
         internal int? Balance;
+        internal int ChatLimit, GlanceLimit, WatchMin;
     }
 
     internal sealed class PointsServerResult
@@ -34,6 +35,10 @@ namespace CapriDesktop
         internal bool[] Heads;
         internal Dictionary<int, int> Treats;
         internal bool HasEmber, EmberOpen;
+        internal bool HasLuna, LunaOpen;
+        internal string LunaTier, LunaResets;
+        internal int LunaChatsLeft, LunaChatsMax, LunaGlancesLeft, LunaGlancesMax, LunaWatchMin, LunaStreak;
+        internal long LunaExpires;
         internal string Error, Message;
     }
 
@@ -48,6 +53,7 @@ namespace CapriDesktop
         internal const string OffMessage = "Points and rewards are off.";
         internal static bool Enabled { get { return Allowed == null || Allowed(); } }
         internal static string WorkerBase = "https://capri-reactions.lachydotmcg.workers.dev";
+        internal static string DataDir;
         internal static Func<long> UtcNowMs;
         private static readonly object Gate = new object();
         private static long clockOffsetMs;
@@ -202,10 +208,27 @@ namespace CapriDesktop
             [DataMember(Name = "pass")] public string Pass;
             [DataMember(Name = "expires")] public long Expires;
             [DataMember(Name = "balance")] public int? Balance;
+            [DataMember(Name = "chat_limit")] public int ChatLimit;
+            [DataMember(Name = "glance_limit")] public int GlanceLimit;
+            [DataMember(Name = "watch_min")] public int WatchMin;
             [DataMember(Name = "message")] public string Message;
             [DataMember(Name = "error")] public string Error;
             [DataMember(Name = "reason")] public string Reason;
             [DataMember(Name = "server_time")] public long? ServerTime;
+        }
+
+        [DataContract]
+        private sealed class LunaStateReply
+        {
+            [DataMember(Name = "tier")] public string Tier;
+            [DataMember(Name = "chats_left")] public int ChatsLeft;
+            [DataMember(Name = "chats_max")] public int ChatsMax;
+            [DataMember(Name = "glances_left")] public int GlancesLeft;
+            [DataMember(Name = "glances_max")] public int GlancesMax;
+            [DataMember(Name = "watch_min")] public int WatchMin;
+            [DataMember(Name = "streak")] public int Streak;
+            [DataMember(Name = "expires")] public long Expires;
+            [DataMember(Name = "resets")] public string Resets;
         }
 
         [DataContract]
@@ -226,6 +249,8 @@ namespace CapriDesktop
             [DataMember(Name = "treat")] public int Treat;
             [DataMember(Name = "count")] public int Count;
             [DataMember(Name = "ember_open")] public bool? EmberOpen;
+            [DataMember(Name = "luna_open")] public bool? LunaOpen;
+            [DataMember(Name = "luna")] public LunaStateReply Luna;
             [DataMember(Name = "message")] public string Message;
             [DataMember(Name = "error")] public string Error;
             [DataMember(Name = "reason")] public string Reason;
@@ -497,30 +522,78 @@ namespace CapriDesktop
             try { string ignored; EnsureDevice(dataDir, out ignored); } catch (Exception) { }
         }
 
-        private static string SignProofJson(string dataDir, string path, string device, string purpose, out long signedAt)
+        private static string SignPayload(string dataDir, string payload)
         {
-            string nonce = Guid.NewGuid().ToString("D");
-            long ts = SignedNowMs();
-            signedAt = ts;
-            string payload = "capri-max-v1\nPOST\n" + path + "\n" + device + "\n" + ts + "\n" + nonce + "\n" + purpose;
-            string sig;
             lock (Gate)
             {
                 string pub;
                 bool created;
 #if CROSS
                 using (ECDsa dsa = LoadOrCreateKey(dataDir, out pub, out created))
-                    sig = Base64Url(dsa.SignData(Encoding.UTF8.GetBytes(payload), HashAlgorithmName.SHA256));
+                    return Base64Url(dsa.SignData(Encoding.UTF8.GetBytes(payload), HashAlgorithmName.SHA256));
 #else
                 using (CngKey key = LoadOrCreateKey(dataDir, out pub, out created))
                 using (ECDsaCng dsa = new ECDsaCng(key))
                 {
                     dsa.HashAlgorithm = CngAlgorithm.Sha256;
                     byte[] rawSig = dsa.SignData(Encoding.UTF8.GetBytes(payload));
-                    sig = Base64Url(rawSig);
+                    return Base64Url(rawSig);
                 }
 #endif
             }
+        }
+
+        private static string Sha256Hex(byte[] bytes)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] digest = sha.ComputeHash(bytes ?? new byte[0]);
+                StringBuilder sb = new StringBuilder(digest.Length * 2);
+                for (int i = 0; i < digest.Length; i++) sb.Append(digest[i].ToString("x2", CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
+        internal static bool SignLunaRequest(HttpWebRequest request, string method, string path, byte[] bodyBytes, out string error, out long signedAt, bool forceRefresh = false)
+        {
+            error = null;
+            signedAt = 0;
+            string dir = DataDir;
+            string device = EnsureDevice(dir, out error, forceRefresh);
+            if (device == null) return false;
+            string nonce = Guid.NewGuid().ToString("D");
+            long ts = SignedNowMs();
+            signedAt = ts;
+            string purpose = "luna\n" + Sha256Hex(bodyBytes);
+            string payload = "capri-max-v1\n" + method + "\n" + path + "\n" + device + "\n" + ts + "\n" + nonce + "\n" + purpose;
+            string sig;
+            try { sig = SignPayload(dir, payload); }
+            catch (Exception) { error = "Couldn't access this PC's device key."; return false; }
+            request.Headers["capri-device"] = device;
+            request.Headers["capri-max-time"] = ts.ToString(CultureInfo.InvariantCulture);
+            request.Headers["capri-max-nonce"] = nonce;
+            request.Headers["capri-max-signature"] = sig;
+            return true;
+        }
+
+        internal static bool TrySyncClockFromHeaders(WebHeaderCollection headers, long signedAt)
+        {
+            long? serverTime = ParseHttpDate(headers);
+            if (serverTime.HasValue && Math.Abs(serverTime.Value - signedAt) > 60000)
+            {
+                ApplyServerClock(serverTime.Value);
+                return true;
+            }
+            return false;
+        }
+
+        private static string SignProofJson(string dataDir, string path, string device, string purpose, out long signedAt)
+        {
+            string nonce = Guid.NewGuid().ToString("D");
+            long ts = SignedNowMs();
+            signedAt = ts;
+            string payload = "capri-max-v1\nPOST\n" + path + "\n" + device + "\n" + ts + "\n" + nonce + "\n" + purpose;
+            string sig = SignPayload(dataDir, payload);
             return "{\"timestamp\":" + ts + ",\"nonce\":\"" + nonce + "\",\"signature\":\"" + sig + "\"}";
         }
 
@@ -594,6 +667,17 @@ namespace CapriDesktop
                         Treats = ParseTreats(raw),
                         HasEmber = reply.EmberOpen.HasValue,
                         EmberOpen = reply.EmberOpen.HasValue && reply.EmberOpen.Value,
+                        HasLuna = reply.LunaOpen.HasValue || reply.Luna != null,
+                        LunaOpen = reply.LunaOpen.HasValue ? reply.LunaOpen.Value : true,
+                        LunaTier = reply.Luna != null ? reply.Luna.Tier : null,
+                        LunaChatsLeft = reply.Luna != null ? reply.Luna.ChatsLeft : 0,
+                        LunaChatsMax = reply.Luna != null ? reply.Luna.ChatsMax : 0,
+                        LunaGlancesLeft = reply.Luna != null ? reply.Luna.GlancesLeft : 0,
+                        LunaGlancesMax = reply.Luna != null ? reply.Luna.GlancesMax : 0,
+                        LunaWatchMin = reply.Luna != null && reply.Luna.WatchMin > 0 ? reply.Luna.WatchMin : 45,
+                        LunaStreak = reply.Luna != null && reply.Luna.Streak > 0 ? reply.Luna.Streak : 1,
+                        LunaExpires = reply.Luna != null ? reply.Luna.Expires : 0,
+                        LunaResets = reply.Luna != null ? reply.Luna.Resets : null,
                         Error = reply.Error,
                         Message = reply.Message
                     };
@@ -638,7 +722,7 @@ namespace CapriDesktop
             string regError;
             string device = EnsureDevice(dataDir, out regError);
             if (device == null) return new MaxRedeemResult { Ok = false, Message = regError ?? "Couldn't register this PC." };
-            string pass = passIndex == 3 ? "ember_day" : passIndex == 2 ? "ember_hour" : passIndex == 1 ? "day" : "hour";
+            string pass = passIndex == 5 ? "luna_week" : passIndex == 4 ? "luna_day" : passIndex == 3 ? "ember_day" : passIndex == 2 ? "ember_hour" : passIndex == 1 ? "day" : "hour";
             string redemption = Guid.NewGuid().ToString("D");
             bool retriedClock = false, retriedKey = false;
             while (true)
@@ -685,8 +769,8 @@ namespace CapriDesktop
                     }
                     if (status == 200 && reply != null && !string.IsNullOrEmpty(reply.Code))
                     {
-                        DateTimeOffset exp = reply.Expires > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(reply.Expires) : DateTimeOffset.UtcNow.AddHours((passIndex == 1 || passIndex == 3) ? 24 : 1);
-                        return new MaxRedeemResult { Ok = true, Code = reply.Code, Expires = exp, Balance = reply.Balance };
+                        DateTimeOffset exp = reply.Expires > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(reply.Expires) : DateTimeOffset.UtcNow.AddHours(passIndex == 5 ? 168 : (passIndex == 1 || passIndex == 3 || passIndex == 4) ? 24 : 1);
+                        return new MaxRedeemResult { Ok = true, Code = reply.Code, Expires = exp, Balance = reply.Balance, ChatLimit = reply.ChatLimit, GlanceLimit = reply.GlanceLimit, WatchMin = reply.WatchMin };
                     }
                     string msg = (reply != null && !string.IsNullOrEmpty(reply.Message)) ? reply.Message
                         : (reply != null && !string.IsNullOrEmpty(reply.Error)) ? reply.Error

@@ -388,13 +388,50 @@ namespace CapriDesktop
         internal readonly int Port;
         internal readonly string Host;
         internal readonly bool Code;
+        internal readonly bool Luna;
         private volatile string model;
-        internal string Model { get { return Code ? Brain.Fastest : model; } set { model = Code ? Brain.Fastest : value; } }
+        internal string Model { get { return Code ? Brain.Fastest : Luna ? Brain.LunaModel : model; } set { model = Code ? Brain.Fastest : Luna ? Brain.LunaModel : value; } }
         private volatile string codeNote = "Capri code: Claude Haiku 5.5.";
         internal PointsShop Pass;
         internal volatile bool PassRefused;
+        internal volatile string LunaTier = "free";
+        internal volatile int LunaChatsLeft = 20, LunaChatsMax = 20, LunaGlancesLeft = 20, LunaGlancesMax = 20, LunaWatchMin = 45, LunaStreak = 1;
+        internal long LunaExpiresMs;
+        internal DateTimeOffset LunaResets;
+        internal bool LunaRead;
         internal string CodeNote { get { return Pass == null ? codeNote : Pass.PassNote; } }
         internal string CodeModel { get { return Pass == null ? "Claude Haiku 5.5" : Pass.PassModel; } }
+        internal string LunaNote
+        {
+            get
+            {
+                string head = LunaTier == "luna_week" ? "Luna Week Pass" : LunaTier == "luna_day" ? "Luna Day Pass" : "Free GPT-6 Luna";
+                return head + ": " + LunaChatsLeft + "/" + LunaChatsMax + " replies, " + LunaGlancesLeft + "/" + LunaGlancesMax + " glances left today";
+            }
+        }
+        internal void ReadLuna(WebHeaderCollection headers)
+        {
+            if (!Luna || headers == null) return;
+            string tier = headers["capri-luna-tier"];
+            if (string.IsNullOrEmpty(tier)) return;
+            LunaTier = tier;
+            int n;
+            if (int.TryParse(headers["capri-luna-chats-left"], out n)) LunaChatsLeft = Math.Max(0, n);
+            if (int.TryParse(headers["capri-luna-chats-max"], out n) && n > 0) LunaChatsMax = n;
+            if (int.TryParse(headers["capri-luna-glances-left"], out n)) LunaGlancesLeft = Math.Max(0, n);
+            if (int.TryParse(headers["capri-luna-glances-max"], out n) && n > 0) LunaGlancesMax = n;
+            if (int.TryParse(headers["capri-luna-watch-min"], out n) && n > 0) LunaWatchMin = n;
+            if (int.TryParse(headers["capri-luna-streak"], out n) && n > 0) LunaStreak = n;
+            DateTimeOffset dt;
+            if (DateTimeOffset.TryParse(headers["capri-luna-expires"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out dt))
+                LunaExpiresMs = dt.ToUnixTimeMilliseconds();
+            else LunaExpiresMs = 0;
+            if (DateTimeOffset.TryParse(headers["capri-luna-resets"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out dt))
+                LunaResets = dt;
+            LunaRead = true;
+            Action<Cloud> notify = Brain.LunaUpdated;
+            if (notify != null) notify(this);
+        }
         internal void RefusePass(BrainException problem)
         {
             if (Pass != null && problem != null && (PassEnded(problem.Message) || PassEnded(problem.Detail))) PassRefused = true;
@@ -409,18 +446,19 @@ namespace CapriDesktop
                 problem == "That Max pass has reached its request limit." ||
                 problem == "That Ember 1.1 pass has reached its request limit.";
         }
-        internal Cloud(string key, string model) { Code = IsCode(key); Key = Code ? key.Trim().ToUpperInvariant() : key; Kind = KindOf(Key); Model = model; }
+        internal Cloud(string key, string model) { Code = IsCode(key); Luna = IsLuna(key); Key = Code ? key.Trim().ToUpperInvariant() : Luna ? Brain.LunaKey : key; Kind = KindOf(Key); Model = model; }
         internal Cloud(int port, string model, string address = null) { Host = Brain.LocalAddress(address) ?? Brain.LocalHost(port); Port = new Uri(Host).Port; Kind = "local"; Model = model; }
         internal bool Claude { get { return Kind == "anthropic"; } }
         // Their own Claude or ChatGPT plan, through Claude Code or Codex on their PC.
         internal bool Plan { get { return Plans.Is(Kind); } }
-        internal string Name { get { return Kind == "local" ? Brain.ServerName(Port) : Kind == "anthropic" ? "Claude" : Kind == "google" ? "Gemini" : Kind == "openai" ? "ChatGPT" : Kind == "xai" ? "Grok" : Kind == "opencode" ? "OpenCode Go" : Plan ? Plans.App(Kind) : Company; } }
+        internal string Name { get { return Kind == "local" ? Brain.ServerName(Port) : Kind == "luna" ? "GPT-6 Luna" : Kind == "anthropic" ? "Claude" : Kind == "google" ? "Gemini" : Kind == "openai" ? "ChatGPT" : Kind == "xai" ? "Grok" : Kind == "opencode" ? "OpenCode Go" : Plan ? Plans.App(Kind) : Company; } }
         internal string Company { get { return Kind == "local" ? Name : CompanyOf(Kind); } }
-        internal static string CompanyOf(string kind) { return kind == "anthropic" || kind == "claudecode" ? "Anthropic" : kind == "deepseek" ? "DeepSeek" : kind == "nvidia" ? "NVIDIA" : kind == "google" ? "Google AI" : kind == "openrouter" ? "OpenRouter" : kind == "xai" ? "xAI" : kind == "opencode" ? "OpenCode" : kind == "openai" || kind == "codex" ? "OpenAI" : "That provider"; }
+        internal static string CompanyOf(string kind) { return kind == "luna" ? "Capri Luna" : kind == "anthropic" || kind == "claudecode" ? "Anthropic" : kind == "deepseek" ? "DeepSeek" : kind == "nvidia" ? "NVIDIA" : kind == "google" ? "Google AI" : kind == "openrouter" ? "OpenRouter" : kind == "xai" ? "xAI" : kind == "opencode" ? "OpenCode" : kind == "openai" || kind == "codex" ? "OpenAI" : "That provider"; }
         internal string Source { get { return Kind + (Kind == "local" ? "|" + Host : "") + "|" + Model; } }
         internal string Sight { get { return Kind == "local" || Kind == "google" || Kind == "openrouter" || Kind == "opencode" ? Source : Model; } }
 
         internal static bool IsCode(string key) { return Regex.IsMatch((key ?? "").Trim().ToUpperInvariant(), @"\ACAPRI(?:-[A-Z0-9]{2,12})?(-[0-9A-HJKMNP-TV-Z]{4}){4}\z"); }
+        internal static bool IsLuna(string key) { return string.Equals((key ?? "").Trim(), Brain.LunaKey, StringComparison.OrdinalIgnoreCase); }
 
         internal void ReadCode(WebHeaderCollection headers)
         {
@@ -436,6 +474,7 @@ namespace CapriDesktop
         internal static string KindOf(string key)
         {
             if (string.IsNullOrEmpty(key)) return null;
+            if (IsLuna(key)) return "luna";
             if (Plans.KindOf(key) != null) return Plans.KindOf(key);
             // Google AI Studio gives out keys that start AQ. now (Senshy, Echo, ALASTOR and lluvia.flac, 1 Nov).
             if (key.StartsWith("AIza", StringComparison.Ordinal) || key.StartsWith("AQ.", StringComparison.Ordinal)) return "google";
@@ -450,7 +489,7 @@ namespace CapriDesktop
             return key.StartsWith("sk-", StringComparison.Ordinal) ? "openai" : null;
         }
 
-        internal static bool MediumKind(string kind) { return kind == "nvidia" || kind == "google" || kind == "openrouter"; }
+        internal static bool MediumKind(string kind) { return kind == "luna" || kind == "nvidia" || kind == "google" || kind == "openrouter"; }
     }
 
     // Their Claude or ChatGPT plan under MAX INTELLIGENCE, saved like a key but holding only which app runs it. Running the app
@@ -689,6 +728,12 @@ namespace CapriDesktop
         internal static string OpenAi = "https://api.openai.com";
         internal static string Anthropic = "https://api.anthropic.com";
         internal static string Codes = "https://capri-reactions.lachydotmcg.workers.dev/brain";
+        internal static string Luna = "https://capri-reactions.lachydotmcg.workers.dev/luna";
+        internal const string LunaKey = "capri-luna";
+        internal const string LunaModel = "gpt-6-luna";
+        [ThreadStatic] internal static bool PassiveGlance;
+        internal static Action<Cloud> LunaUpdated;
+        internal static Cloud LastLuna;
         internal static string DeepSeek = "https://api.deepseek.com";
         internal static string Nvidia = "https://integrate.api.nvidia.com";
         internal static string Google = "https://generativelanguage.googleapis.com/v1beta/openai";
@@ -2418,6 +2463,53 @@ namespace CapriDesktop
 #endif
                 return models;
             }
+            if (kind == "luna")
+            {
+                bool retriedClock = false, retriedKey = false;
+                while (true)
+                {
+                    string url = Address("luna", "/models");
+                    HttpWebRequest lunaReq = Create(url, 30000);
+                    string signErr;
+                    long signedAt;
+                    if (!MaxPass.SignLunaRequest(lunaReq, "GET", new Uri(url).AbsolutePath, new byte[0], out signErr, out signedAt, retriedKey))
+                        throw new BrainException(signErr ?? "Couldn't sign in for Free GPT-6 Luna.", true);
+                    try
+                    {
+                        using (WebResponse response = NetGate.Response(lunaReq, redirects: false))
+                        {
+                            CheckRedirect(response);
+                            Cloud snap = new Cloud(LunaKey, LunaModel);
+                            snap.ReadLuna(response.Headers);
+                            LastLuna = snap;
+                            using (StreamReader body = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                                return ReadCloudModels("luna", body.ReadToEnd());
+                        }
+                    }
+                    catch (WebException error)
+                    {
+                        if (error.Response != null)
+                        {
+                            int st = (int)((HttpWebResponse)error.Response).StatusCode;
+                            if (st == 401 && !retriedClock && MaxPass.TrySyncClockFromHeaders(error.Response.Headers, signedAt))
+                            {
+                                error.Response.Dispose();
+                                retriedClock = true;
+                                continue;
+                            }
+                            if (st == 401 && !retriedKey)
+                            {
+                                error.Response.Dispose();
+                                retriedKey = true;
+                                continue;
+                            }
+                            throw Problem(error, true, "luna", key);
+                        }
+                        throw new BrainException(error.Status == WebExceptionStatus.Timeout ? "Capri Luna took too long listing models. Try Refresh." : "Couldn't reach Capri Luna. Check your internet.", true);
+                    }
+                    catch (IOException) { throw new BrainException("Capri Luna stopped sending its model list. Try Refresh.", true); }
+                }
+            }
             bool claude = kind == "anthropic";
             HttpWebRequest request = Create((claude ? ClaudeAddress(key, "/models") : Address(kind, "/models")) + (claude ? "?limit=100" : ""), 30000);
             Sign(request, key, claude);
@@ -2572,6 +2664,7 @@ namespace CapriDesktop
 #endif
             if (kind == "xai") return BetterModels.PlanId(id) && id.StartsWith("grok-", StringComparison.Ordinal);
             if (kind == "google") return id.StartsWith("gemini-", StringComparison.Ordinal);
+            if (kind == "luna") return id == LunaModel || id.StartsWith("gpt-", StringComparison.Ordinal);
             if (kind == "openai") return Regex.IsMatch(id, @"^(gpt-|o\d|chatgpt-)");
             if (kind == "anthropic") return id.StartsWith("claude-", StringComparison.Ordinal);
             if (kind == "deepseek") return id.StartsWith("deepseek-", StringComparison.Ordinal);
@@ -2589,6 +2682,7 @@ namespace CapriDesktop
 
         internal static string Address(string kind, string path)
         {
+            if (kind == "luna") return Luna + "/v1" + path;
             if (kind == "anthropic") return Anthropic + "/v1" + path;
             if (kind == "deepseek") return DeepSeek + path;
             if (kind == "nvidia") return Nvidia + "/v1" + path;
@@ -2618,6 +2712,7 @@ namespace CapriDesktop
         internal static string DefaultCloudModel(string kind, List<string> models)
         {
             if (models == null || models.Count == 0) return null;
+            if (kind == "luna") return models.Contains(LunaModel) ? LunaModel : models[0];
             if (kind == "anthropic") return models.Contains(Fastest) ? Fastest : models[0];
             if (kind == "deepseek") return models.Contains("deepseek-flash") ? "deepseek-flash" : models[0];
             if (kind == "xai") return models.Contains("grok-4.7") ? "grok-4.7" : models[0];
@@ -4258,17 +4353,18 @@ namespace CapriDesktop
             if (remote != null && remote.Claude) return AskClaude(remote, messages, tools, calls, parts, ticket, claudeTools, routing, 0, job, plain, rounds);
             if (remote != null)
             {
-                bool openAi = remote.Kind == "openai";
+                bool luna = remote.Kind == "luna";
+                bool openAi = remote.Kind == "openai" || luna;
                 // Gemini thinks before every reply and its thoughts share max_tokens, so it thinks low and keeps room to answer.
                 bool google = remote.Kind == "google";
                 bool brief = remote.Kind == "nvidia" && remote.Model == "google/gemma-4-31b-it";
                 bool screen = (parts != null || unhurried) && remote.Kind == "nvidia";
                 bool super = screen && (!job || unhurried) && !routing && remote.Model == "nvidia/nemotron-3.5-super-vl-120b-a12b";
-                ThinkingPick pick = plain ? null : Picked(remote.Kind, remote.Model, remote.Code);
+                ThinkingPick pick = plain || luna ? null : Picked(remote.Kind, remote.Model, remote.Code);
                 int level = Usable(pick, remote.Kind, remote.Model);
                 int headroom = unhurried ? 8000 : 2000;
-                int replyRoom = ThinkingLevels.Room(level, ReplyLimit(headroom, job || routing));
-                string effort = remote.Kind == "local" ? null : Effort(remote.Model, openAi, super ? "none" : google ? "low" : null);
+                int replyRoom = luna ? (PassiveGlance ? Math.Min(limit, 300) : Math.Min(4096, ReplyLimit(headroom, job || routing))) : ThinkingLevels.Room(level, ReplyLimit(headroom, job || routing));
+                string effort = luna ? "none" : remote.Kind == "local" ? null : Effort(remote.Model, openAi, super ? "none" : google ? "low" : null);
                 OpenAiRequest body = new OpenAiRequest
                 {
                     Model = remote.Model,
@@ -4278,8 +4374,8 @@ namespace CapriDesktop
                     Effort = effort,
                     Thinking = remote.Kind == "deepseek" ? new CloudThinking() : null,
                     Template = brief ? new CloudTemplate() : null,
-                    Stream = (screen || remote.Kind == "local") && unstreamed != remote.Source,
-                    StreamUsage = remote.Kind != "local" && noStreamUsage != remote.Source
+                    Stream = !luna && (screen || remote.Kind == "local") && unstreamed != remote.Source,
+                    StreamUsage = !luna && remote.Kind != "local" && noStreamUsage != remote.Source
                 };
                 CloudThinking usualThinking = body.Thinking;
                 CloudTemplate usualTemplate = body.Template;
@@ -4287,7 +4383,7 @@ namespace CapriDesktop
                 if (pick != null) body.Extra = pick.Extra;
                 string address = remote.Kind == "local" ? remote.Host + "/v1/chat/completions" : Address(remote.Kind, "/chat/completions");
                 string session = remote.Kind == "opencode" ? (job || routing ? NewOpenCodeSession() : GoSession(address, remote.Key)) : null;
-                Action<HttpWebRequest> sign = remote.Kind == "local" ? null : new Action<HttpWebRequest>(delegate(HttpWebRequest request) { Sign(request, remote.Key, false, session); });
+                Action<HttpWebRequest> sign = remote.Kind == "local" || luna ? null : new Action<HttpWebRequest>(delegate(HttpWebRequest request) { Sign(request, remote.Key, false, session); });
                 int wait = ThinkingLevels.Wait(level, remote.Kind == "local" || screen ? Math.Max(180000, CloudWait) : CloudWait);
                 CompletionReply reply;
                 try { reply = Send<CompletionReply>(address, body, wait, listed, sign, parts, ticket); }
@@ -5419,15 +5515,28 @@ namespace CapriDesktop
                 Check(ticket);
                 if (parts != null && sending != null && sending == waitingRemote && waiting != null && waitingSource == sending.Source && DateTime.UtcNow < waiting.RetryAt) throw waiting;
             }
-            HttpWebRequest request = Create(url, timeout);
-            request.Method = "POST";
-            request.ContentType = "application/json";
-            if (sign != null) sign(request);
             // A string body is JSON built by hand, like her hands' Claude turns with their screenshots.
             byte[] payload = body is string ? Encoding.UTF8.GetBytes((string)body) : Json(body);
             CloudRequest extended = body as CloudRequest;
             if (tools != null || parts != null || (extended != null && (extended.Extra != null || extended.Turn != null)))
                 payload = Encoding.UTF8.GetBytes(Spliced(Encoding.UTF8.GetString(payload), extended, tools, parts));
+            bool lunaSend = sending != null && sending.Luna && url.StartsWith(Luna, StringComparison.OrdinalIgnoreCase);
+            bool lunaRetriedClock = false, lunaRetriedKey = false;
+            while (true)
+            {
+            HttpWebRequest request = Create(url, timeout);
+            request.Method = "POST";
+            request.ContentType = "application/json";
+            long lunaSignedAt = 0;
+            if (lunaSend)
+            {
+                request.AllowAutoRedirect = false;
+                request.Headers["capri-luna-kind"] = PassiveGlance ? "glance" : "chat";
+                string lunaErr;
+                if (!MaxPass.SignLunaRequest(request, "POST", new Uri(url).AbsolutePath, payload, out lunaErr, out lunaSignedAt, lunaRetriedKey))
+                    throw new BrainException(lunaErr ?? "Couldn't sign in for Free GPT-6 Luna.", true);
+            }
+            else if (sign != null) sign(request);
             lock (gate) { Check(ticket); active.Add(request); }
             System.Diagnostics.Stopwatch took = System.Diagnostics.Stopwatch.StartNew();
             int expired = 0;
@@ -5445,8 +5554,9 @@ namespace CapriDesktop
                     using (WebResponse response = NetGate.Response(request, redirects: false))
                     using (Stream incoming = response.GetResponseStream())
                     {
-                        if (sign != null) CheckRedirect(response);
+                        if (sign != null || lunaSend) CheckRedirect(response);
                         if (sending != null && sending.Code && request.Headers["x-api-key"] == sending.Key) sending.ReadCode(response.Headers);
+                        if (lunaSend) sending.ReadLuna(response.Headers);
                         T reply;
                         if (typeof(T) == typeof(string)) using (StreamReader text = new StreamReader(incoming, Encoding.UTF8)) reply = (T)(object)text.ReadToEnd();
                         else if (typeof(T) == typeof(CompletionReply) && (response.ContentType ?? "").StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase)) reply = (T)(object)ReadCompletion(incoming, secret);
@@ -5467,6 +5577,23 @@ namespace CapriDesktop
                 {
                     if (error.Response == null) throw;
                     if (sending != null && sending.Code && request.Headers["x-api-key"] == sending.Key) sending.ReadCode(error.Response.Headers);
+                    if (lunaSend)
+                    {
+                        sending.ReadLuna(error.Response.Headers);
+                        int st = (int)((HttpWebResponse)error.Response).StatusCode;
+                        if (st == 401 && !lunaRetriedClock && MaxPass.TrySyncClockFromHeaders(error.Response.Headers, lunaSignedAt))
+                        {
+                            error.Response.Dispose();
+                            lunaRetriedClock = true;
+                            continue;
+                        }
+                        if (st == 401 && !lunaRetriedKey)
+                        {
+                            error.Response.Dispose();
+                            lunaRetriedKey = true;
+                            continue;
+                        }
+                    }
                     Log(url, took.ElapsedMilliseconds, "HTTP " + (int)((HttpWebResponse)error.Response).StatusCode + (sending == null ? "" : " model " + sending.Model) + " body " + payload.Length + " bytes");
                     string imageParts = parts;
                     if (imageParts == null)
@@ -5475,7 +5602,7 @@ namespace CapriDesktop
                         if (imageJson.IndexOf("\"images\":", StringComparison.Ordinal) >= 0) imageParts = imageJson;
                     }
                     string kind = request.Headers["x-opencode-session"] != null ? "opencode" : sending == null ? null : sending.Kind;
-                    BrainException problem = Problem(error, sign != null, kind, secret, imageParts);
+                    BrainException problem = Problem(error, sign != null || lunaSend, kind, secret, imageParts);
                     if (sending != null && request.Headers["x-api-key"] == sending.Key) sending.RefusePass(problem);
                     if (sending != null && problem.RetryAt != default(DateTime))
                         lock (gate) { waitingRemote = sending; waitingSource = sending.Source; waiting = problem; }
@@ -5494,6 +5621,7 @@ namespace CapriDesktop
                 throw;
             }
             finally { lock (gate) active.Remove(request); }
+            }
         }
 
         internal static string SpendKind(string url)
@@ -5701,8 +5829,9 @@ namespace CapriDesktop
             if (!string.IsNullOrEmpty(secret)) said = said.Replace(secret, "[redacted]");
             Log(url, -1, said);
             bool toolless = (status == 400 || status == 404 || status == 422) && Toolless(said);
+            bool lunaMsg = kind == "luna" && !string.IsNullOrWhiteSpace(said) && (status == 429 || status == 503 || status == 401 || status == 413 || status == 400);
             bool code = Cloud.IsCode(secret) && (status == 401 || status == 403) && Regex.IsMatch(said, @"\AThat Capri code (isn't right|was switched off|has expired|has used up its budget)\.\z");
-            string meaning = code ? said : remote && !toolless ? Meaning(status, text, kind == "google", kind == "openai", Cloud.CompanyOf(kind), kind == "opencode") : null;
+            string meaning = lunaMsg || code ? said : remote && !toolless ? Meaning(status, text, kind == "google", kind == "openai", Cloud.CompanyOf(kind), kind == "opencode") : null;
             // Only a limit that passes gets a wait. Gemini's used-up day, or a request bigger than OpenAI's whole per-minute
             // limit, would fail again after it.
             string limit = meaning ?? Meaning(status, text);

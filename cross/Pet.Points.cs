@@ -55,6 +55,7 @@ namespace CapriDesktop
                     pointsSettings = Saved;
                     pointsShop = new PointsShop(Saved, delegate { return DateTimeOffset.Now; }, WriteSettings, ShowPoints);
                     pointsShop.SyncDir = Program.Smoke == null ? folder : null;
+                    if (Program.Smoke == null) MaxPass.DataDir = folder;
                 }
                 return pointsShop;
             }
@@ -335,7 +336,17 @@ namespace CapriDesktop
                         if (res.Ok)
                         {
                             shop.FinishRedeem(id, res.Expires, res.Balance);
-                            SaveBrainKey(Cloud.IsCode(res.Code) ? res.Code.Trim().ToUpperInvariant() : res.Code, 2, null, id, res.Expires);
+                            if (PointsShop.IsLunaPass(id))
+                            {
+                                shop.ApplyLunaPass(id, res.Expires, res.ChatLimit, res.GlanceLimit, res.WatchMin);
+                                SaveBrainKey(Brain.LunaKey, 1);
+                                PointsPassSound("max-ready");
+                                PointsPassSay(shop.LunaReadyLine(id));
+                            }
+                            else
+                            {
+                                SaveBrainKey(Cloud.IsCode(res.Code) ? res.Code.Trim().ToUpperInvariant() : res.Code, 2, null, id, res.Expires);
+                            }
                         }
                         else shop.FailRedeem(res.Message, res.Balance);
                     });

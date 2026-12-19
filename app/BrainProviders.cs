@@ -69,7 +69,7 @@ namespace CapriDesktop
 
         internal static bool ValidCloudKind(string kind)
         {
-            return kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai" || kind == "opencode";
+            return kind == "luna" || kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai" || kind == "opencode";
         }
 
         internal static bool KnownProvider(string provider)
@@ -713,6 +713,7 @@ namespace CapriDesktop
 
         internal static readonly BrainProviderSpec[] Catalog =
         {
+            new BrainProviderSpec("luna", "Free GPT-6 Luna", "Free", "Built-in cloud brain. No API key needed. 20 replies + 20 glances/day (up to 250/day with a Luna Pass).", false, false, false, null),
             new BrainProviderSpec("local", "Local", "Local", "Run models on your computer through Ollama.", false, false, false, null),
             new BrainProviderSpec("nvidia", "NVIDIA", "Free", "Free NVIDIA API key. Rate limited; good to try.", false, true, false, "https://build.nvidia.com/settings/api-keys"),
             new BrainProviderSpec("google", "Google AI Studio", "Free / Paid", "Google Gemini models on Free tier or Paid credits.", true, true, false, "https://aistudio.google.com/apikey"),

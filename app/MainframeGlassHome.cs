@@ -2026,7 +2026,8 @@ namespace CapriDesktop
             ui.ChipRing("points.tabs", TabBox(Tab));
             ui.EndRise();
 
-            float height = Tab == Max ? (shop.EmberOpen ? 604 : 368) : Tab == Treats ? 666 : Tab == Daily ? 530 : Tab == OneTime ? 694 : 550;
+            float maxHeight = 368 + (shop.LunaOpen ? 236 : 0) + (shop.EmberOpen ? 236 : 0);
+            float height = Tab == Max ? maxHeight : Tab == Treats ? 666 : Tab == Daily ? 530 : Tab == OneTime ? 694 : 550;
             contentRight = height > View.Height ? 430 : 438;
             ui.BeginScroll(Scroll, View, height);
             if (Tab == Max) DrawMax(ui);
@@ -2121,6 +2122,14 @@ namespace CapriDesktop
         private static string PassWhy(PointsShop shop, int i)
         {
             if (!PointsShop.FundedMax) return PointsShop.PassLock;
+            if (PointsShop.IsLunaPass(i))
+            {
+                if (!shop.LunaOpen) return "GPT-6 Luna is offline right now";
+                if (shop.Redeeming) return "Redeeming...";
+                if (shop.LunaPassActive) return "Luna pass already active";
+                int needLuna = PointsShop.PassCost(i) - shop.Balance;
+                return needLuna > 0 ? "Need " + needLuna + " more points" : null;
+            }
             if (PointsShop.IsEmberPass(i) && !shop.EmberOpen) return "Limited-time promo ended";
             if (shop.Redeeming) return "Redeeming...";
             if (shop.MaxActive) return "One pass at a time";
@@ -2134,21 +2143,23 @@ namespace CapriDesktop
             GlassCanvas g = ui.G;
             DateTimeOffset now = shop.Now;
             bool active = shop.MaxActive;
+            bool lunaActive = !active && shop.LunaPassActive;
             ui.BeginRise(Change, 0, dir, GlassMoves.RiseX);
             RectangleF hero = new RectangleF(0, 0, contentRight, 91);
-            Mini(g, hero, active ? (Color?)Color.FromArgb(179, cyan) : null, active ? miniOn : null);
+            Mini(g, hero, (active || lunaActive) ? (Color?)Color.FromArgb(179, cyan) : null, (active || lunaActive) ? miniOn : null);
             RectangleF icon = new RectangleF(14, 12, 42, 42);
             g.Fill(icon, Color.FromArgb(153, 40, 8, 14));
             g.Fill(icon, hatch, icon);
             g.Inset(icon, Color.FromArgb(140, cyan), 1);
             GlassIcons.Rich(g, "brain", new RectangleF(22, 20, 26, 26), GlassHue.Cyan, 0);
-            Put(g, active && shop.Ember ? "EMBER 1.1" : "MAX INTELLIGENCE", heroFont, cyan, 68, 25, contentRight - 84);
-            g.Text(active ? shop.PassModel.ToUpperInvariant() : "HER CLAUDE BRAIN, NOT HER FREE ONE", subLabel, red, new RectangleF(68, 40, contentRight - 84, 11.4f), GlassAlign.Left, 1, false);
-            if (active)
+            Put(g, active && shop.Ember ? "EMBER 1.1" : lunaActive ? "GPT-6 LUNA PASS" : "MAX INTELLIGENCE", heroFont, cyan, 68, 25, contentRight - 84);
+            g.Text(active ? shop.PassModel.ToUpperInvariant() : lunaActive ? ("GPT-6 LUNA · " + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " REPLIES · " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " GLANCES") : "UPGRADE HER BUILT-IN CLOUD BRAIN", subLabel, red, new RectangleF(68, 40, contentRight - 84, 11.4f), GlassAlign.Left, 1, false);
+            if (active || lunaActive)
             {
                 Put(g, "ENDS IN", mono115, dim, 14, 70, 95);
-                TimeSpan left = shop.MaxEnds - shop.Now;
-                Put(g, left.ToString(@"hh\:mm\:ss"), mono12, cyan, 100, 70, contentRight - 124);
+                TimeSpan left = (active ? shop.MaxEnds : shop.LunaEnds) - shop.Now;
+                string leftText = left.TotalHours >= 24 ? ((int)left.TotalDays + "d " + left.Hours + "h " + left.Minutes + "m") : left.ToString(@"hh\:mm\:ss");
+                Put(g, leftText, mono12, cyan, 100, 70, contentRight - 124);
             }
             else
             {
@@ -2162,8 +2173,57 @@ namespace CapriDesktop
             }
             ui.EndRise();
 
-            ui.BeginRise(Change, 1, dir, GlassMoves.RiseX);
-            float y = Band(ui, 101, "CLAUDE MAX PASSES", "today 0/2 on this PC");
+            float y = 101;
+            if (shop.LunaOpen)
+            {
+                ui.BeginRise(Change, 1, dir, GlassMoves.RiseX);
+                y = Band(ui, y, "GPT-6 LUNA PASSES", "BUILT-IN · NO API KEY");
+                ui.EndRise();
+                for (int i = 0; i < PointsShop.LunaPasses.Length; i++)
+                {
+                    int passId = PointsShop.LunaFirst + i;
+                    string why = PassWhy(shop, passId);
+                    float h = why != null ? 62 : 42;
+                    BeginUp(ui, i);
+                    RectangleF row = new RectangleF(0, y, contentRight, h);
+                    Mini(g, row, Color.FromArgb(145, cyan));
+                    Put(g, PointsShop.LunaPasses[i], durFont, cyan, 12, y + 21, 86);
+                    Put(g, PointsShop.LunaDetails[i], mono115, dim, 102, y + 21, 224);
+                    string price = PointsShop.LunaPrices[i] + " PTS";
+                    float w = 12 + 6 + Wide(g, price, kLabel) + 18;
+                    string key = "points.pass." + passId;
+                    if (IconKey(ui, key, new RectangleF(contentRight - 10 - w, y + 9, w, 24), price, why != null))
+                    {
+                        if (why != null) ui.Cue("denied");
+                        else if (Window != null) Window.RedeemPointsPass(passId);
+                    }
+                    if (why != null)
+                    {
+                        Lock(g, 12, y + 38, 12, gold);
+                        Put(g, why, mono115, gold, 30, y + 44, contentRight - 50);
+                    }
+                    EndUp(ui);
+                    y += h + 10;
+                }
+                ui.BeginRise(Change, 2, dir, GlassMoves.RiseX);
+                RectangleF lunaBar = new RectangleF(0, y, contentRight, 32);
+                g.Fill(lunaBar, Color.FromArgb(24, 94, 240, 246));
+                g.Inset(lunaBar, Color.FromArgb(115, cyan), 1);
+                GlassPath gem = GlassPath.Poly(16.5f, y + 11.5f, 21.5f, y + 16, 16.5f, y + 20.5f, 11.5f, y + 16);
+                g.Fill(gem, cyan);
+                string lunaStat = shop.LunaPassActive
+                    ? ("LUNA PASS: " + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " REPLIES")
+                    : ("FREE LUNA: " + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " · " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " GLANCES");
+                Put(g, lunaStat, statFont, cyan, 30, y + 16, 260, GlassAlign.Left, true);
+                string lunaSub = shop.LunaPassActive ? "30s watch min" : "Ko-fi +50 pts";
+                float lsw = Wide(g, lunaSub, mono115);
+                Put(g, lunaSub, mono115, dim, contentRight - 10 - lsw, y + 16, lsw + 4);
+                ui.EndRise();
+                y += 42;
+            }
+
+            ui.BeginRise(Change, 3, dir, GlassMoves.RiseX);
+            y = Band(ui, y, "CLAUDE MAX PASSES", "today 0/2 on this PC");
             ui.EndRise();
             for (int i = 0; i < PointsShop.Passes.Length; i++)
             {

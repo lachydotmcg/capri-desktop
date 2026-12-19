@@ -3340,7 +3340,8 @@ namespace CapriDesktop
                     if (res.Ok)
                     {
                         shop.FinishRedeem(id, res.Expires, res.Balance);
-                        ConnectPointsPass(id, res);
+                        if (PointsShop.IsLunaPass(id)) ConnectLunaPass(id, res);
+                        else ConnectPointsPass(id, res);
                     }
                     else
                     {
@@ -3358,6 +3359,48 @@ namespace CapriDesktop
             ++providerListing;
             ++cloudListing;
             ListCloud(res.Code, true, 2, passId: id, passEnds: res.Expires);
+        }
+
+        private void ConnectLunaPass(int id, MaxRedeemResult res)
+        {
+            if (!PointsOn) return;
+            Points.ApplyLunaPass(id, res.Expires, res.ChatLimit, res.GlanceLimit, res.WatchMin);
+            EndPointsPass(true, false, false);
+            if (preferences.NoAi) SetNoAi(false);
+            Cloud remote = brain.Remote != null && brain.Remote.Luna ? brain.Remote : new Cloud(Brain.LunaKey, Brain.LunaModel);
+            remote.LunaTier = id == PointsShop.LunaFirst + 1 ? "luna_week" : "luna_day";
+            remote.LunaExpiresMs = res.Expires.ToUnixTimeMilliseconds();
+            remote.LunaChatsMax = res.ChatLimit > 0 ? res.ChatLimit : PointsShop.LunaChats[id - PointsShop.LunaFirst];
+            remote.LunaChatsLeft = Math.Max(remote.LunaChatsLeft, remote.LunaChatsMax);
+            remote.LunaGlancesMax = res.GlanceLimit > 0 ? res.GlanceLimit : PointsShop.LunaGlances[id - PointsShop.LunaFirst];
+            remote.LunaGlancesLeft = Math.Max(remote.LunaGlancesLeft, remote.LunaGlancesMax);
+            remote.LunaWatchMin = res.WatchMin > 0 ? res.WatchMin : 30;
+            remote.LunaRead = true;
+            if (brain.Remote != remote)
+            {
+                ++brainLook;
+                ++providerListing;
+                ++cloudListing;
+                brain.Cancel();
+                brain.SetServer(null, null);
+                brain.Remote = remote;
+                DropLocalBrain(true);
+                UseSpare();
+                BrainProviders.SetKey(preferences, "luna", Brain.LunaKey, 1, Voice.Protect, Voice.Unprotect);
+                preferences.Tier = 1;
+                Keep(remote);
+                ShowTiers();
+            }
+            cloudModels = new System.Collections.Generic.List<string> { Brain.LunaModel };
+            brain.Model = Brain.LunaModel;
+            mainframe.ShowCloud(remote, cloudModels);
+            GlassSound.Play("max-ready");
+            PointsPassSay(Points.LunaReadyLine(id));
+        }
+
+        internal void ConnectLuna()
+        {
+            ConnectText(Brain.LunaKey, 1);
         }
 
         private void PointsPassProblem(int id)
@@ -4627,7 +4670,13 @@ namespace CapriDesktop
                 if (!testing) SavePreferences();
             }
             SplitKeys();
+            MaxPass.DataDir = Path.GetDirectoryName(settingsPath);
             MaxPass.Allowed = delegate { return PointsOn; };
+            Brain.LunaUpdated = delegate(Cloud updated)
+            {
+                if (!quitting && updated != null && updated.Luna)
+                    Post(delegate { if (!quitting && PointsOn) Points.SyncLunaFromCloud(updated); });
+            };
             if (Points.HasPass && !Points.MaxActive) Points.StopPass(preferences.PointsOff);
             LoadProvider();
             Brain.Off = preferences.NoAi;
@@ -13136,9 +13185,17 @@ namespace CapriDesktop
             if ((!preferences.Watch && !exploring) || glancing || Hushed || watchAlong != null) return;
             double wait = brain.ScreenWait;
             if (wait > 0) { nextGlance = Math.Max(nextGlance, now + wait); return; }
-            if (nextGlance < 0) nextGlance = now + Math.Min(20, GlanceGap);
+            Cloud glanceRemote = brain.Remote;
+            bool lunaGlance = glanceRemote != null && glanceRemote.Luna;
+            if (lunaGlance && glanceRemote.LunaRead && glanceRemote.LunaGlancesLeft <= 0 && glanceRemote.LunaResets > DateTimeOffset.UtcNow)
+            {
+                nextGlance = Math.Max(nextGlance, now + 60);
+                return;
+            }
+            int effectiveGap = lunaGlance ? Math.Max(GlanceGap, Math.Max(30, glanceRemote.LunaWatchMin)) : GlanceGap;
+            if (nextGlance < 0) nextGlance = now + Math.Min(20, effectiveGap);
             if (now < nextGlance || (quiet > 600000 && !exploring) || brain.Model == null || (hidden && !docked) || (MicOpen && !exploring) || PlayingGame || dragging || typer.Visible || talkState != TalkState.Off) return;
-            nextGlance = now + GlanceGap * (0.8 + random.NextDouble() * 0.4);
+            nextGlance = now + effectiveGap * (0.8 + random.NextDouble() * 0.4);
             if (Unseeing() != null) return;
             if (!exploring) RefreshWatchScreens();
             Sight front = Computer.Glimpse();
@@ -13155,7 +13212,7 @@ namespace CapriDesktop
                     if (screen == null) { lastPrint = null; mainframe.ShowProblem(BlackScreen); return; }
                     if (!Changed(screen, lastGlance < 0 || now - lastGlance >= 300)) return;
                     ModsLooked(screen);
-                    shot = Jpeg(screen, 1280);
+                    shot = Jpeg(screen, lunaGlance ? 768 : 1280);
                 }
             }
             catch (Exception) { lastPrint = null; mainframe.ShowProblem("Couldn't capture the screen. I'll try again."); return; }
@@ -13172,6 +13229,7 @@ namespace CapriDesktop
                 string said = null;
                 string saw = null;
                 string problem = null;
+                Brain.PassiveGlance = lunaGlance;
                 try
                 {
                     if (watch == System.Threading.Volatile.Read(ref watchTicket) && (awayWatch >= 0 || Watching))
@@ -13190,6 +13248,7 @@ namespace CapriDesktop
                         Brain.Log("glance", -1, error.GetType().Name + ": " + error.Message);
                     }
                 }
+                finally { Brain.PassiveGlance = false; }
                 Post(delegate { FinishGlance(ticket, watch, said, problem, saw, front, awayWatch, game); });
             });
         }
@@ -15278,6 +15337,19 @@ namespace CapriDesktop
                         string providerId = probe.Plan ? (BrainProviders.PlanProviderId(probe.Kind) ?? probe.Kind) : probe.Kind;
                         string preferredModel = BrainProviders.ConnectModelFor(preferences, providerId, pickedTier, key, found, Brain.DefaultCloudModel(probe.Kind, found), Voice.Unprotect);
                         Cloud remote = new Cloud(key, preferredModel);
+                        if (remote.Luna && Brain.LastLuna != null && Brain.LastLuna.LunaRead)
+                        {
+                            remote.LunaTier = Brain.LastLuna.LunaTier;
+                            remote.LunaChatsLeft = Brain.LastLuna.LunaChatsLeft;
+                            remote.LunaChatsMax = Brain.LastLuna.LunaChatsMax;
+                            remote.LunaGlancesLeft = Brain.LastLuna.LunaGlancesLeft;
+                            remote.LunaGlancesMax = Brain.LastLuna.LunaGlancesMax;
+                            remote.LunaWatchMin = Brain.LastLuna.LunaWatchMin;
+                            remote.LunaStreak = Brain.LastLuna.LunaStreak;
+                            remote.LunaExpiresMs = Brain.LastLuna.LunaExpiresMs;
+                            remote.LunaResets = Brain.LastLuna.LunaResets;
+                            remote.LunaRead = true;
+                        }
                         if (remote.Model == null) { if (passId >= 0) PointsPassProblem(passId); else TextProblem("That key can't use any chat models.", true); return; }
                         if (passId >= 0)
                         {
