@@ -148,3 +148,5 @@ Her right-click menu then shows **Restart Capri to update to X**. Picking it cop
 A tarball, a package or a source build doesn't replace itself: those get the release page as before. Settings and notes stay in her data folder either way.
 
 On Hyprland, Mainframe has a Close button and no Minimize button, and Super+C closes Mainframe while it's focused. Capri keeps running.
+
+Omarchy integration in Mainframe > Settings > HABITS starts and stops the local bridge an Omarchy shell plugin talks to, right away and with no restart. It is off by default and the choice is saved. Starting Capri with `--companion-bridge` still runs the bridge for that session without changing the saved choice; the switch then shows On, and turning it off stops the bridge. If the bridge can't start, the switch stays Off and she says so. See [SECURITY.md](SECURITY.md#omarchy-integration-linux) for what the bridge allows.

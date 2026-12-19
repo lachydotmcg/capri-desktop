@@ -120,6 +120,7 @@ namespace CapriDesktop
         [DataMember] internal ThinkingPick[] ThinkingPicks;
         [DataMember] internal bool RemoteOn;
         [DataMember] internal string RemoteHost = RemoteLink.DefaultHost;
+        [DataMember] internal bool OmarchyBridge;
         internal string SidecarHistoryRetention;
     }
 
@@ -7875,6 +7876,7 @@ namespace CapriDesktop
             [DataMember] internal bool RemoteOn;
             [DataMember] internal string RemoteHost;
             [DataMember(EmitDefaultValue = false)] internal string HistoryRetention;
+            [DataMember(EmitDefaultValue = false)] internal bool OmarchyBridge;
         }
 
         private static ProviderModelPick[] RecoveredProviderModels(Settings saved, ProviderModelPick[] remembered, string folder)
@@ -7943,6 +7945,7 @@ namespace CapriDesktop
                     saved.HistoryRetention = newer.HistoryRetention;
                     saved.SidecarHistoryRetention = newer.HistoryRetention;
                 }
+                if (!saved.OmarchyBridge && newer.OmarchyBridge) saved.OmarchyBridge = true;
             }
             if (saved != null && newer != null && !saved.NoChimes && !saved.NoChimeSent && !saved.NoChimeHeard && !saved.NoChimeListening && saved.ChimeVolume <= 0 && saved.ChimeSet == null)
             {
@@ -7998,7 +8001,7 @@ namespace CapriDesktop
                 MaxUntil = saved.MaxUntil, MaxKind = saved.MaxKind, MaxCode = saved.MaxCode, MaxBrain = saved.MaxBrain,
                 NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
                 MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
-                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, LiteChecklist = saved.LiteChecklist, PngOnly = saved.PngOnly, LiteBefore = saved.LiteBefore?.Copy(), RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention };
+                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, LiteChecklist = saved.LiteChecklist, PngOnly = saved.PngOnly, LiteBefore = saved.LiteBefore?.Copy(), RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention, OmarchyBridge = saved.OmarchyBridge };
         }
 
         internal static string ProviderKind(Settings saved, string inferred)

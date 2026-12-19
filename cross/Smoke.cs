@@ -3635,6 +3635,7 @@ namespace CapriDesktop
                 KeyChecks(frame);
                 SearchChecks();
                 LiteChecks(frame);
+                OmarchyChecks(frame);
             }
             finally
             {
@@ -15134,6 +15135,147 @@ namespace CapriDesktop
             {
                 if (bridge != null) bridge.Dispose();
                 try { Directory.Delete(root, true); } catch (Exception) { }
+            }
+        }
+
+        private static bool CompanionReachable(int port)
+        {
+            try
+            {
+                using (TcpClient client = new TcpClient())
+                {
+                    client.Connect(IPAddress.Loopback, port);
+                    return true;
+                }
+            }
+            catch (SocketException) { return false; }
+        }
+
+        private static int CompanionRoute(string file, out string token)
+        {
+            Dictionary<string, object> route = HuskJson.Read(File.ReadAllText(file)) as Dictionary<string, object>;
+            HuskNumber number = HuskJson.Get(route, "port") as HuskNumber;
+            int port;
+            if (number == null || !int.TryParse(number.Text, out port) || port < 1) throw new Exception("The Omarchy bridge's discovery file has no port.");
+            token = HuskJson.Text(route, "token");
+            return port;
+        }
+
+        private void OmarchyChecks(Mainframe frame)
+        {
+            if (!OperatingSystem.IsLinux())
+            {
+                bool offered = true;
+                try { frame.Row("Omarchy integration"); } catch (KeyNotFoundException) { offered = false; }
+                if (offered || pet.OmarchyOn) throw new Exception("Omarchy integration was on offer outside Linux.");
+                checks.Add("PASS Omarchy integration: only Linux has its switch");
+                return;
+            }
+            var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+            string file = Path.Combine(folder, CompanionBridge.Discovery);
+            string home = Path.Combine(folder, "omarchy-saved");
+            bool advancedWas = pet.Saved.AdvancedSettings, flagWas = Program.Companion;
+            Program.Companion = false;
+            pet.OpenMainframe();
+            frame = pet.Frame;
+            frame.ShowSettings(true);
+            try
+            {
+                foreach (bool advanced in new[] { false, true })
+                {
+                    pet.SetAdvancedSettings(advanced);
+                    Control row = frame.Row("Omarchy integration");
+                    if (!(row is NeonSwitch) || !row.IsVisible || frame.Overlap() != null || frame.TextFits() != null)
+                        throw new Exception("Her " + (advanced ? "Advanced" : "Simple") + " Settings have no clear Omarchy integration switch: " + frame.Overlap() + " / " + frame.TextFits());
+                }
+                string facts = MainframeTips.Facts("Omarchy integration");
+                if (facts == null || facts.IndexOf("off until you turn it on", StringComparison.Ordinal) < 0 || ToolTip.GetTip(frame.Row("Omarchy integration")) == null) throw new Exception("Omarchy integration has no hover tip saying it starts off.");
+                if (new Settings().OmarchyBridge || Pet.Newest(new Settings()).OmarchyBridge || pet.Saved.OmarchyBridge || pet.OmarchyOn || File.Exists(file) || frame.Value("Omarchy integration") != "Off")
+                    throw new Exception("Omarchy integration didn't start off with no listener.");
+                frame.Strike(Avalonia.Input.Key.F, KeyModifiers.Control);
+                foreach (string key in new[] { "omarchy", "omarchy integration", "companion bridge" })
+                {
+                    frame.SearchBox.Box.Text = key;
+                    if (!frame.SearchOpen || !frame.SearchListed.Contains("Omarchy integration · HABITS"))
+                        throw new Exception("Searching \"" + key + "\" didn't list Omarchy integration under HABITS: " + string.Join(", ", frame.SearchListed.ToArray()));
+                }
+                frame.StrikeDown(Avalonia.Input.Key.Escape, KeyModifiers.None, frame.SearchBox.Box);
+                frame.StrikeUp(Avalonia.Input.Key.Escape);
+                DispatcherTimer lastSweep = null;
+                string token;
+                for (int round = 1; round <= 4; round++)
+                {
+                    frame.Change("Omarchy integration", 1);
+                    if (!File.Exists(file)) throw new Exception("Turning Omarchy integration on in round " + round + " wrote no discovery file.");
+                    int port = CompanionRoute(file, out token);
+                    DispatcherTimer sweep = (DispatcherTimer)typeof(Pet).GetField("companionSweep", fields).GetValue(pet);
+                    if (!pet.OmarchyOn || !pet.Saved.OmarchyBridge || !SettingsCopy().OmarchyBridge || frame.Value("Omarchy integration") != "On" || !CompanionReachable(port) || sweep == null || !sweep.IsEnabled || sweep == lastSweep)
+                        throw new Exception("Turning Omarchy integration on in round " + round + " didn't start one listener and one timer.");
+                    if (lastSweep != null && lastSweep.IsEnabled) throw new Exception("Turning Omarchy integration off left its old timer running.");
+                    if (CompanionPostBody(port, token, "{\"kind\":\"nope\"}") != "{\"ok\":false,\"error\":\"unknown_kind\"}") throw new Exception("The Omarchy bridge didn't reach her when its switch went on in round " + round + ".");
+                    pet.SetCompanionGuard("call", true);
+                    frame.Change("Omarchy integration", 0);
+                    List<object> guards = HuskJson.Get(pet.HandleCompanion(HuskJson.Read("{\"kind\":\"state\"}") as Dictionary<string, object>), "guards") as List<object>;
+                    if (pet.OmarchyOn || pet.Saved.OmarchyBridge || SettingsCopy().OmarchyBridge || frame.Value("Omarchy integration") != "Off" || File.Exists(file) || CompanionReachable(port) || sweep.IsEnabled || typeof(Pet).GetField("companionSweep", fields).GetValue(pet) != null)
+                        throw new Exception("Turning Omarchy integration off in round " + round + " left her listening, a discovery file or a timer.");
+                    if (guards == null || guards.Count != 0) throw new Exception("Turning Omarchy integration off left a plugin's guard holding her quiet.");
+                    lastSweep = sweep;
+                }
+                Directory.CreateDirectory(home);
+                string json = null;
+                frame.Change("Omarchy integration", 1);
+                using (MemoryStream stream = new MemoryStream())
+                {
+                    new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Settings)).WriteObject(stream, pet.Saved);
+                    json = Encoding.UTF8.GetString(stream.ToArray());
+                }
+                string older = json.Replace("\"OmarchyBridge\":true,", "").Replace(",\"OmarchyBridge\":true", "");
+                if (older == json || older.Contains("OmarchyBridge")) throw new Exception("The older build's file still named Omarchy integration.");
+                using (FileStream stream = File.Create(Path.Combine(home, "cross-new.json"))) new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Pet.NewSettings)).WriteObject(stream, Pet.Newest(pet.Saved));
+                File.WriteAllText(Path.Combine(home, "cross.json"), json);
+                string notice;
+                bool saved = Pet.ReadSettings(Path.Combine(home, "cross.json"), out notice).OmarchyBridge;
+                File.WriteAllText(Path.Combine(home, "cross.json"), older);
+                bool recovered = Pet.ReadSettings(Path.Combine(home, "cross.json"), out notice).OmarchyBridge;
+                frame.Change("Omarchy integration", 0);
+                using (FileStream stream = File.Create(Path.Combine(home, "cross-new.json"))) new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Pet.NewSettings)).WriteObject(stream, Pet.Newest(pet.Saved));
+                bool stayedOff = Pet.ReadSettings(Path.Combine(home, "cross.json"), out notice).OmarchyBridge;
+                if (!saved || !recovered || stayedOff) throw new Exception("Omarchy integration didn't survive a restart: " + saved + " / " + recovered + " / " + stayedOff);
+                pet.Saved.OmarchyBridge = true;
+                pet.StartCompanion();
+                if (!pet.OmarchyOn || !File.Exists(file) || !CompanionReachable(CompanionRoute(file, out token))) throw new Exception("A saved Omarchy integration didn't start the bridge at launch.");
+                pet.StartCompanion();
+                frame.Sync();
+                if (frame.Value("Omarchy integration") != "On") throw new Exception("The Omarchy switch didn't show the bridge running at launch.");
+                frame.Change("Omarchy integration", 0);
+                Program.Companion = true;
+                pet.StartCompanion();
+                frame.Sync();
+                int flagPort = CompanionRoute(file, out token);
+                if (!pet.OmarchyOn || pet.Saved.OmarchyBridge || SettingsCopy().OmarchyBridge || !CompanionReachable(flagPort) || frame.Value("Omarchy integration") != "On")
+                    throw new Exception("--companion-bridge changed the saved choice or left the switch Off while the bridge ran.");
+                frame.Change("Omarchy integration", 0);
+                if (pet.OmarchyOn || File.Exists(file) || CompanionReachable(flagPort) || pet.Saved.OmarchyBridge) throw new Exception("Turning the switch off during a --companion-bridge run didn't stop the bridge.");
+                Program.Companion = false;
+                Directory.CreateDirectory(file);
+                pet.Talk.Dismiss();
+                frame.Change("Omarchy integration", 1);
+                string said = "Couldn't start Omarchy integration. I need to be able to open a local port and write " + file + ".";
+                if (pet.OmarchyOn || pet.Saved.OmarchyBridge || SettingsCopy().OmarchyBridge || frame.Value("Omarchy integration") != "Off" || pet.Talk.Reply != said)
+                    throw new Exception("A bridge that couldn't start still claimed to be on, or she didn't say so: " + pet.Talk.Reply);
+                Directory.Delete(file);
+                frame.Change("Omarchy integration", 1);
+                if (!pet.OmarchyOn || !CompanionReachable(CompanionRoute(file, out token))) throw new Exception("Omarchy integration didn't start once its file could be written.");
+                checks.Add("PASS Omarchy integration: Settings > HABITS has a switch that starts off, is searchable, starts and stops the bridge at once (listener, discovery file, timer and a plugin's guard) four times over, survives a restart and an older build's file, leaves --companion-bridge's saved choice alone, and says so when the bridge can't start");
+            }
+            finally
+            {
+                Program.Companion = flagWas;
+                pet.SetOmarchy(false);
+                if (Directory.Exists(file)) Directory.Delete(file);
+                try { Directory.Delete(home, true); } catch (Exception) { }
+                pet.SetAdvancedSettings(advancedWas);
+                pet.Talk.Dismiss();
             }
         }
 

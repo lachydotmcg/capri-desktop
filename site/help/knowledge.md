@@ -2243,6 +2243,9 @@ Started from Capri-linux-x64.AppImage, she downloads a newer release by herself 
 ### Hyprland (0.9.0)
 On Hyprland, Mainframe has a Close button and no Minimize button (nothing there brings a minimized window back), and Super+C closes Mainframe while it's focused. Capri keeps running. Patch by Kelv.
 
+### Omarchy integration (Linux)
+On Linux, Mainframe > Settings > HABITS > Omarchy integration lets an Omarchy shell plugin talk to Capri through a small bridge on this PC. It's off until you turn it on. Turning it on or off starts or stops the bridge right away, with no restart, and it stays the way you left it. Starting Capri with --companion-bridge still runs the bridge for that session without changing your saved choice; the switch shows On while it runs. If the bridge can't start, the switch stays Off and she tells you.
+
 ---
 
 ## 22. Older versions (0.6.2 and before)

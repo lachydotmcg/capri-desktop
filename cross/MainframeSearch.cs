@@ -187,6 +187,7 @@ namespace CapriDesktop
             Also(index, "Listen for Hey Capri", 0, "listen", "wake word", "hey capri");
             Also(index, "Start at login", 0, "startup", "start up", "start with windows", "login");
             Also(index, "Change", 0, "change brain", "provider", "api key", "key", "no ai", "plan");
+            Also(index, "Omarchy integration", 0, "omarchy", "companion bridge", "bridge");
             Also(index, "Lite mode", 0, "lite mode", "slow", "lag", "laggy");
             Also(index, "Lite features", 0, "png", "png only", "still image");
             Also(index, "Website checks", 0, "website", "website changes", "page alerts", "schedule", "topic watch", "background alerts", "stock alert");
