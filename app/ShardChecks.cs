@@ -15,6 +15,7 @@ namespace CapriDesktop
         // nothing changed. Her own folder and settings aren't touched.
         internal void SmokeShard(List<string> checks, string folder)
         {
+            ShardChecksShared.Checks(checks);
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
             string first = Path.Combine(folder, "first"), second = Path.Combine(folder, "second");
             // Saved keys, and things that only look like keys, as made up as can be.
@@ -32,8 +33,7 @@ namespace CapriDesktop
             List<string> sealedKeys = new List<string> { one.VoiceKey, one.NvidiaKey, one.PaidKey, one.TextKey, one.ServerKey, one.AsideKey };
             string[] keys = { savedPlain, nvidia, pastedShape, envKey, mcpToken, password };
 
-            Directory.CreateDirectory(Path.Combine(first, "mods"));
-            Directory.CreateDirectory(Path.Combine(first, PersonalSettings.FolderName));
+            Directory.CreateDirectory(first);
             Directory.CreateDirectory(Path.Combine(first, "discord-companion"));
             Directory.CreateDirectory(Path.Combine(first, "plugins"));
             using (FileStream stream = File.Create(Path.Combine(first, "settings.json"))) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, one);
@@ -43,43 +43,15 @@ namespace CapriDesktop
             File.WriteAllText(Path.Combine(first, "remote.json"), "{\"secret\":\"" + relay + "\"}");
             File.WriteAllText(Path.Combine(Path.Combine(first, "plugins"), "mail.json"), "{\"password\":\"" + password + "\",\"token\":\"" + mcpToken + "\"}");
             File.WriteAllText(Path.Combine(first, "errors.txt"), "a line with " + nvidia);
-            File.WriteAllText(Path.Combine(first, "personality.md"), "You are Capri, but sleepier.\n");
-            File.WriteAllText(Path.Combine(first, "me.md"), "- they main Sukuna\n- their eleven key is " + savedPlain + "\n");
-            File.WriteAllText(Path.Combine(first, "memories.md"), "- 2026-11-28: they pasted " + pastedShape + " by mistake\n- 2026-11-28: they beat the boss\n");
-            File.WriteAllText(Path.Combine(Path.Combine(first, PersonalSettings.FolderName), PersonalSettings.SysName), "never watch: bank\n");
-            string goodMod = Path.Combine(Path.Combine(first, "mods"), "pal-names.capri-mod"), keyMod = Path.Combine(Path.Combine(first, "mods"), "leaky.capri-mod");
-            File.WriteAllText(goodMod, "{\"format\":1,\"id\":\"pal-names\",\"name\":\"Pal names\",\"wake_names\":[\"Pal\"]}");
-            File.WriteAllText(keyMod, "{\"format\":1,\"id\":\"leaky\",\"name\":\"Leaky\",\"description\":\"" + nvidia + "\",\"wake_names\":[\"Leaky\"]}");
-            ShardPlace from = new ShardPlace { Folder = first, NotesFile = Path.Combine(first, "me.md"), Settings = one, Keys = keys };
-            from.Mods.Add(new ShardMod { File = goodMod, Id = "pal-names", On = true });
-            from.Mods.Add(new ShardMod { File = keyMod, Id = "leaky", On = true });
+            ShardPlace from = new ShardPlace { Settings = one, Keys = keys };
+            ShardChecksShared.PrepareFirstProfile(first, savedPlain, pastedShape, nvidia, from);
 
             // Export, then look at every byte of the file, every entry unpacked, and every zip inside it.
             string shardFile = Path.Combine(folder, Shard.Named(new DateTime(2026, 11, 29)));
             List<string> skipped = Shard.Export(from, shardFile, "9.9.9");
-            List<string> seen = new List<string> { Encoding.UTF8.GetString(File.ReadAllBytes(shardFile)) };
-            List<string> names = new List<string>();
-            using (ZipArchive zip = ZipFile.OpenRead(shardFile))
-                foreach (ZipArchiveEntry entry in zip.Entries)
-                {
-                    names.Add(entry.FullName);
-                    using (MemoryStream bytes = new MemoryStream())
-                    {
-                        using (Stream open = entry.Open()) open.CopyTo(bytes);
-                        seen.Add(Encoding.UTF8.GetString(bytes.ToArray()));
-                        seen.Add(Encoding.Unicode.GetString(bytes.ToArray()));
-                    }
-                }
-            foreach (string text in seen)
-            {
-                foreach (string secret in planted) if (text.IndexOf(secret, StringComparison.OrdinalIgnoreCase) >= 0) throw new Exception("A planted secret got into the shard: " + secret.Substring(0, 14) + "...");
-                foreach (string blob in sealedKeys) if (text.IndexOf(blob, StringComparison.Ordinal) >= 0) throw new Exception("An encrypted key from settings.json got into the shard.");
-                foreach (string field in new[] { "VoiceKey", "TextKey", "NvidiaKey", "PaidKey", "ServerKey", "AsideKey", "ServerUrl", "BrainAddress", "Remote", "Tier", "password", "token" })
-                    if (text.IndexOf("\"" + field + "\"", StringComparison.OrdinalIgnoreCase) >= 0) throw new Exception("The shard has a " + field + " field in it.");
-            }
-            List<string> allowed = new List<string>(Shard.TextNames) { Shard.ManifestName, Shard.SettingsName, Shard.ModsOnName, "mods/pal-names.capri-mod" };
-            foreach (string name in names) if (!allowed.Contains(name)) throw new Exception("The shard has a file that isn't on its list: " + name);
-            if (names.Contains("mods/leaky.capri-mod") || skipped.Count != 1 || skipped[0].IndexOf("leaky", StringComparison.Ordinal) < 0) throw new Exception("A mod holding a key went in, or wasn't said: " + string.Join(" / ", skipped.ToArray()));
+            ShardChecksShared.VerifyExported(shardFile, skipped, planted, sealedKeys.ToArray(),
+                new[] { "VoiceKey", "TextKey", "NvidiaKey", "PaidKey", "ServerKey", "AsideKey", "ServerUrl", "BrainAddress", "Remote", "Tier", "password", "token" },
+                new[] { "mods/pal-names.capri-mod" }, "leaky");
             checks.Add("PASS Shard keeps keys out: fake ElevenLabs, NVIDIA, paid, voice server, aside and mail keys sealed in settings.json, keys.dpapi, a Discord token, a relay secret, .env, a plug-in's password and errors.txt never reach the file, raw, unpacked or inside a mod; a saved key and a pasted key-shaped line in her notes come out as " + Shard.LeftOut + ", and a mod with a key in it stays behind and is named");
 
             // Round trip onto a second profile that has its own self and its own keys.
@@ -87,85 +59,22 @@ namespace CapriDesktop
             two.Nickname = "Alex"; two.VoicePitch = -3; two.Size = 200; two.Tier = 1; two.ServerUrl = "https://second.example.test/";
             two.VoiceKey = Voice.Protect("second-profile-own-key-000"); two.NvidiaKey = Voice.Protect("nvapi-second-profile-own-0000000000");
             string twoVoiceKey = two.VoiceKey, twoNvidia = two.NvidiaKey;
-            Directory.CreateDirectory(Path.Combine(second, "mods"));
-            File.WriteAllText(Path.Combine(second, "personality.md"), "You are Capri from the second PC.\n");
-            File.WriteAllText(Path.Combine(second, "me.md"), "- they play Minecraft\n");
-            File.WriteAllText(Path.Combine(second, "memories.md"), "- 2026-11-01: second PC\n");
-            File.WriteAllText(Path.Combine(second, "check-ins.md"), "Drink some water.\n");
-            File.WriteAllText(Path.Combine(Path.Combine(second, "mods"), "old-skin.capri-skin"), "pretend skin");
             List<ShardMod> worn = null;
-            Func<List<ShardMod>, ICollection<string>, List<string>> wear = delegate(List<ShardMod> mods, ICollection<string> backedUp)
-            {
-                foreach (string old in Directory.GetFiles(Path.Combine(second, "mods"))) if (!backedUp.Contains(Shard.Full(old))) throw new ShardException(Path.GetFileName(old) + " isn't in the backup.");
-                foreach (string old in Directory.GetFiles(Path.Combine(second, "mods"))) File.Delete(old);
-                foreach (ShardMod mod in mods) File.Copy(mod.File, Path.Combine(Path.Combine(second, "mods"), Path.GetFileName(mod.File)));
-                worn = mods;
-                return new List<string>();
-            };
-            ShardPlace to = new ShardPlace { Folder = second, NotesFile = Path.Combine(second, "me.md"), Settings = two, Keys = new[] { "second-profile-own-key-000" }, WearMods = wear };
-            to.Mods.Add(new ShardMod { File = Path.Combine(Path.Combine(second, "mods"), "old-skin.capri-skin"), Id = "old-skin", On = false });
+            ShardPlace to = new ShardPlace { Settings = two, Keys = new[] { "second-profile-own-key-000" } };
+            ShardChecksShared.PrepareSecondProfile(second, to, delegate(List<ShardMod> mods) { worn = mods; });
             Shard.Result done = Shard.Import(shardFile, to, "9.9.9", new DateTime(2026, 11, 29, 3, 4, 5));
-            Func<string, string> read = delegate(string path) { return File.Exists(path) ? File.ReadAllText(path) : null; };
-            if (read(Path.Combine(second, "personality.md")) != "You are Capri, but sleepier.\n") throw new Exception("Her personality didn't come across.");
-            if (read(Path.Combine(second, "me.md")) != "- they main Sukuna\n- their eleven key is " + Shard.LeftOut + "\n") throw new Exception("Her notes didn't come across cleaned: " + read(Path.Combine(second, "me.md")));
-            if (read(Path.Combine(second, "memories.md")).IndexOf("they beat the boss", StringComparison.Ordinal) < 0 || read(Path.Combine(second, "memories.md")).IndexOf("second PC", StringComparison.Ordinal) >= 0) throw new Exception("Her memories were merged or lost instead of replaced.");
-            if (File.Exists(Path.Combine(second, "check-ins.md"))) throw new Exception("Check-in lines the shard didn't have were kept, so the shard was merged.");
-            if (read(Path.Combine(Path.Combine(second, PersonalSettings.FolderName), PersonalSettings.SysName)) != "never watch: bank\n") throw new Exception("Her sys.md didn't come across.");
+            ShardChecksShared.VerifyRoundtrip(folder, second, done, worn, "Alex", null);
             if (two.Nickname != "Sam" || two.VoiceStyle != "Sly" || two.VoicePitch != 2 || two.VoiceSpeed != 120 || two.VoiceRobot != 40 || two.Size != 300 || two.MainframeColours != 1
                 || two.VoiceId != "AbCdEfGhIj1234567890" || two.Wordiness != 2 || !two.VoiceLayers || two.LayerDelay1 != 60 || two.Volume != 90) throw new Exception("Her voice, looks or wording didn't come across.");
             if (two.VoiceKey != twoVoiceKey || two.NvidiaKey != twoNvidia || two.Tier != 1 || two.ServerUrl != "https://second.example.test/" || two.PaidKey != null) throw new Exception("Importing a shard changed the second PC's keys or brain settings.");
-            if (worn == null || worn.Count != 1 || worn[0].Id != "pal-names" || !worn[0].On || File.Exists(Path.Combine(Path.Combine(second, "mods"), "old-skin.capri-skin")) || !File.Exists(Path.Combine(Path.Combine(second, "mods"), "pal-names.capri-mod")))
-                throw new Exception("Her mods didn't swap for the shard's, on as they were.");
-            if (!File.Exists(done.Backup) || Path.GetFileName(done.Backup) != "before-import-2026-11-29-030405" + Shard.Extension || Directory.GetDirectories(Path.Combine(second, Shard.BackupFolder)).Length != 0) throw new Exception("No backup was made first, or her unpacking folder stayed.");
-            ShardContents back = Shard.Open(done.Backup, Path.Combine(folder, "look-back"));
-            string backPersonality;
-            if (!back.Texts.TryGetValue(Shard.PersonalityName, out backPersonality) || backPersonality != "You are Capri from the second PC.\n" || back.Settings.Nickname != "Alex" || back.Mods.Count != 1 || back.Mods[0].Id != "old-skin")
-                throw new Exception("The backup isn't who she was before the import.");
             checks.Add("PASS Shard round trip: personality, notes, memories, sys.md, nickname, wording, free voice style, ElevenLabs voice, pitch, speed, robot, layers, volume, size, Mainframe colours and mods on or off carry to a second profile; a part the shard lacks is cleared, not merged; that PC's keys, brain and voice service stay; and who she was is backed up first as a shard");
 
-            BackupKeepsEverything(checks, folder, planted, keys);
+            ShardChecksShared.CheckBackupKeepsEverything(folder, planted, keys, MakePlace);
+            checks.Add("PASS Shard backup is whole: before an import her words go in byte for byte, keys, a byte-order mark, Windows line endings and an odd byte kept, with a skin whose readme has a key-shaped line, a skin with a broken zip entry, a mod named oddly and two sharing an id; a shard with an empty never-watch list keeps this PC's apps and Doomscroll sites; a mod the backup doesn't hold stops the import with nothing changed; the result says the backup is for this PC only; and importing it brings every word and mod back exactly");
             BigBackupOpens(checks, folder);
 
             // Shards she has to turn down, each leaving the second profile exactly as it was.
-            string before = read(Path.Combine(second, "personality.md"));
-            int backups = Directory.GetFiles(Path.Combine(second, Shard.BackupFolder)).Length;
-            Action<string, string, string> refuses = delegate(string name, string file, string why)
-            {
-                try { Shard.Import(file, to, "9.9.9", DateTime.Now); }
-                catch (ShardException error)
-                {
-                    if (error.Message.IndexOf(why, StringComparison.Ordinal) < 0) throw new Exception("A " + name + " shard was turned down for the wrong reason: " + error.Message);
-                    if (read(Path.Combine(second, "personality.md")) != before || Directory.GetFiles(Path.Combine(second, Shard.BackupFolder)).Length != backups || Directory.GetDirectories(Path.Combine(second, Shard.BackupFolder)).Length != 0)
-                        throw new Exception("A " + name + " shard changed her or left files behind.");
-                    return;
-                }
-                throw new Exception("A " + name + " shard went in.");
-            };
-            Func<string, Action<ZipArchive>, string> made = delegate(string name, Action<ZipArchive> fill)
-            {
-                string path = Path.Combine(folder, name + Shard.Extension);
-                using (FileStream stream = File.Create(path)) using (ZipArchive zip = new ZipArchive(stream, ZipArchiveMode.Create)) fill(zip);
-                return path;
-            };
-            Action<ZipArchive, string, string> put = delegate(ZipArchive zip, string name, string text) { using (StreamWriter writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false))) writer.Write(text); };
-            refuses("newer", made("newer", delegate(ZipArchive zip) { put(zip, Shard.ManifestName, "{\"format\":\"capri-shard\",\"version\":2}"); put(zip, Shard.SettingsName, "{}"); }), "newer Capri");
-            refuses("versionless", made("zero", delegate(ZipArchive zip) { put(zip, Shard.ManifestName, "{\"format\":\"capri-shard\",\"version\":0}"); put(zip, Shard.SettingsName, "{}"); }), "version");
-            refuses("other format", made("other", delegate(ZipArchive zip) { put(zip, Shard.ManifestName, "{\"format\":\"capri-mod\",\"version\":1}"); put(zip, Shard.SettingsName, "{}"); }), "isn't a Capri shard");
-            refuses("manifestless", made("bare", delegate(ZipArchive zip) { put(zip, Shard.SettingsName, "{}"); }), "isn't a Capri shard");
-            refuses("settingless", made("nosettings", delegate(ZipArchive zip) { put(zip, Shard.ManifestName, "{\"format\":\"capri-shard\",\"version\":1}"); }), "missing settings.json");
-            refuses("broken manifest", made("badjson", delegate(ZipArchive zip) { put(zip, Shard.ManifestName, "{format:"); put(zip, Shard.SettingsName, "{}"); }), "broken");
-            refuses("stray file", made("stray", delegate(ZipArchive zip) { put(zip, Shard.ManifestName, "{\"format\":\"capri-shard\",\"version\":1}"); put(zip, Shard.SettingsName, "{}"); put(zip, "keys.dpapi", "x"); }), "doesn't take");
-            refuses("escaping", made("escape", delegate(ZipArchive zip) { put(zip, Shard.ManifestName, "{\"format\":\"capri-shard\",\"version\":1}"); put(zip, Shard.SettingsName, "{}"); put(zip, "mods/../../evil.capri-mod", "x"); }), "doesn't take");
-            refuses("code mod", made("code", delegate(ZipArchive zip) { put(zip, Shard.ManifestName, "{\"format\":\"capri-shard\",\"version\":1}"); put(zip, Shard.SettingsName, "{}"); put(zip, "mods/run.capri-code", "x"); }), "doesn't take");
-            string junk = Path.Combine(folder, "junk" + Shard.Extension);
-            File.WriteAllBytes(junk, Encoding.ASCII.GetBytes("this is not a zip at all, just words pretending"));
-            refuses("junk", junk, "damaged");
-            byte[] whole = File.ReadAllBytes(shardFile);
-            string cut = Path.Combine(folder, "cut" + Shard.Extension);
-            byte[] half = new byte[whole.Length / 2];
-            Array.Copy(whole, half, half.Length);
-            File.WriteAllBytes(cut, half);
-            refuses("cut short", cut, "damaged");
+            ShardChecksShared.CheckRefusals(folder, shardFile, to, second, "keys.dpapi");
             checks.Add("PASS Shard refusals: a shard from a newer Capri, one with no or a nonsense version, another format, no shard.json or settings.json, broken JSON, a stray file like keys.dpapi, a path that climbs out, a code mod, junk bytes and a file cut in half are each turned down with a plain reason, before any backup, with nothing of hers changed");
 
             if (mainframe.ShardShown != "Export shard | Import shard" || SelfKnow.Setting("Mainframe.cs", "Export shard") == null || SelfKnow.Setting("Mainframe.cs", "Import shard") == null)
@@ -173,131 +82,9 @@ namespace CapriDesktop
             checks.Add("PASS Shard in Settings: SHARD has Export shard and Import shard, each with her help text");
         }
 
-        // Her backup before an import is everything as it was: words byte for byte with keys and odd bytes left in, and every
-        // mod, even ones a shard to share would leave out for a key-shaped readme, a broken zip entry or a name it can't take.
-        // A shard with an empty never-watch list can't empty this PC's, a mod the backup doesn't hold stops the import with
-        // nothing changed, and importing the backup brings every word and mod back exactly.
-        private static void BackupKeepsEverything(List<string> checks, string folder, string[] planted, string[] keys)
+        private static ShardPlace MakePlace(string nickname)
         {
-            string third = Path.Combine(folder, "third"), thirdMods = Path.Combine(third, "mods");
-            string thirdSys = Path.Combine(Path.Combine(third, PersonalSettings.FolderName), PersonalSettings.SysName);
-            Directory.CreateDirectory(thirdMods);
-            Directory.CreateDirectory(Path.GetDirectoryName(thirdSys));
-            Func<string, byte[]> utf8 = delegate(string text) { return new UTF8Encoding(false).GetBytes(text); };
-            Func<byte[], byte[], bool> same = delegate(byte[] one, byte[] other)
-            {
-                if (one == null || other == null || one.Length != other.Length) return false;
-                for (int i = 0; i < one.Length; i++) if (one[i] != other[i]) return false;
-                return true;
-            };
-            Func<string, byte[]> bytesOf = delegate(string path) { return File.Exists(path) ? File.ReadAllBytes(path) : null; };
-            List<byte> odd = new List<byte>(utf8("- 2026-11-29: an odd byte "));
-            odd.Add(0xFF);
-            odd.AddRange(utf8(" from an old editor\r\n- they pasted " + planted[1] + "\r\n"));
-            List<byte> marked = new List<byte>(Encoding.UTF8.GetPreamble());
-            marked.AddRange(utf8("You are Capri on the third PC.\r\nShe hums.\r\n"));
-            Dictionary<string, byte[]> wordsWere = new Dictionary<string, byte[]>
-            {
-                { Path.Combine(third, "personality.md"), marked.ToArray() },
-                { Path.Combine(third, "me.md"), utf8("- their key is " + keys[0] + "\n") },
-                { Path.Combine(third, "memories.md"), odd.ToArray() },
-                { Path.Combine(third, "check-ins.md"), utf8("Drink some water, " + planted[2] + "\n") },
-                { thirdSys, utf8("never watch: bank, Discord.exe\ndoomscroll sites: tiktok, twitch\nask about me: 0\n") }
-            };
-            foreach (KeyValuePair<string, byte[]> words in wordsWere) File.WriteAllBytes(words.Key, words.Value);
-
-            Func<string, Dictionary<string, string>, byte[]> zipped = delegate(string details, Dictionary<string, string> more)
-            {
-                using (MemoryStream bytes = new MemoryStream())
-                {
-                    using (ZipArchive zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
-                    {
-                        using (Stream entry = zip.CreateEntry("skin.json").Open()) { byte[] text = utf8(details); entry.Write(text, 0, text.Length); }
-                        foreach (KeyValuePair<string, string> file in more) using (Stream entry = zip.CreateEntry(file.Key).Open()) { byte[] text = utf8(file.Value); entry.Write(text, 0, text.Length); }
-                    }
-                    return bytes.ToArray();
-                }
-            };
-            byte[] readme = zipped("{\"format\":1,\"id\":\"readme-key\",\"name\":\"Readme key\"}", new Dictionary<string, string> { { "readme.md", "Made with " + planted[1] + " pasted in by mistake." } });
-            byte[] broken = zipped("{\"format\":1,\"id\":\"broken\",\"name\":\"Broken\"}", new Dictionary<string, string>());
-            // Its first entry's header is damaged, so reading skin.json out of it fails while the zip itself still opens.
-            broken[3] = 0x05;
-            Dictionary<string, byte[]> modsWere = new Dictionary<string, byte[]>
-            {
-                { Path.Combine(thirdMods, "readme-key.capri-skin"), readme },
-                { Path.Combine(thirdMods, "broken.capri-skin"), broken },
-                { Path.Combine(thirdMods, "Odd_Name.capri-mod"), utf8("{\"format\":1,\"id\":\"Odd_Name\",\"name\":\"Odd\",\"wake_names\":[\"Odd\"]}") },
-                { Path.Combine(thirdMods, "twin.capri-mod"), utf8("{\"format\":1,\"id\":\"twin\",\"name\":\"Twin\",\"wake_names\":[\"Twin\"]}") },
-                { Path.Combine(thirdMods, "twin.capri-companion"), utf8("a pack that shares the names mod's id") }
-            };
-            foreach (KeyValuePair<string, byte[]> mod in modsWere) File.WriteAllBytes(mod.Key, mod.Value);
-            if (!Shard.ModHoldsKey(readme, keys) || !Shard.ModHoldsKey(broken, keys)) throw new Exception("The readme or broken skin wouldn't be left out of a shard to share, so this check proves nothing.");
-
-            Func<ShardPlace> thirdNow = delegate
-            {
-                ShardPlace place = new ShardPlace { Folder = third, NotesFile = Path.Combine(third, "me.md"), Settings = new Preferences { Nickname = "Tess" }, Keys = keys };
-                foreach (string file in Directory.GetFiles(thirdMods))
-                {
-                    string id = Path.GetFileNameWithoutExtension(file);
-                    place.Mods.Add(new ShardMod { File = file, Id = id, On = id != "broken" });
-                }
-                place.WearMods = delegate(List<ShardMod> mods, ICollection<string> backedUp)
-                {
-                    foreach (string old in Directory.GetFiles(thirdMods)) if (!backedUp.Contains(Shard.Full(old))) throw new ShardException(Path.GetFileName(old) + " isn't in the backup.");
-                    foreach (string old in Directory.GetFiles(thirdMods)) File.Delete(old);
-                    foreach (ShardMod mod in mods) File.Copy(mod.File, Path.Combine(thirdMods, Path.GetFileName(mod.File)));
-                    return new List<string>();
-                };
-                return place;
-            };
-
-            // A shard from a PC whose never-watch list is empty, with no mods.
-            string giver = Path.Combine(folder, "giver");
-            Directory.CreateDirectory(Path.Combine(giver, PersonalSettings.FolderName));
-            File.WriteAllText(Path.Combine(giver, "personality.md"), "You are the shard's Capri.\n");
-            File.WriteAllText(Path.Combine(Path.Combine(giver, PersonalSettings.FolderName), PersonalSettings.SysName), "never watch: \n");
-            string empty = Path.Combine(folder, "empty-list" + Shard.Extension);
-            Shard.Export(new ShardPlace { Folder = giver, NotesFile = Path.Combine(giver, "me.md"), Settings = new Preferences { Nickname = "Giver" } }, empty, "9.9.9");
-
-            // A mod the backup doesn't hold stops everything before anything changes.
-            ShardPlace missing = thirdNow();
-            missing.Mods.RemoveAll(mod => mod.Id == "broken");
-            bool stopped = false;
-            try { Shard.Import(empty, missing, "9.9.9", new DateTime(2026, 11, 29, 5, 0, 0)); }
-            catch (ShardException error) { stopped = error.Message.IndexOf("broken", StringComparison.Ordinal) >= 0; }
-            if (!stopped) throw new Exception("A shard went in though her backup didn't hold one of the mods it would take off.");
-            foreach (KeyValuePair<string, byte[]> words in wordsWere) if (!same(bytesOf(words.Key), words.Value)) throw new Exception("A refused import still changed " + Path.GetFileName(words.Key) + ".");
-            foreach (KeyValuePair<string, byte[]> mod in modsWere) if (!same(bytesOf(mod.Key), mod.Value)) throw new Exception("A refused import still took " + Path.GetFileName(mod.Key) + " off.");
-            if (Directory.Exists(Path.Combine(third, Shard.BackupFolder)) && Directory.GetFileSystemEntries(Path.Combine(third, Shard.BackupFolder)).Length != 0) throw new Exception("A refused import left a backup or a folder behind.");
-
-            Shard.Result done = Shard.Import(empty, thirdNow(), "9.9.9", new DateTime(2026, 11, 29, 5, 1, 0));
-            Dictionary<string, string> sys = PersonalSettings.Parse(File.ReadAllText(thirdSys));
-            string never, doom;
-            sys.TryGetValue(PersonalSettings.NeverWatchKey, out never);
-            sys.TryGetValue(Doomscroll.ListKey, out doom);
-            if (never == null || never.IndexOf("bank", StringComparison.Ordinal) < 0 || never.IndexOf("Discord.exe", StringComparison.Ordinal) < 0 || doom == null || doom.IndexOf("tiktok", StringComparison.Ordinal) < 0 || doom.IndexOf("twitch", StringComparison.Ordinal) < 0)
-                throw new Exception("A shard with an empty never-watch list emptied this PC's lists: " + File.ReadAllText(thirdSys));
-            if (File.ReadAllText(Path.Combine(third, "personality.md")) != "You are the shard's Capri.\n" || File.Exists(Path.Combine(third, "me.md")) || Directory.GetFiles(thirdMods).Length != 0)
-                throw new Exception("The shard didn't replace her words and mods.");
-            if (Shard.ImportSays(done).IndexOf(Shard.BackupIsLocal, StringComparison.Ordinal) < 0 || !Path.GetFileName(done.Backup).StartsWith(Shard.BackupLead, StringComparison.Ordinal))
-                throw new Exception("Her result doesn't say the backup is for this PC only, or its name could pass for one to share: " + Shard.ImportSays(done));
-
-            ShardContents back = Shard.Open(done.Backup, Path.Combine(folder, "look-third"));
-            foreach (KeyValuePair<string, byte[]> words in wordsWere)
-            {
-                string name = Array.Find(Shard.TextNames, each => Shard.Where(third, each) == words.Key);
-                byte[] held;
-                if (name == null || !back.Raw.TryGetValue(name, out held) || !same(held, words.Value)) throw new Exception("Her backup didn't keep " + Path.GetFileName(words.Key) + " byte for byte.");
-            }
-            List<byte[]> heldMods = back.Mods.ConvertAll(mod => File.ReadAllBytes(mod.File));
-            foreach (KeyValuePair<string, byte[]> mod in modsWere) if (!heldMods.Exists(held => same(held, mod.Value))) throw new Exception("Her backup left out " + Path.GetFileName(mod.Key) + ".");
-
-            Shard.Import(done.Backup, thirdNow(), "9.9.9", new DateTime(2026, 11, 29, 5, 2, 0));
-            foreach (KeyValuePair<string, byte[]> words in wordsWere) if (!same(bytesOf(words.Key), words.Value)) throw new Exception("Going back didn't bring " + Path.GetFileName(words.Key) + " back byte for byte.");
-            List<byte[]> modsNow = new List<string>(Directory.GetFiles(thirdMods)).ConvertAll(file => File.ReadAllBytes(file));
-            if (modsNow.Count != modsWere.Count) throw new Exception("Going back brought " + modsNow.Count + " mods back, not " + modsWere.Count + ".");
-            foreach (KeyValuePair<string, byte[]> mod in modsWere) if (!modsNow.Exists(now => same(now, mod.Value))) throw new Exception("Going back lost " + Path.GetFileName(mod.Key) + ".");
-            checks.Add("PASS Shard backup is whole: before an import her words go in byte for byte, keys, a byte-order mark, Windows line endings and an odd byte kept, with a skin whose readme has a key-shaped line, a skin with a broken zip entry, a mod named oddly and two sharing an id; a shard with an empty never-watch list keeps this PC's apps and Doomscroll sites; a mod the backup doesn't hold stops the import with nothing changed; the result says the backup is for this PC only; and importing it brings every word and mod back exactly");
+            return new ShardPlace { Settings = new Preferences { Nickname = nickname } };
         }
 
         // Her own backup holds this PC however big it is: a mod past a shard's 100 MB and more files than a shard's 200 go in
@@ -306,108 +93,13 @@ namespace CapriDesktop
         // what a shard added to her never-watch list, and her help says so, and that her backups are for this PC only.
         private static void BigBackupOpens(List<string> checks, string folder)
         {
-            string fourth = Path.Combine(folder, "fourth"), fourthMods = Path.Combine(fourth, "mods"), backups = Path.Combine(fourth, Shard.BackupFolder);
-            string fourthSys = Path.Combine(Path.Combine(fourth, PersonalSettings.FolderName), PersonalSettings.SysName);
-            string adds = Path.Combine(folder, "adds-giver"), addsShard = Path.Combine(folder, "adds-steam" + Shard.Extension);
-            string outside = Path.Combine(folder, "outside"), wordy = Path.Combine(folder, "wordy" + Shard.Extension);
-            try
-            {
-                Directory.CreateDirectory(fourthMods);
-                Directory.CreateDirectory(Path.GetDirectoryName(fourthSys));
-                Directory.CreateDirectory(outside);
-                File.WriteAllText(Path.Combine(fourth, "personality.md"), "You are Capri on the fourth PC.\n");
-                File.WriteAllText(fourthSys, "never watch: bank\n");
-                // A file of zeros: it packs down to almost nothing, so the backup stays small and quick to make.
-                string huge = Path.Combine(fourthMods, "huge.capri-skin");
-                using (FileStream stream = File.Create(huge)) stream.SetLength(101L * 1024 * 1024);
-                for (int i = 0; i < 210; i++)
-                    File.WriteAllText(Path.Combine(fourthMods, "names-" + i + ".capri-mod"), "{\"format\":1,\"id\":\"names-" + i + "\",\"name\":\"Names\",\"wake_names\":[\"N" + i + "\"]}");
-                int modsWere = Directory.GetFiles(fourthMods).Length;
-                Func<ShardPlace> fourthNow = delegate
-                {
-                    ShardPlace place = new ShardPlace { Folder = fourth, NotesFile = Path.Combine(fourth, "me.md"), Settings = new Preferences { Nickname = "Quinn" } };
-                    foreach (string file in Directory.GetFiles(fourthMods)) place.Mods.Add(new ShardMod { File = file, Id = Path.GetFileNameWithoutExtension(file), On = true });
-                    place.WearMods = delegate(List<ShardMod> mods, ICollection<string> backedUp)
-                    {
-                        foreach (string old in Directory.GetFiles(fourthMods)) if (!backedUp.Contains(Shard.Full(old))) throw new ShardException(Path.GetFileName(old) + " isn't in the backup.");
-                        foreach (string old in Directory.GetFiles(fourthMods)) File.Delete(old);
-                        foreach (ShardMod mod in mods) File.Copy(mod.File, Path.Combine(fourthMods, Path.GetFileName(mod.File)));
-                        return new List<string>();
-                    };
-                    return place;
-                };
-
-                // A shard that never watches Steam, with no mods.
-                Directory.CreateDirectory(Path.Combine(adds, PersonalSettings.FolderName));
-                File.WriteAllText(Path.Combine(adds, "personality.md"), "You are the Steam-shy Capri.\n");
-                File.WriteAllText(Path.Combine(Path.Combine(adds, PersonalSettings.FolderName), PersonalSettings.SysName), "never watch: steam\n");
-                Shard.Export(new ShardPlace { Folder = adds, NotesFile = Path.Combine(adds, "me.md"), Settings = new Preferences { Nickname = "Steamless" } }, addsShard, "9.9.9");
-                Shard.Result done = Shard.Import(addsShard, fourthNow(), "9.9.9", new DateTime(2026, 11, 29, 7, 0, 0));
-                if (Directory.GetFiles(fourthMods).Length != 0 || File.ReadAllText(Path.Combine(fourth, "personality.md")) != "You are the Steam-shy Capri.\n")
-                    throw new Exception("A shard didn't go onto a PC with a mod past 100 MB and over 200 files.");
-
-                // The same backup anywhere but her shards folder is only a shard, and a shard can't hold that much.
-                string copied = Path.Combine(outside, Path.GetFileName(done.Backup));
-                File.Copy(done.Backup, copied);
-                string refusal = null;
-                try { Shard.Open(copied, Path.Combine(folder, "look-outside")); }
-                catch (ShardException error) { refusal = error.Message; }
-                if (refusal == null || refusal.IndexOf("more files", StringComparison.Ordinal) < 0) throw new Exception("A copy of her backup outside her shards folder opened with a backup's limits: " + refusal);
-                File.Delete(copied);
-                string lone = Path.Combine(outside, "lone-huge" + Shard.Extension);
-                using (ZipArchive zip = ZipFile.Open(lone, ZipArchiveMode.Create))
-                {
-                    Put(zip, Shard.ManifestName, Encoding.UTF8.GetBytes("{\"format\":\"capri-shard\",\"version\":1}"));
-                    Put(zip, Shard.SettingsName, Encoding.UTF8.GetBytes("{}"));
-                    using (Stream entry = zip.CreateEntry("mods/huge.capri-skin").Open()) { byte[] zeros = new byte[1024 * 1024]; for (int i = 0; i < 101; i++) entry.Write(zeros, 0, zeros.Length); }
-                }
-                refusal = null;
-                try { Shard.Open(lone, Path.Combine(folder, "look-lone")); }
-                catch (ShardException error) { refusal = error.Message; }
-                if (refusal == null || refusal.IndexOf("huge", StringComparison.Ordinal) < 0) throw new Exception("A shard with a mod past 100 MB went in, or didn't name it: " + refusal);
-                File.Delete(lone);
-
-                Shard.Result back = Shard.Import(done.Backup, fourthNow(), "9.9.9", new DateTime(2026, 11, 29, 7, 1, 0));
-                if (back.Skipped.Count != 0 || Directory.GetFiles(fourthMods).Length != modsWere || new FileInfo(huge).Length != 101L * 1024 * 1024 || File.ReadAllText(Path.Combine(fourth, "personality.md")) != "You are Capri on the fourth PC.\n")
-                    throw new Exception("Her backup with a mod past 100 MB and over 200 files didn't bring her back: " + Directory.GetFiles(fourthMods).Length + " of " + modsWere + " mods.");
-                string never;
-                PersonalSettings.Parse(File.ReadAllText(fourthSys)).TryGetValue(PersonalSettings.NeverWatchKey, out never);
-                if (never == null || never.IndexOf("bank", StringComparison.Ordinal) < 0 || never.IndexOf("steam", StringComparison.Ordinal) < 0)
-                    throw new Exception("Going back took an app the shard added off her never-watch list, or lost hers: " + never);
-                checks.Add("PASS Shard backup opens however big: a PC with a mod past 100 MB and over 200 mods backs up, takes a shard and goes back from that backup with every mod; a copy of the backup outside her shards folder and a shard with a mod past 100 MB are held to a shard's limits, the mod named; going back keeps the app a shard added to her never-watch list");
-
-                // A memories.md past 8 MB.
-                string longMemories = new string('a', 9 * 1024 * 1024);
-                using (ZipArchive zip = ZipFile.Open(wordy, ZipArchiveMode.Create))
-                {
-                    Put(zip, Shard.ManifestName, Encoding.UTF8.GetBytes("{\"format\":\"capri-shard\",\"version\":1}"));
-                    Put(zip, Shard.SettingsName, Encoding.UTF8.GetBytes("{}"));
-                    Put(zip, Shard.MemoriesName, Encoding.UTF8.GetBytes(longMemories));
-                }
-                refusal = null;
-                try { Shard.Import(wordy, fourthNow(), "9.9.9", new DateTime(2026, 11, 29, 8, 0, 0)); }
-                catch (ShardException error) { refusal = error.Message; }
-                if (refusal == null || refusal.IndexOf("memories.md", StringComparison.Ordinal) < 0 || File.Exists(Path.Combine(fourth, "memories.md")))
-                    throw new Exception("A shard from outside her shards folder with a memories.md past 8 MB went in, or didn't say why: " + refusal);
-                string ownWordy = Path.Combine(backups, Shard.BackupLead + "2026-11-29-080000" + Shard.Extension);
-                File.Copy(wordy, ownWordy);
-                Shard.Import(ownWordy, fourthNow(), "9.9.9", new DateTime(2026, 11, 29, 8, 1, 0));
-                if (!File.Exists(Path.Combine(fourth, "memories.md")) || new FileInfo(Path.Combine(fourth, "memories.md")).Length != longMemories.Length)
-                    throw new Exception("Her own backup with a memories.md past 8 MB didn't go back in.");
-                checks.Add("PASS Shard text limits: a memories.md past 8 MB is turned down from a shard someone handed over, naming it, and goes back in from one of her own backups");
-
-                string friend = SelfKnow.Matching("can I send the shard in my shards folder to a friend?") ?? "", export = SelfKnow.Matching("does export shard put my keys in?") ?? "";
-                string import = SelfKnow.Matching("how do I import a shard?") ?? "";
-                if (friend.IndexOf("for this PC only", StringComparison.Ordinal) < 0 || friend.IndexOf("Use Export shard", StringComparison.Ordinal) < 0 || export.IndexOf("Export shard never puts your keys in", StringComparison.Ordinal) < 0
-                    || export.IndexOf("for this PC only", StringComparison.Ordinal) < 0 || import.IndexOf(Shard.ListsStay, StringComparison.Ordinal) < 0 || Shard.Ask.IndexOf(Shard.ListsStay, StringComparison.Ordinal) < 0)
-                    throw new Exception("Her help doesn't say her backups are for this PC only, or that going back keeps what a shard added to her lists: " + friend + " / " + export + " / " + import);
-                checks.Add("PASS Shard help: asked about sending a shard from her shards folder to a friend, she says her backups are full copies for this PC only and to use Export shard; Export shard still keeps keys out; and Import shard's help and question both say going back keeps what a shard added to her never-watch and Doomscroll lists");
-            }
-            finally
-            {
-                foreach (string gone in new[] { fourth, adds, outside, Path.Combine(folder, "look-outside"), Path.Combine(folder, "look-lone") }) if (Directory.Exists(gone)) Directory.Delete(gone, true);
-                foreach (string gone in new[] { addsShard, wordy }) if (File.Exists(gone)) File.Delete(gone);
-            }
+            ShardChecksShared.CheckBigBackup(checks, folder, MakePlace);
+            string friend = SelfKnow.Matching("can I send the shard in my shards folder to a friend?") ?? "", export = SelfKnow.Matching("does export shard put my keys in?") ?? "";
+            string import = SelfKnow.Matching("how do I import a shard?") ?? "";
+            if (friend.IndexOf("for this PC only", StringComparison.Ordinal) < 0 || friend.IndexOf("Use Export shard", StringComparison.Ordinal) < 0 || export.IndexOf("Export shard never puts your keys in", StringComparison.Ordinal) < 0
+                || export.IndexOf("for this PC only", StringComparison.Ordinal) < 0 || import.IndexOf(Shard.ListsStay, StringComparison.Ordinal) < 0 || Shard.Ask.IndexOf(Shard.ListsStay, StringComparison.Ordinal) < 0)
+                throw new Exception("Her help doesn't say her backups are for this PC only, or that going back keeps what a shard added to her lists: " + friend + " / " + export + " / " + import);
+            checks.Add("PASS Shard help: asked about sending a shard from her shards folder to a friend, she says her backups are full copies for this PC only and to use Export shard; Export shard still keeps keys out; and Import shard's help and question both say going back keeps what a shard added to her never-watch and Doomscroll lists");
         }
 
         // Whether a picture has been disposed: GDI+ turns down every question about one that has.
@@ -451,8 +143,8 @@ namespace CapriDesktop
                 string file = Path.Combine(source, id + Mods.SkinExtension);
                 using (ZipArchive zip = ZipFile.Open(file, ZipArchiveMode.Create))
                 {
-                    Put(zip, "skin.json", Encoding.UTF8.GetBytes("{\"format\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\"}"));
-                    Put(zip, "idle.png", Mods.SolidPng(art.Width, art.Height, paint.R, paint.G, paint.B));
+                    ShardChecksShared.Put(zip, "skin.json", Encoding.UTF8.GetBytes("{\"format\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\"}"));
+                    ShardChecksShared.Put(zip, "idle.png", Mods.SolidPng(art.Width, art.Height, paint.R, paint.G, paint.B));
                 }
                 return file;
             };
@@ -515,12 +207,6 @@ namespace CapriDesktop
                     string path = Shard.PathOf(here, name);
                     if (path != null && File.Exists(path)) wordsWere[path] = File.ReadAllBytes(path);
                 }
-                Func<byte[], byte[], bool> same = delegate(byte[] one, byte[] other)
-                {
-                    if (one == null || other == null || one.Length != other.Length) return false;
-                    for (int i = 0; i < one.Length; i++) if (one[i] != other[i]) return false;
-                    return true;
-                };
 
                 // Taking off a mod her backup doesn't hold is refused before anything comes off.
                 int travellingNow = mods.Travelling().Count;
@@ -568,7 +254,7 @@ namespace CapriDesktop
                     entry.Delete();
                     json = json.Substring(0, json.LastIndexOf('}')) + ",\"VoiceKey\":\"" + Voice.Protect("shardlive-planted-key-0000") + "\",\"voice_key\":\"shardlive-planted-key-0000\",\"Tier\":2,\"tier\":2"
                         + ",\"BrainAddress\":\"https://brain.example.test/shard\",\"brain_address\":\"https://brain.example.test/shard\",\"ServerUrl\":\"https://voice.example.test/shard\",\"ProviderOn\":true}";
-                    Put(zip, Shard.SettingsName, Encoding.UTF8.GetBytes(json));
+                    ShardChecksShared.Put(zip, Shard.SettingsName, Encoding.UTF8.GetBytes(json));
                 }
 
                 // Six old backups of hers, and shards that only look like them, which must all stay.
@@ -600,7 +286,7 @@ namespace CapriDesktop
                 PersonalSettings.Parse(File.ReadAllText(sysPath)).TryGetValue(PersonalSettings.NeverWatchKey, out never);
                 if (never == null || never.IndexOf("smoke-shard-bank", StringComparison.Ordinal) < 0 || never.IndexOf("smoke-shard-vault", StringComparison.Ordinal) < 0)
                     throw new Exception("A shard with an empty never-watch list emptied this PC's: " + never);
-                if (find("smoke-shard-keyed") != null || find("smoke-shard-broken") == null || find("smoke-shard-broken").On || !same(File.ReadAllBytes(find("smoke-shard-broken").Path), brokenWas)
+                if (find("smoke-shard-keyed") != null || find("smoke-shard-broken") == null || find("smoke-shard-broken").On || !ShardChecksShared.SameBytes(File.ReadAllBytes(find("smoke-shard-broken").Path), brokenWas)
                     || said.IndexOf("stayed on this PC", StringComparison.Ordinal) < 0)
                     throw new Exception("Her keyed mod wasn't swapped out, or her damaged skin was taken off though it couldn't come back: " + said);
                 if (said.IndexOf("The shard's smoke-shard-broken didn't go in", StringComparison.Ordinal) < 0 || said.IndexOf("The shard's smoke-shard-alias didn't go in", StringComparison.Ordinal) < 0)
@@ -634,9 +320,9 @@ namespace CapriDesktop
                 {
                     string name = Array.Find(Shard.TextNames, each => Shard.PathOf(here, each) == words.Key);
                     byte[] held;
-                    if (name == null || !back.Raw.TryGetValue(name, out held) || !same(held, words.Value)) throw new Exception("Her backup didn't keep " + Path.GetFileName(words.Key) + " byte for byte.");
+                    if (name == null || !back.Raw.TryGetValue(name, out held) || !ShardChecksShared.SameBytes(held, words.Value)) throw new Exception("Her backup didn't keep " + Path.GetFileName(words.Key) + " byte for byte.");
                 }
-                if (!back.Mods.Exists(mod => same(File.ReadAllBytes(mod.File), keyedWas)) || !back.Mods.Exists(mod => same(File.ReadAllBytes(mod.File), brokenWas)))
+                if (!back.Mods.Exists(mod => ShardChecksShared.SameBytes(File.ReadAllBytes(mod.File), keyedWas)) || !back.Mods.Exists(mod => ShardChecksShared.SameBytes(File.ReadAllBytes(mod.File), brokenWas)))
                     throw new Exception("Her backup left out the keyed mod or the damaged skin.");
                 string[] kept = { "before-import-2020-01-03-120000" + Shard.Extension, "before-import-2020-01-04-120000" + Shard.Extension, "before-import-2020-01-05-120000" + Shard.Extension,
                     "before-import-2020-01-06-120000" + Shard.Extension, stamp + Shard.Extension };
@@ -662,10 +348,10 @@ namespace CapriDesktop
                 string[] hers = { "smoke-shard-old", "smoke-shard-keyed", "smoke-shard-broken", "smoke-shard-big" };
                 if (CompanionPack.On || old == null || !old.On || !topSkin("smoke-shard-old") || mods.All.Exists(mod => mod.File.Id.StartsWith("smoke-shard-", StringComparison.Ordinal) && Array.IndexOf(hers, mod.File.Id) < 0))
                     throw new Exception("Importing her backup didn't bring her own skin back and take the shard's mods off.");
-                if (find("smoke-shard-keyed") == null || !find("smoke-shard-keyed").On || !same(File.ReadAllBytes(find("smoke-shard-keyed").Path), keyedWas) || find("smoke-shard-broken") == null
-                    || !same(File.ReadAllBytes(find("smoke-shard-broken").Path), brokenWas) || find("smoke-shard-big") == null || !find("smoke-shard-big").On || said.IndexOf("didn't go in", StringComparison.Ordinal) >= 0)
+                if (find("smoke-shard-keyed") == null || !find("smoke-shard-keyed").On || !ShardChecksShared.SameBytes(File.ReadAllBytes(find("smoke-shard-keyed").Path), keyedWas) || find("smoke-shard-broken") == null
+                    || !ShardChecksShared.SameBytes(File.ReadAllBytes(find("smoke-shard-broken").Path), brokenWas) || find("smoke-shard-big") == null || !find("smoke-shard-big").On || said.IndexOf("didn't go in", StringComparison.Ordinal) >= 0)
                     throw new Exception("Going back didn't bring her keyed mod back as it was, or lost her damaged skin or big colour set: " + said);
-                foreach (KeyValuePair<string, byte[]> words in wordsWere) if (!same(File.Exists(words.Key) ? File.ReadAllBytes(words.Key) : null, words.Value)) throw new Exception("Going back didn't bring " + Path.GetFileName(words.Key) + " back byte for byte.");
+                foreach (KeyValuePair<string, byte[]> words in wordsWere) if (!ShardChecksShared.SameBytes(ShardChecksShared.BytesOf(words.Key), words.Value)) throw new Exception("Going back didn't bring " + Path.GetFileName(words.Key) + " back byte for byte.");
                 if (VoiceFx.Pitch != pitchWas || Brain.Nickname != nickWas || preferences.Size != sizeWas || File.ReadAllText(Brain.PersonalityPath, Encoding.UTF8) != herOwn || keysNow() != keysBefore)
                     throw new Exception("Importing her backup didn't bring her voice, nickname, size or personality back, or changed her keys.");
                 checks.Add("PASS Shard live: importing her backup puts her own skin, voice, nickname, size and personality back with the shard's companion off, her keyed mod back as it was, her damaged skin and big colour set where they were, and every word of hers byte for byte, never-watch list included; and a second import in the same second gets its own backup instead of writing over the first");

@@ -191,6 +191,7 @@ namespace CapriDesktop
                 LinuxAppImageUpdater.Checks(checks);
                 MacAppUpdater.Checks(checks);
                 Uninstall.Checks(checks);
+                ShardChecksShared.Checks(checks);
                 ShardChecks.Run(checks, Path.Combine(folder, "shard-checks"));
                 ReaderChecks.Run(pet, checks);
                 NativeAccount.Checks(checks);
