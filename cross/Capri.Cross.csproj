@@ -125,6 +125,7 @@
     <Compile Include="../app/AnimationsShared.cs" Link="Shared/AnimationsShared.cs" />
     <Compile Include="../app/ChimesShared.cs" Link="Shared/ChimesShared.cs" />
     <Compile Include="../app/ShardChecksShared.cs" Link="Shared/ShardChecksShared.cs" />
+    <Compile Include="../app/PlanBrainShared.cs" Link="Shared/PlanBrainShared.cs" />
     <EmbeddedResource Include="../assets/sprites/*.png" LogicalName="Capri.Sprite.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/voice/*.wav" LogicalName="Capri.Voice.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/sfx/max-ready.wav" LogicalName="Capri.Sfx.max-ready.wav" />

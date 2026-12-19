@@ -204,6 +204,7 @@ namespace CapriDesktop
                 Watching.Checks(checks);
                 AnimationsShared.Checks(checks);
                 ChimesShared.Checks(checks);
+                PlanBrainShared.Checks(checks);
                 RemoteCoreChecks();
                 RemoteBridgeChecks();
                 RemoteBrainChecks();
