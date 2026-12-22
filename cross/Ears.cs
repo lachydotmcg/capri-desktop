@@ -25,6 +25,7 @@ namespace CapriDesktop
         private const string English = "parakeet-tdt-0.6b-v2-int8";
         private static readonly string[] European = { "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk" };
         private static readonly string[] SenseVoice = { "zh", "en", "ja", "ko", "yue" };
+        internal static volatile bool Rapid;
         private readonly string folder;
         private readonly Func<string> chosen, spoken;
 
@@ -115,7 +116,7 @@ namespace CapriDesktop
                 using Process run = mac ? Start(mic) : Start(mic, "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50", "--client-name=Capri");
                 using var kill = limit.Token.Register(() => Stop(run));
                 Task errors = run.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
-                try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(15)); }).ConfigureAwait(false); }
+                try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(15)); }, Rapid).ConfigureAwait(false); }
                 finally
                 {
                     Stop(run);
@@ -225,13 +226,15 @@ namespace CapriDesktop
             return plain;
         }
 
-        internal static async Task<short[]> Words(Stream mic, CancellationToken stop, Action started = null)
+        internal static async Task<short[]> Words(Stream mic, CancellationToken stop, Action started = null, bool rapid = false)
         {
             short[] samples = new short[12 * Rate];
             byte[] frame = new byte[Frame * 2];
             int used = 0, quiet = 0;
             uint recentSound = 0;
             bool heard = false;
+            int quietLimit = RapidVoiceShared.QuietFrames(rapid);
+            long energyThreshold = (long)Frame * 250 * 250;
             while (used < samples.Length)
             {
                 await mic.ReadExactlyAsync(frame, stop).ConfigureAwait(false);
@@ -243,7 +246,7 @@ namespace CapriDesktop
                     samples[used++] = sample;
                     energy += sample * sample;
                 }
-                bool sound = energy >= (long)Frame * 250 * 250;
+                bool sound = energy >= energyThreshold;
                 quiet = sound ? 0 : quiet + 1;
                 if (!heard)
                 {
@@ -251,9 +254,28 @@ namespace CapriDesktop
                     heard = BitOperations.PopCount(recentSound) >= 5;
                 }
                 if (!heard && used >= 4 * Rate) break;
-                if (heard && quiet >= 40) break;
+                if (heard && quiet >= quietLimit) break;
             }
-            return heard ? samples.AsSpan(0, used).ToArray() : Array.Empty<short>();
+            if (!heard) return Array.Empty<short>();
+            short[] spoken = samples.AsSpan(0, used).ToArray();
+            return rapid ? RapidVoiceShared.TrimFlatSilence(spoken, Frame, energyThreshold) : spoken;
+        }
+
+        internal static void RapidChecks(List<string> checks)
+        {
+            int totalFrames = 120;
+            byte[] pcm = new byte[totalFrames * Frame * 2];
+            for (int f = 15; f < 22; f++)
+            {
+                int baseOffset = f * Frame * 2;
+                for (int i = 0; i < Frame; i++)
+                    BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(baseOffset + i * 2, 2), 4000);
+            }
+            short[] normal = Task.Run(() => Words(new MemoryStream(pcm), CancellationToken.None, null, false)).GetAwaiter().GetResult();
+            short[] rapid = Task.Run(() => Words(new MemoryStream(pcm), CancellationToken.None, null, true)).GetAwaiter().GetResult();
+            if (normal.Length != 62 * Frame || rapid.Length != 17 * Frame)
+                throw new Exception("Ears rapid VAD frame counts drifted: normal=" + (normal.Length / Frame) + " rapid=" + (rapid.Length / Frame));
+            checks.Add("PASS cross ears rapid mode: 300 ms silence cutoff and leading/trailing silence trim vs unchanged 800 ms default");
         }
 
         // Opened from the app menu she doesn't get the PATH a shell's .bashrc sets, so she also looks in the bin folder of a build
