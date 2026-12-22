@@ -397,7 +397,7 @@ namespace CapriDesktop
         private readonly NeonButton more, advanced, minimize, close, brainPower, changeBrain, setup, refresh, voiceConnect, customVoice, showHide;
         private readonly NeonCaption build;
         private readonly Dictionary<NeonEntry, string> entries = new Dictionary<NeonEntry, string>();
-        private readonly NeonRung[] voices = new NeonRung[4];
+        private readonly NeonRung[] voices = new NeonRung[5];
         private readonly NeonPicker models, voicePicker, speechModels;
         private readonly NeonPicker huskMode;
         private readonly NeonCaption huskLabel;
@@ -469,13 +469,13 @@ namespace CapriDesktop
             Caption("3. Pick a model.", 28, 182, 328, 18, MainframeTheme.Faint);
             Caption("Have Ollama? Open it, then press Refresh.", 28, 248, 328, 18, MainframeTheme.Faint, 12);
             Section("VOICE", 0, 184);
-            string[] voiceNames = { "OFF", "RETAINED LOCAL", "CUSTOM LOCAL", "CLOUD VOICE" };
-            string[] voiceHints = { "Silent · text only", "Existing voice pack", "Your own model", "Needs a key" };
-            for (int i = 0; i < 4; i++)
+            string[] voiceNames = { "OFF", "RETAINED LOCAL", "CUSTOM LOCAL", "CLOUD VOICE", "SYSTEM VOICE" };
+            string[] voiceHints = { "Silent · text only", "Existing voice pack", "Your own model", "Needs a key", "Built in · no key" };
+            for (int i = 0; i < 5; i++)
             {
                 if (i == 1 && !OperatingSystem.IsLinux()) continue;
                 int at = i;
-                voices[i] = Add(new NeonRung { Text = voiceNames[i], Hint = voiceHints[i] }, 28, 208 + i * 24, i >= 2 ? 246 : 328, 23, voiceNames[i]);
+                voices[i] = Add(new NeonRung { Text = voiceNames[i], Hint = voiceHints[i] }, 28, i == 4 ? 256 : 208 + i * 24, i == 2 || i == 3 ? 246 : 328, 23, voiceNames[i]);
                 voices[i].Click += (_, _) => pet.MainframeVoiceModePick(at);
             }
             Key("Set up", 276, 257, 80, 22, OpenServer);
@@ -875,7 +875,7 @@ namespace CapriDesktop
                 brainNote.Text = pet.MainframeBrainNote;
                 voiceKey.Cue = pet.MainframeVoiceKey == null ? "ElevenLabs key" : "Key saved, ends " + Voice.Tail(pet.MainframeVoiceKey);
                 voiceConnect.Text = pet.MainframeVoiceKey == null || !string.IsNullOrWhiteSpace(voiceKey.Box.Text) ? "Connect" : "Forget";
-                voiceNote.Text = pet.MainframeVoiceProblem ?? (pet.MainframeVoiceMode == 0 ? "Silent · text only" : pet.MainframeVoiceMode == 1 ? (pet.MainframeRetainedVoiceReady ? "Retained local voice · existing profile" : "Retained local voice isn't configured · text only") : pet.MainframeVoiceMode == 2 ? "Local voice server" : pet.MainframeVoiceName ?? "Connect your ElevenLabs key.");
+                voiceNote.Text = pet.MainframeVoiceProblem ?? (pet.MainframeVoiceMode == 0 ? "Silent · text only" : pet.MainframeVoiceMode == 1 ? (pet.MainframeRetainedVoiceReady ? "Retained local voice · existing profile" : "Retained local voice isn't configured · text only") : pet.MainframeVoiceMode == 2 ? "Local voice server" : pet.MainframeVoiceMode == 4 ? pet.MainframeSystemVoiceNote : pet.MainframeVoiceName ?? "Connect your ElevenLabs key.");
                 if (nameListeningNote != null) nameListeningNote.Text = pet.NameListeningStatus;
                 customVoice.Text = string.IsNullOrEmpty(pet.MainframeLocalModel) ? "Voice server" : pet.MainframeLocalModel;
                 showHide.Text = pet.Away ? "Show Capri" : "Hide Capri";
@@ -1003,6 +1003,7 @@ namespace CapriDesktop
                     if (below)
                     {
                         y += shift;
+                        if (item.Y >= 256 && control != voices[4]) y += 24;
                         if (!OperatingSystem.IsLinux() && item.Y >= 256) y -= 24;
                         if (item.Y >= 499) y -= 117 + fold;
                         // A section control starts five pixels above its authored band.
@@ -1036,6 +1037,8 @@ namespace CapriDesktop
         internal void Change(string name, int value) { changes[name](value); Sync(); }
         internal string BrainKindLabel { get { return brainKind.Text; } }
         internal void PickVoiceTier(int tier) { voices[tier].Press(); Sync(); }
+        internal bool VoiceChecked(int tier) { return voices[tier] != null && voices[tier].Checked; }
+        internal string VoiceNote { get { return voiceNote.Text; } }
         internal void Press(string text) { foreach (Item item in items) if (item.Control is NeonButton button && button.Text == text && button.IsVisible) { button.Press(); return; } throw new Exception("No Mainframe button: " + text); }
         internal NeonButton Button(string text) { foreach (Item item in items) if (item.Control is NeonButton button && button.Text == text && button.IsVisible) return button; return null; }
         internal Control Row(string name) { return rows[name]; }

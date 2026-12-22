@@ -81,7 +81,7 @@ internal static class Program
         object elVoice = New("Voice");
         Set(pet, "voice", elVoice); Set(pet, "elevenLabs", New("ElevenLabsSpeaker", elVoice));
         Set(pet, "localVoice", New("LocalSpeaker")); Set(pet, "ownedVoice", New("OwnedSpeaker")); Set(pet, "noVoice", New("QuietSpeaker"));
-        if (!old) { Set(pet, "fishVoice", New("FishSpeaker")); Set(pet, "openAiVoice", New("OpenAiSpeaker")); }
+        if (!old) { Set(pet, "fishVoice", New("FishSpeaker")); Set(pet, "openAiVoice", New("OpenAiSpeaker")); Set(pet, "systemVoice", New("SystemSpeaker")); }
         Type menuType = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("Avalonia.Controls")).GetType("Avalonia.Controls.MenuItem", true);
         object menu = Activator.CreateInstance(menuType);
         Set(pet, "voiceMenu", menu);
@@ -91,12 +91,15 @@ internal static class Program
         object[] fallback = With("unsupported-voice");
         Check("unknown persisted provider resolves to checked ElevenLabs", Equals(Prop(Prop(pet, "Speaker"), "Name"), "ElevenLabs") && Header(fallback[0]) == "Provider: ElevenLabs" && Equals(Prop(Items(fallback[0]).Single(x => Equals(Prop(x, "IsChecked"), true)), "Header"), "ElevenLabs"));
         if (old) return;
-        string[] expected = ["ElevenLabs", "Fish Audio (cloud)", "OpenAI (cloud)", "Local server (OpenAI speech API)", "Retained local voice", "Off"];
+        string[] expected = ["ElevenLabs", "Fish Audio (cloud)", "OpenAI (cloud)", "Local server (OpenAI speech API)", "Retained local voice", "System voice", "Off"];
         string[] names = Items(fallback[0]).Select(Header).ToArray();
-        Check("picker contains exactly six radio rows in order", names.SequenceEqual(expected) && Items(fallback[0]).All(x => Prop(x, "ToggleType").ToString() == "Radio"), string.Join(" | ", names));
+        Check("picker contains exactly seven radio rows in order", names.Length == expected.Length && names.Take(5).SequenceEqual(expected.Take(5)) && names[5].StartsWith(expected[5]) && names[6] == expected[6] && Items(fallback[0]).All(x => Prop(x, "ToggleType").ToString() == "Radio"), string.Join(" | ", names));
         bool Row(object[] rows, string label, bool enabled) => rows.Any(r => Header(r) == label && Equals(Prop(r, "IsEnabled"), enabled));
         object[] fish = With("fish");
         Check("Fish rows before key", Row(fish, "Add Fish Audio key...", true) && Row(fish, "Voice: Fish Audio's default...", true) && Row(fish, "Model: s2.1-pro-free", false) && Row(fish, "Test voice", false) && Equals(Prop(Prop(pet, "Speaker"), "Name"), "Fish Audio"));
+        object[] system = With("system");
+        Check("System voice rows keep her typing and never switch on their own", Row(system, "If voice fails, I type; no automatic switch", false) && Equals(Prop(Prop(pet, "Speaker"), "Name"), "System voice") && Items(system[0]).Count(x => Equals(Prop(x, "IsChecked"), true)) == 1 && Header(Items(system[0]).Single(x => Equals(Prop(x, "IsChecked"), true))).StartsWith("System voice"), string.Join(" | ", system.Select(Header)));
+        Check("a fresh unset provider is still ElevenLabs, never the system voice", Equals(Call(Model("Speakers"), null, "Known", (string)null), "elevenlabs") && Equals(Call(Model("Speakers"), null, "Known", ""), "elevenlabs"), "");
         object[] open = With("openai");
         Check("OpenAI rows before key", Row(open, "Add OpenAI key...", true) && Row(open, "Voice: marin...", true) && Row(open, "Model: gpt-4o-mini-tts", false) && Row(open, "Test voice", false) && Equals(Prop(Prop(pet, "Speaker"), "Name"), "OpenAI"));
         Check("Fish lifetime and text fallback disclosed before key", Row(fish, "Free window advertised through 30 November 2026", false) && Row(fish, "Availability after that is unconfirmed", false) && Row(fish, "If voice fails, I type; no automatic paid fallback", false));
@@ -136,6 +139,28 @@ internal static class Program
             object after = Load(Path.Combine(dir, "cross.json"));
             string got = (string)Get(after, "VoiceProvider");
             Check("Mainframe OFF -> CLOUD VOICE keeps selected provider", prior == 3 && ready && Equals(Get(muted, "VoiceProvider"), id) && Equals(Get(muted, "Silent"), true) && got == id && Equals(Get(after, "Silent"), false), id + " -> " + got);
+        }
+        if (old) return;
+        Set(pet, "systemVoice", New("SystemSpeaker"));
+        Set(settings, "VoiceProvider", "elevenlabs"); Set(settings, "Silent", false);
+        Call(Model("Pet"), pet, "MainframeVoiceModePick", 4);
+        object picked = Load(Path.Combine(dir, "cross.json"));
+        int mode = (int)Prop(pet, "MainframeVoiceMode");
+        Check("Mainframe SYSTEM VOICE is mode 4, saves system and turns speech on", mode == 4 && Equals(Get(picked, "VoiceProvider"), "system") && Equals(Get(picked, "Silent"), false), mode + " " + Get(picked, "VoiceProvider") + " silent=" + Get(picked, "Silent"));
+        Call(Model("Pet"), pet, "MainframeVoiceModePick", 0);
+        object quiet = Load(Path.Combine(dir, "cross.json"));
+        int quietMode = (int)Prop(pet, "MainframeVoiceMode");
+        Call(Model("Pet"), pet, "MainframeVoiceModePick", 4);
+        object again = Load(Path.Combine(dir, "cross.json"));
+        Check("Mainframe OFF -> SYSTEM VOICE keeps the system voice", quietMode == 0 && Equals(Get(quiet, "VoiceProvider"), "system") && Equals(Get(quiet, "Silent"), true) && (int)Prop(pet, "MainframeVoiceMode") == 4 && Equals(Get(again, "VoiceProvider"), "system") && Equals(Get(again, "Silent"), false), quietMode + " " + Get(quiet, "VoiceProvider"));
+        Call(Model("Pet"), pet, "MainframeVoiceModePick", 3);
+        object cloud = Load(Path.Combine(dir, "cross.json"));
+        string chosen = (string)Get(cloud, "VoiceProvider");
+        Check("Mainframe CLOUD VOICE moves System voice to a cloud provider", (int)Prop(pet, "MainframeVoiceMode") == 3 && (chosen == "elevenlabs" || chosen == "fish" || chosen == "openai") && Equals(Get(cloud, "Silent"), false), chosen);
+        foreach (int other in new[] { 1, 2 })
+        {
+            Call(Model("Pet"), pet, "MainframeVoiceModePick", other);
+            Check("Mainframe mode " + other + " keeps its own number beside SYSTEM VOICE", (int)Prop(pet, "MainframeVoiceMode") == other, other.ToString());
         }
     }
 

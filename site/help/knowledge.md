@@ -991,7 +991,7 @@ If a clip doesn't work, the note under VOICE says why, in red:
 Her other free voice styles (Her own, Bright, Sly and Sharp) are set voices and can't copy yours. With one of them picked, the note under VOICE says "Your voice only works with HD."
 
 ### Your own voice model: Fish Audio, OpenAI, a model file or your own server (from 0.7.6)
-Her voice can come from Fish Audio's cloud, OpenAI, a voice model file she runs herself, or any speech model you run behind a server. On Mac and Linux, CUSTOM LOCAL points her at a speech server you run yourself, and Fish Audio and OpenAI work from her voice menu with your own key; picking a voice model file is Windows only for now.
+Her voice can come from Fish Audio's cloud, OpenAI, a voice model file she runs herself, or any speech model you run behind a server. On Mac and Linux, CUSTOM LOCAL points her at a speech server you run yourself, and Fish Audio and OpenAI work from her voice menu with your own key; picking a voice model file is Windows only for now. Mac and Linux also have System voice, her computer's own voice, with no key and nothing to download: see "System voice on Mac and Linux" below.
 1. Mainframe > VOICE:
    - On your PC (a voice model file, Fish Speech, Kokoro or any OpenAI-style server): press Set up on the CUSTOM LOCAL row.
    - In the cloud (Fish Audio or OpenAI): click CLOUD VOICE. Fish Audio is first in the menu under it and its panel opens; pick OpenAI in that menu instead if you want it. The setup guide has Fish Audio's steps: https://capriai.app/setup/#fish
@@ -2190,6 +2190,14 @@ Tray or menu bar icon: Open Mainframe, File editor, Hide Capri / Show Capri, Siz
 3. The same menu sets its Server, Model, Voice and format, WAV or PCM. With no address set she tries Kokoro-FastAPI's usual http://localhost:8880/v1.
 
 It needs no key and no internet. If she says the server sent words instead of sound, or a format she can't read, set the format to WAV or PCM and check the voice name.
+
+### System voice on Mac and Linux
+This is the voice your computer already has, for when you have no key and no voice server. It runs on your computer with no key, no download and no internet.
+1. Mainframe > VOICE > SYSTEM VOICE ("Built in · no key"; on Linux it sits after RETAINED LOCAL, on a Mac after OFF), or right-click her > Settings > Voice > Provider > System voice. The note under the rows says "This computer's own voice", or "Install espeak-ng · text only" on Linux when the package is missing, or "Needs macOS's say · text only" on a Mac without `say`. Press OFF then SYSTEM VOICE to mute and resume her, and CLOUD VOICE to move her to a cloud voice.
+2. On a Mac she uses the built-in `say`. On Linux she needs the `espeak-ng` package, which you install yourself with your package manager; until it's there the menu says "System voice (needs the espeak-ng package)" and Speak replies stays off.
+3. She speaks her reply language when your computer has a voice for it, and otherwise its default voice. It sounds like a computer voice, not like her usual one.
+
+She only uses it when you pick it. If another voice fails, she types; she never switches to it by herself. If it fails she says why in plain words, like "The system voice took over 30 s to answer." or "Her system voice needs the espeak-ng package. Install it with your package manager, then pick System voice again." The Mac path has only been checked in code so far, not on a real Mac.
 
 ### Check my screen on Mac and Linux (0.7.6 and newer)
 0.7.4 and older can't see the screen on Mac and Linux. Update to 0.7.6. Ask "check my screen", "what's on my screen?" or "can you see this?". She takes a screenshot and her brain looks at it.

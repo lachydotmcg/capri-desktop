@@ -166,6 +166,7 @@ namespace CapriDesktop
                 FavouritesChecks();
                 X11Safety.Checks(checks);
                 SpeechAudio.Checks(checks);
+                SystemSpeaker.Checks(checks);
                 MoveReports.Checks(checks);
                 NiriDesktop.Checks(checks);
                 Labwc.Checks(checks);
@@ -7679,6 +7680,17 @@ namespace CapriDesktop
             }
         }
 
+        private static void WindowSettles(Func<bool> done)
+        {
+            var wait = new DispatcherFrame();
+            var watch = Stopwatch.StartNew();
+            var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
+            poll.Tick += (_, _) => { if (watch.ElapsedMilliseconds >= 2000 || done()) wait.Continue = false; };
+            poll.Start();
+            try { Dispatcher.UIThread.PushFrame(wait); }
+            finally { poll.Stop(); }
+        }
+
         private void MainframeLayout(Mainframe frame, Voice voice)
         {
             pet.SetLanguage("English"); pet.SetMainframeSize(100);
@@ -7695,7 +7707,7 @@ namespace CapriDesktop
                 () => { pet.SelectLocalBrain(); pet.Brain.SetServer("http://127.0.0.1:1234", null); pet.Brain.Model = "local-server"; }
             };
             foreach (Action enterState in states)
-                foreach (int mode in new[] { 0, 2, 3 })
+                foreach (int mode in new[] { 0, 2, 3, 4 })
                     foreach (bool savedKey in new[] { false, true })
                     {
                         enterState();
@@ -7722,16 +7734,39 @@ namespace CapriDesktop
                                 }
                             }
                     }
+            voice.Key = null; pet.SetAdvancedSettings(false); pet.SetMainframeSize(100); frame.ShowSettings(false); frame.PickVoiceTier(4); frame.UpdateLayout();
+            string[] voiceRows = OperatingSystem.IsLinux() ? new[] { "OFF", "RETAINED LOCAL", "SYSTEM VOICE", "CUSTOM LOCAL", "CLOUD VOICE" } : new[] { "OFF", "SYSTEM VOICE", "CUSTOM LOCAL", "CLOUD VOICE" };
+            for (int at = 0; at < voiceRows.Length; at++)
+            {
+                Control rung = frame.Row(voiceRows[at]);
+                if (!rung.IsVisible || at > 0 && Math.Abs(Canvas.GetTop(rung) - Canvas.GetTop(frame.Row(voiceRows[at - 1])) - 24) > 0.001) throw new Exception("The SYSTEM VOICE row left a gap or an overlap in the VOICE rows at " + voiceRows[at] + ".");
+            }
+            bool onlySystem = frame.VoiceChecked(4) && !frame.VoiceChecked(0) && !frame.VoiceChecked(2) && !frame.VoiceChecked(3) && !frame.VoiceChecked(1);
+            bool cloudHidden = !frame.Row("ElevenLabs API key").IsVisible && !frame.Row("ElevenLabs voice ID").IsVisible && !frame.Row("Speech model").IsVisible && frame.Button("Voice server") == null;
+            Control below = frame.Button("Test voice");
+            if (below == null || Canvas.GetTop(below) < Canvas.GetTop(frame.Row("CLOUD VOICE")) + frame.Row("CLOUD VOICE").Height || !onlySystem || !cloudHidden || frame.VoiceNote != pet.MainframeSystemVoiceNote || frame.Outside() != null || frame.Overlap() != null || frame.TextFits() != null)
+                throw new Exception("The Mainframe's SYSTEM VOICE mode shows the wrong rows or note: " + frame.VoiceNote + " / " + (frame.Outside() ?? frame.Overlap() ?? frame.TextFits()));
+            frame.HoldRow(frame.Button("Settings"));
+            frame.Strike(Avalonia.Input.Key.F, KeyModifiers.Control);
+            frame.SearchBox.Box.Text = "system voice";
+            bool systemFound = frame.SearchOpen && frame.SearchListed.Contains("SYSTEM VOICE · VOICE");
+            frame.SearchBox.Box.Text = ""; frame.Strike(Avalonia.Input.Key.Escape); frame.ShowSettings(false);
+            if (!systemFound || MainframeTips.Facts("SYSTEM VOICE") == null || ToolTip.GetTip(frame.Row("SYSTEM VOICE")) == null) throw new Exception("The Mainframe's SYSTEM VOICE row has no search entry or hover tip.");
+            frame.PickVoiceTier(0);
             pet.SelectLocalBrain(); pet.Brain.Model = null; frame.Sync(); frame.ShowSettings(false);
             string setupWrong = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
             if (setupWrong != null) throw new Exception("The expanded brain setup does not fit: " + setupWrong);
-            pet.Brain.Model = "gemma4:e4b"; voice.Key = null; frame.PickVoiceTier(0); pet.SetMainframeSize(100);
-            frame.Height = 260; frame.UpdateLayout(); frame.GlideTo(new Vector(0, double.MaxValue));
+            pet.Brain.Model = "gemma4:e4b"; voice.Key = null; frame.PickVoiceTier(0); pet.SetMainframeSize(100); frame.Sync();
+            frame.Height = 260; frame.UpdateLayout();
+            WindowSettles(() => { frame.UpdateLayout(); return frame.Scroll.Viewport.Height <= 270 && frame.Scroll.Viewport.Height < frame.Scroll.Extent.Height - 1; });
+            frame.GlideTo(new Vector(0, double.MaxValue));
             if (!frame.Gliding) throw new Exception("A short Mainframe did not start its glide.");
             frame.Settle();
             if (frame.Scroll.Offset.Y <= 0 || frame.Scroll.Offset.Y + frame.Scroll.Viewport.Height > frame.Scroll.Extent.Height + 1) throw new Exception("The Mainframe glide left its page or could not reach its bottom.");
             frame.Row("Volume").BringIntoView();
             frame.Top();
+            frame.Fit(frame.Page.Width, frame.PageHeight, 1);
+            WindowSettles(() => { frame.UpdateLayout(); return frame.Scroll.Viewport.Height >= frame.Height - 1; });
             bool advancedWas = pet.Saved.AdvancedSettings; double heightWas = frame.Height;
             pet.SetAdvancedSettings(false); pet.SetMainframeSize(100); frame.ShowSettings(false); voice.Key = null; frame.PickVoiceTier(0);
             pet.SelectLocalBrain(); pet.Brain.Model = "gemma4:e4b"; frame.Sync(); frame.UpdateLayout();
@@ -8215,10 +8250,10 @@ namespace CapriDesktop
                     MainframeEnter(frame, "ElevenLabs voice ID", "manual-voice");
                     if (SettingsCopy().VoiceId != "manual-voice") throw new Exception("The Mainframe voice ID did not save.");
                     MainframeEnter(frame, "ElevenLabs API key", ""); if (pet.MainframeVoiceKey != null) throw new Exception("Forget did not clear the voice key.");
-                    foreach (int mode in new[] { 0, 2, 3 })
+                    foreach (int mode in new[] { 0, 2, 4, 3 })
                     {
                         frame.PickVoiceTier(mode);
-                        if (pet.MainframeVoiceMode != mode || mode == 0 && !SettingsCopy().Silent || mode == 2 && SettingsCopy().VoiceProvider != Speakers.Local || mode == 3 && SettingsCopy().VoiceProvider != Speakers.ElevenLabs) throw new Exception("The voice tiers changed their saved meaning.");
+                        if (pet.MainframeVoiceMode != mode || mode == 0 && !SettingsCopy().Silent || mode == 2 && SettingsCopy().VoiceProvider != Speakers.Local || mode == 4 && (SettingsCopy().VoiceProvider != Speakers.SystemVoice || SettingsCopy().Silent) || mode == 3 && SettingsCopy().VoiceProvider != Speakers.ElevenLabs) throw new Exception("The voice tiers changed their saved meaning.");
                     }
                     pet.SelectLocalBrain(); frame.Sync(); pet.SetAdvancedSettings(true); frame.ShowSettings(true);
                     MainframeEnter(frame, "Local server address", server.Address);
@@ -10149,6 +10184,21 @@ namespace CapriDesktop
                 fail("Mainframe mute and resume keep " + cloud,
                     keptWhileMuted && !pet.Saved.Silent && pet.Saved.VoiceProvider == cloud);
             }
+            pet.SetVoiceProvider(Speakers.SystemVoice);
+            string systemMenu = pet.VoiceMenu;
+            fail("System voice", Speakers.Known(pet.Saved.VoiceProvider) == Speakers.SystemVoice && pet.Speaker is SystemSpeaker && pet.Speaker.Name == "System voice" && pet.Speaks == pet.Speaker.Ready && pet.VoiceStatus.StartsWith("system voice | ", StringComparison.Ordinal)
+                && systemMenu.StartsWith("Provider: System voice", StringComparison.Ordinal) && systemMenu.Contains("If voice fails, I type; no automatic switch") && pet.MainframeVoiceMode == 4);
+            pet.SetVoiceProvider(Speakers.ElevenLabs);
+            pet.MainframeVoiceModePick(4);
+            bool systemPicked = pet.Saved.VoiceProvider == Speakers.SystemVoice && !pet.Saved.Silent && pet.MainframeVoiceMode == 4;
+            pet.MainframeVoiceModePick(0);
+            bool systemKept = pet.Saved.Silent && pet.Saved.VoiceProvider == Speakers.SystemVoice && pet.MainframeVoiceMode == 0;
+            pet.MainframeVoiceModePick(4);
+            bool systemBack = !pet.Saved.Silent && pet.Saved.VoiceProvider == Speakers.SystemVoice && pet.MainframeVoiceMode == 4;
+            pet.MainframeVoiceModePick(3);
+            fail("Mainframe SYSTEM VOICE picks, mutes and resumes, and CLOUD VOICE moves her to a cloud provider", systemPicked && systemKept && systemBack && pet.MainframeVoiceMode == 3 && Speakers.Known(pet.Saved.VoiceProvider) != Speakers.SystemVoice && !pet.Saved.Silent);
+            pet.SetVoiceProvider(Speakers.ElevenLabs);
+            fail("nobody lands on the System voice by themselves", Speakers.Known(new Settings().VoiceProvider) == Speakers.ElevenLabs && pet.Speaker.Name == "ElevenLabs");
             pet.SetVoiceProvider(Speakers.ElevenLabs);
             fail("back to ElevenLabs", pet.VoiceStatus == "no key | no voice | quiet" && pet.VoiceMenu == "Provider: ElevenLabs | - | Add ElevenLabs key...");
             pet.SetLocalVoice("url", "");
@@ -10156,6 +10206,7 @@ namespace CapriDesktop
             pet.SetLocalVoice("voice", "");
             if (wrong.Count > 0) throw new Exception("Local voice went wrong: " + string.Join(", ", wrong) + " / " + json + " / " + mp3 + " / " + broken + " / " + missing + " / " + empty + " / " + slow + " (" + waited.ElapsedMilliseconds + " ms) / " + down + " / " + pet.VoiceStatus + " / " + asked);
             checks.Add("PASS local voice: Settings > Voice > Provider picks ElevenLabs, a local server or Off, apart from Use ElevenLabs and Speak replies; settings from before it stay ElevenLabs, a trip through 0.7.6 or 0.7.7 keeps them in cross-new.json, and the local server's address, model, voice and format save and load; an unset address means Kokoro's usual localhost:8880; she asks POST /v1/audio/speech with no key, reads its 16-bit, float, stereo, streamed WAV or raw pcm into the 16-bit mono her style and speakers take, and says plainly when it sends words, MP3, nothing, HTTP 404 or 500, takes too long or is down");
+            checks.Add("PASS system voice menu: Settings > Voice > Provider lists System voice apart from the others, only a saved pick ever uses it, it says what it needs when its program is missing, and it keeps its pick through a Mainframe mute and resume");
         }
 
         // Her own brain server, like llama-server, LM Studio or vLLM: its address as typed, its /v1/models, a chat through

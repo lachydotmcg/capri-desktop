@@ -127,19 +127,19 @@ internal static class Program
     private static void ProviderChecks()
     {
         NamedSpeaker eleven = new NamedSpeaker("ElevenLabs"), fish = new NamedSpeaker("Fish Audio"), openAi = new NamedSpeaker("OpenAI");
-        NamedSpeaker local = new NamedSpeaker("Local server"), owned = new NamedSpeaker("Retained local voice"), none = new NamedSpeaker("none");
-        string[] shipped = { Speakers.ElevenLabs, Speakers.Fish, Speakers.OpenAi, Speakers.Local, Speakers.Owned, Speakers.Off };
+        NamedSpeaker local = new NamedSpeaker("Local server"), owned = new NamedSpeaker("Retained local voice"), system = new NamedSpeaker("System voice"), none = new NamedSpeaker("none");
+        string[] shipped = { Speakers.ElevenLabs, Speakers.Fish, Speakers.OpenAi, Speakers.Local, Speakers.Owned, Speakers.SystemVoice, Speakers.Off };
         foreach (string id in shipped) Check("a saved " + id + " provider stays itself", Speakers.Known(id) == id, Speakers.Known(id) ?? "null");
         Check("an unknown provider still falls back to ElevenLabs", Speakers.Known("bogus") == Speakers.ElevenLabs, Speakers.Known("bogus") ?? "null");
         Check("no saved provider still falls back to ElevenLabs", Speakers.Known(null) == Speakers.ElevenLabs, Speakers.Known(null) ?? "null");
         Check("the picker lists every shipped provider once", Speakers.Pickable.Length == shipped.Length && new List<string>(Speakers.Pickable).TrueForAll(delegate(string id) { return Array.IndexOf(shipped, id) >= 0; }) && new List<string>(shipped).TrueForAll(delegate(string id) { return Array.IndexOf(Speakers.Pickable, id) >= 0; }), string.Join(",", Speakers.Pickable));
-        Check("ElevenLabs resolves to its own speaker", Speakers.Pick(Speakers.ElevenLabs, eleven, fish, openAi, local, owned, none) == eleven, Speakers.Pick(Speakers.ElevenLabs, eleven, fish, openAi, local, owned, none).Name);
-        Check("Fish Audio resolves to the Fish Audio speaker", Speakers.Pick(Speakers.Fish, eleven, fish, openAi, local, owned, none) == fish, Speakers.Pick(Speakers.Fish, eleven, fish, openAi, local, owned, none).Name);
-        Check("OpenAI resolves to the OpenAI speaker", Speakers.Pick(Speakers.OpenAi, eleven, fish, openAi, local, owned, none) == openAi, Speakers.Pick(Speakers.OpenAi, eleven, fish, openAi, local, owned, none).Name);
-        Check("the local server resolves to its own speaker", Speakers.Pick(Speakers.Local, eleven, fish, openAi, local, owned, none) == local, Speakers.Pick(Speakers.Local, eleven, fish, openAi, local, owned, none).Name);
-        Check("the retained local voice resolves to its own speaker", Speakers.Pick(Speakers.Owned, eleven, fish, openAi, local, owned, none) == owned, Speakers.Pick(Speakers.Owned, eleven, fish, openAi, local, owned, none).Name);
-        Check("off resolves to no voice", Speakers.Pick(Speakers.Off, eleven, fish, openAi, local, owned, none) == none, Speakers.Pick(Speakers.Off, eleven, fish, openAi, local, owned, none).Name);
-        Check("an unknown saved provider still gets ElevenLabs", Speakers.Pick("bogus", eleven, fish, openAi, local, owned, none) == eleven, Speakers.Pick("bogus", eleven, fish, openAi, local, owned, none).Name);
+        Check("ElevenLabs resolves to its own speaker", Speakers.Pick(Speakers.ElevenLabs, eleven, fish, openAi, local, owned, system, none) == eleven, Speakers.Pick(Speakers.ElevenLabs, eleven, fish, openAi, local, owned, system, none).Name);
+        Check("Fish Audio resolves to the Fish Audio speaker", Speakers.Pick(Speakers.Fish, eleven, fish, openAi, local, owned, system, none) == fish, Speakers.Pick(Speakers.Fish, eleven, fish, openAi, local, owned, system, none).Name);
+        Check("OpenAI resolves to the OpenAI speaker", Speakers.Pick(Speakers.OpenAi, eleven, fish, openAi, local, owned, system, none) == openAi, Speakers.Pick(Speakers.OpenAi, eleven, fish, openAi, local, owned, system, none).Name);
+        Check("the local server resolves to its own speaker", Speakers.Pick(Speakers.Local, eleven, fish, openAi, local, owned, system, none) == local, Speakers.Pick(Speakers.Local, eleven, fish, openAi, local, owned, system, none).Name);
+        Check("the retained local voice resolves to its own speaker", Speakers.Pick(Speakers.Owned, eleven, fish, openAi, local, owned, system, none) == owned, Speakers.Pick(Speakers.Owned, eleven, fish, openAi, local, owned, system, none).Name);
+        Check("off resolves to no voice", Speakers.Pick(Speakers.Off, eleven, fish, openAi, local, owned, system, none) == none, Speakers.Pick(Speakers.Off, eleven, fish, openAi, local, owned, system, none).Name);
+        Check("an unknown saved provider still gets ElevenLabs", Speakers.Pick("bogus", eleven, fish, openAi, local, owned, system, none) == eleven, Speakers.Pick("bogus", eleven, fish, openAi, local, owned, system, none).Name);
         Check("the provider menu names every provider", Speakers.PickName(Speakers.ElevenLabs, "Local server", "Retained local voice") == "ElevenLabs" && Speakers.PickName(Speakers.Fish, "Local server", "Retained local voice") == "Fish Audio (cloud)"
             && Speakers.PickName(Speakers.OpenAi, "Local server", "Retained local voice") == "OpenAI (cloud)" && Speakers.PickName(Speakers.Local, "Local server", "Retained local voice") == "Local server (OpenAI speech API)"
             && Speakers.PickName(Speakers.Owned, "Local server", "Retained local voice") == "Retained local voice" && Speakers.PickName(Speakers.Off, "Local server", "Retained local voice") == "Off", Speakers.PickName(Speakers.Fish, "Local server", "Retained local voice"));
@@ -288,6 +288,7 @@ internal static class Program
         OpenAiChecks();
         KeyChecks();
         failures += VoiceErrorChecks.Run();
+        failures += SystemVoiceChecks.Run();
         Console.WriteLine(failures == 0 ? "TOTAL PASS" : "TOTAL FAIL " + failures);
         return failures == 0 ? 0 : 1;
     }
