@@ -148,7 +148,12 @@ capri.onMessage(async function (text) {
                 AppMessage(mod, fake, "{\"type\":\"load\",\"key\":\"../escape\",\"ask\":8}");
                 if (fake.Posted.Count != 2 || fake.Posted[0] != "{\"type\":\"loaded\",\"ask\":7,\"value\":\"{\\\"n\\\":2}\"}" || fake.Posted[1] != "{\"type\":\"loaded\",\"ask\":8,\"value\":null}") throw new Exception("A mini-app's notes didn't come back: " + string.Join(" | ", fake.Posted.ToArray()));
                 FlushStores();
-                if (Directory.GetFiles(Path.Combine(folder, AppDataName)).Length != 1) throw new Exception("A mini-app's notes went somewhere other than its own file.");
+                string[] storeFiles = Directory.GetFiles(Path.Combine(folder, AppDataName));
+                if (storeFiles.Length != 1) throw new Exception("A mini-app's notes went somewhere other than its own file.");
+                AppMessage(mod, fake, "{\"type\":\"save\",\"key\":\"best\",\"value\":\"{\\\"n\\\":3}\"}");
+                AppMessage(mod, fake, "{\"type\":\"save\",\"key\":\"best\",\"value\":\"{\\\"n\\\":4}\"}");
+                FlushStores();
+                if (File.ReadAllText(storeFiles[0]).IndexOf("\\\"n\\\":4", StringComparison.Ordinal) < 0) throw new Exception("A mini-app's flushed notes lost the newest save.");
                 AppMessage(mod, fake, "{\"type\":\"run\",\"text\":\"calc.exe\"}");
                 AppMessage(mod, fake, "{\"type\":\"say\",\"text\":\"" + new string('x', LargestAppMessage) + "\"}");
                 AppMessage(mod, fake, "not json");

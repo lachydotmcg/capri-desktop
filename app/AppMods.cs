@@ -447,34 +447,36 @@ namespace CapriDesktop
 
         private void WriteStore(string id)
         {
-            string text;
-            lock (unwritten)
+            lock (stores)
             {
-                if (!unwritten.TryGetValue(id, out text)) return;
-                unwritten.Remove(id);
-            }
-            try
-            {
-                string file = StoreFile(id), writing = file + ".new";
-                lock (stores)
+                string text;
+                lock (unwritten)
                 {
+                    if (!unwritten.TryGetValue(id, out text)) return;
+                    unwritten.Remove(id);
+                }
+                try
+                {
+                    string file = StoreFile(id), writing = file + ".new";
                     Directory.CreateDirectory(Path.GetDirectoryName(file));
                     File.WriteAllText(writing, text, new UTF8Encoding(false));
                     if (File.Exists(file)) File.Delete(file);
                     File.Move(writing, file);
                 }
+                catch (IOException error) { Brain.Log("mini-app " + id, -1, error.Message); }
+                catch (UnauthorizedAccessException error) { Brain.Log("mini-app " + id, -1, error.Message); }
             }
-            catch (IOException error) { Brain.Log("mini-app " + id, -1, error.Message); }
-            catch (UnauthorizedAccessException error) { Brain.Log("mini-app " + id, -1, error.Message); }
         }
 
         // Waits for any notes still being written, for her checks and before an app's notes are deleted.
         private void FlushStores()
         {
-            List<string> waiting;
-            lock (unwritten) waiting = new List<string>(unwritten.Keys);
-            foreach (string id in waiting) WriteStore(id);
-            lock (stores) { }
+            lock (stores)
+            {
+                List<string> waiting;
+                lock (unwritten) waiting = new List<string>(unwritten.Keys);
+                foreach (string id in waiting) WriteStore(id);
+            }
         }
 
         private void RemoveApp(Mod mod)
