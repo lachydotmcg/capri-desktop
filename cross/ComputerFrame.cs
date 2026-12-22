@@ -20,7 +20,7 @@ namespace CapriDesktop
 
     internal sealed record ComputerOutput(string Name, ComputerRect Area, double Scale, int Transform, int PixelWidth, int PixelHeight);
     internal sealed record ComputerTarget(string Address, int Pid, string Birth, string App, ComputerRect Area, int Monitor, int Workspace, bool? XWayland = null);
-    internal sealed record ComputerSnapshot(string Session, string Layout, ComputerTarget Target, ComputerOutput Output, double PointerX, double PointerY, bool Active, long FocusEpoch = 0, long ObservationEpoch = 0);
+    internal sealed record ComputerSnapshot(string Session, string Layout, ComputerTarget Target, ComputerOutput Output, double PointerX, double PointerY, bool Active, long FocusEpoch = 0, long ObservationEpoch = 0, bool HasPointer = true);
 
     internal sealed class ComputerObservationChangedException : InvalidOperationException
     {

@@ -134,9 +134,13 @@ namespace CapriDesktop
                 token.ThrowIfCancellationRequested();
                 CheckAccount(job);
                 ComputerSnapshot source = Desktop.Snapshot(job.Binding.Output.Name);
-                if (!Hands.OnMac && job.Game != null && !double.IsNaN(job.Game.ExpectedPointerX) &&
-                    (Math.Abs(source.PointerX - job.Game.ExpectedPointerX) > 3 || Math.Abs(source.PointerY - job.Game.ExpectedPointerY) > 3))
-                    throw new InvalidOperationException("The owner moved the pointer between game turns, so I stopped.");
+                if (!Hands.OnMac && job.Game != null && !double.IsNaN(job.Game.ExpectedPointerX))
+                {
+                    if (!source.HasPointer || !double.IsFinite(source.PointerX) || !double.IsFinite(source.PointerY))
+                        throw new InvalidOperationException("The pointer position became unavailable between game turns, so I stopped.");
+                    if (Math.Abs(source.PointerX - job.Game.ExpectedPointerX) > 3 || Math.Abs(source.PointerY - job.Game.ExpectedPointerY) > 3)
+                        throw new InvalidOperationException("The owner moved the pointer between game turns, so I stopped.");
+                }
                 if (job.Game?.TransitionCompletion != null)
                 {
                     if (Stopwatch.GetTimestamp() > job.Game.TransitionUntil) throw new InvalidOperationException("The declared game-window transition expired.");
@@ -202,7 +206,12 @@ namespace CapriDesktop
                     if (Stopwatch.GetElapsedTime(frame.Taken) > TimeSpan.FromSeconds(30)) throw new InvalidOperationException("The screenshot expired before input.");
                     ComputerSnapshot current = Desktop.Snapshot(source.Output.Name);
                     ComputerJobs.Same(source, current, true);
-                    if (!Hands.OnMac && (Math.Abs(current.PointerX - x) > 3 || Math.Abs(current.PointerY - y) > 3)) throw new InvalidOperationException("You moved the pointer, so I stopped.");
+                    if (!Hands.OnMac && source.HasPointer)
+                    {
+                        if (!current.HasPointer || !double.IsFinite(current.PointerX) || !double.IsFinite(current.PointerY) || !double.IsFinite(x) || !double.IsFinite(y))
+                            throw new InvalidOperationException("The pointer position became unavailable, so I stopped.");
+                        if (Math.Abs(current.PointerX - x) > 3 || Math.Abs(current.PointerY - y) > 3) throw new InvalidOperationException("You moved the pointer, so I stopped.");
+                    }
                 }
                 Guard(source.PointerX, source.PointerY);
                 string fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(frame.Png ?? frame.Jpeg)) + "|" + action.EffectKey(frame);
@@ -216,7 +225,12 @@ namespace CapriDesktop
                     ComputerSnapshot now = Desktop.Snapshot(source.Output.Name);
                     if (job.Game != null && action.Transition == "same_process") ComputerGameSession.CompleteTransition(source, now);
                     else ComputerJobs.Same(source, now, true);
-                    if (!Hands.OnMac && (Math.Abs(now.PointerX - x) > 3 || Math.Abs(now.PointerY - y) > 3)) throw new InvalidOperationException("You moved the pointer during input completion, so I stopped.");
+                    if (!Hands.OnMac && source.HasPointer)
+                    {
+                        if (!now.HasPointer || !double.IsFinite(now.PointerX) || !double.IsFinite(now.PointerY) || !double.IsFinite(x) || !double.IsFinite(y))
+                            throw new InvalidOperationException("The pointer position became unavailable during input completion, so I stopped.");
+                        if (Math.Abs(now.PointerX - x) > 3 || Math.Abs(now.PointerY - y) > 3) throw new InvalidOperationException("You moved the pointer during input completion, so I stopped.");
+                    }
                     completed = now;
                 }
                 RemotePrivate.Keep(job, action);
@@ -309,13 +323,15 @@ namespace CapriDesktop
         private static long revocation;
         private static Task<bool> protocols;
         private static string protocolSession;
-        // The compositor's own input on Linux: Hyprland's protocol helper, never /dev/uinput. Mac has its own hands.
-        internal static bool Supported { get { return OperatingSystem.IsMacOS() ? MacFingers.Available : HyprlandDesktop.Current != null && ArchInput.Available; } }
+        internal static bool HyprlandSupported { get { return HyprlandDesktop.Current != null && ArchInput.Available; } }
+        internal static bool KWinSupported { get { return KWinBridge.Live && Fingers.Problem == null; } }
+        internal static bool Supported { get { return OperatingSystem.IsMacOS() ? MacFingers.Available : HyprlandSupported || KWinSupported; } }
         internal static bool Available
         {
             get
             {
                 if (OperatingSystem.IsMacOS()) return MacFingers.Available;
+                if (KWinSupported) return true;
                 HyprlandDesktop desktop = HyprlandDesktop.Current;
                 if (desktop == null || !ArchInput.Available) return false;
                 lock (gate)
@@ -457,10 +473,13 @@ namespace CapriDesktop
                 if (problem != null) return problem;
                 if (Hands.Streaming || Hands.StreamAsked(job.Task) || Hands.StreamAsked(job.Asked)) return "Live stream chat and timing aren't connected to Mac screen jobs yet.";
             }
-            if (!test && !mac && !Supported) return "Native screen jobs need Hyprland and Capri's native/capri-input helper." + UinputFallback();
-            HyprlandDesktop desktop = test ? null : HyprlandDesktop.Current;
-            if (!test && !mac && desktop == null) return "Native screen jobs need a Hyprland session." + UinputFallback();
-            if (!test && !mac && !ArchInput.Available) return "Native screen jobs need Capri's native/capri-input helper installed beside the app.";
+            bool hyprland = !test && !mac && HyprlandSupported;
+            bool kwin = !test && !mac && !hyprland && KWinSupported;
+            if (!test && !mac && !hyprland && !kwin) return "Native screen jobs need Hyprland with Capri's native/capri-input helper or KDE Wayland with KWinBridge and /dev/uinput." + UinputFallback();
+            HyprlandDesktop desktop = hyprland ? HyprlandDesktop.Current : null;
+            if (hyprland && desktop == null) return "Native screen jobs need a Hyprland session." + UinputFallback();
+            if (hyprland && !ArchInput.Available) return "Native screen jobs need Capri's native/capri-input helper installed beside the app.";
+            if (kwin && Fingers.Problem != null) return Fingers.Problem;
             if (job.Current != null && !job.Current()) return "That screen request has ended; no job started.";
             job.Game ??= ComputerGameSession.FromRequest(job.Task, job.Asked);
             using CancellationTokenSource cancel = job.Game == null ? new CancellationTokenSource(TimeSpan.FromSeconds(90)) : new CancellationTokenSource();
@@ -494,17 +513,19 @@ namespace CapriDesktop
                 }
                 vision = brain.ForkVision();
                 using CancellationTokenRegistration abortModel = cancel.Token.Register(() => vision.Cancel());
-                if (!mac && !ArchInput.Probe(cancel.Token)) return "This Hyprland session doesn't provide both native virtual pointer and keyboard protocols.";
-                ComputerRunner runner = new ComputerRunner { Desktop = mac ? new MacFingers.Desktop(cancel.Token) : new ArchComputer(desktop, cancel.Token), Input = mac ? new MacFingers.Input() : new ArchInput(), Account = Account, CancelInference = () => vision.Cancel(), Think = (jpeg, system, instruction) => vision.See(jpeg, Brain.Persona + (mac ? system.Replace("user's Linux desktop", "user's Mac desktop") + " Key names use Windows notation: CTRL letter shortcuts map to Command on Mac; ALT+F4 closes the window with Command+W." : system), instruction, 900, true, preserveWhitespace: true, computerAction: true) };
+                if (hyprland && !ArchInput.Probe(cancel.Token)) return "This Hyprland session doesn't provide both native virtual pointer and keyboard protocols.";
+                IComputerDesktop backendDesktop = mac ? new MacFingers.Desktop(cancel.Token) : hyprland ? new ArchComputer(desktop, cancel.Token) : new KWinComputer(cancel.Token);
+                IComputerInput backendInput = mac ? new MacFingers.Input() : hyprland ? new ArchInput() : new FingersInput(desktopBounds: KWinComputer.DesktopArea);
+                ComputerRunner runner = new ComputerRunner { Desktop = backendDesktop, Input = backendInput, Account = Account, CancelInference = () => vision.Cancel(), Think = (jpeg, system, instruction) => vision.See(jpeg, Brain.Persona + (mac ? system.Replace("user's Linux desktop", "user's Mac desktop") + " Key names use Windows notation: CTRL letter shortcuts map to Command on Mac; ALT+F4 closes the window with Command+W." : system), instruction, 900, true, preserveWhitespace: true, computerAction: true) };
                 job.Account ??= Account(); job.Permissions ??= Security.Saved;
                 runner.CheckAccount(job);
-                if (!mac && job.Game != null && job.Binding == null)
+                if (hyprland && job.Game != null && job.Binding == null)
                     job.Binding = new ComputerGameLauncher().Prepare(job, runner.Desktop, () => runner.CheckAccount(job), cancel.Token);
                 else runner.Bind(job);
                 if (mac && job.Game != null && !MacFingers.GameMatches(job)) return "Bring the game you asked for to the front, then ask again.";
                 using MacFingers.Escape macWatch = mac ? new MacFingers.Escape(() => cancel.Cancel(), cancel.Token) : null;
                 Volatile.Write(ref macEscape, macWatch);
-                using NativeGameEscape watch = NativeGameEscape.Start(job.Binding, () =>
+                using NativeGameEscape watch = hyprland ? NativeGameEscape.Start(job.Binding, () =>
                 {
                     try
                     {
@@ -512,7 +533,7 @@ namespace CapriDesktop
                         if (now.Active && now.Target.Pid == job.Binding.Target.Pid && now.Target.Birth == job.Binding.Target.Birth) cancel.Cancel();
                     }
                     catch { cancel.Cancel(); }
-                }, cancel.Token, () => cancel.Cancel());
+                }, cancel.Token, () => cancel.Cancel()) : null;
                 Volatile.Write(ref escape, watch);
                 try
                 {
