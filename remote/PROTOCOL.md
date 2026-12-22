@@ -354,12 +354,12 @@ A PC that lists `brains` in `hello-ok.features` lets a paired phone see which of
 |---|---|---|
 | `normal` | Local (`Local` / `+ Custom provider`, a model on the PC or saved endpoint) | no |
 | `medium` | Free tier (`NVIDIA`, or `Google AI Studio` / `OpenRouter` Free tier) | yes |
-| `max` | Paid / Plan (`Paid` full model list, `OpenAI` / `Anthropic` / `DeepSeek` / `xAI`, or own plan) | yes |
+| `max` | Paid / Plan (`Paid` full model list, `OpenAI` / `Anthropic` / `DeepSeek` / `xAI` / `OpenCode Go`, or own plan) | yes |
 
 | `type` | Sender | Context | Fields |
 |---|---|---|---|
 | `brain.get` | phone | session | none |
-| `brain.state` | PC | session | `use` (mode id: `normal`, `medium` or `max`), `name` and `note` (her brain and the note under it, as her Mainframe shows them, at most 64 and 200 characters), `brains` (one `{id, key}` for each mode id; `key` is true when one is saved), optional `provider` (`local`, `server`, `nvidia`, `google`, `openrouter`, `openai`, `anthropic`, `deepseek`, `xai`, `claude-plan`, `chatgpt-plan`, or `custom:<id>`; omitted when No AI or unset), optional `model` (active model name; omitted when No AI or unset) |
+| `brain.state` | PC | session | `use` (mode id: `normal`, `medium` or `max`), `name` and `note` (her brain and the note under it, as her Mainframe shows them, at most 64 and 200 characters), `brains` (one `{id, key}` for each mode id; `key` is true when one is saved), optional `provider` (`local`, `server`, `nvidia`, `google`, `openrouter`, `openai`, `anthropic`, `deepseek`, `xai`, `opencode`, `claude-plan`, `chatgpt-plan`, or `custom:<id>`; omitted when No AI or unset), optional `model` (active model name; omitted when No AI or unset) |
 | `brain.use` | phone | session | `brain` (an `id`) |
 | `brain.key` | phone | session | `id`, `brain` (`medium` or `max`), `key` (as pasted, 1 to 400 characters, no control characters) |
 | `brain.note` | PC | session | `re` (the `brain.key` id), `state` (`checking`, `saved` or `failed`), `text` (her Mainframe's note, at most 200 characters) |

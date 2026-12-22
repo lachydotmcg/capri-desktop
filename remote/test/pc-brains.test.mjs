@@ -135,6 +135,7 @@ test('SETTINGS on a paired PC: her brain picked from the phone, and a key that g
       { state: { use: 'max', provider: 'anthropic', model: 'claude-haiku-5-5', name: 'Claude · claude-haiku-5-5', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'Anthropic', model: 'claude-haiku-5-5' },
       { state: { use: 'max', provider: 'deepseek', model: 'deepseek-chat', name: 'DeepSeek · deepseek-chat', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'DeepSeek', model: 'deepseek-chat' },
       { state: { use: 'max', provider: 'xai', model: 'grok-4', name: 'Grok · grok-4', note: 'Key saved. She uses it now.' }, kind: 'Paid', provider: 'xAI', model: 'grok-4' },
+      { state: { use: 'max', provider: 'opencode', model: 'deepseek-v4.1-flash', name: 'OpenCode Go · deepseek-v4.1-flash', note: 'Using your OpenCode Go key' }, kind: 'Paid', provider: 'OpenCode Go', model: 'deepseek-v4.1-flash' },
       { state: { use: 'normal', provider: 'chatgpt-plan', model: 'gpt-5.4', name: 'gpt-5.4', note: 'ChatGPT plan · retained account' }, kind: 'Plan', provider: 'ChatGPT plan', model: 'gpt-5.4' },
       { state: { use: 'normal', provider: 'custom:home-gpu', model: 'qwen3-32b', name: 'qwen3-32b', note: 'http://localhost:8080' }, kind: 'Your server', provider: 'Custom provider', model: 'qwen3-32b' },
       { state: { use: 'normal', provider: 'server', model: 'llama-3.1-8b', name: 'llama-3.1-8b', note: 'http://127.0.0.1:8080' }, kind: 'Your server', provider: 'Your server', model: 'llama-3.1-8b' },
