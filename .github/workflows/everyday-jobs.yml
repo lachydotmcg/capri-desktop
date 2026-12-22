@@ -34,8 +34,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: everyday-jobs-${{ github.ref }}${{ inputs.live_watch && '-watch' || '' }}
-  cancel-in-progress: true
+  group: everyday-jobs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}${{ inputs.live_watch && '-watch' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   local:
@@ -46,6 +46,8 @@ jobs:
       REPEAT: ${{ inputs.repeat || '1' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
@@ -133,6 +135,8 @@ jobs:
         run: if [ -n "$EVAL_KEY" ]; then echo "have=yes" >> "$GITHUB_OUTPUT"; else echo "No ${{ matrix.secret }} secret, so this brain is skipped."; fi
       - uses: actions/checkout@v5
         if: steps.key.outputs.have == 'yes'
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v5
         if: steps.key.outputs.have == 'yes'
         with:
@@ -154,6 +158,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
