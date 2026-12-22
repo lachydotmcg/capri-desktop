@@ -394,11 +394,11 @@ namespace CapriDesktop
         private readonly NeonCaption hearingNote;
         private readonly NeonButton[] hearingFixes = new NeonButton[2];
         private readonly NeonSwitch nameToggle;
-        private readonly NeonButton more, advanced, minimize, close, brainPower, changeBrain, setup, refresh, voiceConnect, customVoice, showHide;
+        private readonly NeonButton more, advanced, minimize, close, brainPower, changeBrain, setup, refresh, voiceConnect, cloudVoice, customVoice, showHide;
         private readonly NeonCaption build;
         private readonly Dictionary<NeonEntry, string> entries = new Dictionary<NeonEntry, string>();
         private readonly NeonRung[] voices = new NeonRung[4];
-        private readonly NeonPicker models, voicePicker, speechModels;
+        private readonly NeonPicker models, cloudPick, voicePicker, speechModels;
         private readonly NeonPicker huskMode;
         private readonly NeonCaption huskLabel;
         private readonly NeonPicker thinkingLevel;
@@ -417,6 +417,9 @@ namespace CapriDesktop
         private int building;
         private static readonly int[] FrameSizes = { 0, 100, 125, 150, 175, 200 };
         private static readonly string[] FrameNames = { "Auto", "100%", "125%", "150%", "175%", "200%" };
+        private static readonly string[] CloudProviders = { Speakers.ElevenLabs, Speakers.Fish, Speakers.OpenAi };
+        private static readonly string[] CloudProviderNames = { "ElevenLabs", "Fish Audio" };
+        private static readonly string[] CloudProviderNamesKept = { "ElevenLabs", "Fish Audio", "OpenAI" };
         private static readonly string[] Lengths = { "Short", "Medium", "Long" };
         private static readonly string[] ReplyNames = { "Short", "Medium", "Long", "No limit" };
         private static readonly int[] Recalls = { 8, 16, 32 };
@@ -479,8 +482,11 @@ namespace CapriDesktop
                 voices[i].Click += (_, _) => pet.MainframeVoiceModePick(at);
             }
             Key("Set up", 276, 257, 80, 22, OpenServer);
-            Key("Setup guide", 276, 281, 80, 22, () => { if (Program.Smoke == null) Pet.Browse("https://elevenlabs.io/app/settings/api-keys"); });
-            Caption("ElevenLabs", 28, 310, 108, 28, MainframeTheme.Cyan);
+            Key("Setup guide", 276, 281, 80, 22, () => { if (Program.Smoke == null) Pet.Browse(pet.MainframeCloudVoiceGuideUrl); });
+            cloudPick = Picker("Cloud voice service", 28, 310, 108, () => Array.IndexOf(CloudProviders, pet.MainframeCloudVoiceProvider), i => pet.MainframeCloudVoicePick(CloudProviders[i]));
+            cloudPick.Options(CloudProviderNames);
+            cloudVoice = Key("Set up Fish Audio...", 144, 310, 212, 28, OpenFishVoice); cloudVoice.Chevron = true; cloudVoice.Ellipsis = true;
+            MainframeTips.Explain(cloudVoice, "Cloud voice service");
             voiceKey = Entry("ElevenLabs API key", "ElevenLabs key", 136, 310, 136, 28, ConnectVoice, true);
             voiceConnect = Key("Connect", 280, 310, 76, 28, ConnectVoice);
             MainframeTips.Explain(voiceConnect, "ElevenLabs API key");
@@ -859,6 +865,8 @@ namespace CapriDesktop
                 models.Options(choices.ToArray());
                 voicePicker.Options(pet.MainframeVoices);
                 speechModels.Options(pet.MainframeSpeechModels);
+                string cloudProvider = pet.MainframeCloudVoiceProvider;
+                cloudPick.Options(cloudProvider == Speakers.OpenAi ? CloudProviderNamesKept : CloudProviderNames);
                 foreach (Action read in readers) read();
                 RemoteView remote = pet.ReadRemote();
                 remoteKey.Accent = remote.On ? MainframeTheme.Cyan : MainframeTheme.Rose;
@@ -873,16 +881,20 @@ namespace CapriDesktop
                 AutomationProperties.SetName(brainPower, pet.MainframeNoAi ? "Turn her brain back on" : "Turn her brain off");
                 brainName.Text = pet.MainframeBrainName;
                 brainNote.Text = pet.MainframeBrainNote;
+                cloudVoice.Text = pet.MainframeFishKey != null ? "Voice, key and model..." : "Set up Fish Audio...";
+                AutomationProperties.SetName(cloudVoice, cloudVoice.Text);
+                cloudVoice.InvalidateVisual();
                 voiceKey.Cue = pet.MainframeVoiceKey == null ? "ElevenLabs key" : "Key saved, ends " + Voice.Tail(pet.MainframeVoiceKey);
                 voiceConnect.Text = pet.MainframeVoiceKey == null || !string.IsNullOrWhiteSpace(voiceKey.Box.Text) ? "Connect" : "Forget";
-                voiceNote.Text = pet.MainframeVoiceProblem ?? (pet.MainframeVoiceMode == 0 ? "Silent · text only" : pet.MainframeVoiceMode == 1 ? (pet.MainframeRetainedVoiceReady ? "Retained local voice · existing profile" : "Retained local voice isn't configured · text only") : pet.MainframeVoiceMode == 2 ? "Local voice server" : pet.MainframeVoiceName ?? "Connect your ElevenLabs key.");
+                string cloudPrompt = cloudProvider == Speakers.Fish ? "Connect your Fish Audio key." : cloudProvider == Speakers.OpenAi ? "Connect your OpenAI key." : "Connect your ElevenLabs key.";
+                voiceNote.Text = pet.MainframeVoiceProblem ?? (pet.MainframeVoiceMode == 0 ? "Silent · text only" : pet.MainframeVoiceMode == 1 ? (pet.MainframeRetainedVoiceReady ? "Retained local voice · existing profile" : "Retained local voice isn't configured · text only") : pet.MainframeVoiceMode == 2 ? "Local voice server" : pet.MainframeVoiceName ?? cloudPrompt);
                 if (nameListeningNote != null) nameListeningNote.Text = pet.NameListeningStatus;
                 customVoice.Text = string.IsNullOrEmpty(pet.MainframeLocalModel) ? "Voice server" : pet.MainframeLocalModel;
                 showHide.Text = pet.Away ? "Show Capri" : "Hide Capri";
                 updateNote.Text = pet.MainframeUpdate;
                 Read(nickname, Brain.Nickname); Read(weatherCity, pet.WeatherCity); Read(custom, pet.Brain.Model); Read(localAddress, pet.Brain.Server); Read(voiceId, pet.Saved.VoiceId);
                 more.Text = paged || modded ? "Back" : "Settings"; advanced.Text = pet.Saved.AdvancedSettings ? "Simple Settings" : "Advanced Settings";
-                string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeBrainProviderId + "|" + pet.MainframeVoiceMode + "|" + (pet.MainframeVoiceKey != null) + "|" + Expanded + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi + "|" + pet.PointsOn;
+                string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeBrainProviderId + "|" + pet.MainframeVoiceMode + "|" + cloudProvider + "|" + (pet.MainframeVoiceKey != null) + "|" + Expanded + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi + "|" + pet.PointsOn;
                 if (layout != next) { layout = next; ArrangePage(); }
                 HearingStatus hearing = pet.HearingNow;
                 bool main = !paged && !modded;
@@ -966,8 +978,10 @@ namespace CapriDesktop
             bool simple = !pet.Saved.AdvancedSettings;
             bool inputSetup = pet.MainframeInputSetup;
             int voice = pet.MainframeVoiceMode;
+            string cloudProvider = pet.MainframeCloudVoiceProvider;
+            bool elevenLabs = voice == 3 && cloudProvider == Speakers.ElevenLabs;
             double shift = Expanded ? 102 : 0;
-            double fold = voice == 0 ? 72 : voice == 3 && pet.MainframeVoiceKey != null ? 0 : 36;
+            double fold = voice == 0 ? 72 : elevenLabs && pet.MainframeVoiceKey != null ? 0 : 36;
             double bottom = 0;
             foreach (Item item in items)
             {
@@ -1011,11 +1025,16 @@ namespace CapriDesktop
                             control != hearingNote && control != hearingFixes[0] && control != hearingFixes[1] &&
                             (item.Y >= 539 || control is NeonHead band && band.Text == "CAPRI")) y += 124;
                     }
-                    if (item.Y == 310) show &= voice == 3;
+                    if (item.Y == 310)
+                    {
+                        if (control == cloudPick) show &= voice == 3;
+                        else if (control == cloudVoice) show &= voice == 3 && cloudProvider == Speakers.Fish;
+                        else show &= elevenLabs;
+                    }
                     if (item.Y == 346)
                     {
                         if (control == customVoice) { show &= voice == 2; y -= 36; }
-                        else show &= voice == 3 && pet.MainframeVoiceKey != null;
+                        else show &= elevenLabs && pet.MainframeVoiceKey != null;
                     }
                 }
                 if (item.When != null) show &= item.When();
@@ -1040,6 +1059,7 @@ namespace CapriDesktop
         internal NeonButton Button(string text) { foreach (Item item in items) if (item.Control is NeonButton button && button.Text == text && button.IsVisible) return button; return null; }
         internal Control Row(string name) { return rows[name]; }
         internal int Count(string text) { int found = 0; foreach (Item item in items) if (item.Control is NeonButton button && button.Text == text && button.IsVisible) found++; return found; }
+        internal string VoiceNoteText { get { return voiceNote.Text; } }
         internal NeonCaption VersionLabel { get { return build; } }
         internal string Value(string name)
         {
@@ -1158,7 +1178,19 @@ namespace CapriDesktop
             ShowSheet(privacy);
         }
         internal MainframeSheet BrainSheetWindow { get; private set; }
+        internal MainframeSheet FishVoiceSheetWindow { get; private set; }
         internal void OpenServer() { ShowSheet(new MainframeSheet(pet, "CUSTOM LOCAL", "server")); }
+        internal void OpenFishVoice()
+        {
+            if (FishVoiceSheetWindow == null)
+            {
+                var sheet = new MainframeSheet(pet, "Fish Audio", "fishvoice", "FISH AUDIO");
+                FishVoiceSheetWindow = sheet;
+                sheet.Closed += delegate { FishVoiceSheetWindow = null; };
+                ShowSheet(sheet);
+            }
+            else { FishVoiceSheetWindow.WindowState = WindowState.Normal; FishVoiceSheetWindow.Activate(); }
+        }
         internal void OpenBrain()
         {
             if (BrainSheetWindow == null)

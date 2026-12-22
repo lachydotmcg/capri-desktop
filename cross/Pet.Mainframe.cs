@@ -282,7 +282,20 @@ namespace CapriDesktop
         internal bool MainframeConnecting { get { return brainPending > 0; } }
         internal string MainframeProblem { get { return frameProblem; } }
         internal string MainframeVoiceKey { get { return voice.Key; } }
-        internal string MainframeVoiceName { get { return VoiceName(); } }
+        internal string MainframeCloudVoiceProvider { get { return CloudProviderPick(); } }
+        internal string MainframeFishKey { get { return fishVoice.Key; } }
+        internal string MainframeFishVoiceId { get { return Saved.FishVoiceId; } }
+        internal string MainframeCloudVoiceGuideUrl { get { return CloudVoiceGuideUrl(CloudProviderPick()); } }
+        internal string MainframeVoiceName
+        {
+            get
+            {
+                string picked = CloudProviderPick();
+                if (picked == Speakers.Fish) return fishVoice.Ready ? "Fish Audio · " + FishName() : null;
+                if (picked == Speakers.OpenAi) return openAiVoice.Ready ? "OpenAI · " + openAiVoice.Speaker : null;
+                return voice.Ready ? VoiceName() : null;
+            }
+        }
         internal string MainframeVoiceProblem { get { return voiceProblem; } }
         internal bool MainframePulling { get { return pulling; } }
         internal string MainframeProgress { get { return pulling ? Pulling : null; } }
@@ -422,6 +435,8 @@ namespace CapriDesktop
             else PickBrain(model.Trim());
         }
         private string CloudProviderPick() { string picked = Speakers.Known(Saved.VoiceProvider); return picked == Speakers.Fish || picked == Speakers.OpenAi ? picked : Speakers.ElevenLabs; }
+        internal static string CloudVoiceGuideUrl(string provider) { return provider == Speakers.Fish ? "https://fish.audio/app/api-keys" : provider == Speakers.OpenAi ? "https://platform.openai.com/api-keys" : "https://elevenlabs.io/app/settings/api-keys"; }
+        internal void MainframeCloudVoicePick(string provider) { SetVoiceProvider(provider); SetSpeak(true); }
         internal void MainframeVoiceModePick(int mode)
         {
             if (mode == 0) SetSpeak(false);

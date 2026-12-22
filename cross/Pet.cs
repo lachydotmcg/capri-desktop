@@ -7476,6 +7476,7 @@ namespace CapriDesktop
             fishVoice.ForgetKey(Program.Smoke ?? folder);
             voiceProblem = null;
             RefreshVoice();
+            NotifySettings();
         }
 
         private string FishName() { string voice = FishSpeaker.VoiceId(fishVoice.Reference); return voice.Length == 0 ? "Fish Audio's own voice" : voice; }
@@ -7521,6 +7522,7 @@ namespace CapriDesktop
             openAiVoice.ForgetKey(Program.Smoke ?? folder);
             voiceProblem = null;
             RefreshVoice();
+            NotifySettings();
         }
 
         internal bool VoiceWorking { get { return Speaks && voiceProblem == null; } }
