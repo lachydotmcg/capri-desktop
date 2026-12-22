@@ -40,53 +40,6 @@ namespace CapriDesktop
         internal string Backend;
     }
 
-    internal sealed class DecisionAnswer
-    {
-        internal string Choice;
-        internal double ChoiceConfidence;
-        internal double Confidence = -1;
-        internal double Noul = -1;
-        internal double Score = double.NaN;
-        internal readonly Dictionary<string, double> Probabilities = new Dictionary<string, double>(StringComparer.Ordinal);
-
-        internal double EffectiveConfidence
-        {
-            get { return Confidence >= 0 && ChoiceConfidence > 0 ? Math.Min(ChoiceConfidence, Confidence) : ChoiceConfidence > 0 ? ChoiceConfidence : Math.Max(0, Confidence); }
-        }
-    }
-
-    internal sealed class DecisionResponse
-    {
-        internal readonly Dictionary<string, DecisionAnswer> Answers = new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal);
-        internal double LatencyMs;
-        internal string Backend;
-        internal string Raw;
-    }
-
-    internal sealed class DecisionQuestion
-    {
-        internal string Name;
-        internal string Type;
-        internal string Instructions;
-        internal List<KeyValuePair<string, string>> ChoiceCriteria;
-        internal string[] ScoreCriteria;
-
-        internal static DecisionQuestion Choice(string name, string instructions, List<KeyValuePair<string, string>> criteria)
-        {
-            return new DecisionQuestion { Name = name, Type = "choice", Instructions = instructions, ChoiceCriteria = criteria };
-        }
-
-        internal static DecisionQuestion Noul(string name, string instructions)
-        {
-            return new DecisionQuestion { Name = name, Type = "noul", Instructions = instructions };
-        }
-
-        internal static DecisionQuestion Score(string name, string instructions, string[] criteria)
-        {
-            return new DecisionQuestion { Name = name, Type = "score", Instructions = instructions, ScoreCriteria = criteria };
-        }
-    }
-
     // Manages a dedicated llama.cpp b13385+ server for NVIDIA Nemotron 3.5 Decision 8B (/v1/systemone).
     // Bidirectional attention requires batch and ubatch to match the context window so every prompt runs in one pass.
     internal sealed class DecisionEngine
@@ -106,8 +59,8 @@ namespace CapriDesktop
         internal const string RocmZipSha = "8be1fad5d38db1ca4e46ec54a794fd2076cf4ab318990e355ca9cca720308816";
         internal const long RocmZipSize = 445832606;
         internal const string Revision = "3a8af44e3716e3bf0ee0fc62e019b4cb4a4dab67";
-        internal const string NvidiaModelId = "nvidia/nemotron-3.5-decision-8b";
-        internal const int DefaultContext = 4096;
+        internal const string NvidiaModelId = DecisionBrainShared.NvidiaModelId;
+        internal const int DefaultContext = DecisionBrainShared.DefaultContext;
 
         internal static readonly Pick Q8 = new Pick(
             "Nemotron 3.5 Decision 8B (Q8_0)",
@@ -604,10 +557,10 @@ namespace CapriDesktop
     // locally via llama.cpp b13385+ or remotely via NVIDIA's free NIM endpoint.
     internal sealed class DecisionBrain
     {
-        internal const string ModeOff = "off", ModeAuto = "auto", ModeLocal = "local", ModeNvidia = "nvidia";
-        internal static readonly string[] Modes = { ModeOff, ModeAuto, ModeLocal, ModeNvidia };
-        internal const int MaxTargets = 16;
-        internal const int TimeoutMs = 8000;
+        internal const string ModeOff = DecisionBrainShared.ModeOff, ModeAuto = DecisionBrainShared.ModeAuto, ModeLocal = DecisionBrainShared.ModeLocal, ModeNvidia = DecisionBrainShared.ModeNvidia;
+        internal static readonly string[] Modes = DecisionBrainShared.Modes;
+        internal const int MaxTargets = DecisionBrainShared.MaxTargets;
+        internal const int TimeoutMs = DecisionBrainShared.TimeoutMs;
 
         internal double ActionThreshold = 0.78;
         internal double TargetThreshold = 0.72;
@@ -633,20 +586,12 @@ namespace CapriDesktop
 
         internal static string NormalizeMode(string value)
         {
-            string mode = (value ?? "").Trim().ToLowerInvariant();
-            if (mode == ModeAuto || mode == ModeLocal || mode == ModeNvidia || mode == ModeOff) return mode;
-            string env = (Environment.GetEnvironmentVariable("CAPRI_DECISION_MODE") ?? "").Trim().ToLowerInvariant();
-            if (env == ModeAuto || env == ModeLocal || env == ModeNvidia || env == ModeOff) return env;
-            return ModeOff;
+            return DecisionBrainShared.NormalizeMode(value, Environment.GetEnvironmentVariable("CAPRI_DECISION_MODE"));
         }
 
         internal static string ModeLabel(string mode)
         {
-            string m = NormalizeMode(mode);
-            if (m == ModeAuto) return "Auto";
-            if (m == ModeLocal) return "Local (Nemotron 8B)";
-            if (m == ModeNvidia) return "NVIDIA API (Free)";
-            return "Off";
+            return DecisionBrainShared.ModeLabel(mode, Environment.GetEnvironmentVariable("CAPRI_DECISION_MODE"));
         }
 
         internal string Mode
@@ -661,7 +606,7 @@ namespace CapriDesktop
             string mode = Mode;
             Pick installed = LocalEngine != null ? LocalEngine.Installed() : null;
             string key = NvidiaKey != null ? NvidiaKey() : null;
-            bool hasNvidia = !string.IsNullOrEmpty(key) && key.StartsWith("nvapi-", StringComparison.Ordinal);
+            bool hasNvidia = DecisionBrainShared.IsNvidiaKey(key);
             string tag = LocalEngine != null ? LocalEngine.BackendTag : "Vulkan";
             if (mode == ModeOff) return installed != null ? "Installed locally (" + tag + ", off)." : "Main brain runs every step.";
             if (mode == ModeLocal) return installed != null ? "Ready on this PC (" + tag + ")." : "Not downloaded yet. Click Install below.";
@@ -680,7 +625,7 @@ namespace CapriDesktop
             if (mode == ModeOff) return false;
             if (Transport != null)
             {
-                if (mode == ModeNvidia) { url = Brain.Nvidia.TrimEnd('/') + "/v1/systemone"; bearer = NvidiaKey != null ? NvidiaKey() : null; backend = "nvidia"; return true; }
+                if (mode == ModeNvidia) { url = DecisionBrainShared.NvidiaSystemOneUrl(Brain.Nvidia); bearer = NvidiaKey != null ? NvidiaKey() : null; backend = "nvidia"; return true; }
                 url = "http://127.0.0.1:0/v1/systemone";
                 backend = "local";
                 return true;
@@ -695,9 +640,9 @@ namespace CapriDesktop
             if (wantNvidia)
             {
                 string key = NvidiaKey != null ? NvidiaKey() : null;
-                if (!string.IsNullOrEmpty(key) && key.StartsWith("nvapi-", StringComparison.Ordinal))
+                if (DecisionBrainShared.IsNvidiaKey(key))
                 {
-                    url = Brain.Nvidia.TrimEnd('/') + "/v1/systemone";
+                    url = DecisionBrainShared.NvidiaSystemOneUrl(Brain.Nvidia);
                     bearer = key;
                     backend = "nvidia";
                     return true;
@@ -755,177 +700,52 @@ namespace CapriDesktop
 
         internal static string BuildRequestJson(string modelId, string state, List<DecisionQuestion> questions)
         {
-            StringBuilder sb = new StringBuilder(1024);
-            sb.Append('{');
-            bool first = true;
-            if (!string.IsNullOrEmpty(modelId))
-            {
-                sb.Append("\"model\":").Append(Voice.Quote(modelId));
-                first = false;
-            }
-            if (!first) sb.Append(',');
-            sb.Append("\"state\":").Append(Voice.Quote(state ?? ""));
-            sb.Append(",\"questions\":{");
-            for (int i = 0; i < questions.Count; i++)
-            {
-                DecisionQuestion q = questions[i];
-                if (i > 0) sb.Append(',');
-                sb.Append(Voice.Quote(q.Name)).Append(":{\"type\":").Append(Voice.Quote(q.Type));
-                sb.Append(",\"instructions\":").Append(Voice.Quote(q.Instructions ?? ""));
-                if (q.Type == "choice" && q.ChoiceCriteria != null)
-                {
-                    sb.Append(",\"criteria\":{");
-                    for (int j = 0; j < q.ChoiceCriteria.Count; j++)
-                    {
-                        if (j > 0) sb.Append(',');
-                        sb.Append(Voice.Quote(q.ChoiceCriteria[j].Key)).Append(':').Append(Voice.Quote(q.ChoiceCriteria[j].Value ?? ""));
-                    }
-                    sb.Append('}');
-                }
-                else if (q.Type == "score" && q.ScoreCriteria != null)
-                {
-                    sb.Append(",\"criteria\":[");
-                    for (int j = 0; j < q.ScoreCriteria.Length; j++)
-                    {
-                        if (j > 0) sb.Append(',');
-                        sb.Append(Voice.Quote(q.ScoreCriteria[j] ?? ""));
-                    }
-                    sb.Append(']');
-                }
-                sb.Append('}');
-            }
-            sb.Append("}}");
-            return sb.ToString();
+            return DecisionBrainShared.BuildRequestJson(modelId, state, questions);
         }
 
         internal static DecisionResponse ParseResponseJson(string json)
         {
-            object rootObj = MiniJson.Parse(json);
-            Dictionary<string, object> root = rootObj as Dictionary<string, object>;
-            if (root == null) return null;
-            object answersObj;
-            Dictionary<string, object> answers = root.TryGetValue("answers", out answersObj) ? answersObj as Dictionary<string, object> : null;
-            if (answers == null)
-            {
-                // Some proxies wrap under "result" or "data".
-                object wrap;
-                if (root.TryGetValue("result", out wrap) || root.TryGetValue("data", out wrap))
-                {
-                    Dictionary<string, object> inner = wrap as Dictionary<string, object>;
-                    if (inner != null && inner.TryGetValue("answers", out answersObj)) answers = answersObj as Dictionary<string, object>;
-                }
-            }
-            if (answers == null) return null;
-            DecisionResponse res = new DecisionResponse();
-            foreach (KeyValuePair<string, object> pair in answers)
-            {
-                Dictionary<string, object> item = pair.Value as Dictionary<string, object>;
-                if (item == null) continue;
-                DecisionAnswer ans = new DecisionAnswer();
-                object val;
-                if (item.TryGetValue("choice", out val) && val is string) ans.Choice = (string)val;
-                if (item.TryGetValue("confidence", out val)) ans.Confidence = AsDouble(val, -1);
-                if (item.TryGetValue("noul", out val)) ans.Noul = AsDouble(val, -1);
-                if (item.TryGetValue("score", out val)) ans.Score = AsDouble(val, double.NaN);
-                Dictionary<string, object> probs = null;
-                if (item.TryGetValue("probabilities", out val)) probs = val as Dictionary<string, object>;
-                else if (item.TryGetValue("probs", out val)) probs = val as Dictionary<string, object>;
-                else if (item.TryGetValue("choice_probabilities", out val)) probs = val as Dictionary<string, object>;
-                else if (item.TryGetValue("distribution", out val)) probs = val as Dictionary<string, object>;
-                if (probs != null)
-                {
-                    foreach (KeyValuePair<string, object> p in probs)
-                    {
-                        double d = AsDouble(p.Value, -1);
-                        if (d >= 0) ans.Probabilities[p.Key] = d;
-                    }
-                }
-                if (ans.Choice != null)
-                {
-                    double p;
-                    if (ans.Probabilities.TryGetValue(ans.Choice, out p)) ans.ChoiceConfidence = p;
-                    else if (ans.Confidence >= 0) ans.ChoiceConfidence = ans.Confidence;
-                    else if (item.TryGetValue("probability", out val)) ans.ChoiceConfidence = AsDouble(val, 0);
-                }
-                res.Answers[pair.Key] = ans;
-            }
-            return res;
+            return DecisionBrainShared.ParseResponseJson(json);
         }
 
-        private static double AsDouble(object value, double fallback)
+        private static bool IsRejectedLiteral(string text)
         {
-            if (value is double) return (double)value;
-            if (value is long) return (long)value;
-            if (value is int) return (int)value;
-            if (value is float) return (float)value;
-            if (value is bool) return (bool)value ? 1.0 : 0.0;
-            double parsed;
-            if (value is string && double.TryParse((string)value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)) return parsed;
-            return fallback;
+            return Computer.Placeholder(text) || Computer.StandIn(text);
         }
 
         // Extracts exact literal text explicitly requested by the user's goal (quoted strings, "type X into ...", "search ... for X").
         // Never invents or paraphrases text; returns null when free-form text generation is required.
         internal static string ExtractLiteralText(string task)
         {
-            if (string.IsNullOrWhiteSpace(task)) return null;
-            Match quoted = Regex.Match(task, "[\"\\u201c]([^\"\\u201d]{1,200})[\"\\u201d]");
-            if (quoted.Success)
-            {
-                string inner = quoted.Groups[1].Value.Trim();
-                if (inner.Length > 0 && !Computer.Placeholder(inner) && !Computer.StandIn(inner)) return inner;
-            }
-            Match single = Regex.Match(task, @"(?:^|\s)'([^']{1,200})'(?:\s|$|[.,!?])");
-            if (single.Success)
-            {
-                string inner = single.Groups[1].Value.Trim();
-                if (inner.Length > 0 && !Computer.Placeholder(inner) && !Computer.StandIn(inner)) return inner;
-            }
-            Match searchFor = Regex.Match(task, @"\b(?:search|look up)\b(?:\s+(?:for|(?:(?:on|in)\s+)?(?:(?!for\b)\S+\s+){1,2}for))?\s+(.{1,120}?)(?:\s+(?:in|on)\s+[A-Z]\w+.*)?$", RegexOptions.IgnoreCase);
-            if (searchFor.Success)
-            {
-                string q = searchFor.Groups[1].Value.Trim().TrimEnd('.', '!', '?');
-                if (q.Length > 0 && !q.StartsWith("for ", StringComparison.OrdinalIgnoreCase) && !Computer.Placeholder(q) && !Computer.StandIn(q)) return q;
-            }
-            Match typeInto = Regex.Match(task, @"\b(?:type|enter|write)\s+(.{1,120}?)\s+(?:into|in)\s+", RegexOptions.IgnoreCase);
-            if (typeInto.Success)
-            {
-                string t = typeInto.Groups[1].Value.Trim().Trim('"', '\'');
-                if (t.Length > 0 && !Computer.Placeholder(t) && !Computer.StandIn(t)) return t;
-            }
-            return null;
+            return DecisionBrainShared.ExtractLiteralText(task, IsRejectedLiteral);
         }
 
         internal static List<Target> ShortlistTargets(Sight sight, string task, int limit = MaxTargets)
         {
             List<Target> kept = new List<Target>();
-            if (sight == null || sight.Targets == null || sight.Targets.Count == 0) return kept;
-            bool allowClose = Regex.IsMatch(task ?? "", @"\b(close|minimize|minimise|maximize|maximise|quit|exit)\b", RegexOptions.IgnoreCase);
-            HashSet<string> tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (Match m in Regex.Matches(task ?? "", @"[A-Za-z0-9]{2,}")) tokens.Add(m.Value);
-            List<KeyValuePair<int, Target>> scored = new List<KeyValuePair<int, Target>>();
-            foreach (Target target in sight.Targets)
+            if (sight == null || sight.Targets == null || sight.Targets.Count == 0 || limit <= 0) return kept;
+            List<DecisionTarget> mapped = new List<DecisionTarget>(sight.Targets.Count);
+            List<Target> originals = new List<Target>(sight.Targets.Count);
+            for (int i = 0; i < sight.Targets.Count; i++)
             {
+                Target target = sight.Targets[i];
                 if (target == null) continue;
-                if (!allowClose && Computer.WindowButton(sight, target)) continue;
-                if (target.Page && target.Role == "document") continue;
-                int score = 0;
-                if (target.UnderCursor) score += 45;
-                if (target.Focused) score += 20;
-                if (target.Line) score += 15;
-                if (target.Role == "button" || target.Role == "box" || target.Role == "link" || target.Role == "tab" || target.Role == "menuitem") score += 10;
-                string hay = (target.Name ?? "") + " " + (target.Value ?? "") + " " + (target.Role ?? "");
-                foreach (string tok in tokens)
-                    if (hay.IndexOf(tok, StringComparison.OrdinalIgnoreCase) >= 0) score += 25;
-                if (!string.IsNullOrEmpty(target.Name)) score += 5;
-                scored.Add(new KeyValuePair<int, Target>(score, target));
+                originals.Add(target);
+                mapped.Add(new DecisionTarget
+                {
+                    Number = target.Number,
+                    Role = target.Role,
+                    Name = target.Name,
+                    Value = target.Value,
+                    Line = target.Line,
+                    Page = target.Page,
+                    Focused = target.Focused,
+                    UnderCursor = target.UnderCursor,
+                    WindowButton = Computer.WindowButton(sight, target)
+                });
             }
-            scored.Sort(delegate(KeyValuePair<int, Target> a, KeyValuePair<int, Target> b)
-            {
-                int cmp = b.Key.CompareTo(a.Key);
-                return cmp != 0 ? cmp : a.Value.Number.CompareTo(b.Value.Number);
-            });
-            for (int i = 0; i < scored.Count && kept.Count < limit; i++) kept.Add(scored[i].Value);
+            List<int> order = DecisionBrainShared.ShortlistOrder(mapped, task, limit);
+            for (int i = 0; i < order.Count; i++) kept.Add(originals[order[i]]);
             return kept;
         }
 
@@ -1155,114 +975,6 @@ namespace CapriDesktop
                 Backend = res.Backend,
                 Summary = res.Backend + " " + res.LatencyMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms -> " + ans.Choice
             };
-        }
-
-        // Minimal, allocation-light recursive-descent JSON parser for /v1/systemone responses (C# 5, zero external deps).
-        internal static class MiniJson
-        {
-            internal static object Parse(string text)
-            {
-                if (string.IsNullOrEmpty(text)) return null;
-                int at = 0;
-                return Value(text, ref at);
-            }
-
-            private static void Skip(string s, ref int i)
-            {
-                while (i < s.Length && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++;
-            }
-
-            private static object Value(string s, ref int i)
-            {
-                Skip(s, ref i);
-                if (i >= s.Length) return null;
-                char c = s[i];
-                if (c == '{') return Obj(s, ref i);
-                if (c == '[') return Arr(s, ref i);
-                if (c == '"') return Str(s, ref i);
-                if (c == 't' && i + 4 <= s.Length && s.Substring(i, 4) == "true") { i += 4; return true; }
-                if (c == 'f' && i + 5 <= s.Length && s.Substring(i, 5) == "false") { i += 5; return false; }
-                if (c == 'n' && i + 4 <= s.Length && s.Substring(i, 4) == "null") { i += 4; return null; }
-                return Num(s, ref i);
-            }
-
-            private static Dictionary<string, object> Obj(string s, ref int i)
-            {
-                Dictionary<string, object> map = new Dictionary<string, object>(StringComparer.Ordinal);
-                i++;
-                Skip(s, ref i);
-                if (i < s.Length && s[i] == '}') { i++; return map; }
-                while (i < s.Length)
-                {
-                    Skip(s, ref i);
-                    if (i >= s.Length || s[i] != '"') break;
-                    string key = Str(s, ref i);
-                    Skip(s, ref i);
-                    if (i >= s.Length || s[i] != ':') break;
-                    i++;
-                    map[key] = Value(s, ref i);
-                    Skip(s, ref i);
-                    if (i < s.Length && s[i] == ',') { i++; continue; }
-                    if (i < s.Length && s[i] == '}') { i++; break; }
-                    break;
-                }
-                return map;
-            }
-
-            private static List<object> Arr(string s, ref int i)
-            {
-                List<object> list = new List<object>();
-                i++;
-                Skip(s, ref i);
-                if (i < s.Length && s[i] == ']') { i++; return list; }
-                while (i < s.Length)
-                {
-                    list.Add(Value(s, ref i));
-                    Skip(s, ref i);
-                    if (i < s.Length && s[i] == ',') { i++; continue; }
-                    if (i < s.Length && s[i] == ']') { i++; break; }
-                    break;
-                }
-                return list;
-            }
-
-            private static string Str(string s, ref int i)
-            {
-                i++;
-                StringBuilder sb = new StringBuilder();
-                while (i < s.Length)
-                {
-                    char c = s[i++];
-                    if (c == '"') return sb.ToString();
-                    if (c == '\\' && i < s.Length)
-                    {
-                        char esc = s[i++];
-                        if (esc == '"' || esc == '\\' || esc == '/') sb.Append(esc);
-                        else if (esc == 'b') sb.Append('\b');
-                        else if (esc == 'f') sb.Append('\f');
-                        else if (esc == 'n') sb.Append('\n');
-                        else if (esc == 'r') sb.Append('\r');
-                        else if (esc == 't') sb.Append('\t');
-                        else if (esc == 'u' && i + 4 <= s.Length)
-                        {
-                            int code;
-                            if (int.TryParse(s.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code)) sb.Append((char)code);
-                            i += 4;
-                        }
-                    }
-                    else sb.Append(c);
-                }
-                return sb.ToString();
-            }
-
-            private static object Num(string s, ref int i)
-            {
-                int start = i;
-                while (i < s.Length && ((s[i] >= '0' && s[i] <= '9') || s[i] == '-' || s[i] == '+' || s[i] == '.' || s[i] == 'e' || s[i] == 'E')) i++;
-                string raw = s.Substring(start, i - start);
-                double d;
-                return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? (object)d : null;
-            }
         }
 
         internal static void Smoke(List<string> checks, string folder)
