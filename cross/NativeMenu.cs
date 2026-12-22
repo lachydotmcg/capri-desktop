@@ -7,7 +7,6 @@ using Avalonia.Threading;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
-using Avalonia.Controls.Diagnostics;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
 
@@ -51,7 +50,7 @@ namespace CapriDesktop
                 Host(root); input?.Dispose(); input = null; hosts.Clear();
                 if (HyprlandDesktop.Current != null && root != null) { hosts.Add(root); input = new NativeMenuInput(root, () => { if (ReferenceEquals(rootHost, root) && root.IsVisible) menu.Close(); }, hosts); }
             }
-            menu.AttachedToVisualTree += (_, _) => RootHost(TopLevel.GetTopLevel(menu));
+            menu.Opened += (_, _) => RootHost(TopLevel.GetTopLevel(menu));
             menu.Closed += (_, _) => { input?.Dispose(); input = null; rootHost = null; hosts.Clear(); };
             void Items(IEnumerable<object> items)
             {

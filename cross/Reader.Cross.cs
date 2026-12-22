@@ -171,7 +171,7 @@ namespace CapriDesktop
                     DBusConnection talk = orcaTalk;
                     took = Task.Run(() => talk.CallMethodAsync(message, (reply, _) => reply.GetBodyReader().ReadBool())).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
                 }
-                catch (DBusExceptionBase) { continue; }
+                catch (DBusErrorReplyException) { continue; }
                 if (!took) continue;
                 Action<string, string> sent = Sent;
                 if (sent != null) sent(name, line);

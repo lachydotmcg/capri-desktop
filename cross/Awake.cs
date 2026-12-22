@@ -130,7 +130,7 @@ namespace CapriDesktop
                         connection = null;
                         return held;
                     }
-                    catch (DBusExceptionBase) { }
+                    catch (DBusErrorReplyException) { }
                 }
             }
             catch (Exception) { }
