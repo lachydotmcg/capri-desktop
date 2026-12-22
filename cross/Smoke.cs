@@ -168,6 +168,7 @@ namespace CapriDesktop
                 SpeechAudio.Checks(checks);
                 MoveReports.Checks(checks);
                 NiriDesktop.Checks(checks);
+                KWinBridge.Checks(checks);
                 Labwc.Checks(checks);
                 Resources.Checks(checks);
                 ModHookContractChecks.Checks(checks);

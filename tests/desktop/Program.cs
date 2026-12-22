@@ -509,6 +509,10 @@ namespace CapriDesktop
             Console.WriteLine("NOT_APPLICABLE_TO_RELEASED_UI: OwnedChatFocus (historical owned UI API absent; exact excluded source retained)");
                 await VerifierPointerChecks(); Geometry(); await VisibilityAndLedges(); await WindowActions(); await Revocation(); await PointerAndFailure(); Envelope(); await SocketTransport();
                 await SnapshotPublication(); await SpanningFloating(); await RestoreRebind(); await PetPlacement();
+                List<string> kwinLines = new List<string>();
+                KWinBridge.Checks(kwinLines);
+                foreach (string line in kwinLines) Console.WriteLine(line);
+                checks += kwinLines.Count;
                 Console.WriteLine(JsonSerializer.Serialize(new { status = "PASS", checks, scope = "synthetic native desktop fixtures; no live mutation, pixels, audio or input" }));
                 return 0;
             }
