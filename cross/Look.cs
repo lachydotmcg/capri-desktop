@@ -169,7 +169,7 @@ namespace CapriDesktop
         {
             AboveGames(window);
             window.Title = title;
-            window.SystemDecorations = SystemDecorations.None;
+            window.WindowDecorations = WindowDecorations.None;
             window.Background = Brushes.Transparent;
             window.TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             window.Topmost = true;

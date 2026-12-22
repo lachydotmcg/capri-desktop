@@ -85,7 +85,7 @@ namespace CapriDesktop
             {
                 using (ILockedFramebuffer frame = made.Lock())
                 {
-                    image.CopyPixels(frame, AlphaFormat.Premul);
+                    image.CopyPixels(frame);
                     int[] row = new int[frame.Size.Width];
                     for (int y = 0; y < frame.Size.Height; y++)
                     {
@@ -283,7 +283,7 @@ namespace CapriDesktop
         {
             canvas = new CloneCanvas(idle, walk, glitch, scale);
             Title = "Capri clones";
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = Avalonia.Controls.WindowDecorations.None;
             Background = Brushes.Transparent;
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             Topmost = true;
@@ -602,7 +602,7 @@ namespace CapriDesktop
                         image.Render(pet.body);
                         using (ILockedFramebuffer frame = copy.Lock())
                         {
-                            image.CopyPixels(frame, AlphaFormat.Premul);
+                            image.CopyPixels(frame);
                             int[] made = new int[size.Width * size.Height];
                             for (int y = 0; y < size.Height; y++) Marshal.Copy(IntPtr.Add(frame.Address, y * frame.RowBytes), made, y * size.Width, size.Width);
                             return made;

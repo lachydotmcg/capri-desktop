@@ -104,7 +104,7 @@ namespace CapriDesktop
         private static readonly object orcaGate = new object();
         private static readonly List<(string Line, bool Status)> orcaWaiting = new List<(string, bool)>();
         private static bool orcaRunning;
-        private static Connection orcaTalk;
+        private static DBusConnection orcaTalk;
         private static string orcaAddress;
 
         // One line at a time off her UI thread, in order. A newer status note replaces one still waiting, like on Windows.
@@ -135,7 +135,7 @@ namespace CapriDesktop
                 try { OrcaPresent(line); }
                 catch (Exception)
                 {
-                    Connection old = orcaTalk;
+                    DBusConnection old = orcaTalk;
                     orcaTalk = null;
                     old?.Dispose();
                 }
@@ -144,13 +144,13 @@ namespace CapriDesktop
 
         private static void OrcaPresent(string line)
         {
-            string address = OrcaBus ?? Address.Session;
+            string address = OrcaBus ?? DBusAddress.Session;
             if (string.IsNullOrEmpty(address)) return;
             if (orcaTalk == null || orcaAddress != address)
             {
                 orcaTalk?.Dispose();
                 orcaTalk = null;
-                Connection made = new Connection(address);
+                DBusConnection made = new DBusConnection(address);
                 try { Task.Run(() => made.ConnectAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(); }
                 catch (Exception) { made.Dispose(); throw; }
                 orcaTalk = made;
@@ -168,10 +168,10 @@ namespace CapriDesktop
                         writer.WriteString(line);
                         message = writer.CreateMessage();
                     }
-                    Connection talk = orcaTalk;
+                    DBusConnection talk = orcaTalk;
                     took = Task.Run(() => talk.CallMethodAsync(message, (reply, _) => reply.GetBodyReader().ReadBool())).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
                 }
-                catch (DBusException) { continue; }
+                catch (DBusExceptionBase) { continue; }
                 if (!took) continue;
                 Action<string, string> sent = Sent;
                 if (sent != null) sent(name, line);

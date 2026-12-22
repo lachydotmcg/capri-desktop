@@ -3565,7 +3565,7 @@ namespace CapriDesktop
                     var bodyRow = pet.ContextMenu.Items[i] as MenuItem; var trayRow = tray.Items[i] as NativeMenuItem;
                     if (bodyRow != null && (trayRow == null || trayRow.Header != bodyRow.Header as string || (bodyRow.Header as string) == "Brain" || (bodyRow.Header as string) == "Settings")) throw new Exception("The tray menu does not match the Mainframe menu.");
                 }
-                if (frame == null || frame.SystemDecorations != SystemDecorations.None || frame.Zoom != (Pet.FrameSize(before.MainframeSize) == 0 ? 1 : Pet.FrameSize(before.MainframeSize) / 100.0)) throw new Exception("Her Mainframe did not open with the saved scale.");
+                if (frame == null || frame.WindowDecorations != WindowDecorations.None || frame.Zoom != (Pet.FrameSize(before.MainframeSize) == 0 ? 1 : Pet.FrameSize(before.MainframeSize) / 100.0)) throw new Exception("Her Mainframe did not open with the saved scale.");
                 int closed = 0;
                 frame.Closed += (_, _) => closed++;
                 frame.Close();
@@ -4008,7 +4008,7 @@ namespace CapriDesktop
                 pet.SetMainframeSize(sizeWas); pet.SetAdvancedSettings(advancedWas); frame.ShowSettings(pagedWas);
                 frame.Fit(frame.Page.Width, frame.PageHeight, zoomWas);
                 frame.Width = widthWas; frame.Height = heightWas;
-                if (focusWas != null) focusWas.Focus(); else frame.FocusManager.ClearFocus();
+                if (focusWas != null) focusWas.Focus(); else frame.FocusManager.Focus(null);
                 keyed.SetValue(frame, keyedWas);
                 frame.GlideTo(scrollWas); frame.Settle(); frame.UpdateLayout();
                 Look.Position(frame, positionWas);
@@ -4021,7 +4021,7 @@ namespace CapriDesktop
             string name = "keys-mark-" + kind + "-100.png";
             if (control == null || !control.IsVisible || !control.IsEnabled) throw new Exception("Her marked option is missing from " + name + ".");
             frame.Width = frame.Page.Width; frame.Height = Math.Max(frame.Height, Canvas.GetTop(control) + control.Height + 28);
-            if (marked) frame.HoldRow(control); else frame.FocusManager.ClearFocus();
+            if (marked) frame.HoldRow(control); else frame.FocusManager.Focus(null);
             frame.Settle();
             if (marked ? frame.HeldNow != control || !frame.HeldMarked : frame.HeldNow != null || frame.HeldMarked) throw new Exception("Her mark is wrong before saving " + name + ".");
             string path = Path.Combine(folder, name);
@@ -5108,7 +5108,7 @@ namespace CapriDesktop
             var languageMenu = (Avalonia.Controls.Primitives.Popup)typeof(NeonPicker).GetField("popup", fields).GetValue(languagePicker);
             if (languageMenu == null || !languageMenu.IsOpen) throw new Exception("The Mainframe language picker didn't open its menu.");
             var languageList = (ScrollViewer)((Border)((NeonPlate)((Grid)languageMenu.Child).Children[0]).Child).Child;
-            ((Layoutable)languageMenu.Host).UpdateLayout();
+            ((Layoutable)TopLevel.GetTopLevel(languageMenu.Child)).UpdateLayout();
             bool listScrolls = languageList.Presenter is Avalonia.Controls.Presenters.ScrollContentPresenter && languageList.Extent.Height > languageList.Viewport.Height && languageList.Viewport.Height > 0;
             languageList.Offset = new Vector(0, languageList.Extent.Height);
             bool listMoved = languageList.Offset.Y > 0;
@@ -6307,7 +6307,7 @@ namespace CapriDesktop
             if (!frame.ModsShown || frame.SettingsShown || frame.ModsBrowser != null) throw new Exception("The title bar's Mods key did not open her Mods page.");
             frame.Press("Browse mods");
             ModsWindow sheet = frame.ModsBrowser;
-            if (sheet == null || sheet.SystemDecorations != SystemDecorations.None || sheet.Owner != frame) throw new Exception("Browse mods on her Mods page did not open the mods directory window.");
+            if (sheet == null || sheet.WindowDecorations != WindowDecorations.None || sheet.Owner != frame) throw new Exception("Browse mods on her Mods page did not open the mods directory window.");
             frame.Press("Browse mods"); frame.OpenPage("mods");
             if (frame.ModsBrowser != sheet || !frame.ModsShown) throw new Exception("Browse mods or the Mods page route opened a second directory window.");
             try

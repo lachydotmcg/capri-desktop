@@ -509,7 +509,7 @@ namespace CapriDesktop
             Look.Overlay(this, "Capri drawing");
             Background = policy.Transparent ? Brushes.Transparent : Brushes.Black;
             Topmost = policy.Topmost;
-            SystemDecorations = policy.Decorated ? SystemDecorations.Full : SystemDecorations.None;
+            WindowDecorations = policy.Decorated ? Avalonia.Controls.WindowDecorations.Full : Avalonia.Controls.WindowDecorations.None;
             ShowActivated = policy.Activate;
             Focusable = false;
             IsHitTestVisible = false;

@@ -278,7 +278,7 @@ namespace CapriDesktop
         {
             ValidateAuthorizeUri(url);
             if (current != null && !current()) throw new OperationCanceledException();
-            string address = busAddress ?? Address.Session;
+            string address = busAddress ?? DBusAddress.Session;
             if (string.IsNullOrEmpty(address)) throw new BrainException("The system browser did not accept the sign-in request.");
             try
             {
@@ -308,7 +308,7 @@ namespace CapriDesktop
                     catch (OperationCanceledException) { return; }
                 }
             });
-            using Connection connection = new Connection(address);
+            using DBusConnection connection = new DBusConnection(address);
             IDisposable subscription = null;
             try
             {
@@ -489,7 +489,7 @@ namespace CapriDesktop
                 }
 
                 Process bus = null;
-                Connection portal = null;
+                DBusConnection portal = null;
                 string busConfig = Path.Combine(Path.GetTempPath(), "capri-dbus-test-" + Guid.NewGuid().ToString("N") + ".conf");
                 try
                 {
@@ -504,8 +504,8 @@ namespace CapriDesktop
                     if (!reading.Wait(TimeSpan.FromSeconds(5)) || string.IsNullOrEmpty(reading.Result)) throw new Exception("A private D-Bus for the OpenURI check didn't start.");
                     string address = reading.Result.Trim();
 
-                    portal = new Connection(address);
-                    Connection connecting = portal;
+                    portal = new DBusConnection(address);
+                    DBusConnection connecting = portal;
                     Task.Run(() => connecting.ConnectAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
 
                     PretendPortal fake = new PretendPortal(portal, validUrl);
@@ -622,7 +622,7 @@ namespace CapriDesktop
             }
         }
 
-        private static void OwnPortal(Connection talk, string name)
+        private static void OwnPortal(DBusConnection talk, string name)
         {
             MessageBuffer message;
             using (MessageWriter writer = talk.GetMessageWriter())
@@ -636,9 +636,9 @@ namespace CapriDesktop
             if (got != 1) throw new Exception("The pretend portal could not take " + name + ": " + got + ".");
         }
 
-        private sealed class PretendPortal : IMethodHandler
+        private sealed class PretendPortal : IPathMethodHandler
         {
-            private readonly Connection connection;
+            private readonly DBusConnection connection;
             private readonly string expectedUrl;
             private readonly object gate = new object();
             private string mode;
@@ -647,9 +647,9 @@ namespace CapriDesktop
             internal readonly ManualResetEventSlim Opened = new ManualResetEventSlim(false);
 
             public string Path { get { return "/org/freedesktop/portal/desktop"; } }
-            public bool RunMethodHandlerSynchronously(Message message) { return true; }
+            public bool HandlesChildPaths { get { return false; } }
 
-            internal PretendPortal(Connection connection, string expectedUrl)
+            internal PretendPortal(DBusConnection connection, string expectedUrl)
             {
                 this.connection = connection;
                 this.expectedUrl = expectedUrl;

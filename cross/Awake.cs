@@ -106,20 +106,20 @@ namespace CapriDesktop
 
     internal sealed class ScreenSaver : IDisposable
     {
-        private Connection connection;
+        private DBusConnection connection;
         private readonly string path;
         private uint cookie;
 
-        private ScreenSaver(Connection connection, string path) { this.connection = connection; this.path = path; }
+        private ScreenSaver(DBusConnection connection, string path) { this.connection = connection; this.path = path; }
 
         internal static IDisposable Open()
         {
-            Connection connection = null;
+            DBusConnection connection = null;
             try
             {
-                string address = Tmds.DBus.Protocol.Address.Session;
+                string address = Tmds.DBus.Protocol.DBusAddress.Session;
                 if (string.IsNullOrEmpty(address)) return null;
-                connection = new Connection(address);
+                connection = new DBusConnection(address);
                 connection.ConnectAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 foreach (string path in new[] { "/org/freedesktop/ScreenSaver", "/ScreenSaver" })
                 {
@@ -130,7 +130,7 @@ namespace CapriDesktop
                         connection = null;
                         return held;
                     }
-                    catch (DBusException) { }
+                    catch (DBusExceptionBase) { }
                 }
             }
             catch (Exception) { }
@@ -149,7 +149,7 @@ namespace CapriDesktop
 
         public void Dispose()
         {
-            Connection old = connection;
+            DBusConnection old = connection;
             if (old == null) return;
             try { old.CallMethodAsync(Message("UnInhibit")).WaitAsync(TimeSpan.FromMilliseconds(250)).GetAwaiter().GetResult(); }
             catch (Exception) { }

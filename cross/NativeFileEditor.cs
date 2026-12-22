@@ -72,7 +72,7 @@ namespace CapriDesktop
             if (docs.Length != 2) throw new ArgumentException("The editor needs its two independent notes.", nameof(documents));
             Title = "Capri file editor";
             NativeSurface.Register(this, NativeSurfaceRole.FileEditor);
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = Avalonia.Controls.WindowDecorations.None;
             Background = Brushes.Transparent;
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent };
             ShowInTaskbar = true; CanResize = false; CanMaximize = false; CanMinimize = true;

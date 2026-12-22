@@ -143,7 +143,7 @@ namespace CapriDesktop
             Check(!snapshot.Visible(snapshot.Windows[1]), "Other workspace excluded");
             HyprlandDesk desk = new HyprlandDesk(service);
             desk.Screens.Add(new PixelRect(0, 0, 1920, 1080));
-            desk.BindScreens(new[] { new Screen(1, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1080), true) });
+            desk.BindScreenBounds(new[] { ((string)null, new PixelRect(0, 0, 1920, 1080)) });
             List<Spot> windows = desk.Windows(Array.Empty<long>());
             Equal(1, windows.Count, "Native window excludes own process and inactive workspace");
             Equal(200, windows[0].Bounds.Y, "Native ledge geometry");
@@ -395,9 +395,9 @@ namespace CapriDesktop
             using HyprlandDesktop service = Service(fake);
             await service.CaptureSnapshotAsync(default);
             HyprlandDesk desk = new HyprlandDesk(service);
-            desk.BindScreens(new[] {
-                new Screen(1, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1080), true),
-                new Screen(1, new PixelRect(1920, 0, 1920, 1080), new PixelRect(1920, 0, 1920, 1080), false)
+            desk.BindScreenBounds(new[] {
+                ((string)null, new PixelRect(0, 0, 1920, 1080)),
+                ((string)null, new PixelRect(1920, 0, 1920, 1080))
             });
             List<Spot> windows = desk.Windows(Array.Empty<long>());
             Equal(2, windows.Count, "Visible floating window retains both output segments across distinct workspaces");
@@ -474,17 +474,17 @@ namespace CapriDesktop
             using HyprlandDesktop visualService = Service(visual, clock: () => now);
             await visualService.CaptureSnapshotAsync(default);
             HyprlandDesk desk = new HyprlandDesk(visualService);
-            Screen[] screens = { new Screen(1, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1080), true) };
-            desk.BindScreens(screens);
+            (string, PixelRect)[] screens = { (null, new PixelRect(0, 0, 1920, 1080)) };
+            desk.BindScreenBounds(screens);
             Equal(1, desk.Maps.Length, "Verified visual output map is bound");
             now = 3000;
             Check(visualService.Snapshot == null, "Expired action snapshot stays unavailable");
-            desk.BindScreens(screens);
+            desk.BindScreenBounds(screens);
             Equal(1, desk.Maps.Length, "Window motion cannot erase last verified visual mapping");
             visual.Outputs.Clear();
             visual.Outputs.Add(Output(id: 2, x: 1920));
             await visualService.CaptureSnapshotAsync(default);
-            desk.BindScreens(screens);
+            desk.BindScreenBounds(screens);
             Equal(0, desk.Maps.Length, "A verified output removal replaces cached visual geometry");
 
         }
