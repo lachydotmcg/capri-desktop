@@ -189,6 +189,7 @@ internal static class ComputerChecks
             }
             finally { Directory.Delete(folder, true); }
             InspectPointChecks.Run(Check);
+            RapidVoiceCrossChecks.Run(Check);
             Console.WriteLine(passed + " deterministic checks passed; no desktop capture, input, model request or owner-app launch was used.");
             return 0;
         }

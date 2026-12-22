@@ -121,6 +121,7 @@ namespace CapriDesktop
         [DataMember] internal bool RemoteOn;
         [DataMember] internal string RemoteHost = RemoteLink.DefaultHost;
         [DataMember] internal bool OmarchyBridge;
+        [DataMember(EmitDefaultValue = false)] internal bool RapidVoice;
         internal string SidecarHistoryRetention;
     }
 
@@ -927,6 +928,7 @@ namespace CapriDesktop
         private Smoke smoke;
         private CancellationTokenSource listening;
         private readonly HearingLine hearing = new HearingLine();
+        private readonly RapidVoiceCross rapidVoice = new RapidVoiceCross();
         private CancellationTokenSource hearingTap;
         private Task hearingRecorder = Task.CompletedTask;
         private Task hearingClosing = Task.CompletedTask;
@@ -943,6 +945,24 @@ namespace CapriDesktop
             HearingTapRun = Program.Smoke == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ? HearingTap.Run : delegate(Action<double> level, CancellationToken stop) { return Task.CompletedTask; };
             fresh = Program.Smoke == null && !File.Exists(Path.Combine(folder, "cross.json"));
             Saved = Program.Smoke != null ? new Settings() : Load();
+            Ears.Rapid = Saved.RapidVoice;
+            rapidVoice.CursorAt = delegate
+            {
+                if (OperatingSystem.IsMacOS())
+                {
+                    MacFingers.Point at = MacFingers.Position();
+                    return Tuple.Create((int)Math.Round(at.X), (int)Math.Round(at.Y));
+                }
+                return Dispatcher.UIThread.Invoke(delegate
+                {
+                    PixelPoint? point = Desk != null ? Desk.Pointer() : null;
+                    return point.HasValue ? Tuple.Create(point.Value.X, point.Value.Y) : null;
+                });
+            };
+            rapidVoice.Notify = delegate(string line)
+            {
+                Dispatcher.UIThread.Post(delegate { Program.Guard(delegate { Talk.Answer("(rapid)", line); }); });
+            };
             NetGate.Bind(delegate { return Saved; },
                 delegate { Dispatcher.UIThread.Post(delegate { Program.Guard(delegate { WriteSettings(); }); }); },
                 delegate { Dispatcher.UIThread.Post(delegate { Program.Guard(delegate { Talk.Answer("(privacy)", NetGate.OfflineLine); }); }); });
@@ -2669,7 +2689,11 @@ namespace CapriDesktop
                 if (listening != turn) return;
                 FinishListening(turn);
                 Chimes.Play(Chime.Heard);
-                if (!string.IsNullOrWhiteSpace(text)) { hearing.Heard(); Hear(text, true); }
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    hearing.Heard();
+                    if (!Saved.RapidVoice || !rapidVoice.TryHandle(text)) Hear(text, true);
+                }
                 else
                 {
                     if (problem != null) hearing.Failed(problem); else hearing.Missed();
@@ -7902,6 +7926,7 @@ namespace CapriDesktop
             [DataMember(EmitDefaultValue = false)] internal LiteChoices LiteBefore;
             [DataMember] internal bool RemoteOn;
             [DataMember] internal string RemoteHost;
+            [DataMember(EmitDefaultValue = false)] internal bool RapidVoice;
             [DataMember(EmitDefaultValue = false)] internal string HistoryRetention;
             [DataMember(EmitDefaultValue = false)] internal bool OmarchyBridge;
         }
@@ -7973,6 +7998,7 @@ namespace CapriDesktop
                     saved.SidecarHistoryRetention = newer.HistoryRetention;
                 }
                 if (!saved.OmarchyBridge && newer.OmarchyBridge) saved.OmarchyBridge = true;
+                if (!saved.RapidVoice && newer.RapidVoice) saved.RapidVoice = true;
             }
             if (saved != null && newer != null && !saved.NoChimes && !saved.NoChimeSent && !saved.NoChimeHeard && !saved.NoChimeListening && saved.ChimeVolume <= 0 && saved.ChimeSet == null)
             {
@@ -8019,12 +8045,13 @@ namespace CapriDesktop
             saved.MusicApp = newer.MusicApp;
             saved.Lite = newer.Lite;
             saved.LiteWatch = newer.LiteWatch;
+            saved.RapidVoice = newer.RapidVoice;
             return saved;
         }
 
         internal static NewSettings Newest(Settings saved)
         {
-            return new NewSettings { PlanKind = saved.PlanKind, ClaudePlanModel = saved.ClaudePlanModel, NetOff = saved.NetOff, NetSeen = saved.NetSeen, Offline = saved.Offline, PointsOff = saved.PointsOff, CrashReports = saved.CrashReports,
+            return new NewSettings { PlanKind = saved.PlanKind, ClaudePlanModel = saved.ClaudePlanModel, NetOff = saved.NetOff, NetSeen = saved.NetSeen, Offline = saved.Offline, PointsOff = saved.PointsOff, CrashReports = saved.CrashReports, RapidVoice = saved.RapidVoice,
                 MaxUntil = saved.MaxUntil, MaxKind = saved.MaxKind, MaxCode = saved.MaxCode, MaxBrain = saved.MaxBrain,
                 NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
                 MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,

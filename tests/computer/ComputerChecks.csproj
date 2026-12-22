@@ -13,5 +13,6 @@
     <Compile Include="IndicatorChecks.cs" />
     <Compile Include="ComputerNativeFixture.cs" />
     <Compile Include="InspectPointChecks.cs" />
+    <Compile Include="RapidVoiceCrossChecks.cs" />
   </ItemGroup>
 </Project>
