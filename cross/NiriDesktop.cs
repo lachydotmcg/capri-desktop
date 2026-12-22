@@ -115,11 +115,12 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed record NiriOutput(string Name, Rect Logical, double Scale);
+    internal sealed record NiriOutput(string Name, Rect Logical, double Scale, int Transform = 0, int PixelWidth = 0, int PixelHeight = 0);
     internal sealed record NiriScreen(string Name, PixelRect Bounds);
     internal sealed record NiriWorkspace(long Id, string Output, bool Active);
     internal sealed record NiriLayout(Point? Position, Size Tile, Point Offset);
-    internal sealed record NiriWindow(long Id, string App, long Workspace, bool Floating, NiriLayout Layout);
+    internal sealed record NiriWindow(long Id, string App, long Workspace, bool Floating, NiriLayout Layout, int Pid = 0, string Title = "", bool Focused = false);
+    internal sealed record NiriSnapshotData(NiriOutput[] Outputs, NiriWorkspace[] Workspaces, NiriWindow[] Windows, NiriWindow Focused, long FocusEpoch, long LayoutEpoch, long Revision, bool WindowsReady);
 
     internal sealed record NiriMap(NiriOutput Output, PixelRect Bounds)
     {
@@ -151,7 +152,7 @@ namespace CapriDesktop
         private readonly ConditionalWeakTable<Window, Surface> bindings = new();
         private readonly SemaphoreSlim outputWake = new(0, 1);
         private NiriScreen[] screens = Array.Empty<NiriScreen>();
-        private long revision;
+        private long revision, focusEpoch, layoutEpoch;
         private bool windowsReady;
         private Func<long> clock = () => Environment.TickCount64;
         private Task events = Task.CompletedTask, outputReader = Task.CompletedTask;
@@ -275,7 +276,7 @@ namespace CapriDesktop
                 catch (Exception error) { Log("Event stream failed " + error.GetType().Name, error); }
                 lock (gate)
                 {
-                    windows.Clear(); workspaces.Clear(); windowsReady = false;
+                    windows.Clear(); workspaces.Clear(); windowsReady = false; focusEpoch++; layoutEpoch++;
                     foreach (Surface surface in surfaces)
                     {
                         surface.Id = null; surface.Sent = null; surface.Generation++; surface.Pending = null;
@@ -291,7 +292,42 @@ namespace CapriDesktop
 
         private static string Text(JsonElement row, string key) => row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         private static long Number(JsonElement row, string key) => row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long number) ? number : 0;
+        private static int PositiveInt(JsonElement row, string key, int max = int.MaxValue)
+        {
+            long value = Number(row, key);
+            return value > 0 && value <= max ? (int)value : 0;
+        }
         private static bool Flag(JsonElement row, string key) => row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
+        private static int ParseTransform(JsonElement source, string key)
+        {
+            if (!source.TryGetProperty(key, out var value)) return -1;
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number)) return number >= 0 && number <= 7 ? number : 0;
+            if (value.ValueKind != JsonValueKind.String) return 0;
+            string name = (value.GetString() ?? "").Replace("-", "").Replace("_", "").Replace(" ", "").ToLowerInvariant();
+            return name switch
+            {
+                "normal" => 0,
+                "90" => 1,
+                "180" => 2,
+                "270" => 3,
+                "flipped" => 4,
+                "flipped90" => 5,
+                "flipped180" => 6,
+                "flipped270" => 7,
+                _ => 0
+            };
+        }
+        private static (int Width, int Height) ParseModeSize(JsonElement output)
+        {
+            if (!output.TryGetProperty("current_mode", out var current) || current.ValueKind != JsonValueKind.Number || !current.TryGetInt32(out int index) || index < 0)
+                return (0, 0);
+            if (!output.TryGetProperty("modes", out var modes) || modes.ValueKind != JsonValueKind.Array || index >= modes.GetArrayLength())
+                return (0, 0);
+            JsonElement mode = modes[index];
+            if (mode.ValueKind != JsonValueKind.Object) return (0, 0);
+            int width = PositiveInt(mode, "width", 65536), height = PositiveInt(mode, "height", 65536);
+            return width > 0 && height > 0 ? (width, height) : (0, 0);
+        }
         private static Point? Pair(JsonElement row, string key)
         {
             if (!row.TryGetProperty(key, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2) return null;
@@ -306,7 +342,8 @@ namespace CapriDesktop
             return new NiriLayout(Pair(row, "tile_pos_in_workspace_view"), new Size(size.X, size.Y), Pair(row, "window_offset_in_tile") ?? default);
         }
         private static NiriWindow WindowState(JsonElement row) => new NiriWindow(Number(row, "id"), Text(row, "app_id"), Number(row, "workspace_id"),
-            Flag(row, "is_floating"), row.TryGetProperty("layout", out var layout) && layout.ValueKind == JsonValueKind.Object ? Layout(layout) : new NiriLayout(null, default, default));
+            Flag(row, "is_floating"), row.TryGetProperty("layout", out var layout) && layout.ValueKind == JsonValueKind.Object ? Layout(layout) : new NiriLayout(null, default, default),
+            PositiveInt(row, "pid"), Text(row, "title") ?? "", Flag(row, "is_focused"));
 
         private void ReadOutputState(JsonElement reply)
         {
@@ -317,14 +354,25 @@ namespace CapriDesktop
                 double scale = logical.GetProperty("scale").GetDouble();
                 var rect = new Rect(logical.GetProperty("x").GetDouble(), logical.GetProperty("y").GetDouble(), logical.GetProperty("width").GetDouble(), logical.GetProperty("height").GetDouble());
                 if (!double.IsFinite(rect.X) || !double.IsFinite(rect.Y) || !double.IsFinite(rect.Width) || !double.IsFinite(rect.Height) || !double.IsFinite(scale) || rect.Width <= 0 || rect.Height <= 0 || scale <= 0) throw new FormatException("Invalid niri output.");
-                next[entry.Name] = new NiriOutput(entry.Name, rect, scale);
+                int transform = ParseTransform(logical, "transform");
+                if (transform < 0) transform = Math.Max(0, ParseTransform(entry.Value, "transform"));
+                var mode = ParseModeSize(entry.Value);
+                next[entry.Name] = new NiriOutput(entry.Name, rect, scale, transform, mode.Width, mode.Height);
             }
             lock (gate)
             {
-                foreach (var old in outputs) if (!next.TryGetValue(old.Key, out var value) || value != old.Value) { work.Remove(old.Key); samples.Remove(old.Key); }
+                bool changed = outputs.Count != next.Count;
+                foreach (var old in outputs) if (!next.TryGetValue(old.Key, out var value) || value != old.Value) { changed = true; work.Remove(old.Key); samples.Remove(old.Key); }
                 outputs.Clear(); foreach (var entry in next) outputs.Add(entry.Key, entry.Value);
+                if (changed) layoutEpoch++;
                 UpdateSurfaces();
             }
+        }
+
+        private long? FocusedIdLocked()
+        {
+            foreach (NiriWindow window in windows.Values) if (window.Focused) return window.Id;
+            return null;
         }
 
         private void Event(string line)
@@ -338,12 +386,37 @@ namespace CapriDesktop
                 revision++;
                 if (root.TryGetProperty("WindowsChanged", out var all))
                 {
+                    long? before = FocusedIdLocked();
                     var next = all.GetProperty("windows").EnumerateArray().Select(WindowState).ToArray();
                     windows.Clear(); foreach (var window in next) windows[window.Id] = window;
                     windowsReady = true;
+                    if (FocusedIdLocked() != before) focusEpoch++;
                 }
-                else if (root.TryGetProperty("WindowOpenedOrChanged", out var opened)) { var window = WindowState(opened.GetProperty("window")); windows[window.Id] = window; }
-                else if (root.TryGetProperty("WindowClosed", out var closed)) windows.Remove(Number(closed, "id"));
+                else if (root.TryGetProperty("WindowOpenedOrChanged", out var opened))
+                {
+                    long? before = FocusedIdLocked();
+                    var window = WindowState(opened.GetProperty("window"));
+                    if (window.Focused)
+                        foreach (long id in windows.Keys.ToArray())
+                            if (id != window.Id && windows[id].Focused) windows[id] = windows[id] with { Focused = false };
+                    windows[window.Id] = window;
+                    if (FocusedIdLocked() != before) focusEpoch++;
+                }
+                else if (root.TryGetProperty("WindowClosed", out var closed))
+                {
+                    long id = Number(closed, "id");
+                    if (windows.Remove(id, out var removed) && removed.Focused) focusEpoch++;
+                }
+                else if (root.TryGetProperty("WindowFocusChanged", out var focusChanged))
+                {
+                    long? focused = focusChanged.ValueKind == JsonValueKind.Object && focusChanged.TryGetProperty("id", out var idValue) && idValue.ValueKind == JsonValueKind.Number && idValue.TryGetInt64(out long parsed) ? parsed : null;
+                    foreach (long id in windows.Keys.ToArray())
+                    {
+                        bool now = focused.HasValue && id == focused.Value;
+                        if (windows[id].Focused != now) windows[id] = windows[id] with { Focused = now };
+                    }
+                    focusEpoch++;
+                }
                 else if (root.TryGetProperty("WindowLayoutsChanged", out var changed))
                 {
                     foreach (var change in changed.GetProperty("changes").EnumerateArray())
@@ -360,6 +433,19 @@ namespace CapriDesktop
                     if (workspaces.TryGetValue(Number(active, "id"), out var selected))
                         foreach (var space in workspaces.Values.ToArray()) if (space.Output == selected.Output) workspaces[space.Id] = space with { Active = space.Id == selected.Id };
                     refresh = true;
+                }
+                else if (root.TryGetProperty("OutputsChanged", out _))
+                {
+                    layoutEpoch++;
+                    refresh = true;
+                }
+                else if (root.TryGetProperty("ConfigLoaded", out var loaded))
+                {
+                    if (!Flag(loaded, "failed"))
+                    {
+                        layoutEpoch++;
+                        refresh = true;
+                    }
                 }
                 UpdateSurfaces();
             }
@@ -651,6 +737,23 @@ namespace CapriDesktop
 
         internal Spot Find(long id) => Windows(Array.Empty<long>()).Find(w => w.Window == id);
         internal bool Alive(long id) { lock (gate) return windows.ContainsKey(id); }
+        internal long FocusEpoch { get { lock (gate) return focusEpoch; } }
+        internal long LayoutEpoch { get { lock (gate) return layoutEpoch; } }
+        internal NiriWindow FocusedWindow() { lock (gate) return windows.Values.FirstOrDefault(window => window.Focused); }
+        internal NiriSnapshotData SnapshotData()
+        {
+            lock (gate)
+            {
+                NiriWindow[] windowCopy = windows.Values.ToArray();
+                return new NiriSnapshotData(outputs.Values.ToArray(), workspaces.Values.ToArray(), windowCopy,
+                    windowCopy.FirstOrDefault(window => window.Focused), focusEpoch, layoutEpoch, revision, windowsReady);
+            }
+        }
+        internal Task FocusWindow(ulong id, CancellationToken cancellation = default)
+        {
+            if (id == 0) throw new ArgumentOutOfRangeException(nameof(id));
+            return Request(JsonSerializer.Serialize(new { Action = new { FocusWindow = new { id } } }), cancellation);
+        }
 
         public void Dispose()
         {
@@ -858,6 +961,56 @@ namespace CapriDesktop
             desktop.Event("{\"WindowOpenedOrChanged\":{\"window\":" + row(45, "own", 3, 100, 100) + "}}");
             if (!surface.Failed || surface.Id.HasValue) throw new Exception("niri accepted an ambiguous identity.");
             checks.Add("PASS niri gives no pointer position and rejects ambiguous window identities");
+            using (var metaTransport = new FakeTransport())
+            using (var meta = new NiriDesktop(metaTransport))
+            {
+                meta.ReadOutputState(Ok("{\"Ok\":{\"Outputs\":{\"DP-1\":{\"modes\":[{\"width\":2560,\"height\":1440},{\"width\":1920,\"height\":1080}],\"current_mode\":1,\"logical\":{\"x\":0,\"y\":0,\"width\":1280,\"height\":720,\"scale\":1.5,\"transform\":\"flipped-90\"}},\"DP-2\":{\"modes\":[{\"width\":-1,\"height\":720}],\"current_mode\":0,\"logical\":{\"x\":1280,\"y\":0,\"width\":1280,\"height\":720,\"scale\":1,\"transform\":\"bogus\"}},\"DP-3\":{\"modes\":[{\"width\":800,\"height\":600}],\"current_mode\":9,\"logical\":{\"x\":2560,\"y\":0,\"width\":800,\"height\":600,\"scale\":1,\"transform\":3}},\"DP-4\":{\"modes\":[{\"width\":1280,\"height\":720}],\"current_mode\":null,\"logical\":{\"x\":3360,\"y\":0,\"width\":1280,\"height\":720,\"scale\":1,\"transform\":\"Flipped180\"}}}}}"));
+                long epochBefore = meta.LayoutEpoch;
+                if (epochBefore != 1 || meta.outputs["DP-1"].Transform != 5 || meta.outputs["DP-1"].PixelWidth != 1920 || meta.outputs["DP-1"].PixelHeight != 1080
+                    || meta.outputs["DP-2"].Transform != 0 || meta.outputs["DP-2"].PixelWidth != 0 || meta.outputs["DP-2"].PixelHeight != 0
+                    || meta.outputs["DP-3"].Transform != 3 || meta.outputs["DP-3"].PixelWidth != 0 || meta.outputs["DP-3"].PixelHeight != 0
+                    || meta.outputs["DP-4"].Transform != 6 || meta.outputs["DP-4"].PixelWidth != 0 || meta.outputs["DP-4"].PixelHeight != 0)
+                    throw new Exception("niri output transform or mode parsing was wrong.");
+                meta.ReadOutputState(Ok("{\"Ok\":{\"Outputs\":{\"DP-1\":{\"modes\":[{\"width\":2560,\"height\":1440},{\"width\":1920,\"height\":1080}],\"current_mode\":1,\"logical\":{\"x\":0,\"y\":0,\"width\":1280,\"height\":720,\"scale\":1.5,\"transform\":\"flipped-90\"}},\"DP-2\":{\"modes\":[{\"width\":-1,\"height\":720}],\"current_mode\":0,\"logical\":{\"x\":1280,\"y\":0,\"width\":1280,\"height\":720,\"scale\":1,\"transform\":\"bogus\"}},\"DP-3\":{\"modes\":[{\"width\":800,\"height\":600}],\"current_mode\":9,\"logical\":{\"x\":2560,\"y\":0,\"width\":800,\"height\":600,\"scale\":1,\"transform\":3}},\"DP-4\":{\"modes\":[{\"width\":1280,\"height\":720}],\"current_mode\":null,\"logical\":{\"x\":3360,\"y\":0,\"width\":1280,\"height\":720,\"scale\":1,\"transform\":\"Flipped180\"}}}}}"));
+                if (meta.LayoutEpoch != epochBefore) throw new Exception("Identical niri outputs bumped LayoutEpoch.");
+                meta.Event("{\"OutputsChanged\":{}}");
+                if (meta.LayoutEpoch != epochBefore + 1 || meta.outputWake.CurrentCount != 1) throw new Exception("OutputsChanged did not advance LayoutEpoch or wake outputs.");
+                meta.outputWake.Wait(0);
+                meta.Event("{\"ConfigLoaded\":{\"failed\":true}}");
+                if (meta.LayoutEpoch != epochBefore + 1 || meta.outputWake.CurrentCount != 0) throw new Exception("Failed ConfigLoaded bumped LayoutEpoch.");
+                meta.Event("{\"ConfigLoaded\":{\"failed\":false}}");
+                if (meta.LayoutEpoch != epochBefore + 2 || meta.outputWake.CurrentCount != 1) throw new Exception("ConfigLoaded did not advance LayoutEpoch or wake outputs.");
+                meta.Event("{\"WindowsChanged\":{\"windows\":[{\"id\":1,\"app_id\":\"editor\",\"title\":\"Notes\",\"pid\":1234,\"workspace_id\":10,\"is_floating\":false,\"is_focused\":true,\"layout\":null},{\"id\":2,\"app_id\":\"bad\",\"title\":99,\"pid\":\"nope\",\"workspace_id\":10,\"is_floating\":false,\"is_focused\":\"yes\",\"layout\":null},{\"id\":3,\"app_id\":\"neg\",\"title\":null,\"pid\":-5,\"workspace_id\":10,\"is_floating\":false,\"is_focused\":false,\"layout\":null}]}}");
+                if (meta.FocusEpoch != 1 || meta.FocusedWindow() is not { Id: 1, Pid: 1234, Title: "Notes", Focused: true }
+                    || meta.windows[2].Pid != 0 || meta.windows[2].Title != "" || meta.windows[2].Focused
+                    || meta.windows[3].Pid != 0 || meta.windows[3].Title != "")
+                    throw new Exception("niri window focus, pid or title parsing was wrong.");
+                meta.Event("{\"WindowFocusChanged\":{\"id\":2}}");
+                if (meta.FocusEpoch != 2 || meta.FocusedWindow()?.Id != 2 || meta.windows[1].Focused) throw new Exception("WindowFocusChanged did not transfer focus.");
+                meta.Event("{\"WindowFocusChanged\":{\"id\":null}}");
+                if (meta.FocusEpoch != 3 || meta.FocusedWindow() != null) throw new Exception("WindowFocusChanged null did not clear focus.");
+                meta.Event("{\"WindowOpenedOrChanged\":{\"window\":{\"id\":3,\"app_id\":\"neg\",\"title\":\"Term\",\"pid\":56,\"workspace_id\":10,\"is_floating\":false,\"is_focused\":true,\"layout\":null}}}");
+                if (meta.FocusEpoch != 4 || meta.FocusedWindow()?.Id != 3) throw new Exception("Focused WindowOpenedOrChanged did not update FocusEpoch.");
+                meta.Event("{\"WindowOpenedOrChanged\":{\"window\":{\"id\":1,\"app_id\":\"editor\",\"title\":\"Notes\",\"pid\":1234,\"workspace_id\":10,\"is_floating\":false,\"is_focused\":true,\"layout\":null}}}");
+                if (meta.FocusEpoch != 5 || meta.FocusedWindow()?.Id != 1 || meta.windows[3].Focused) throw new Exception("Focused WindowOpenedOrChanged left stale focus.");
+                meta.Event("{\"WindowClosed\":{\"id\":1}}");
+                if (meta.FocusEpoch != 6 || meta.FocusedWindow() != null) throw new Exception("Closing focused window did not advance FocusEpoch.");
+                NiriSnapshotData snap = meta.SnapshotData();
+                if (snap.FocusEpoch != 6 || snap.LayoutEpoch != epochBefore + 2 || snap.Outputs.Length != 4 || snap.Windows.Length != 2 || snap.Focused != null || !snap.WindowsReady)
+                    throw new Exception("SnapshotData did not capture current niri state.");
+                snap.Windows[0] = null;
+                if (meta.windows.Count != 2 || meta.SnapshotData().Windows[0] == null) throw new Exception("SnapshotData did not return defensive copies.");
+                bool badId = false;
+                try { await meta.FocusWindow(0); } catch (ArgumentOutOfRangeException) { badId = true; }
+                if (!badId || metaTransport.Asked.Count != 0) throw new Exception("FocusWindow accepted id 0.");
+                await meta.FocusWindow(3);
+                if (metaTransport.Asked.Count != 1 || metaTransport.Asked[0] != "{\"Action\":{\"FocusWindow\":{\"id\":3}}}") throw new Exception("FocusWindow sent the wrong request.");
+                int T(string json) { using var d = JsonDocument.Parse(json); return ParseTransform(d.RootElement, "t"); }
+                if (T("{\"t\":\"Normal\"}") != 0 || T("{\"t\":\"90\"}") != 1 || T("{\"t\":\"180\"}") != 2
+                    || T("{\"t\":\"270\"}") != 3 || T("{\"t\":\"Flipped\"}") != 4 || T("{\"t\":\"Flipped270\"}") != 7)
+                    throw new Exception("niri transform mapping failed.");
+            }
+            checks.Add("PASS niri parses window pid, title, focus, output transform and mode size, tracks focus and layout epochs, snapshots defensively, and sends FocusWindow");
         }
 
         private static async Task Wait(Func<bool> done)
