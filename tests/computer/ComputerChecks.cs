@@ -188,6 +188,7 @@ internal static class ComputerChecks
                 Check(ArchApps.Catalog(new[] { Path.Combine(folder, "first"), Path.Combine(folder, "second") }).Count == 0, "hidden user desktop entry masks system copy by canonical ID");
             }
             finally { Directory.Delete(folder, true); }
+            InspectPointChecks.Run(Check);
             Console.WriteLine(passed + " deterministic checks passed; no desktop capture, input, model request or owner-app launch was used.");
             return 0;
         }
