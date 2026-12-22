@@ -4008,7 +4008,7 @@ namespace CapriDesktop
                 pet.SetMainframeSize(sizeWas); pet.SetAdvancedSettings(advancedWas); frame.ShowSettings(pagedWas);
                 frame.Fit(frame.Page.Width, frame.PageHeight, zoomWas);
                 frame.Width = widthWas; frame.Height = heightWas;
-                if (focusWas != null) focusWas.Focus(); else frame.FocusManager.Focus(null);
+                if (focusWas != null) focusWas.Focus(); else ClearFocus(frame);
                 keyed.SetValue(frame, keyedWas);
                 frame.GlideTo(scrollWas); frame.Settle(); frame.UpdateLayout();
                 Look.Position(frame, positionWas);
@@ -4016,12 +4016,18 @@ namespace CapriDesktop
             }
         }
 
+        private static void ClearFocus(Mainframe frame)
+        {
+            frame.FocusManager.Focus(null);
+            if (frame.FocusManager.GetFocusedElement() != null) frame.FocusManager.Focus(null);
+        }
+
         private void KeyMarkPicture(Mainframe frame, Control control, string kind, bool marked)
         {
             string name = "keys-mark-" + kind + "-100.png";
             if (control == null || !control.IsVisible || !control.IsEnabled) throw new Exception("Her marked option is missing from " + name + ".");
             frame.Width = frame.Page.Width; frame.Height = Math.Max(frame.Height, Canvas.GetTop(control) + control.Height + 28);
-            if (marked) frame.HoldRow(control); else frame.FocusManager.Focus(null);
+            if (marked) frame.HoldRow(control); else ClearFocus(frame);
             frame.Settle();
             if (marked ? frame.HeldNow != control || !frame.HeldMarked : frame.HeldNow != null || frame.HeldMarked) throw new Exception("Her mark is wrong before saving " + name + ".");
             string path = Path.Combine(folder, name);
