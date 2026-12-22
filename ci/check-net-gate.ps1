@@ -2,7 +2,7 @@ param([string]$Root = (Split-Path -Parent $PSScriptRoot))
 
 $banned = 'WebRequest\.Create\(|HttpWebRequest\.Create\('
 $send = '\.(GetResponse|GetRequestStream|BeginGetResponse|BeginGetRequestStream|GetResponseAsync|GetRequestStreamAsync)\s*\('
-$clients = 'new HttpClient\(|new WebClient\(|new ClientWebSocket\(|new TcpClient\(|new Socket\(|Dns\.GetHost|new Ping\('
+$clients = 'new\s+(?:HttpClient|WebClient|ClientWebSocket|TcpClient|UdpClient|Socket|SslStream|SocketsHttpHandler|Ping)\s*(?:[\(\{]|$)|Dns\.GetHost'
 $field = '^\s*(internal|private|public|protected)\s[^=(]*=\s*new\s'
 $skip = @('app/Network.cs', 'cross/Smoke.cs')
 $problems = New-Object System.Collections.Generic.List[string]
