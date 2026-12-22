@@ -1,10 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { chromePath, launch } from './lib/cdp.mjs';
 import { earlyAccess, SITE, startSite } from './lib/site.mjs';
+
+const reservePort = () => new Promise((resolve, reject) => {
+  const probe = createServer();
+  probe.once('error', reject);
+  probe.listen(0, '127.0.0.1', () => {
+    const address = probe.address();
+    probe.close(error => error ? reject(error) : resolve(address.port));
+  });
+});
+
+const startEphemeralSite = async () => {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const port = await reservePort();
+    try {
+      const site = await startSite(port);
+      return { ...site, port };
+    } catch (error) {
+      if (error && error.code === 'EADDRINUSE' && attempt < 4) continue;
+      throw error;
+    }
+  }
+  throw new Error('Could not bind an ephemeral local port for the test site');
+};
 
 const board = () => {
   let state = 'connected', disabled = '', rows = [], messages = new Set(), states = new Set();
@@ -48,15 +72,21 @@ const board = () => {
   Notification.requestPermission = async () => { calls.push(navigator.userActivation.isActive); return 'denied'; };
 };
 
-test('Website checks manages schedules, leaves preview inert, opens notification consent and handles denied and offline states', { skip: !chromePath() && 'Chrome missing', timeout: 60000 }, async () => {
-  const site = await startSite(8912);
+test('Website checks manages schedules, leaves preview inert, opens notification consent and handles denied and offline states', { timeout: 60000 }, async () => {
+  assert.ok(chromePath(), process.env.CHROME_PATH ? 'CHROME_PATH does not exist: ' + process.env.CHROME_PATH : 'Chrome or Chromium is required; set CHROME_PATH');
+  const site = await startEphemeralSite();
   let page;
   try {
-    page = await launch({ port: 8914, width: 320, height: 700 });
+    page = await launch({ port: 0, width: 320, height: 700 });
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: earlyAccess() + '\n(' + board.toString() + ')();' });
     await page.send('Network.setBlockedURLs', { urls: ['https://*', 'wss://*'] });
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    await page.go('http://127.0.0.1:8912/');
+    await page.go('http://127.0.0.1:' + site.port + '/');
+    const resize = async (width, height, mobile) => {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+      await page.until(`window.innerWidth === ${width} && window.innerHeight === ${height}`, `viewport ${width}x${height}`);
+      await page.settle();
+    };
     const click = selector => page.run(`document.querySelector(${JSON.stringify(selector)}).click()`);
     const active = 'document.getElementById("website-checks").open';
     const button = (scope, title) => page.run(`Array.from(document.querySelectorAll(${JSON.stringify(scope + ' button')})).find(el => el.textContent === ${JSON.stringify(title)}).click()`);
@@ -89,7 +119,7 @@ test('Website checks manages schedules, leaves preview inert, opens notification
     assert.equal(await page.run(`document.querySelector('.web-check-comparison dd:last-child').textContent`), 'Stock: 2 left');
     assert.equal(await page.run(`document.querySelector('.web-checks-body').scrollWidth <= document.querySelector('.web-checks-body').clientWidth`), true);
     await shot('websites-change-phone');
-    await page.send('Emulation.setDeviceMetricsOverride', { width: 1220, height: 880, deviceScaleFactor: 1, mobile: false });
+    await resize(1220, 880, false);
     await shot('websites-change-desktop');
     await button('.web-check', 'Pause');
     await status('Paused');
@@ -110,7 +140,7 @@ test('Website checks manages schedules, leaves preview inert, opens notification
     await button('.web-check', 'Remove check');
     await status('Check removed.');
     await page.until(`document.querySelectorAll('.web-check-list li').length === 0`, 'removed check to leave the list');
-    await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true });
+    await resize(320, 700, true);
     await page.run(`WebsiteFixture.setRows([
       { id: 'topic-one', agent: true, name: 'Blue headphones', url: 'Topic watch', hours: 4, changed: Date.now(), before: 'Sold out', after: 'Back in stock', source: 'https://example.com/products/headphones' },
       { id: 'stock-one', agent: true, stock: true, name: 'MSFT', hours: 0, url: 'Finnhub · MSFT', changed: Date.now(), before: '$102.00', after: '$99.00', source: 'Finnhub · MSFT' }
@@ -127,11 +157,42 @@ test('Website checks manages schedules, leaves preview inert, opens notification
     assert.equal(await page.run(`document.querySelectorAll('.web-check:first-child button').length`), 0);
     await page.run(`WebsiteFixture.setRows([])`);
     await page.until(`document.querySelectorAll('.web-check').length === 0`, 'empty after alerts');
-    await page.send('Emulation.setDeviceMetricsOverride', { width: 1220, height: 880, deviceScaleFactor: 1, mobile: false });
+    await resize(1220, 880, false);
     assert.equal(await page.run(`WebsiteFixture.calls.length`), 0);
     await button('.web-checks-body > .web-checks-actions', 'Notification settings');
     assert.equal(await page.run(`WebsiteFixture.calls.length`), 0);
-    const location = await page.run(`(() => { const el = document.querySelector('#d-push-on'); el.scrollIntoView({block:'center'}); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await page.until(`(() => {
+      const dialog = document.getElementById('website-checks');
+      const app = document.getElementById('app');
+      const drawer = document.getElementById('drawer');
+      const el = document.querySelector('#d-push-on');
+      if (!dialog || dialog.open || !app.classList.contains('menu') || !drawer || drawer.inert || !el || el.disabled) return false;
+      const style = getComputedStyle(drawer);
+      return style.visibility === 'visible' && style.transform === 'none';
+    })()`, 'notification settings drawer');
+    await page.settle();
+    const location = await page.run(`(async () => {
+      const el = document.querySelector('#d-push-on');
+      const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      let prev = '';
+      for (let i = 0; i < 10; i++) {
+        await nextFrame();
+        const b = el.getBoundingClientRect();
+        const x = b.left + b.width / 2;
+        const y = b.top + b.height / 2;
+        const key = [b.left, b.top, b.width, b.height].map(n => n.toFixed(1)).join(',');
+        const hit = document.elementFromPoint(x, y);
+        if (key === prev && b.width > 0 && b.height > 0 && hit && (hit === el || el.contains(hit))) {
+          return { x, y };
+        }
+        prev = key;
+      }
+      const b = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      throw new Error('Notification toggle did not settle for click (rect=' + JSON.stringify(b.toJSON()) + ', hit=' + (hit ? hit.id || hit.tagName : 'null') + ')');
+    })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...location });
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...location, button: 'left', clickCount: 1 });
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...location, button: 'left', clickCount: 1 });
     await page.until(`document.querySelector('#d-push-note').textContent.includes('Notifications are blocked')`, 'permission denial');

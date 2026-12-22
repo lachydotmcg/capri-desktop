@@ -30,7 +30,9 @@ jobs:
         env:
           CAPRI_WEBSITE_SHOTS: out/phone-alerts
         run: |
-          export CHROME_PATH="$(command -v google-chrome)"
+          CHROME_PATH="$(command -v google-chrome || true)"
+          test -n "$CHROME_PATH" && test -x "$CHROME_PATH" || { echo "CHROME_PATH is empty or not executable: $CHROME_PATH"; exit 1; }
+          export CHROME_PATH
           node --test remote/test/websites.test.mjs
       - uses: actions/upload-artifact@v4
         with:
