@@ -48,7 +48,8 @@ internal static class SettingsSearch
         new[] { "Lite features", "png", "png only", "still image" },
         new[] { "Website checks", "website", "website changes", "page alerts", "schedule", "topic watch", "background alerts", "stock alert" },
         new[] { "Change", "change brain", "provider", "api key", "key", "no ai", "plan" },
-        new[] { "Plug-ins", "email", "plug-ins", "plugins", "plug-in", "plugin" }
+        new[] { "Plug-ins", "email", "plug-ins", "plugins", "plug-in", "plugin" },
+        new[] { "Omarchy integration", "omarchy", "companion bridge", "bridge" }
     };
 
     // The cross-file contract: each setting Windows gives keys must reach the same setting on the
