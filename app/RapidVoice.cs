@@ -9,43 +9,14 @@ using System.Windows.Automation;
 
 namespace CapriDesktop
 {
-    internal enum RapidReflexKind
-    {
-        None,
-        ClickCursor,
-        Scroll,
-        Key
-    }
-
-    internal sealed class RapidReflex
-    {
-        internal RapidReflexKind Kind;
-        internal string Button;    // "left", "right", "double"
-        internal string Direction; // "up", "down"
-        internal string Keys;      // e.g. "enter", "escape", "alt+left", "f5"
-        internal int Count = 1;
-        internal string Label;
-    }
-
-    internal sealed class RapidQueuedCommand
-    {
-        internal string Text;
-        internal double SttMs;
-    }
-
-    // Ultra-low-latency voice-to-action controller for hands-free rapid-fire commands:
-    // - Tightens VAD silence cutoff (900 ms -> 300 ms) and trims trailing dead air before Parakeet STT.
-    // - Keeps ears hot during transcription/execution with FIFO command queuing (zero dropped bursts).
-    // - Resolves zero-ambiguity reflexes (click here / bang / scroll / keys) in ~5-35 ms while preserving
-    //   all Computer.Risk and Security holds, and tags under-cursor UIA targets for Nemotron 3.5 Decision 8B.
     internal static class RapidVoice
     {
-        internal const int NormalQuietChunks = 9;
-        internal const int RapidQuietChunks = 3;
-        internal const int NormalLoudChunks = 2;
-        internal const int RapidLoudChunks = 1;
-        internal const int NormalPrerollChunks = 4;
-        internal const int RapidPrerollChunks = 2;
+        internal const int NormalQuietChunks = RapidVoiceShared.NormalQuietChunks;
+        internal const int RapidQuietChunks = RapidVoiceShared.RapidQuietChunks;
+        internal const int NormalLoudChunks = RapidVoiceShared.NormalLoudChunks;
+        internal const int RapidLoudChunks = RapidVoiceShared.RapidLoudChunks;
+        internal const int NormalPrerollChunks = RapidVoiceShared.NormalPrerollChunks;
+        internal const int RapidPrerollChunks = RapidVoiceShared.RapidPrerollChunks;
         internal const int NormalMinVoiced = Ears.Rate * 3 / 10;
         internal const int RapidMinVoiced = Ears.Rate * 2 / 10;
 
@@ -56,7 +27,7 @@ namespace CapriDesktop
         internal static int QuietChunks { get { return Active ? RapidQuietChunks : NormalQuietChunks; } }
         internal static int LoudChunks { get { return Active ? RapidLoudChunks : NormalLoudChunks; } }
         internal static int PrerollChunks { get { return Active ? RapidPrerollChunks : NormalPrerollChunks; } }
-        internal static int MinVoicedSamples { get { return Active ? RapidMinVoiced : NormalMinVoiced; } }
+        internal static int MinVoicedSamples { get { return RapidVoiceShared.MinVoicedSamples(Ears.Rate, Active); } }
 
         // Testable hooks so deterministic smoke tests run without moving the real cursor or stealing focus.
         internal static Func<Point> CursorAtFunc = delegate { return Computer.CursorAt(); };
@@ -67,154 +38,29 @@ namespace CapriDesktop
         internal static Func<string, ToolArguments, Sight, string> DoActFunc = Computer.Do;
         internal static Func<IntPtr> FrontWindowFunc = delegate { return Computer.Front(); };
 
-        private static readonly Regex LeadFillers = new Regex(
-            @"^(?:(?:hey|yo|ok|okay|alright|uh|um|please|pls|quick|quickly|now|capri)[,\s!.?]+)+",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex CursorDeictic = new Regex(
-            @"\b(here|right here|over here|right there|over there|this one|that one|this button|that button|this box|that box|this toggle|that toggle|this switch|that switch|this link|that link|under (?:the |my )?(?:cursor|mouse|pointer))\b|\b(?:click|tap|hit|press|toggle|turn|switch|enable|disable|open|close|select|check|uncheck|do)\s+(?:this|that)\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex ActionVerb = new Regex(
-            @"^(?:please\s+|just\s+|now\s+|quick(?:ly)?\s+|go\s+)?(click|tap|hit|press|toggle|turn|switch|enable|disable|open|close|launch|start|type|write|enter|search|find|scroll|select|pick|choose|check|uncheck|submit|send|play|pause|resume|skip|next|previous|mute|unmute|louder|quieter|volume|refresh|reload|back|forward|minimize|minimise|maximize|maximise|focus|show|hide|move|drag|copy|paste|undo|redo|bang|boom|here|do\s+(?:this|that|it))\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex ChatQuestion = new Regex(
-            @"^(?:what|why|how|who|when|where|do you|did you|are you|can you explain|tell me (?:a|about)|i think|i feel|bro|dude|wait what|lol|lmao|haha)\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        // Trims trailing silent chunks down to a single 100 ms tail before Parakeet decodes,
-        // cutting audio tensor length without clipping final consonants.
         internal static short[][] TrimSilence(short[][] taken, double wake, Func<short[], double> levelOf)
         {
-            if (taken == null || taken.Length <= 4 || levelOf == null) return taken;
-            int lastLoud = taken.Length - 1;
-            while (lastLoud > 0 && levelOf(taken[lastLoud]) < wake) lastLoud--;
-            int keepEnd = Math.Min(taken.Length, lastLoud + 2); // keep 1 trailing 100 ms chunk of natural tail
-            int firstLoud = 0;
-            while (firstLoud < lastLoud && levelOf(taken[firstLoud]) < wake) firstLoud++;
-            int keepStart = Math.Max(0, firstLoud - 1); // keep 1 leading 100 ms chunk of natural attack
-            int len = keepEnd - keepStart;
-            if (len <= 0 || len >= taken.Length) return taken;
-            short[][] trimmed = new short[len][];
-            Array.Copy(taken, keepStart, trimmed, 0, len);
-            return trimmed;
+            return RapidVoiceShared.TrimSilence(taken, wake, levelOf);
         }
 
         internal static string CleanUtterance(string text)
         {
-            string s = Regex.Replace(text ?? "", @"\s+", " ").Trim();
-            s = LeadFillers.Replace(s, "").Trim();
-            return s.TrimEnd('.', '!', '?', ',').Trim();
+            return RapidVoiceShared.CleanUtterance(text);
         }
 
         internal static bool MentionsCursor(string text)
         {
-            return !string.IsNullOrWhiteSpace(text) && CursorDeictic.IsMatch(text);
+            return RapidVoiceShared.MentionsCursor(text);
         }
 
-        // Fast zero-LLM action intent classifier for rapid voice mode.
-        // Returns true for imperative desktop commands and false for casual conversation/questions.
         internal static bool LooksLikeAction(string text)
         {
-            string clean = CleanUtterance(text);
-            if (clean.Length == 0) return false;
-            if (ChatQuestion.IsMatch(clean) && !Regex.IsMatch(clean, @"\b(click|toggle|press|open|type|scroll|search)\b", RegexOptions.IgnoreCase))
-                return false;
-            if (TryReflex(clean) != null) return true;
-            if (ActionVerb.IsMatch(clean)) return true;
-            if (MentionsCursor(clean) && clean.Length <= 48) return true;
-            return false;
+            return RapidVoiceShared.LooksLikeAction(text);
         }
 
-        // Parses unmistakable zero-ambiguity reflexes so rapid barked shouts ("click here!", "bang bang!",
-        // "scroll down!", "enter!", "go back!") execute in ~5-35 ms with zero LLM wait.
         internal static RapidReflex TryReflex(string text)
         {
-            string clean = CleanUtterance(text).ToLowerInvariant();
-            if (clean.Length == 0 || clean.Length > 44) return null;
-
-            // 1. Repeated burst clicks ("bang bang bang", "click click", "here here here", "click here twice")
-            if (Regex.IsMatch(clean, @"^(?:(?:bang|boom|click|tap|hit|here)(?:\s+(?:here|it|that|this))?[\s,]*){1,5}$"))
-            {
-                // Avoid hijacking "hit enter" / "hit space" (handled below)
-                if (clean.IndexOf("enter", StringComparison.Ordinal) < 0 && clean.IndexOf("space", StringComparison.Ordinal) < 0)
-                {
-                    int hits = Regex.Matches(clean, @"\b(?:bang|boom|click|tap|hit|here)\b").Count;
-                    // "click here" is 1 click (not 2: click + here)
-                    if (Regex.IsMatch(clean, @"^(?:click|tap|hit)\s+(?:here|it|that|this)$")) hits = 1;
-                    hits = Math.Max(1, Math.Min(5, hits));
-                    return new RapidReflex
-                    {
-                        Kind = RapidReflexKind.ClickCursor,
-                        Button = "left",
-                        Count = hits,
-                        Label = hits > 1 ? "Click x" + hits + " here" : "Click here"
-                    };
-                }
-            }
-
-            if (Regex.IsMatch(clean, @"^(?:left\s+)?click(?:\s+(?:here|it|that|this))?\s+(twice|two times|2 times|three times|3 times)$"))
-            {
-                int count = clean.IndexOf("three", StringComparison.Ordinal) >= 0 || clean.IndexOf("3", StringComparison.Ordinal) >= 0 ? 3 : 2;
-                return new RapidReflex { Kind = RapidReflexKind.ClickCursor, Button = "left", Count = count, Label = "Click x" + count + " here" };
-            }
-
-            if (Regex.IsMatch(clean, @"^double\s+click(?:\s+(?:here|it|that|this))?$"))
-                return new RapidReflex { Kind = RapidReflexKind.ClickCursor, Button = "double", Count = 1, Label = "Double click here" };
-
-            if (Regex.IsMatch(clean, @"^right\s+click(?:\s+(?:here|it|that|this))?$"))
-                return new RapidReflex { Kind = RapidReflexKind.ClickCursor, Button = "right", Count = 1, Label = "Right click here" };
-
-            // 2. Scroll reflexes ("scroll down", "scroll up", "scroll down down", "scroll way down", "page down")
-            Match scroll = Regex.Match(clean, @"^(?:scroll|page)(?:\s+(?:way|fast|all the way))?\s+(up|down)(?:\s+(up|down|twice|two times|2 times|three times|3 times))?$");
-            if (scroll.Success)
-            {
-                string dir = scroll.Groups[1].Value;
-                int count = 1;
-                if (clean.IndexOf("way", StringComparison.Ordinal) >= 0 || clean.IndexOf("fast", StringComparison.Ordinal) >= 0) count = 3;
-                string extra = scroll.Groups[2].Value;
-                if (extra == dir || extra == "twice" || extra == "two times" || extra == "2 times") count = 2;
-                else if (extra == "three times" || extra == "3 times") count = 3;
-                return new RapidReflex
-                {
-                    Kind = RapidReflexKind.Scroll,
-                    Direction = dir,
-                    Count = count,
-                    Label = "Scroll " + dir + (count > 1 ? " x" + count : "")
-                };
-            }
-
-            // 3. Safe instant keyboard reflexes
-            if (Regex.IsMatch(clean, @"^(?:(?:press|hit)\s+)?enter(?:\s+(twice|two times|2 times))?$"))
-            {
-                int count = clean.IndexOf("twice", StringComparison.Ordinal) >= 0 || clean.IndexOf("2", StringComparison.Ordinal) >= 0 || clean.IndexOf("two", StringComparison.Ordinal) >= 0 ? 2 : 1;
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "enter", Count = count, Label = count > 1 ? "Enter x" + count : "Press Enter" };
-            }
-            if (Regex.IsMatch(clean, @"^(?:(?:press|hit)\s+)?(?:escape|esc)$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "escape", Count = 1, Label = "Press Esc" };
-            if (Regex.IsMatch(clean, @"^(?:go\s+back|back\s+page|browser\s+back)$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "alt+left", Count = 1, Label = "Go back" };
-            if (Regex.IsMatch(clean, @"^(?:refresh|reload)(?:\s+(?:page|tab|this))?$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "f5", Count = 1, Label = "Refresh" };
-            if (Regex.IsMatch(clean, @"^(?:(?:press|hit)\s+)?tab$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "tab", Count = 1, Label = "Press Tab" };
-            if (Regex.IsMatch(clean, @"^(?:(?:press|hit)\s+)?space(?:bar)?$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "space", Count = 1, Label = "Press Space" };
-            if (Regex.IsMatch(clean, @"^copy(?:\s+(?:that|this|it))?$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "ctrl+c", Count = 1, Label = "Copy" };
-            if (Regex.IsMatch(clean, @"^paste(?:\s+(?:here|that|this|it))?$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "ctrl+v", Count = 1, Label = "Paste" };
-            if (Regex.IsMatch(clean, @"^undo(?:\s+(?:that|this|it))?$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "ctrl+z", Count = 1, Label = "Undo" };
-            if (Regex.IsMatch(clean, @"^redo(?:\s+(?:that|this|it))?$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "ctrl+y", Count = 1, Label = "Redo" };
-            if (Regex.IsMatch(clean, @"^select\s+all$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "ctrl+a", Count = 1, Label = "Select all" };
-            if (Regex.IsMatch(clean, @"^(?:open\s+)?new\s+tab$"))
-                return new RapidReflex { Kind = RapidReflexKind.Key, Keys = "ctrl+t", Count = 1, Label = "New tab" };
-
-            return null;
+            return RapidVoiceShared.TryReflex(text);
         }
 
         // Tags whichever Target in sight contains the current mouse cursor (smallest enclosing hit box)
