@@ -991,7 +991,7 @@ If a clip doesn't work, the note under VOICE says why, in red:
 Her other free voice styles (Her own, Bright, Sly and Sharp) are set voices and can't copy yours. With one of them picked, the note under VOICE says "Your voice only works with HD."
 
 ### Your own voice model: Fish Audio, OpenAI, a model file or your own server (from 0.7.6)
-Her voice can come from Fish Audio's cloud, OpenAI, a voice model file she runs herself, or any speech model you run behind a server. On Mac and Linux, CUSTOM LOCAL points her at a speech server you run yourself, and Fish Audio and OpenAI work from her voice menu with your own key; picking a voice model file is Windows only for now.
+Her voice can come from Fish Audio's cloud, OpenAI, a voice model file she runs herself, or any speech model you run behind a server. On Mac and Linux, CUSTOM LOCAL points her at a speech server you run yourself, Fish Audio works from Mainframe > VOICE > CLOUD VOICE or her voice menu, and OpenAI from her voice menu, each with your own key; picking a voice model file is Windows only for now.
 1. Mainframe > VOICE:
    - On your PC (a voice model file, Fish Speech, Kokoro or any OpenAI-style server): press Set up on the CUSTOM LOCAL row.
    - In the cloud (Fish Audio or OpenAI): click CLOUD VOICE. Fish Audio is first in the menu under it and its panel opens; pick OpenAI in that menu instead if you want it. The setup guide has Fish Audio's steps: https://capriai.app/setup/#fish

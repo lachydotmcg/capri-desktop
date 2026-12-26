@@ -1076,7 +1076,7 @@ namespace CapriDesktop
             ShowInTaskbar = false;
             Put(Page, new NeonCaption { Text = caption ?? title, Size = 20, Bold = true, Display = true }, 24, 15, 288, 29);
             var close = Button("", (int)wide - 50, 20, 26, 22, Close); close.Glyph = 2;
-            double height = kind == "server" ? Server() : kind == "brain" ? BrainSheet() : kind == "provider" ? Provider() : kind == "layers" ? Layers() : kind == "vault" ? Vault() : kind == "thinking" ? ThinkingExtra() : kind == "uninstall" ? Uninstalling() : kind == "spend" ? Spent() : SecurityRows();
+            double height = kind == "server" ? Server() : kind == "fishvoice" ? FishVoice() : kind == "brain" ? BrainSheet() : kind == "provider" ? Provider() : kind == "layers" ? Layers() : kind == "vault" ? Vault() : kind == "thinking" ? ThinkingExtra() : kind == "uninstall" ? Uninstalling() : kind == "spend" ? Spent() : SecurityRows();
             Opened += (_, _) => { Fit(wide, height, Pet.FrameSize(pet.Saved.MainframeSize) == 0 ? 1 : pet.Saved.MainframeSize / 100.0); Sync(); status.Start(); };
             pet.SettingsChanged += Sync;
             status.Tick += (_, _) => Program.Guard(Sync);
@@ -1128,6 +1128,55 @@ namespace CapriDesktop
             Button("Cancel", 278, 224, 78, 28, Close);
             foreach (var entry in new[] { address, model, voice }) entry.Box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Program.Guard(() => save()); } };
             return 300;
+        }
+        private double FishVoice()
+        {
+            var notice = Put(Page, new NeonCaption { Ink = MainframeTheme.Faint, Size = 34.0 / 3, Wrap = true, Top = true }, 28, 52, 328, 68, "Notice"); Rows["Notice"] = notice;
+            notice.Text = Pet.FishVoiceWindow + ". " + Pet.FishVoiceFuture + ". " + Pet.CloudVoiceFailure + ".";
+            Caption("Model", 28, 126, 160, 18);
+            var model = Put(Page, new NeonCaption { Ink = MainframeTheme.Cyan, Ellipsis = true, Text = FishSpeaker.Free }, 28, 146, 160, 28, "Model"); Rows["Model"] = model;
+            Caption("Voice", 196, 126, 160, 18);
+            var voice = Put(Page, new NeonEntry("") { Cue = "Voice ID or link" }, 196, 146, 160, 28, "Voice"); Rows["Voice"] = voice;
+            Caption("API key", 28, 182, 244, 18);
+            Button("Get key", 280, 178, 76, 20, () => { if (Program.Smoke == null) Pet.Browse(Pet.CloudVoiceGuideUrl(Speakers.Fish)); });
+            var key = Put(Page, new NeonEntry("", true), 28, 202, 244, 28, "API key"); Rows["API key"] = key;
+            var note = Put(Page, new NeonCaption { Ink = MainframeTheme.Faint, Ellipsis = true }, 28, 278, 328, 20, "Note"); Rows["Note"] = note;
+            string lastVoice = null;
+            Action<string> say = text => { note.Text = text; ToolTip.SetTip(note, text); note.InvalidateVisual(); };
+            var forget = Button("Forget", 280, 202, 76, 28, () => { key.Box.Text = ""; pet.ForgetFishKey(); say("Key forgotten."); });
+            forget.Accent = MainframeTheme.Hot;
+            Func<bool, bool> save = testing =>
+            {
+                pet.SetFishVoice(voice.Box.Text);
+                lastVoice = pet.MainframeFishVoiceId ?? "";
+                voice.Box.Text = lastVoice;
+                string typedKey = (key.Box.Text ?? "").Trim();
+                if (typedKey.Length > 0)
+                {
+                    pet.SaveFishKey(typedKey);
+                    if (pet.MainframeFishKey != typedKey) { say("Couldn't save your Fish Audio key."); return false; }
+                    key.Box.Text = "";
+                }
+                pet.MainframeCloudVoicePick(Speakers.Fish);
+                bool ready = pet.MainframeFishKey != null;
+                if (testing && !ready) { say("Paste your Fish Audio key first."); return false; }
+                say(typedKey.Length > 0 ? "Key saved." : ready ? "Saved." : "Voice saved. Paste a key to speak.");
+                return true;
+            };
+            Button("Test voice", 28, 242, 84, 28, () => { if (save(true) && Program.Smoke == null) pet.HearStyle(); });
+            Button("Save", 120, 242, 150, 28, () => save(false)).Accent = MainframeTheme.Cyan;
+            Button("Cancel", 278, 242, 78, 28, Close);
+            readers.Add(() =>
+            {
+                string currentVoice = pet.MainframeFishVoiceId ?? "";
+                if (lastVoice == null || (!voice.Box.IsKeyboardFocusWithin && lastVoice != currentVoice)) voice.Box.Text = lastVoice = currentVoice;
+                string savedKey = pet.MainframeFishKey;
+                key.Cue = savedKey == null ? "Paste your Fish Audio key" : "Key saved, ends " + Voice.Tail(savedKey);
+                forget.IsEnabled = savedKey != null;
+                forget.InvalidateVisual();
+            });
+            foreach (var entry in new[] { voice, key }) entry.Box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Program.Guard(() => { save(false); Sync(); }); } };
+            return 314;
         }
         internal string Crowded() { return ModsWindow.Crowded(Page, (int)Page.Width, (int)Page.Height); }
 

@@ -5130,11 +5130,16 @@ namespace CapriDesktop
             if (tip != "Volume changes how loud her voice plays." || ToolTip.GetTip(frame.Row("Volume")) == null) throw new Exception("The Mainframe lost a Windows hover tip.");
             Func<string, string> shownTip = delegate(string name) { Border probe = new Border(); MainframeTips.Explain(probe, name); TextBlock words = ToolTip.GetTip(probe) as TextBlock; return words == null ? "" : words.Text; };
             string[,] untrueTips = {
-                { "Setup guide", "Fish Audio" }, { "Robot", "own amounts" }, { "Glitch", "own amounts" }, { "Layers", "Hear her" }, { "Sleep", "Gaming Mode" },
+                { "Robot", "own amounts" }, { "Glitch", "own amounts" }, { "Layers", "Hear her" }, { "Sleep", "Gaming Mode" },
                 { "Glitch in at startup", "with Windows" }, { "Bring here", "mouse is on" }, { "Her personality", "right-click menu" }
             };
             for (int i = 0; i < untrueTips.GetLength(0); i++)
                 if (shownTip(untrueTips[i, 0]).Length == 0 || shownTip(untrueTips[i, 0]).Contains(untrueTips[i, 1])) throw new Exception("A Mainframe tip says what Mac and Linux don't do: " + untrueTips[i, 0] + " / " + shownTip(untrueTips[i, 0]));
+            string guideTip = shownTip("Setup guide");
+            string serviceTip = shownTip("Cloud voice service");
+            foreach (string cloudTip in new[] { guideTip, serviceTip })
+                if (!cloudTip.Contains("Fish Audio") || !cloudTip.Contains("ElevenLabs") || cloudTip.Contains("OpenAI"))
+                    throw new Exception("A cloud voice tip did not match the services her picker offers: " + cloudTip);
             if (shownTip("Music app").Contains("Apple Music") != !OperatingSystem.IsLinux()) throw new Exception("The Music app tip offers the wrong apps here: " + shownTip("Music app"));
             foreach (string brainTip in new[] { "Change", "No AI", "Gaming Mode" })
             {
@@ -7679,6 +7684,17 @@ namespace CapriDesktop
             }
         }
 
+        private static void WindowSettles(Func<bool> done)
+        {
+            var wait = new DispatcherFrame();
+            var watch = Stopwatch.StartNew();
+            var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
+            poll.Tick += (_, _) => { if (watch.ElapsedMilliseconds >= 2000 || done()) wait.Continue = false; };
+            poll.Start();
+            try { Dispatcher.UIThread.PushFrame(wait); }
+            finally { poll.Stop(); }
+        }
+
         private void MainframeLayout(Mainframe frame, Voice voice)
         {
             pet.SetLanguage("English"); pet.SetMainframeSize(100);
@@ -7722,16 +7738,40 @@ namespace CapriDesktop
                                 }
                             }
                     }
+            pet.SelectLocalBrain(); pet.Brain.Model = "gemma4:e4b"; voice.Key = "mainframe-layout-key";
+            try
+            {
+                foreach (int cloudPick in new[] { 1, 2, 0 })
+                {
+                    frame.PickVoiceTier(3);
+                    if (cloudPick == 2) { pet.SetVoiceProvider(Speakers.OpenAi); frame.Sync(); }
+                    else frame.Change("Cloud voice service", cloudPick);
+                    bool isEleven = cloudPick == 0;
+                    if (frame.Row("ElevenLabs API key").IsVisible != isEleven || frame.Row("ElevenLabs voice ID").IsVisible != isEleven || frame.Row("Speech model").IsVisible != isEleven)
+                        throw new Exception("Cloud voice layout kept or hid ElevenLabs controls wrongly for pick " + cloudPick);
+                    foreach (int scale in new[] { 100, 150, 200 })
+                    {
+                        pet.SetAdvancedSettings(false); pet.SetMainframeSize(scale); frame.ShowSettings(false); frame.UpdateLayout();
+                        string wrong = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
+                        if (wrong != null) throw new Exception("Cloud voice layout at " + scale + "% for pick " + cloudPick + ": " + wrong);
+                    }
+                }
+            }
+            finally { voice.Key = null; pet.SetVoiceProvider(Speakers.ElevenLabs); frame.PickVoiceTier(0); pet.SetMainframeSize(100); }
             pet.SelectLocalBrain(); pet.Brain.Model = null; frame.Sync(); frame.ShowSettings(false);
             string setupWrong = frame.Outside() ?? frame.Overlap() ?? frame.TextFits();
             if (setupWrong != null) throw new Exception("The expanded brain setup does not fit: " + setupWrong);
-            pet.Brain.Model = "gemma4:e4b"; voice.Key = null; frame.PickVoiceTier(0); pet.SetMainframeSize(100);
-            frame.Height = 260; frame.UpdateLayout(); frame.GlideTo(new Vector(0, double.MaxValue));
+            pet.Brain.Model = "gemma4:e4b"; voice.Key = null; frame.PickVoiceTier(0); pet.SetMainframeSize(100); frame.Sync();
+            frame.Height = 260; frame.UpdateLayout();
+            WindowSettles(() => { frame.UpdateLayout(); return frame.Scroll.Viewport.Height <= 270 && frame.Scroll.Viewport.Height < frame.Scroll.Extent.Height - 1; });
+            frame.GlideTo(new Vector(0, double.MaxValue));
             if (!frame.Gliding) throw new Exception("A short Mainframe did not start its glide.");
             frame.Settle();
             if (frame.Scroll.Offset.Y <= 0 || frame.Scroll.Offset.Y + frame.Scroll.Viewport.Height > frame.Scroll.Extent.Height + 1) throw new Exception("The Mainframe glide left its page or could not reach its bottom.");
             frame.Row("Volume").BringIntoView();
             frame.Top();
+            frame.Fit(frame.Page.Width, frame.PageHeight, 1);
+            WindowSettles(() => { frame.UpdateLayout(); return frame.Scroll.Viewport.Height >= frame.Height - 1; });
             bool advancedWas = pet.Saved.AdvancedSettings; double heightWas = frame.Height;
             pet.SetAdvancedSettings(false); pet.SetMainframeSize(100); frame.ShowSettings(false); voice.Key = null; frame.PickVoiceTier(0);
             pet.SelectLocalBrain(); pet.Brain.Model = "gemma4:e4b"; frame.Sync(); frame.UpdateLayout();
@@ -8054,8 +8094,10 @@ namespace CapriDesktop
             string nvidia = Brain.Nvidia, google = Brain.Google, router = Brain.OpenRouter, paid = Brain.OpenAi, ollama = Brain.Ollama, eleven = Voice.Host;
             var files = new Dictionary<string, byte[]>();
             foreach (string name in BrainKeyStores) { string path = Path.Combine(folder, name); files[path] = File.Exists(path) ? File.ReadAllBytes(path) : null; }
-            string voicePath = Path.Combine(folder, "voice-key");
-            files[voicePath] = File.Exists(voicePath) ? File.ReadAllBytes(voicePath) : null;
+            foreach (string path in new[] { Path.Combine(folder, "voice-key"), FishSpeaker.KeyFile(folder), OpenAiSpeaker.KeyFile(folder) })
+                files[path] = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            string fishVoiceWas = pet.Saved.FishVoiceId, openAiVoiceWas = pet.Saved.OpenAiVoiceId, voiceProviderWas = pet.Saved.VoiceProvider;
+            bool silentVoiceWas = pet.Saved.Silent;
             using (var server = new MainframeServer())
             {
                 Brain.Nvidia = server.Address + "/nvidia"; Brain.Google = server.Address + "/google"; Brain.OpenRouter = server.Address + "/router";
@@ -8220,6 +8262,68 @@ namespace CapriDesktop
                         frame.PickVoiceTier(mode);
                         if (pet.MainframeVoiceMode != mode || mode == 0 && !SettingsCopy().Silent || mode == 2 && SettingsCopy().VoiceProvider != Speakers.Local || mode == 3 && SettingsCopy().VoiceProvider != Speakers.ElevenLabs) throw new Exception("The voice tiers changed their saved meaning.");
                     }
+                    frame.PickVoiceTier(3);
+                    var cloudPicker = (NeonPicker)frame.Row("Cloud voice service");
+                    if (string.Join("|", cloudPicker.Choices) != "ElevenLabs|Fish Audio" || frame.Value("Cloud voice service") != "ElevenLabs" || pet.MainframeCloudVoiceGuideUrl != "https://elevenlabs.io/app/settings/api-keys")
+                        throw new Exception("Cloud voice service picker choices or default were wrong: " + string.Join("|", cloudPicker.Choices));
+                    frame.Change("Cloud voice service", 1);
+                    if (pet.Saved.VoiceProvider != Speakers.Fish || pet.MainframeCloudVoiceProvider != Speakers.Fish || pet.MainframeCloudVoiceGuideUrl != "https://fish.audio/app/api-keys"
+                        || frame.Row("ElevenLabs API key").IsVisible || frame.Row("ElevenLabs voice ID").IsVisible || frame.Row("Speech model").IsVisible
+                        || frame.Button("Set up Fish Audio...") == null || frame.VoiceNoteText != "Connect your Fish Audio key.")
+                        throw new Exception("Switching Cloud voice service to Fish Audio did not hide ElevenLabs rows or update Mainframe: " + frame.VoiceNoteText);
+                    frame.Press("Set up Fish Audio...");
+                    MainframeSheet voiceSheet = frame.FishVoiceSheetWindow;
+                    if (voiceSheet == null || voiceSheet.Title != "Capri Fish Audio")
+                        throw new Exception("Set up Fish Audio... did not open the Fish Audio sheet.");
+                    try
+                    {
+                        var sheetNotice = (NeonCaption)voiceSheet.Rows["Notice"];
+                        var sheetModel = (NeonCaption)voiceSheet.Rows["Model"];
+                        var sheetVoice = (NeonEntry)voiceSheet.Rows["Voice"];
+                        var sheetKey = (NeonEntry)voiceSheet.Rows["API key"];
+                        var sheetForget = (NeonButton)voiceSheet.Rows["Forget"];
+                        var sheetNote = (NeonCaption)voiceSheet.Rows["Note"];
+                        if (sheetModel.Text != FishSpeaker.Free || sheetKey.Box.PasswordChar == '\0' || sheetForget.IsEnabled
+                            || !sheetNotice.Text.Contains(Pet.FishVoiceWindow) || !sheetNotice.Text.Contains(Pet.FishVoiceFuture) || !sheetNotice.Text.Contains(Pet.CloudVoiceFailure))
+                            throw new Exception("Fish Audio sheet state or its free-use notice was wrong: " + sheetModel.Text + " / " + sheetNotice.Text);
+                        ((NeonButton)voiceSheet.Rows["Test voice"]).Press();
+                        if (sheetNote.Text != "Paste your Fish Audio key first.")
+                            throw new Exception("Test voice without a Fish Audio key did not prompt for the key: " + sheetNote.Text);
+                        foreach (int scale in new[] { 100, 150, 200 })
+                        {
+                            pet.SetMainframeSize(scale);
+                            voiceSheet.Fit(voiceSheet.Page.Width, voiceSheet.PageHeight, scale / 100.0);
+                            voiceSheet.UpdateLayout();
+                            string bad = voiceSheet.Crowded();
+                            if (bad != null) throw new Exception("Fish Audio sheet layout failed at " + scale + "%: " + bad);
+                        }
+                        pet.SetMainframeSize(100);
+                        voiceSheet.Fit(voiceSheet.Page.Width, voiceSheet.PageHeight, 1.0);
+                        sheetVoice.Box.Text = "https://fish.audio/m/0123456789ABCDEF0123456789abcdef/";
+                        sheetKey.Box.Text = "fish-smoke-1234";
+                        ((NeonButton)voiceSheet.Rows["Save"]).Press();
+                        if (!string.IsNullOrEmpty(sheetKey.Box.Text) || sheetKey.Cue != "Key saved, ends 1234" || !sheetForget.IsEnabled
+                            || pet.MainframeFishKey != "fish-smoke-1234" || !File.Exists(FishSpeaker.KeyFile(folder))
+                            || SettingsCopy().FishVoiceId != "https://fish.audio/m/0123456789ABCDEF0123456789abcdef/"
+                            || frame.Button("Voice, key and model...") == null || !frame.VoiceNoteText.Contains("0123456789abcdef0123456789abcdef"))
+                            throw new Exception("Saving Fish Audio settings from its sheet did not persist or sync: " + frame.VoiceNoteText);
+                        ((NeonButton)voiceSheet.Rows["Test voice"]).Press();
+                        sheetForget.Press();
+                        if (pet.MainframeFishKey != null || File.Exists(FishSpeaker.KeyFile(folder)) || sheetForget.IsEnabled || sheetNote.Text != "Key forgotten.")
+                            throw new Exception("Forget did not clear the Fish Audio key.");
+                    }
+                    finally { if (frame.FishVoiceSheetWindow != null) frame.FishVoiceSheetWindow.Close(); }
+                    pet.SetOpenAiVoice("cedar"); pet.SetVoiceProvider(Speakers.OpenAi); frame.Sync();
+                    if (string.Join("|", cloudPicker.Choices) != "ElevenLabs|Fish Audio|OpenAI" || frame.Value("Cloud voice service") != "OpenAI" || pet.MainframeCloudVoiceGuideUrl != "https://platform.openai.com/api-keys"
+                        || frame.Row("ElevenLabs API key").IsVisible || frame.Button("Set up Fish Audio...") != null || frame.VoiceNoteText != "Connect your OpenAI key.")
+                        throw new Exception("OpenAI picked from her right-click menu did not show as the voice in use: " + frame.VoiceNoteText);
+                    pet.SaveOpenAiKey("sk-openai-5678"); frame.Sync();
+                    if (frame.VoiceNoteText != "OpenAI · cedar") throw new Exception("Mainframe did not name the OpenAI voice in use: " + frame.VoiceNoteText);
+                    frame.PickVoiceTier(0); frame.PickVoiceTier(3);
+                    if (pet.Saved.VoiceProvider != Speakers.OpenAi || pet.MainframeVoiceMode != 3) throw new Exception("Turning her voice off and on moved her off OpenAI.");
+                    frame.Change("Cloud voice service", 0);
+                    if (pet.Saved.VoiceProvider != Speakers.ElevenLabs || !frame.Row("ElevenLabs API key").IsVisible || string.Join("|", cloudPicker.Choices) != "ElevenLabs|Fish Audio" || frame.Button("Set up Fish Audio...") != null || frame.Button("Voice, key and model...") != null)
+                        throw new Exception("Switching Cloud voice service back to ElevenLabs did not restore its rows or kept offering OpenAI.");
                     pet.SelectLocalBrain(); frame.Sync(); pet.SetAdvancedSettings(true); frame.ShowSettings(true);
                     MainframeEnter(frame, "Local server address", server.Address);
                     MainframeWait(() => pet.Saved.BrainServer == server.Address, "her own brain server");
@@ -8280,10 +8384,12 @@ namespace CapriDesktop
                             throw new Exception("The provider sheet did not forget the named provider.");
                     }
                     finally { if (frame.BrainSheetWindow != null) frame.BrainSheetWindow.Close(); }
-                    checks.Add("PASS Mainframe connections: local download and refresh, NVIDIA, Gemini and free OpenRouter, paid keys, tier switching, ElevenLabs keys and voices, her own brain server and any OpenAI-compatible provider address with a key use loopback fakes");
+                    checks.Add("PASS Mainframe connections: local download and refresh, NVIDIA, Gemini and free OpenRouter, paid keys, tier switching, ElevenLabs and Fish Audio cloud voices with their notices, OpenAI shown only while it is the voice in use, her own brain server and any OpenAI-compatible provider address with a key use loopback fakes");
                 }
                 finally
                 {
+                    pet.SetFishVoice(fishVoiceWas); pet.SetOpenAiVoice(openAiVoiceWas); pet.SetVoiceProvider(voiceProviderWas); pet.SetSpeak(!silentVoiceWas);
+                    pet.ForgetFishKey(); pet.ForgetOpenAiKey();
                     Brain.Nvidia = nvidia; Brain.Google = google; Brain.OpenRouter = router; Brain.OpenAi = paid; Brain.Ollama = ollama; Voice.Host = eleven;
                     foreach (var file in files) { if (file.Value == null) { if (File.Exists(file.Key)) File.Delete(file.Key); } else File.WriteAllBytes(file.Key, file.Value); }
                 }
