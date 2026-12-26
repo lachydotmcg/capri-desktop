@@ -13,7 +13,7 @@ Thanks for helping her out, choom.
 | Folder | What's in it |
 |---|---|
 | `app/` | The Windows app (C# 5, .NET Framework 4.8, WinForms) |
-| `cross/` | The Mac and Linux app (.NET 10, Avalonia). Shares 96 files with `app/` (including `Brain.cs`, `Engine.cs`, `Hands.cs`, `Voice.cs`, `Remote.cs` and `PointsShop.cs`) via `cross/Capri.Cross.csproj` |
+| `cross/` | The Mac and Linux app (.NET 10, Avalonia). Shares 98 files with `app/` (including `Brain.cs`, `Engine.cs`, `Hands.cs`, `Voice.cs`, `Remote.cs` and `PointsShop.cs`) via `cross/Capri.Cross.csproj` |
 | `assets/sprites/` | Her animation strips |
 | `site/` | The website |
 | `ci/` | Build scripts the CI uses |
