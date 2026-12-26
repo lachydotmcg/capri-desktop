@@ -64,7 +64,7 @@ jobs:
       - name: Her brain engine and model
         run: |
           mkdir -p ~/capri-brain && cd ~/capri-brain
-          [ -x llama/llama-server ] || { curl -fsSL -o llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b11669/llama-b11669-bin-ubuntu-x64.tar.gz && mkdir -p llama && tar -xzf llama.tar.gz -C llama --strip-components=1 && rm llama.tar.gz; }
+          [ -x llama/llama-server ] || { curl -fsSL -o llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b11669/llama-b11669-bin-ubuntu-x64.tar.gz && echo "cf07c1c112d709bd67e522017471de57ed0ec8bea031d732c5422351c07f65ac  llama.tar.gz" | sha256sum -c - && mkdir -p llama && tar -xzf llama.tar.gz -C llama --strip-components=1 && rm llama.tar.gz; }
           [ -f model.gguf ] || curl -fsSL --retry 3 -o model.gguf "$URL"
           echo "$SHA  model.gguf" | sha256sum -c -
       - name: Start her brain
