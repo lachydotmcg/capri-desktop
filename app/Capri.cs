@@ -20406,6 +20406,8 @@ namespace CapriDesktop
             RenderFrame();
         }
 
+        private bool sleptPaint;
+
         private void RenderFrame()
         {
             if (!IsHandleCreated || hidden || docked || HoloShowing || IsDisposed) return;
@@ -20442,8 +20444,12 @@ namespace CapriDesktop
             cell = Along(cell, shown, shown);
             UpdateTalk(now);
             if (pill.Visible) UpdatePill(now);
+            if (screenOff && !testing) { sleptPaint = true; return; }
+            bool wakePaint = sleptPaint;
+            sleptPaint = false;
             bool mods = ModsListen(host => host.drawing != null);
-            if (!BodyChanged(now, shown, cell, talk, mods) && under == drawnUnder && stoodIn == drawnUnderOf) return;
+            if (!wakePaint && !BodyChanged(now, shown, cell, talk, mods) && under == drawnUnder && stoodIn == drawnUnderOf) return;
+            if (wakePaint && bodySurface != null) bodySurface.Forget();
             Bitmap tween = perchMix > 0 ? Tween(shown, cell, following) : null;
             if (bodySurface == null || bodySurface.Image.Size != Size)
             {
