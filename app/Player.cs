@@ -12,7 +12,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Forms;
-using Windows.Foundation;
 using Windows.Media.Control;
 
 namespace CapriDesktop
@@ -240,11 +239,11 @@ namespace CapriDesktop
         private static volatile bool reordered;
         internal static int FullReads;
 
-        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, SessionsChangedEventArgs> listChanged = delegate { reordered = true; };
-        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, CurrentSessionChangedEventArgs> currentChanged = delegate { reordered = true; };
-        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> songChanged = delegate(GlobalSystemMediaTransportControlsSession session, MediaPropertiesChangedEventArgs e) { Changed(session); };
-        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> playbackChanged = delegate(GlobalSystemMediaTransportControlsSession session, PlaybackInfoChangedEventArgs e) { Changed(session); };
-        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> timelineChanged = delegate(GlobalSystemMediaTransportControlsSession session, TimelinePropertiesChangedEventArgs e) { Changed(session); };
+        private static readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, SessionsChangedEventArgs> listChanged = delegate { reordered = true; };
+        private static readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, CurrentSessionChangedEventArgs> currentChanged = delegate { reordered = true; };
+        private static readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> songChanged = delegate(GlobalSystemMediaTransportControlsSession session, MediaPropertiesChangedEventArgs e) { Changed(session); };
+        private static readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> playbackChanged = delegate(GlobalSystemMediaTransportControlsSession session, PlaybackInfoChangedEventArgs e) { Changed(session); };
+        private static readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> timelineChanged = delegate(GlobalSystemMediaTransportControlsSession session, TimelinePropertiesChangedEventArgs e) { Changed(session); };
 
         private static void Changed(GlobalSystemMediaTransportControlsSession session)
         {
