@@ -172,6 +172,9 @@ internal static class Program
 
     private static void FishChecks()
     {
+        Check("a saved old free Fish Audio model moves to the new free one", FishFreeModel.Renewed("s2.1-pro-free") == "s3-pro-free", FishFreeModel.Renewed("s2.1-pro-free"));
+        foreach (string kept in new[] { null, "", "s3-pro-free", "s3-pro", "s2.1-pro", "s2-pro", "S2.1-PRO-FREE", "my-model" })
+            Check("a saved Fish Audio model stays as it was: " + (kept ?? "none"), FishFreeModel.Renewed(kept) == kept, FishFreeModel.Renewed(kept) ?? "none");
         string id = "0123456789abcdef0123456789abcdef";
         Check("a fish.audio link becomes its voice ID", FishSpeaker.VoiceId("https://fish.audio/m/" + id + "/") == id && FishSpeaker.VoiceId(id) == id && FishSpeaker.VoiceId("Capri Default") == "" && FishSpeaker.VoiceId(null) == "", FishSpeaker.VoiceId("https://fish.audio/m/" + id + "/"));
         using (FakeCloud fake = new FakeCloud(Wav(), "audio/wav", 200))
@@ -179,7 +182,7 @@ internal static class Program
             FishSpeaker fish = new FishSpeaker { Key = "fish-key-1234", Reference = "https://fish.audio/m/" + id, Url = fake.Address };
             byte[] said = fish.Speak("[laughing] Hey choom & co.");
             Check("Fish Audio's request matches Windows", fake.Head.StartsWith("POST /v1/tts HTTP/1.1", StringComparison.Ordinal) && Header(fake.Head, "Authorization") == "Bearer fish-key-1234"
-                && Header(fake.Head, "model") == "s2.1-pro-free" && fake.Body == "{\"text\":\"[laughing] Hey chewm and co.\",\"reference_id\":\"" + id + "\",\"format\":\"wav\",\"sample_rate\":24000}",
+                && Header(fake.Head, "model") == "s3-pro-free" && fake.Body == "{\"text\":\"[laughing] Hey chewm and co.\",\"reference_id\":\"" + id + "\",\"format\":\"wav\",\"sample_rate\":24000}",
                 fake.Head.Split('\n')[0].Trim() + " model=" + Header(fake.Head, "model") + " body=" + fake.Body);
             Check("Fish Audio's WAV comes back as 16-bit mono", Voice.Seconds(said) > 0.99 && Voice.Seconds(said) < 1.01, Voice.Seconds(said).ToString("0.00"));
         }

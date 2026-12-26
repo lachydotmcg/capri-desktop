@@ -7428,8 +7428,8 @@ namespace CapriDesktop
             return true;
         }
 
-        internal const string FishVoiceWindow = "Free window advertised through 30 November 2026";
-        internal const string FishVoiceFuture = "Availability after that is unconfirmed";
+        internal const string FishVoiceWindow = "Free under Fish Audio's fair-use limits";
+        internal const string FishVoiceFuture = "Fish Audio hasn't said how long it stays free";
         internal const string OpenAiVoiceSunset = "Speech model shuts down 6 January 2027";
         internal const string OpenAiVoiceMigration = "Needs a separate Realtime migration";
         internal const string OpenAiVoiceSwap = "Changing the model here cannot migrate it";

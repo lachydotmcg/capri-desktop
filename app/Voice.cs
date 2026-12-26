@@ -17,6 +17,14 @@ using System.Text.RegularExpressions;
 
 namespace CapriDesktop
 {
+    internal static class FishFreeModel
+    {
+        internal const string Free = "s3-pro-free";
+        internal const string FreeBefore = "s2.1-pro-free";
+
+        internal static string Renewed(string model) { return model == FreeBefore ? Free : model; }
+    }
+
     internal static class VoiceJson<T> { internal static readonly DataContractJsonSerializer Serializer = new DataContractJsonSerializer(typeof(T)); }
 
     [DataContract]
@@ -4253,7 +4261,7 @@ namespace CapriDesktop
         // A voice model file on their PC, run by ModelFile with no server. Its "address" is the model's folder.
         internal const string Files = "file";
         internal const string FishCloud = "https://api.fish.audio";
-        internal const string FishFree = "s2.1-pro-free";
+        internal const string FishFree = FishFreeModel.Free;
         // Capri ships no Fish Audio voice (Lachy, 30 Oct: "We don't supply the voice, they get their own"). 0.7.6 test builds
         // saved this name in the Voice box, and it now means blank, so Fish Audio picks its own default.
         internal const string FishOldDefault = "Capri Default";
@@ -4276,7 +4284,7 @@ namespace CapriDesktop
         internal static readonly Service[] Services =
         {
             new Service("Fish Audio · cloud", Fish, FishCloud, FishFree, "", "Voice ID or fish.audio link", "Paste your Fish Audio key",
-                FishFree + " has a free window advertised through 30 November 2026; availability after that is unconfirmed. Capri does not automatically switch to a paid model if it fails. Fish Audio's voices. Paste a key from fish.audio, then make your own voice with Fish Audio's Voice Design and paste its link or ID. Capri prohibits cloning or impersonating a living person's voice without explicit, informed consent or other valid authorization."),
+                FishFree + " is Fish Audio's free model, under its fair-use limits. Fish Audio hasn't said how long it stays free. Capri does not automatically switch to a paid model if it fails. Fish Audio's voices. Paste a key from fish.audio, then make your own voice with Fish Audio's Voice Design and paste its link or ID. Capri prohibits cloning or impersonating a living person's voice without explicit, informed consent or other valid authorization."),
             new Service("Voice model file · on your PC", Files, "", "", "", "Number or clip, optional", "Optional",
                 "A Piper, Kokoro, Kitten or Pocket TTS model for sherpa-onnx, run with no server. Browse to its .tar.bz2 or .onnx. Pocket TTS copies a voice clip you pick."),
             new Service("Fish Speech · on your PC", Fish, "http://127.0.0.1:8080", "", "", "Reference ID, optional", "Optional",
@@ -4298,6 +4306,8 @@ namespace CapriDesktop
             api = Known(api);
             return api == Fish ? Same(url, Fish, FishCloud, Fish) : api == OpenAi && Same(url, OpenAi, OpenAiCloud, OpenAi);
         }
+
+        internal static string Renewed(string url, string api, string model) { return Known(api) == Fish && url != null && InCloud(url, api) ? FishFreeModel.Renewed(model) : model; }
 
         internal static string CloudName(string api) { return Known(api) == Fish ? "Fish Audio" : "OpenAI"; }
 
