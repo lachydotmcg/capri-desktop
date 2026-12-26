@@ -700,6 +700,7 @@ namespace CapriDesktop
         private bool opened;
         private readonly Voice voice = new Voice();
         private readonly LocalSpeaker localVoice = new LocalSpeaker();
+        private readonly SystemSpeaker systemVoice = new SystemSpeaker();
         private readonly FishSpeaker fishVoice = new FishSpeaker();
         private readonly OpenAiSpeaker openAiVoice = new OpenAiSpeaker();
         private readonly QuietSpeaker noVoice = new QuietSpeaker();
@@ -1114,6 +1115,7 @@ namespace CapriDesktop
             localVoice.Model = Saved.LocalVoiceModel;
             localVoice.Speaker = Saved.LocalVoiceName;
             localVoice.Format = LocalSpeaker.Known(Saved.LocalVoiceFormat);
+            systemVoice.Language = delegate { return Brain.LanguageCode(Brain.Language); };
             fishVoice.Key = FishSpeaker.ReadKey(Program.Smoke ?? folder);
             fishVoice.Reference = Saved.FishVoiceId;
             openAiVoice.Key = OpenAiSpeaker.ReadKey(Program.Smoke ?? folder);
@@ -3349,7 +3351,7 @@ namespace CapriDesktop
             voice.Stop();
             ISpeaker speaker = Speaker;
             int speechTicket = speechGeneration;
-            string id = speaker == elevenLabs ? voice.VoiceId : speaker is FishSpeaker ? Speakers.Fish + "\n" + fishVoice.Reference : speaker is OpenAiSpeaker ? Speakers.OpenAi + "\n" + openAiVoice.VoiceName : Saved.VoiceProvider + "\n" + localVoice.Url + "\n" + localVoice.Model + "\n" + localVoice.Speaker + "\n" + localVoice.Format;
+            string id = speaker == elevenLabs ? voice.VoiceId : speaker is FishSpeaker ? Speakers.Fish + "\n" + fishVoice.Reference : speaker is OpenAiSpeaker ? Speakers.OpenAi + "\n" + openAiVoice.VoiceName : speaker is SystemSpeaker ? Speakers.SystemVoice + "\n" + Brain.Language : Saved.VoiceProvider + "\n" + localVoice.Url + "\n" + localVoice.Model + "\n" + localVoice.Speaker + "\n" + localVoice.Format;
             byte[] said = styleVoice == id ? styleSaid : null;
             Talk.Thinking("(voice check)");
             ThreadPool.QueueUserWorkItem(delegate
@@ -6981,7 +6983,7 @@ namespace CapriDesktop
         {
             get
             {
-                return Speakers.Pick(Saved.VoiceProvider, elevenLabs, fishVoice, openAiVoice, localVoice, ownedVoice, noVoice);
+                return Speakers.Pick(Saved.VoiceProvider, elevenLabs, fishVoice, openAiVoice, localVoice, ownedVoice, systemVoice, noVoice);
             }
         }
 
@@ -6995,6 +6997,7 @@ namespace CapriDesktop
                 string picked = Speakers.Known(Saved.VoiceProvider);
                 if (picked == Speakers.Owned) return ownedVoice.Ready ? "My retained local voice is muted." : "Configure the retained local voice runtime and profile.";
                 if (picked == Speakers.Off) return "My voice is off. Pick a voice under Mainframe > VOICE.";
+                if (picked == Speakers.SystemVoice) return systemVoice.Ready ? "My voice is off. Turn my system voice back on in my right-click menu under VOICE." : SystemSpeaker.Missing(systemVoice.OnMac);
                 if (picked == Speakers.Local) return localVoice.Ready ? "My voice is off. Pick CUSTOM LOCAL under Mainframe > VOICE." : "Set up CUSTOM LOCAL under Mainframe > VOICE.";
                 if (picked == Speakers.Fish) return fishVoice.Ready ? "My voice is off. Turn my Fish Audio voice back on in my right-click menu under VOICE." : "Add your Fish Audio key in my right-click menu under VOICE.";
                 if (picked == Speakers.OpenAi) return openAiVoice.Ready ? "My voice is off. Turn my OpenAI voice back on in my right-click menu under VOICE." : "Add your OpenAI key in my right-click menu under VOICE.";
@@ -7368,6 +7371,7 @@ namespace CapriDesktop
                 string quiet = Speaks ? "speaking" : "quiet";
                 if (picked == Speakers.Owned) return "retained local voice | " + quiet;
                 if (picked == Speakers.Off) return "off | no voice | " + quiet;
+                if (picked == Speakers.SystemVoice) return "system voice | " + (systemVoice.Ready ? "this computer's own voice" : "not installed") + " | " + quiet;
                 if (picked == Speakers.Local) return "local " + LocalWhere + " | " + (string.IsNullOrEmpty(localVoice.Speaker) ? "server's voice" : localVoice.Speaker) + " | " + quiet;
                 if (picked == Speakers.Fish) return "fish audio | " + (fishVoice.Key == null ? "no key" : "key " + Voice.Tail(fishVoice.Key)) + " | " + FishName() + " | " + quiet;
                 if (picked == Speakers.OpenAi) return "openai | " + (openAiVoice.Key == null ? "no key" : "key " + Voice.Tail(openAiVoice.Key)) + " | " + openAiVoice.Speaker + " | " + quiet;
@@ -7643,12 +7647,12 @@ namespace CapriDesktop
             if (voiceMenu == null) return;
             voiceMenu.Items.Clear();
             string picked = Speakers.Known(Saved.VoiceProvider);
-            MenuItem provider = new MenuItem { Header = "Provider: " + Speakers.ShortName(Saved.VoiceProvider, localVoice.Name, ownedVoice.Name) };
+            MenuItem provider = new MenuItem { Header = "Provider: " + Speakers.ShortName(Saved.VoiceProvider, localVoice.Name, ownedVoice.Name, systemVoice.Label) };
             string[] pickable = Speakers.Pickable;
             for (int i = 0; i < pickable.Length; i++)
             {
                 string one = pickable[i];
-                MenuItem pick = new MenuItem { Header = Speakers.PickName(one, localVoice.Name, ownedVoice.Name), ToggleType = MenuItemToggleType.Radio, GroupName = "voice provider", IsChecked = one == picked };
+                MenuItem pick = new MenuItem { Header = Speakers.PickName(one, localVoice.Name, ownedVoice.Name, systemVoice.Label), ToggleType = MenuItemToggleType.Radio, GroupName = "voice provider", IsChecked = one == picked };
                 pick.Click += Guarded(delegate { SetVoiceProvider(one); });
                 provider.Items.Add(pick);
             }
@@ -7671,6 +7675,11 @@ namespace CapriDesktop
             if (picked == Speakers.Local)
             {
                 RefreshLocalVoice();
+                return;
+            }
+            if (picked == Speakers.SystemVoice)
+            {
+                RefreshSystemVoice();
                 return;
             }
             if (picked == Speakers.Fish)
@@ -7746,6 +7755,22 @@ namespace CapriDesktop
             voiceMenu.Items.Add(model);
             voiceMenu.Items.Add(name);
             voiceMenu.Items.Add(format);
+            voiceMenu.Items.Add(new Separator());
+            MenuItem test = new MenuItem { Header = "Test voice", IsEnabled = Speaks };
+            test.Click += Guarded(delegate { HearStyle(); });
+            voiceMenu.Items.Add(test);
+            if (voiceProblem != null) voiceMenu.Items.Add(new MenuItem { Header = voiceProblem, IsEnabled = false });
+        }
+
+        private void RefreshSystemVoice()
+        {
+            MenuItem speak = new MenuItem { Header = "Speak replies", ToggleType = MenuItemToggleType.CheckBox, IsChecked = Speaks, IsEnabled = systemVoice.Ready };
+            speak.Click += Guarded(delegate { SetSpeak(Saved.Silent); });
+            voiceMenu.Items.Add(speak);
+            voiceMenu.Items.Add(new Separator());
+            if (!systemVoice.Ready) voiceMenu.Items.Add(new MenuItem { Header = SystemSpeaker.Missing(systemVoice.OnMac), IsEnabled = false });
+            else voiceMenu.Items.Add(new MenuItem { Header = "Uses this computer's own voice. Nothing leaves it.", IsEnabled = false });
+            voiceMenu.Items.Add(new MenuItem { Header = "If voice fails, I type; no automatic switch", IsEnabled = false });
             voiceMenu.Items.Add(new Separator());
             MenuItem test = new MenuItem { Header = "Test voice", IsEnabled = Speaks };
             test.Click += Guarded(delegate { HearStyle(); });

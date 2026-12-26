@@ -23,33 +23,34 @@ namespace CapriDesktop
         internal const string Local = "local";
         internal const string Off = "off";
         internal const string Owned = "retained-local";
+        internal const string SystemVoice = "system";
 
         // The order her provider menu shows them in.
-        internal static readonly string[] Pickable = { ElevenLabs, Fish, OpenAi, Local, Owned, Off };
+        internal static readonly string[] Pickable = { ElevenLabs, Fish, OpenAi, Local, Owned, SystemVoice, Off };
 
         // Settings from before providers have none saved, and they were ElevenLabs.
         internal static string Known(string saved)
         {
-            return saved == Fish || saved == OpenAi || saved == Local || saved == Off || saved == Owned ? saved : ElevenLabs;
+            return saved == Fish || saved == OpenAi || saved == Local || saved == Off || saved == Owned || saved == SystemVoice ? saved : ElevenLabs;
         }
 
         // Where a saved provider sends her words, so Pet.Speaker and her provider menu always agree.
-        internal static ISpeaker Pick(string saved, ISpeaker elevenLabs, ISpeaker fish, ISpeaker openAi, ISpeaker local, ISpeaker owned, ISpeaker none)
+        internal static ISpeaker Pick(string saved, ISpeaker elevenLabs, ISpeaker fish, ISpeaker openAi, ISpeaker local, ISpeaker owned, ISpeaker system, ISpeaker none)
         {
             string picked = Known(saved);
-            return picked == Fish ? fish : picked == OpenAi ? openAi : picked == Local ? local : picked == Owned ? owned : picked == Off ? none : elevenLabs;
+            return picked == Fish ? fish : picked == OpenAi ? openAi : picked == Local ? local : picked == Owned ? owned : picked == SystemVoice ? system : picked == Off ? none : elevenLabs;
         }
 
-        internal static string ShortName(string saved, string localName, string ownedName)
+        internal static string ShortName(string saved, string localName, string ownedName, string systemName = "System voice")
         {
             string picked = Known(saved);
-            return picked == Fish ? "Fish Audio" : picked == OpenAi ? "OpenAI" : picked == Local ? localName : picked == Owned ? ownedName : picked == Off ? "Off" : "ElevenLabs";
+            return picked == Fish ? "Fish Audio" : picked == OpenAi ? "OpenAI" : picked == Local ? localName : picked == Owned ? ownedName : picked == SystemVoice ? systemName : picked == Off ? "Off" : "ElevenLabs";
         }
 
-        internal static string PickName(string saved, string localName, string ownedName)
+        internal static string PickName(string saved, string localName, string ownedName, string systemName = "System voice")
         {
             string picked = Known(saved);
-            return picked == Fish ? "Fish Audio (cloud)" : picked == OpenAi ? "OpenAI (cloud)" : picked == Local ? localName + " (OpenAI speech API)" : picked == Owned ? ownedName : picked == Off ? "Off" : "ElevenLabs";
+            return picked == Fish ? "Fish Audio (cloud)" : picked == OpenAi ? "OpenAI (cloud)" : picked == Local ? localName + " (OpenAI speech API)" : picked == Owned ? ownedName : picked == SystemVoice ? systemName : picked == Off ? "Off" : "ElevenLabs";
         }
 
         // Fish Audio says her emotion cues; every other provider hears only her words.

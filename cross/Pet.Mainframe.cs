@@ -286,6 +286,7 @@ namespace CapriDesktop
         internal string MainframeFishKey { get { return fishVoice.Key; } }
         internal string MainframeFishVoiceId { get { return Saved.FishVoiceId; } }
         internal string MainframeCloudVoiceGuideUrl { get { return CloudVoiceGuideUrl(CloudProviderPick()); } }
+        internal string MainframeSystemVoiceNote { get { return systemVoice.Ready ? "This computer's own voice" : systemVoice.OnMac ? "Needs macOS's say · text only" : "Install espeak-ng · text only"; } }
         internal string MainframeVoiceName
         {
             get
@@ -301,7 +302,7 @@ namespace CapriDesktop
         internal string MainframeProgress { get { return pulling ? Pulling : null; } }
         internal bool MainframeInputSetup { get { return OperatingSystem.IsLinux() && !ComputerJobs.Supported && !(Program.Smoke == null ? InputReady() : fingers); } }
         internal bool MainframeRetainedVoiceReady { get { return ownedVoice.Ready; } }
-        internal int MainframeVoiceMode { get { return Saved.Silent || Speakers.Known(Saved.VoiceProvider) == Speakers.Off ? 0 : Speakers.Known(Saved.VoiceProvider) == Speakers.Local ? 2 : Speakers.Known(Saved.VoiceProvider) == Speakers.Owned ? 1 : 3; } }
+        internal int MainframeVoiceMode { get { return Saved.Silent || Speakers.Known(Saved.VoiceProvider) == Speakers.Off ? 0 : Speakers.Known(Saved.VoiceProvider) == Speakers.Local ? 2 : Speakers.Known(Saved.VoiceProvider) == Speakers.Owned ? 1 : Speakers.Known(Saved.VoiceProvider) == Speakers.SystemVoice ? 4 : 3; } }
         internal string MainframeUpdate { get { return updateChecking ? "Checking for updates..." : updateNote ?? UpdateNews ?? (updatePage == null ? "" : "An update is available."); } }
         internal string MainframeLocalAddress { get { return localVoice.Url ?? ""; } }
         internal string MainframeLocalModel { get { return localVoice.Model ?? ""; } }
@@ -440,7 +441,7 @@ namespace CapriDesktop
         internal void MainframeVoiceModePick(int mode)
         {
             if (mode == 0) SetSpeak(false);
-            else { SetVoiceProvider(mode == 1 ? Speakers.Owned : mode == 2 ? Speakers.Local : CloudProviderPick()); SetSpeak(true); }
+            else { SetVoiceProvider(mode == 1 ? Speakers.Owned : mode == 2 ? Speakers.Local : mode == 4 ? Speakers.SystemVoice : CloudProviderPick()); SetSpeak(true); }
         }
         internal void MainframeForgetVoice() { ForgetVoice(); Save(); }
         internal void MainframeLoadVoices() { if (voices == null && Program.Smoke == null) ListVoices(); }
