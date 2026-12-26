@@ -11270,12 +11270,14 @@ namespace CapriDesktop
                 tuneBusy = true;
                 tuneAt = now;
                 double asked = Tunes.Now;
-                ThreadPool.QueueUserWorkItem(delegate
+                Action look = delegate
                 {
                     Tune tune = null;
                     try { tune = Tunes.Read(); } catch (Exception) { }
                     Post(delegate { tuneBusy = false; Tuned(tune, clock.Elapsed.TotalSeconds, asked); });
-                });
+                };
+                // Kept and unchanged, it's answered here; only a read that has to ask Windows goes off her window's thread.
+                if (!Tunes.ReadsSessions || !Tunes.AtHand(player.SentAt, look)) ThreadPool.QueueUserWorkItem(delegate { look(); });
             }
             if (!player.Visible) return;
             PlayerLegs();
@@ -21176,6 +21178,7 @@ namespace CapriDesktop
         {
             WatchGameCursor(false);
             FrontWatch.Stop();
+            Tunes.Stop();
             try { Favourites.Save(); } catch (Exception) { }
             StopRemote();
             StopMailWatch();

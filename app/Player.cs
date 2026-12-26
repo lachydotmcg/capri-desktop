@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Forms;
+using Windows.Foundation;
 using Windows.Media.Control;
 
 namespace CapriDesktop
@@ -51,6 +52,8 @@ namespace CapriDesktop
         internal bool Mine;
         internal bool Fav;
 
+        internal Tune Copy() { return (Tune)MemberwiseClone(); }
+
         internal bool Spotify { get { return App.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0; } }
 
         internal bool Heartable { get { return Spotify || Mine; } }
@@ -82,9 +85,11 @@ namespace CapriDesktop
         internal static Func<Tune> Own;
 
         // What's playing, or null. Tests swap it out.
-        internal static Func<Tune> Read = ReadSession;
+        private static readonly Func<Tune> readSession = ReadSession;
+        internal static Func<Tune> Read = readSession;
         // Every session Windows has, the one it puts first leading, or null. Tests swap it out.
-        internal static Func<List<Tune>> Sessions = ReadSessions;
+        private static readonly Func<List<Tune>> readSessions = ReadSessions;
+        internal static Func<List<Tune>> Sessions = readSessions;
         // The session Windows puts first, playing or paused, or null. Tests swap it out.
         internal static Func<Tune> Current = ReadCurrent;
         internal static Func<Tune> Spotify = ReadSpotify;
@@ -186,7 +191,7 @@ namespace CapriDesktop
                         return shared;
                     }
                 }
-                shared = Sessions();
+                shared = Sessions == readSessions ? ReadKept() : Sessions();
                 sharedAt = now;
                 return shared;
             }
@@ -195,8 +200,8 @@ namespace CapriDesktop
         // For tests: no read to share and no press to wait out.
         internal static void Forget()
         {
-            lock (sharing) shared = null;
-            lock (pressing) pressedAt = -10;
+            lock (sharing) { shared = null; kept = null; }
+            lock (pressing) pressedAt = wantedAt = -10;
         }
 
         internal static void Pressed() { lock (pressing) pressedAt = Now; }
@@ -216,6 +221,160 @@ namespace CapriDesktop
                 return tunes;
             }
             catch (Exception) { manager = null; return null; }
+        }
+
+        // What Shared last heard from Windows. Windows says when a session changes, and only that one is read again. All of
+        // them are read again after a press, and now and then for players that don't say.
+        private sealed class Kept
+        {
+            internal GlobalSystemMediaTransportControlsSession Session;
+            internal Tune Tune;
+        }
+
+        private const double HeldSafety = 10, EmptySafety = 60;
+        private static List<Kept> kept;
+        private static double keptFrom, wantedAt = -10;
+        private static GlobalSystemMediaTransportControlsSessionManager watched;
+        private static readonly List<GlobalSystemMediaTransportControlsSession> followed = new List<GlobalSystemMediaTransportControlsSession>();
+        private static readonly HashSet<string> changed = new HashSet<string>();
+        private static volatile bool reordered;
+        internal static int FullReads;
+
+        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, SessionsChangedEventArgs> listChanged = delegate { reordered = true; };
+        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, CurrentSessionChangedEventArgs> currentChanged = delegate { reordered = true; };
+        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> songChanged = delegate(GlobalSystemMediaTransportControlsSession session, MediaPropertiesChangedEventArgs e) { Changed(session); };
+        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> playbackChanged = delegate(GlobalSystemMediaTransportControlsSession session, PlaybackInfoChangedEventArgs e) { Changed(session); };
+        private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> timelineChanged = delegate(GlobalSystemMediaTransportControlsSession session, TimelinePropertiesChangedEventArgs e) { Changed(session); };
+
+        private static void Changed(GlobalSystemMediaTransportControlsSession session)
+        {
+            try { Changed(session.SourceAppUserModelId ?? ""); }
+            catch (Exception) { reordered = true; }
+        }
+
+        private static void Changed(string app) { lock (changed) changed.Add(app); }
+
+        // Runs the read on the caller's thread when it needs no call to Windows, and says whether it did. Anything read before
+        // `since` doesn't count.
+        internal static bool AtHand(double since, Action read)
+        {
+            lock (pressing) if (since > wantedAt) wantedAt = since;
+            if (!Monitor.TryEnter(sharing)) return false;
+            try
+            {
+                if (kept == null || reordered || Sessions != readSessions || FolderTunes.Playing != null || Overdue(Now)) return false;
+                lock (changed) if (changed.Count > 0) return false;
+                read();
+                return true;
+            }
+            finally { Monitor.Exit(sharing); }
+        }
+
+        // For a caller that only reads through the default seam.
+        internal static bool ReadsSessions { get { return Read == readSession; } }
+
+        private static bool Overdue(double now)
+        {
+            double floor;
+            lock (pressing) floor = Math.Max(pressedAt, wantedAt);
+            return keptFrom < floor + 0.3 || now - keptFrom >= (kept.Count > 0 ? HeldSafety : EmptySafety);
+        }
+
+        private static List<Tune> ReadKept()
+        {
+            GlobalSystemMediaTransportControlsSessionManager sessions = Manager();
+            if (sessions == null) { Unwatch(); return null; }
+            try
+            {
+                if (kept == null || reordered || watched != sessions || Overdue(Now)) ReadAll(sessions);
+                else ReadChanged();
+                List<Tune> tunes = new List<Tune>();
+                foreach (Kept each in kept) tunes.Add(each.Tune.Copy());
+                return tunes;
+            }
+            catch (Exception) { manager = null; Unwatch(); return null; }
+        }
+
+        private static void ReadAll(GlobalSystemMediaTransportControlsSessionManager sessions)
+        {
+            if (watched != sessions)
+            {
+                Unwatch();
+                watched = sessions;
+                sessions.SessionsChanged += listChanged;
+                sessions.CurrentSessionChanged += currentChanged;
+            }
+            reordered = false;
+            lock (changed) changed.Clear();
+            double from = Now;
+            GlobalSystemMediaTransportControlsSession current = sessions.GetCurrentSession();
+            List<GlobalSystemMediaTransportControlsSession> listed = new List<GlobalSystemMediaTransportControlsSession>(sessions.GetSessions());
+            for (int i = followed.Count - 1; i >= 0; i--)
+                if (!listed.Contains(followed[i])) { Unfollow(followed[i]); followed.RemoveAt(i); }
+            foreach (GlobalSystemMediaTransportControlsSession session in listed)
+            {
+                if (followed.Contains(session)) continue;
+                followed.Add(session);
+                session.MediaPropertiesChanged += songChanged;
+                session.PlaybackInfoChanged += playbackChanged;
+                session.TimelinePropertiesChanged += timelineChanged;
+            }
+            List<Kept> read = new List<Kept>();
+            if (current != null) read.Add(new Kept { Session = current, Tune = ReadOne(current) });
+            foreach (GlobalSystemMediaTransportControlsSession session in listed) if (!ReferenceEquals(session, current)) read.Add(new Kept { Session = session, Tune = ReadOne(session) });
+            kept = read;
+            keptFrom = from;
+            FullReads++;
+        }
+
+        private static void ReadChanged()
+        {
+            string[] apps;
+            lock (changed)
+            {
+                if (changed.Count == 0) return;
+                apps = new string[changed.Count];
+                changed.CopyTo(apps);
+                changed.Clear();
+            }
+            foreach (Kept each in kept) if (Array.IndexOf(apps, each.Tune.App) >= 0) each.Tune = ReadOne(each.Session);
+        }
+
+        // Details that didn't come through in time are asked for again on the next look.
+        private static Tune ReadOne(GlobalSystemMediaTransportControlsSession session)
+        {
+            bool whole;
+            Tune tune = Describe(session, out whole);
+            if (!whole) Changed(tune.App);
+            return tune;
+        }
+
+        private static void Unfollow(GlobalSystemMediaTransportControlsSession session)
+        {
+            try
+            {
+                session.MediaPropertiesChanged -= songChanged;
+                session.PlaybackInfoChanged -= playbackChanged;
+                session.TimelinePropertiesChanged -= timelineChanged;
+            }
+            catch (Exception) { }
+        }
+
+        internal static void Stop() { lock (sharing) Unwatch(); }
+
+        private static void Unwatch()
+        {
+            foreach (GlobalSystemMediaTransportControlsSession session in followed) Unfollow(session);
+            followed.Clear();
+            if (watched != null)
+                try
+                {
+                    watched.SessionsChanged -= listChanged;
+                    watched.CurrentSessionChanged -= currentChanged;
+                }
+                catch (Exception) { }
+            watched = null;
+            kept = null;
         }
 
         private static Tune ReadCurrent()
@@ -247,9 +406,16 @@ namespace CapriDesktop
 
         private static Tune Describe(GlobalSystemMediaTransportControlsSession session)
         {
+            bool whole;
+            return Describe(session, out whole);
+        }
+
+        private static Tune Describe(GlobalSystemMediaTransportControlsSession session, out bool whole)
+        {
             Tune tune = new Tune { Session = session, App = session.SourceAppUserModelId ?? "", ReadAt = Now };
             Task<GlobalSystemMediaTransportControlsSessionMediaProperties> asking = session.TryGetMediaPropertiesAsync().AsTask();
             GlobalSystemMediaTransportControlsSessionMediaProperties song = asking.Wait(2000) ? asking.Result : null;
+            whole = song != null;
             if (song != null)
             {
                 tune.Title = Clean(song.Title);
