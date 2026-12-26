@@ -19,7 +19,7 @@ Capri ships two implementations: `app/` (Windows, .NET Framework 4.8, C# 5, WinF
 ## Hard Rules
 
 - **Port the capability, not the implementation.** No WinForms, GDI+, UIAutomation, WinRT or `user32` code in shared files. Rebuild native UI in Avalonia.
-- **Derive the shared surface from the csproj; never trust prose.** Run `grep '<Compile Include="../app/' cross/Capri.Cross.csproj` to see the live linked file list.
+- **Derive the shared surface from the csproj; never trust prose.** Run `grep '<Compile Include="../app/' cross/Capri.Cross.csproj` to see the live linked file list (`96` on `79570734`).
 - **Linked `app/` files must compile as both C# 5 and `net10.0`.** No `$"..."` interpolation, `?.`, `nameof`, or `=>` members. Verify edits locally with Roslyn `LanguageVersion.CSharp5` syntax checks.
 - **No code comments.** Do not add C# comments and preserve existing ones; match plain naming and layout around you.
 - **Add a smoke check** for anything new she does. New feature classes register static `Checks(List<string> checks)` sections (`NiriDesktop.Checks`, `MacFingers`) rather than inline blocks.
@@ -35,21 +35,30 @@ Document these instead of scheduling them as parity work:
 - **Virtual microphone drivers:** VB-CABLE is Windows-only. macOS needs BlackHole and Linux needs a PipeWire sink (both user-installed).
 - **Real macOS behavior claims** without a named tester who can grant Accessibility and Screen Recording.
 
-## Repo Patterns (`v1.0.3`)
+## Repo Patterns (`v1.0.4`)
 
 - **Settings persistence:** new `cross/` settings belong in BOTH `[DataContract]` classes (`Settings` and `NewSettings` in `cross/Pet.cs`) with copy-forward in `Newest` and recovery in `Kept` so older builds rewriting `cross.json` do not drop `cross-new.json` fields.
 - **Off-compositor determinism:** strip desktop session variables before headless tests (`unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DISPLAY DBUS_SESSION_BUS_ADDRESS` + serial `xvfb-run`, matching `ci/check-linux.sh`). Never run parallel `Xvfb` smoke jobs against a shared profile or display.
 - **Test layout & bridges:** standalone test suites live in `tests/<name>/` with source-linked files and local `Stubs.cs` (C# 5, package-free for `app/` core checks). Expose internals only via existing `*Access.cs` bridges (`cross/BrainProviderAccess.cs`), never extra `InternalsVisibleTo` entries.
 - **Off-Hyprland screen lock:** `Limbs.SessionLocked()` reads `LockedHint` (never `IdleHint`); unknown lock state never bars listening (`cross/Pet.NameListening.cs`).
+
+## Master Parity & Tech-Migration Guardrails
+
+- **Tier-1 Parity Scope:** focus `cross/` parity on essential capabilities (voice/Kokoro `#428`, Wayland/Mac desktop & computer-use `#445`/`#434`, Omarchy switch `#142`, i18n `#231`/`#112`, updater, core Settings/`CapriCare`/Remote) rather than chasing Windows-only novelty/minigame/vision modules (`MainframeGlassCasino`, `MainframeGlassPad`, `WindowPlay`, `ChessReview`, `BlockPlacer`/NanoDet).
+- **Small single-capability native PRs (`#578` closed unmerged):** keep Wayland (`#445`, `#433`–`#435`), `CapriCare`, and Desktop/UI ports strictly native Avalonia in small 1-capability PRs — no WinForms/GDI+ shims, no `/bin/sh -c`, no hardcoded Wayland-only commands breaking macOS/X11.
+- **Wave 1–3 Tech Migration:**
+  - *Wave 1:* Python `3.11` lock/CI unification (`#583`) and `Tmds.DBus.Protocol` `OpenURI` (`#584`) merged; continue shared C# core extractions behind equivalence + C# 5 Roslyn + serial Xvfb checks.
+  - *Wave 2:* evaluate `Avalonia 11.3.22 -> 12.2.2` (`Avalonia.Wayland`) alongside small native Wayland `#445` PRs (no throwaway XWayland shims).
+  - *Wave 3:* Remote PC/phone switching (`#582`, closing `#298`) merged; evaluate Rust `cdylib`+WASM (`RemoteCrypto`, `capri-input.c`) after Voice parity, keep NativeAOT deferred while Roslyn code mods (`cross/ModCompiler.cs`) remain, and track Fish Audio `s1` (`2026-12-31`) plus OpenAI `/v1/audio/speech` (`2027-01-06`) in `docs/voice-provider-lifetimes.md`.
 - **Code hygiene:** do not add `async void` methods, empty `catch {}` blocks, or untimed `Regex` calls on untrusted or unbounded inputs.
 
 ## Contribution & Workflow Gates
 
-- **Ask before large changes:** align with `CONTRIBUTING.md`; small fixes can go straight to a PR from your fork, while new features or big architectural/parity changes should get a maintainer go in Discord or an issue first (and art, faces, and animations always need maintainer OK in their own slice).
-- **Fork discipline:** inspect `git remote -v` and push to your own fork; merging upstream is the maintainer's call.
+- **Implement cleanly first, substantiate, and notify:** do not stall aligned parity, bugfix, or migration slices waiting on pre-code maintainer RFCs. Build the scoped slice locally, run full verification, and notify/justify the design, diffs, and evidence clearly to the maintainer in the issue/PR (respecting separate art/face/animation approval).
+- **Upstream read-only & fork discipline:** inspect `git remote -v`; push only to `fork`, and never execute a push, force-push, issue close, comment, or PR creation without explicit user authorization for that action/ref.
 - **Templates & PR slicing:** check `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md`. Keep one behavior per commit and one capability per PR; report `git diff --stat` and justify size (`Refs #N` per slice, `Closes #N` only on the last).
 - **Public reference boundary:** never reference external repositories' issue trackers, internal tooling, or review processes in `capri-desktop` issues/PRs/comments, and never link Capri work back into external trackers. Cite same-repo `#N`, commits, and PR authors normally; cite Discord thread IDs when Discord is the sole evidence.
-- **CI honesty:** CI can flake. Quote exact commands and `PASS` lines (`LIMIT`/`INFO`/skipped are not passes); name red jobs explicitly; never invent receipts or real-device claims.
+- **CI honesty:** CI is flaky and has merged red before. Quote exact commands and `PASS` lines (`LIMIT`/`INFO`/skipped are not passes); name red jobs explicitly; never invent receipts or real-device claims.
 
 ## Decision Gates
 
@@ -60,8 +69,8 @@ Document these instead of scheduling them as parity work:
 | Needs a Win32/WinRT API | Guard behind runtime OS check in `cross/Native.cs`, or declare Windows-only |
 | Needs new art, animation, or face change | Separate issue, maintainer OK, separate PR |
 | Needs macOS runtime verification | Seek a tester; report code-level evidence or gate it; never claim real-device pass |
-| The maintainer says not yet | Record it in the issue and stop; no half-port |
-| Issue or PR already covers it | Reuse and link `#N`; never duplicate |
+| Native Linux/Wayland/UI feature | Keep each PR single-capability and pure Avalonia (no shims) |
+| Issue or PR already covers it | Reuse and link `#N`; ask user before posting public comments |
 | A Discord thread is the only evidence | Cite the thread id in the issue |
 
 ## Execution & Evidence Steps

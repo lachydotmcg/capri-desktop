@@ -1,7 +1,7 @@
-# Plug-ins for 0.9.8
+# Plug-ins (updated for 1.0.4)
 
 The Mods page includes Email, Notion and Linear, plus Todoist, GitHub,
-Atlassian, monday.com, Miro, Cloudflare Docs and Context7. New entries are installed **off**. Connecting
+Atlassian, monday.com, Miro, Cloudflare Docs, Keenable Web Search and Context7. New entries are installed **off**. Connecting
 does not grant tools permission to bypass SECURITY or a tool's Off setting.
 An organization's approval, account permissions and service availability still
 apply. These entries do not install local runtimes or silently connect accounts.
@@ -16,6 +16,7 @@ apply. These entries do not install local runtimes or silently connect accounts.
 | monday.com | `https://mcp.monday.com/mcp` | Browser OAuth; an account admin may need to approve the dynamic connection and redirect |
 | Miro | `https://mcp.miro.com/` | Browser OAuth; select the team containing the boards; Enterprise may require admin enablement |
 | Cloudflare Docs | `https://docs.mcp.cloudflare.com/mcp` | Public developer documentation; no account or sign-in |
+| Keenable Web Search | `https://api.keenable.ai/mcp-public` | Public web search and page fetching; no account or sign-in (added in 1.0.4) |
 | Context7 | `https://mcp.context7.com/mcp` | Context7 API key entered in the masked setup window |
 
 GitHub token setup links to its fine-grained-token settings. The user chooses

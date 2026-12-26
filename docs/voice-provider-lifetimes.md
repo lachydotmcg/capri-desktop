@@ -8,11 +8,16 @@ server or a voice model run on the user's computer.
 |---|---|---|---|
 | Fish Audio | `s3-pro-free` | Free under Fish Audio's fair-use limits, with **no end date given**. It replaced `s2.1-pro-free`, whose free window was advertised through 30 November 2026 | Recheck the model page before promising continued free service. |
 | OpenAI | `gpt-4o-mini-tts` at `/v1/audio/speech` | Shuts down **6 January 2027**, alongside `tts-1` and `tts-1-hd` | Plan a separate Realtime integration. The announced replacement `gpt-realtime-2.1-mini` requires Realtime and cannot be substituted at the Speech endpoint. |
+| Fish Audio | `s1` (optional user-entered model) | Retires **31 December 2026** (verified 21 December 2026) | Requests sent with `model: s1` are automatically served and billed as `s3-pro` ($15.00 per million UTF-8 bytes), which does not interpret S1-style parenthetical emotion tags such as `(happy)`. Audit `Rounded` in `app/Voice.cs` for `s1` handling before or after retirement; do not switch a user's saved model silently. |
 
 Sources: [Fish Audio S3 Pro](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro),
 [Fish Audio pricing](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits),
 [Fish Audio free API announcement](https://fish.audio/blog/s2-1-pro-free-api/)
 and [OpenAI text-to-speech guide](https://developers.openai.com/api/docs/guides/text-to-speech).
+
+Fish Audio `s1` retirement sources (verified 21 December 2026):
+[Fish Audio model deprecations](https://docs.fish.audio/developer-guide/models-pricing/deprecations)
+and [Migrate from S1](https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1).
 
 Capri keeps the user's selected provider and model, with one exception: on
 Windows, a saved `s2.1-pro-free` on Fish Audio's cloud address moves to
