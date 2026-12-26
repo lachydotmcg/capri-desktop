@@ -403,17 +403,8 @@ namespace CapriDesktop
 
         internal static bool GameExe(IntPtr window)
         {
-            int process;
-            if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out process) == 0 || process == 0) return false;
-            IntPtr handle = OpenProcess(0x1000, false, process);
-            if (handle == IntPtr.Zero) return false;
-            try
-            {
-                StringBuilder path = new StringBuilder(1024);
-                int size = path.Capacity;
-                return QueryFullProcessImageName(handle, 0, path, ref size) && GamePath(path.ToString());
-            }
-            finally { CloseHandle(handle); }
+            string path = FrontWatch.Path(window);
+            return path != null && GamePath(path);
         }
 
         // The game open on their PC by its window title, nearest the front first, or null.

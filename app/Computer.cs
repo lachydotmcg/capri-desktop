@@ -975,20 +975,24 @@ namespace CapriDesktop
                 IntPtr front = Native.GetForegroundWindow();
                 int process;
                 if (front == IntPtr.Zero || GetWindowThreadProcessId(front, out process) == 0 || process == own || process == 0) return null;
-                return Hands.ProgramName(process);
+                return FrontWatch.Name(front) ?? Hands.ProgramName(process);
             }
             catch (Exception) { return null; }
         }
 
-        private static OpenWindow Pick()
+        // What a passing look found with nothing to pick in front, kept until Windows says something changed.
+        private static OpenWindow behind;
+        private static int behindStamp, behindAt;
+        private static bool behindKnown;
+
+        private static OpenWindow Pick(bool passing = false)
         {
             int own = Own();
             IntPtr front = Native.GetForegroundWindow();
             int process;
             if (front != IntPtr.Zero && GetWindowThreadProcessId(front, out process) != 0 && process != own && process != 0)
             {
-                StringBuilder title = new StringBuilder(256);
-                GetWindowText(front, title, title.Capacity);
+                string title = FrontWatch.Title(front);
                 string program;
                 lock (pickLock)
                 {
@@ -999,10 +1003,28 @@ namespace CapriDesktop
                     }
                     program = pickedProgram;
                 }
-                if (title.Length > 0 && !Regex.IsMatch(program, "^(explorer|ShellExperienceHost|StartMenuExperienceHost|SearchHost)$", RegexOptions.IgnoreCase)) return new OpenWindow(front, title.ToString(), program);
+                if (title.Length > 0 && !Regex.IsMatch(program, "^(explorer|ShellExperienceHost|StartMenuExperienceHost|SearchHost)$", RegexOptions.IgnoreCase)) return new OpenWindow(front, title, program);
             }
+            if (!passing || !FrontWatch.Live) return Behind(own);
+            int stamp = FrontWatch.Stamp, now = Environment.TickCount;
+            lock (pickLock)
+                if (behindKnown && stamp == behindStamp && unchecked(now - behindAt) < 10000 && (behind == null || Native.IsWindowVisible(behind.Handle))) return behind;
+            OpenWindow found = Behind(own);
+            lock (pickLock)
+            {
+                behind = found;
+                behindStamp = stamp;
+                behindAt = now;
+                behindKnown = true;
+            }
+            return found;
+        }
+
+        private static OpenWindow Behind(int own)
+        {
             foreach (OpenWindow window in Hands.Windows())
             {
+                int process;
                 GetWindowThreadProcessId(window.Handle, out process);
                 if (process != own) return window;
             }
@@ -1229,7 +1251,7 @@ namespace CapriDesktop
         // The window in front, without reading its buttons.
         internal static Sight Peek()
         {
-            OpenWindow picked = Pick();
+            OpenWindow picked = Pick(true);
             return picked == null ? new Sight() : Framed(picked);
         }
 
