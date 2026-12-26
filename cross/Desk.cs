@@ -26,6 +26,7 @@ namespace CapriDesktop
         internal double Scale = 1;
         // Set by Program. The niri bridge needs parts of her app that the desktop test build leaves out.
         internal static Func<Desk> Niri;
+        internal static Func<Desk> KWin;
 
         internal static Desk Make()
         {
@@ -40,6 +41,7 @@ namespace CapriDesktop
                     // On Wayland, XWayland only knows where the mouse is while it's over an X window, such as her while she's held.
                     Desk desk = new X11Desk();
                     if (Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") == null) return desk;
+                    if (Program.Smoke == null && KWin?.Invoke() is Desk kwin) return kwin;
                     if (Program.Smoke == null && KWinBridge.Start()) return new KWinDesk { HeldAt = desk.Pointer };
                     return new BareDesk { HeldAt = desk.Pointer };
                 }

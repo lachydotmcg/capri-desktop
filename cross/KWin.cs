@@ -174,10 +174,12 @@ namespace CapriDesktop
             return id;
         }
 
-        private static KWinWindow Read(JsonElement row)
+        private static KWinWindow ParseRow(JsonElement row)
         {
+            if (row.ValueKind != JsonValueKind.Array || row.GetArrayLength() < 9)
+                throw new InvalidDataException("KWin window row must have 9 items.");
             int flags = row[6].GetInt32();
-            KWinWindow window = new KWinWindow
+            return new KWinWindow
             {
                 Key = row[0].GetString() ?? "",
                 Pid = row[1].GetInt32(),
@@ -190,8 +192,6 @@ namespace CapriDesktop
                 Title = row[7].GetString() ?? "",
                 Class = row[8].GetString() ?? "",
             };
-            window.Id = IdOf(window.Key);
-            return window;
         }
 
         // "Windows" carries [screen width, [rows...]], "Moved" one row; a row is [id, pid, x, y, w, h, flags, title, class].
@@ -199,28 +199,38 @@ namespace CapriDesktop
         {
             using JsonDocument parsed = JsonDocument.Parse(json);
             JsonElement root = parsed.RootElement;
-            lock (data)
+            if (member == "Windows")
             {
-                if (member == "Windows")
+                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() < 2 || root[1].ValueKind != JsonValueKind.Array)
+                    throw new InvalidDataException("KWin Windows payload must contain [width, rows].");
+                double width = root[0].GetDouble();
+                List<KWinWindow> fresh = new List<KWinWindow>();
+                foreach (JsonElement row in root[1].EnumerateArray()) fresh.Add(ParseRow(row));
+                lock (data)
                 {
-                    Width = root[0].GetDouble();
-                    List<KWinWindow> fresh = new List<KWinWindow>();
                     HashSet<string> seen = new HashSet<string>();
-                    foreach (JsonElement row in root[1].EnumerateArray())
+                    foreach (KWinWindow window in fresh)
                     {
-                        KWinWindow window = Read(row);
-                        fresh.Add(window);
+                        window.Id = IdOf(window.Key);
                         seen.Add(window.Key);
                     }
                     foreach (string gone in new List<string>(ids.Keys)) if (!seen.Contains(gone)) ids.Remove(gone);
+                    Width = width;
                     stack = fresh;
                     Heard = true;
                 }
-                else if (member == "Moved")
+            }
+            else if (member == "Moved")
+            {
+                KWinWindow moved = ParseRow(root);
+                lock (data)
                 {
-                    KWinWindow moved = Read(root);
+                    int index = -1;
+                    for (int i = 0; i < stack.Count; i++) if (stack[i].Key == moved.Key) { index = i; break; }
+                    if (index < 0) return;
+                    moved.Id = stack[index].Id;
                     List<KWinWindow> fresh = new List<KWinWindow>(stack);
-                    for (int i = 0; i < fresh.Count; i++) if (fresh[i].Key == moved.Key) fresh[i] = moved;
+                    fresh[index] = moved;
                     stack = fresh;
                 }
             }
@@ -298,6 +308,87 @@ workspace.screensChanged.connect(all);
 all();
 ");
             return js.ToString();
+        }
+        internal static void Reset()
+        {
+            lock (data)
+            {
+                ids.Clear();
+                stack = new List<KWinWindow>();
+                nextId = 1;
+                Width = 0;
+                Heard = false;
+                Trouble = null;
+            }
+        }
+
+        internal static int TrackedIdCount { get { lock (data) return ids.Count; } }
+
+        internal static void Checks(List<string> checks)
+        {
+            Reset();
+            try
+            {
+                int own = Environment.ProcessId;
+                string valid = "[1280,[[\"win-a\",1001,10,20,400,300,28,\"Editor\",\"code\"],[\"win-own\"," + own + ",0,0,200,200,20,\"Capri\",\"capri\"],[\"win-min\",1002,0,0,300,200,21,\"Hidden\",\"app\"],[\"win-off\",1003,0,0,300,200,16,\"Other\",\"app\"],[\"win-fs\",1004,0,0,1280,720,22,\"Game\",\"steam\"],[\"win-zero\",1005,0,0,0,200,20,\"Zero\",\"app\"]]]";
+                Hear("Windows", valid);
+                List<KWinWindow> first = Stack();
+                if (!Heard || Width != 1280 || first.Count != 6)
+                    throw new Exception("KWin Windows failed to parse valid stack.");
+                long idA = first[0].Id;
+                long idFs = first[4].Id;
+                if (first[0].Title != "Editor" || first[0].Class != "code" || !first[0].Active || !first[0].Shown || !first[0].Normal)
+                    throw new Exception("KWin window flags or strings drifted.");
+                if (!first[4].FullScreen || !first[2].Minimized || first[3].Shown)
+                    throw new Exception("KWin fullscreen, minimized, or shown flags drifted.");
+
+                KWinDesk desk = new KWinDesk { Screens = new List<PixelRect> { new PixelRect(0, 0, 1920, 1080) } };
+                List<Spot> spots = desk.Windows(new long[0]);
+                if (spots.Count != 2 || spots[0].Window != idA || spots[0].Bounds != new PixelRect(15, 30, 600, 450) || !spots[0].Seat || !spots[0].Solid || spots[0].Name != "code\nEditor")
+                    throw new Exception("KWinDesk did not filter or scale normal window at 1.5x.");
+                if (spots[1].Window != idFs || spots[1].Bounds != new PixelRect(0, 0, 1920, 1080) || spots[1].Seat || !spots[1].Solid)
+                    throw new Exception("KWinDesk fullscreen spot flags or 1.5x bounds drifted.");
+                if (desk.Windows(new[] { idA }).Count != 1 || desk.Find(idA) == null || !desk.Alive(idA) || desk.Alive(999999))
+                    throw new Exception("KWinDesk skip, Find, or Alive behavior drifted.");
+                if (desk.Debug() != "scale 1.5, bridge quiet")
+                    throw new Exception("KWinDesk Debug output drifted: " + desk.Debug());
+
+                Hear("Moved", "[\"win-a\",1001,100,50,500,320,28,\"Editor\",\"code\"]");
+                KWinWindow moved = Get(idA);
+                if (moved == null || moved.Id != idA || moved.Bounds != new PixelRect(100, 50, 500, 320))
+                    throw new Exception("KWin Moved did not update window bounds while keeping id.");
+
+                int trackedBefore = TrackedIdCount;
+                Hear("Moved", "[\"unknown-win\",9999,1,2,300,200,20,\"Ghost\",\"ghost\"]");
+                if (TrackedIdCount != trackedBefore || Stack().Count != 6)
+                    throw new Exception("KWin Moved leaked an unknown window id into ids.");
+
+                bool threw = false;
+                try { Hear("Windows", "[9999,[[\"win-a\",1001,0,0,400,300,28,\"Good\",\"code\"],[\"bad-row\",1]]]"); }
+                catch (Exception) { threw = true; }
+                if (!threw || Width != 1280 || Stack().Count != 6 || Get(idA).Bounds != new PixelRect(100, 50, 500, 320))
+                    throw new Exception("KWin Windows mutated state on a partial malformed payload.");
+
+                Hear("Windows", "[1920,[[\"win-a\",1001,0,0,400,300,28,\"Editor\",\"code\"],[\"win-new\",1006,0,0,400,300,20,\"New\",\"app\"]]]");
+                if (Get(idA) == null || Stack().Count != 2 || TrackedIdCount != 2)
+                    throw new Exception("KWin Windows did not preserve live id or prune closed window ids.");
+
+                string sampleName = ":1.42\"\\test";
+                string js = Script(sampleName);
+                if (!js.Contains("var target = " + JsonSerializer.Serialize(sampleName) + ";") || !js.Contains("callDBus(target, '/app/capri/KWin', 'app.capri.KWin', 'Windows'") || !js.Contains("'Moved'"))
+                    throw new Exception("KWin Script escaping or D-Bus callback drifted.");
+
+                desk.Screens = new List<PixelRect> { new PixelRect(0, 0, 3840, 2160) };
+                Spot scaled2x = desk.Find(idA);
+                if (scaled2x == null || scaled2x.Bounds != new PixelRect(0, 0, 800, 600))
+                    throw new Exception("KWinDesk did not scale bounds cleanly at 2x.");
+
+                checks.Add("PASS KWin bridge: stack parsing, id stability and pruning, atomic malformed payload rejection, Moved unknown-id guard, 1.5x/2x scaling, fullscreen seat flags and script escaping");
+            }
+            finally
+            {
+                Reset();
+            }
         }
     }
 

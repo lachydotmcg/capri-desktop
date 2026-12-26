@@ -170,6 +170,7 @@ namespace CapriDesktop
                 Ears.RapidChecks(checks);
                 MoveReports.Checks(checks);
                 NiriDesktop.Checks(checks);
+                KWinBridge.Checks(checks);
                 Labwc.Checks(checks);
                 Resources.Checks(checks);
                 ModHookContractChecks.Checks(checks);
