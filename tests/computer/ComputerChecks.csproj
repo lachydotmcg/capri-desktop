@@ -12,5 +12,6 @@
     <Compile Include="ObservationChecks.cs" />
     <Compile Include="IndicatorChecks.cs" />
     <Compile Include="ComputerNativeFixture.cs" />
+    <Compile Include="InspectPointChecks.cs" />
   </ItemGroup>
 </Project>
