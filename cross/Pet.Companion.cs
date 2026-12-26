@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Avalonia.Threading;
 
 namespace CapriDesktop
@@ -17,9 +18,38 @@ namespace CapriDesktop
         private static readonly string[] GuardNames = { "fullscreen", "recording", "call" };
         private static readonly string[] AmbientNames = { "idle", "returned", "game_started", "game_ended", "late_night", "battery_low" };
 
-        private void StartCompanion()
+        private bool companionHooked;
+
+        internal bool OmarchyOn { get { return companion != null; } }
+
+        private string OmarchyFailed { get { return "Couldn't start Omarchy integration. I need to be able to open a local port and write " + Path.Combine(folder, CompanionBridge.Discovery) + "."; } }
+
+        internal void StartCompanion()
         {
-            if (!OperatingSystem.IsLinux() || !Program.Companion || companion != null) return;
+            if (!OperatingSystem.IsLinux() || !(Program.Companion || Saved.OmarchyBridge) || companion != null) return;
+            if (!OpenCompanion() && Saved.OmarchyBridge) Dispatcher.UIThread.Post(delegate { Program.Guard(delegate { Talk.Notice("(omarchy)", OmarchyFailed); }); });
+        }
+
+        internal void SetOmarchy(bool on)
+        {
+            if (!OperatingSystem.IsLinux()) return;
+            if (on)
+            {
+                bool started = OpenCompanion();
+                Saved.OmarchyBridge = started;
+                Save();
+                if (!started) Talk.Answer("(omarchy)", OmarchyFailed);
+                return;
+            }
+            Saved.OmarchyBridge = false;
+            StopCompanion();
+            DropCompanionGuards();
+            Save();
+        }
+
+        private bool OpenCompanion()
+        {
+            if (companion != null) return true;
             try
             {
                 CompanionBridge opened = new CompanionBridge(folder);
@@ -30,14 +60,20 @@ namespace CapriDesktop
                 companionSweep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
                 companionSweep.Tick += delegate { ExpireCompanionGuards(); };
                 companionSweep.Start();
-                AppDomain.CurrentDomain.ProcessExit += delegate { StopCompanion(); };
-                desktop.Exit += delegate { StopCompanion(); };
-                Closed += delegate { StopCompanion(); };
+                if (!companionHooked)
+                {
+                    companionHooked = true;
+                    AppDomain.CurrentDomain.ProcessExit += delegate { StopCompanion(); };
+                    desktop.Exit += delegate { StopCompanion(); };
+                    Closed += delegate { StopCompanion(); };
+                }
+                return true;
             }
             catch (Exception error)
             {
-                companion = null;
+                StopCompanion();
                 Brain.Log("companion", -1, "Her Omarchy bridge didn't start: " + error.Message);
+                return false;
             }
         }
 
@@ -49,6 +85,14 @@ namespace CapriDesktop
             CompanionBridge closing = companion;
             companion = null;
             if (closing != null) closing.Dispose();
+        }
+
+        private void DropCompanionGuards()
+        {
+            if (companionGuards.Count == 0 && !companionGuard) return;
+            companionGuards.Clear();
+            companionGuard = false;
+            Sync();
         }
 
         internal Dictionary<string, object> HandleCompanion(Dictionary<string, object> request)
@@ -141,9 +185,7 @@ namespace CapriDesktop
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(delegate { ExpireCompanionGuards(); }); return; }
             if (companionGuards.Count == 0 || !CompanionBridge.TimedOut(Environment.TickCount, companionSeen, CompanionGuardTtl)) return;
-            companionGuards.Clear();
-            companionGuard = false;
-            Sync();
+            DropCompanionGuards();
         }
 
         private void SayCompanion(string text, string source)
