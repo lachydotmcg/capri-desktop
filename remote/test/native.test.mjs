@@ -492,6 +492,7 @@ test('phone-only mode: a refused key says which limit it hit, and offers free me
     assert.equal(await page.run(`CapriNative.pickModel('openrouter', [{ id: 'big/sees:free', images: true, tools: true }, { id: 'openrouter/free', images: true, tools: true }])`), 'openrouter/free');
     assert.equal(await page.run(`CapriNative.pickModel('openrouter', [{ id: 'paid/x', images: true, tools: true }, { id: 'big/sees:free', images: true, tools: true }])`), 'big/sees:free');
     assert.equal(await page.run(`CapriNative.kindOf('oc_sk_fixture_0123456789abcdef')`), 'opencode');
+    assert.equal(await page.run(`CapriNative.kindOf('oc_sk_short')`), null);
     assert.equal(await page.run(`CapriNative.kindOf('sk-' + 'a'.repeat(64))`), 'opencode');
     assert.match(await page.run(`CapriNative.notHere('opencode')`), /OpenCode Go works in Capri on your PC/);
     await click('#native-start');

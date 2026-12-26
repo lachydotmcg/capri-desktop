@@ -77,7 +77,7 @@
   const kindOf = key => {
     if (!key) return null;
     if (/^(AIza|AQ\.)/.test(key)) return 'google';
-    if (key.startsWith('oc_sk_') || /^sk-[A-Za-z0-9]{64}$/.test(key)) return 'opencode';
+    if (/^oc_sk_[A-Za-z0-9_-]{16,}$/.test(key) || /^sk-[A-Za-z0-9]{64}$/.test(key)) return 'opencode';
     if (key.startsWith('sk-or-')) return 'openrouter';
     if (key.startsWith('sk-nous-')) return 'nous';
     if (key.startsWith('sk-ant-')) return 'anthropic';
@@ -1056,6 +1056,7 @@
     anthropic: ['Anthropic', 'Paid'],
     deepseek: ['DeepSeek', 'Paid'],
     xai: ['xAI', 'Paid'],
+    opencode: ['OpenCode Go', 'Paid'],
     'chatgpt-plan': ['ChatGPT plan', 'Plan'],
     'claude-plan': ['Claude plan', 'Plan'],
     server: ['Your server', 'Your server'],

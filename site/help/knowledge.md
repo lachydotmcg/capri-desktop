@@ -827,7 +827,7 @@ A new Claude key starts on Haiku 5.5. You can choose another model from the menu
 
 OpenCode Go is experimental. OpenCode designed Go for coding agents. Everyday Capri chat has not been verified with Go. [OpenCode Go client guidance](https://opencode.ai/docs/console/go/#where-can-i-use-it)
 
-If you already have a Go subscription and want to try the integration, paste a Console key starting with oc_sk_ under MAX INTELLIGENCE. For an older Go key, use BRAIN > Provider with https://opencode.ai/inference/go. Capri sends a stable session ID for each conversation and starts a separate one when you clear chat, change provider or key, or start an independent request.
+If you already have a Go subscription and want to try the integration, open Mainframe > BRAIN > Change, pick OpenCode Go, paste a Console key starting with oc_sk_ and press Connect. For an older Go key, use + Custom provider with https://opencode.ai/inference/go as the address. Capri sends a stable session ID for each conversation and starts a separate one when you clear chat, change provider or key, or start an independent request.
 
 ### How do I remove a key?
 Clear the key box. The button turns into a red Forget. Press it.
