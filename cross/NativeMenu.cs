@@ -7,7 +7,6 @@ using Avalonia.Threading;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
-using Avalonia.Controls.Diagnostics;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
 
@@ -41,16 +40,18 @@ namespace CapriDesktop
                 finally { if (pending == request) pending = null; request.Dispose(); }
             };
             var hooked = new ConditionalWeakTable<MenuItem, object>();
-            var provider = (IPopupHostProvider)menu;
             NativeMenuInput input = null;
             var hosts = new HashSet<TopLevel>();
-            void Host(IPopupHost host) { if (host != null) host.Topmost = owner.Topmost; }
-            void RootHost(IPopupHost host)
+            TopLevel rootHost = null;
+            void Host(TopLevel host) { if (host is WindowBase wb) wb.Topmost = owner.Topmost; }
+            void RootHost(TopLevel root)
             {
-                Host(host); input?.Dispose(); input = null; hosts.Clear();
-                if (HyprlandDesktop.Current != null && host is TopLevel root) { hosts.Add(root); input = new NativeMenuInput(root, () => { if (ReferenceEquals(provider.PopupHost, root) && root.IsVisible) menu.Close(); }, hosts); }
+                rootHost = root;
+                Host(root); input?.Dispose(); input = null; hosts.Clear();
+                if (HyprlandDesktop.Current != null && root != null) { hosts.Add(root); input = new NativeMenuInput(root, () => { if (ReferenceEquals(rootHost, root) && root.IsVisible) menu.Close(); }, hosts); }
             }
-            menu.Closed += (_, _) => { input?.Dispose(); input = null; };
+            menu.Opened += (_, _) => RootHost(TopLevel.GetTopLevel(menu));
+            menu.Closed += (_, _) => { input?.Dispose(); input = null; rootHost = null; hosts.Clear(); };
             void Items(IEnumerable<object> items)
             {
                 foreach (object child in items)
@@ -72,7 +73,7 @@ namespace CapriDesktop
                                         NativeX11.Configure(childRoot, false);
                                 };
                             popup.Topmost = owner.Topmost;
-                            popup.Opened += (_, _) => { popup.Topmost = owner.Topmost; Host(popup.Host); if (popup.Host is TopLevel childHost) hosts.Add(childHost); };
+                            popup.Opened += (_, _) => { popup.Topmost = owner.Topmost; if (TopLevel.GetTopLevel(popup.Child) is TopLevel childHost) { Host(childHost); hosts.Add(childHost); } };
                             popup.Closed += (_, _) => hosts.RemoveWhere(host => !host.IsVisible);
                         };
                     }
@@ -80,11 +81,10 @@ namespace CapriDesktop
                 }
             }
             Items(menu.Items);
-            provider.PopupHostChanged += RootHost;
             menu.Opening += (_, _) => Items(menu.Items);
             owner.PropertyChanged += (_, change) =>
             {
-                if (change.Property == Window.TopmostProperty) Host(provider.PopupHost);
+                if (change.Property == Window.TopmostProperty) Host(rootHost);
             };
         }
     }

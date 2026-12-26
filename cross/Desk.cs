@@ -56,6 +56,7 @@ namespace CapriDesktop
         internal abstract bool Alive(long window);
         internal virtual string Debug() { return ""; }
         internal virtual void BindScreens(IReadOnlyList<Screen> screens) { }
+        internal virtual void BindScreenBounds(IReadOnlyList<(string DisplayName, PixelRect Bounds)> screens) { }
         internal virtual PixelRect? WorkAt(PixelPoint point) { return null; }
         internal virtual IEnumerable<PixelRect> WorkAreas { get { return null; } }
         public virtual void Dispose() { }

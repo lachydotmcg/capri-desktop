@@ -89,7 +89,7 @@ namespace CapriDesktop
                 if (folder.Length > 0 && File.Exists(Path.Combine(folder, "dbus-daemon"))) { daemon = Path.Combine(folder, "dbus-daemon"); break; }
             if (daemon == null) { checks.Add("INFO no dbus-daemon here, so her lines to Orca weren't sent to a pretend one"); return; }
             Process bus = null;
-            Connection orca = null;
+            DBusConnection orca = null;
             try
             {
                 ProcessStartInfo start = new ProcessStartInfo(daemon) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -99,8 +99,8 @@ namespace CapriDesktop
                 if (!reading.Wait(TimeSpan.FromSeconds(5)) || string.IsNullOrEmpty(reading.Result)) throw new Exception("A private D-Bus for the Orca check didn't start.");
                 string address = reading.Result.Trim();
                 PretendOrca pretend = new PretendOrca();
-                orca = new Connection(address);
-                Connection connecting = orca;
+                orca = new DBusConnection(address);
+                DBusConnection connecting = orca;
                 Task.Run(() => connecting.ConnectAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 orca.AddMethodHandler(pretend.On("/org/gnome/Orca/Service"));
                 orca.AddMethodHandler(pretend.On("/org/gnome/Orca1/Service"));
@@ -144,7 +144,7 @@ namespace CapriDesktop
             while (!done() && clock.ElapsedMilliseconds < 4000) Thread.Sleep(20);
         }
 
-        private static void Own(Connection talk, string name)
+        private static void Own(DBusConnection talk, string name)
         {
             MessageBuffer message;
             using (MessageWriter writer = talk.GetMessageWriter())
@@ -166,16 +166,15 @@ namespace CapriDesktop
             internal string All() { lock (got) return string.Join(" | ", got); }
             internal void Clear() { lock (got) got.Clear(); }
 
-            internal IMethodHandler On(string path) { return new Handler(this, path); }
+            internal IPathMethodHandler On(string path) { return new Handler(this, path); }
 
-            private sealed class Handler : IMethodHandler
+            private sealed class Handler : IPathMethodHandler
             {
                 private readonly PretendOrca orca;
                 public string Path { get; }
+                public bool HandlesChildPaths { get { return false; } }
 
                 internal Handler(PretendOrca orca, string path) { this.orca = orca; Path = path; }
-
-                public bool RunMethodHandlerSynchronously(Message message) { return true; }
 
                 public ValueTask HandleMethodAsync(MethodContext context)
                 {

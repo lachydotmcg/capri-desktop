@@ -35,7 +35,7 @@ namespace CapriDesktop
         private static readonly object data = new object();
         private static readonly Dictionary<string, long> ids = new Dictionary<string, long>();
         private static List<KWinWindow> stack = new List<KWinWindow>();
-        private static Connection connection;
+        private static DBusConnection connection;
         private static string scriptPath;
         private static long nextId = 1;
         internal static double Width;
@@ -59,13 +59,13 @@ namespace CapriDesktop
             {
                 if (connection != null) return true;
                 if (!Wanted) return false;
-                Connection made = null;
+                DBusConnection made = null;
                 try
                 {
-                    string address = Address.Session;
+                    string address = DBusAddress.Session;
                     if (string.IsNullOrEmpty(address)) return false;
-                    made = new Connection(address);
-                    Connection connecting = made;
+                    made = new DBusConnection(address);
+                    DBusConnection connecting = made;
                     Task.Run(() => connecting.ConnectAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                     made.AddMethodHandler(new Handler());
                     scriptPath = Path.Combine(Folder(), Plugin + "-" + Environment.ProcessId + ".js");
@@ -117,7 +117,7 @@ namespace CapriDesktop
         internal static bool Act(long id, string action)
         {
             KWinWindow window = Get(id);
-            Connection talk = connection;
+            DBusConnection talk = connection;
             if (window == null || talk == null) return false;
             string body = action == "minimize" ? "w.minimized = true;" : action == "close" ? "w.closeWindow();" : "w.minimized = false; workspace.activeWindow = w;";
             string tag = Plugin + "-act-" + Guid.NewGuid().ToString("N").Substring(0, 12);
@@ -148,7 +148,7 @@ namespace CapriDesktop
             return !string.IsNullOrEmpty(runtime) && Directory.Exists(runtime) ? runtime : Path.GetTempPath();
         }
 
-        private static int Load(Connection talk, string path, string plugin = Plugin)
+        private static int Load(DBusConnection talk, string path, string plugin = Plugin)
         {
             using MessageWriter writer = talk.GetMessageWriter();
             writer.WriteMethodCallHeader(destination: "org.kde.KWin", path: "/Scripting", @interface: "org.kde.kwin.Scripting", member: "loadScript", signature: "ss");
@@ -158,7 +158,7 @@ namespace CapriDesktop
             return Task.Run(() => talk.CallMethodAsync(message, (reply, _) => reply.GetBodyReader().ReadInt32())).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
         }
 
-        private static void Call(Connection talk, string path, string face, string member, string text)
+        private static void Call(DBusConnection talk, string path, string face, string member, string text)
         {
             using MessageWriter writer = talk.GetMessageWriter();
             writer.WriteMethodCallHeader(destination: "org.kde.KWin", path: path, @interface: face, member: member, signature: text == null ? null : "s");
@@ -226,10 +226,10 @@ namespace CapriDesktop
             }
         }
 
-        private sealed class Handler : IMethodHandler
+        private sealed class Handler : IPathMethodHandler
         {
             public string Path { get { return ObjectPath; } }
-            public bool RunMethodHandlerSynchronously(Message message) { return true; }
+            public bool HandlesChildPaths { get { return false; } }
 
             public ValueTask HandleMethodAsync(MethodContext context)
             {

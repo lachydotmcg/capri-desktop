@@ -1143,7 +1143,7 @@ namespace CapriDesktop
             Look.OverGames = !Saved.NotOnTop && Program.Smoke == null;
             Look.AboveGames(this);
             Title = "Capri";
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = Avalonia.Controls.WindowDecorations.None;
             Background = Brushes.Transparent;
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             Topmost = !Saved.NotOnTop;
@@ -1773,7 +1773,7 @@ namespace CapriDesktop
             {
                 Avalonia.Input.Platform.IClipboard board = Clipboard;
                 if (board == null) throw new InvalidOperationException();
-                return board.SetTextAsync(command);
+                return Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(board, command);
             });
         }
 
@@ -1877,7 +1877,7 @@ namespace CapriDesktop
         {
             Avalonia.Input.Platform.IClipboard board = Clipboard;
             if (board == null) return;
-            try { board.SetTextAsync(ErrorDetails()); }
+            try { Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(board, ErrorDetails()); }
             catch (Exception) { return; }
             Talk.Answer("(error details)", "Copied my error log. Paste it in the Discord so they can fix me.");
         }

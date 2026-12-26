@@ -7,8 +7,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="11.3.22" />
-    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <Compile Include="../../cross/Desk.cs" Link="Desk.cs" />
     <Compile Include="../../cross/X11Safety.cs" Link="X11Safety.cs" />
     <Compile Include="../../cross/KWin.cs" Link="KWin.cs" />

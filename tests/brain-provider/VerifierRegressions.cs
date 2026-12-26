@@ -48,7 +48,7 @@ internal static class VerifierRegressions
         try
         {
             AppBuilder.Configure<Application>().UseStandardRuntimePlatformSubsystem()
-                .UseWindowingSubsystem(() => { }, "Offscreen checks").UseSkia().SetupWithoutStarting();
+                .UseWindowingSubsystem(() => { }, "Offscreen checks").UseSkia().UseHarfBuzz().SetupWithoutStarting();
             string recovered = Path.Combine(root, "recovered");
             Directory.CreateDirectory(recovered);
             CapriDesktop.Program.Smoke = recovered;

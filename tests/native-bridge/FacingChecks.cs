@@ -35,7 +35,7 @@ internal static class FacingChecks
     private static Clip Idle() { return new Clip("idle", 60, 24, 1.11, 11.0 / 384 * 1.11).Older(Mods.OldIdleWide, 16, 8); }
     internal static void Run()
     {
-        AppBuilder.Configure<Application>().UseStandardRuntimePlatformSubsystem().UseWindowingSubsystem(() => { }, "Offscreen checks").UseSkia().SetupWithoutStarting();
+        AppBuilder.Configure<Application>().UseStandardRuntimePlatformSubsystem().UseWindowingSubsystem(() => { }, "Offscreen checks").UseSkia().UseHarfBuzz().SetupWithoutStarting();
         string scratch = Path.Combine(Path.GetTempPath(), "capri-facing-check-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
         string previous = Pet.SkinFolder; bool legacy = Pet.LegacyArt;

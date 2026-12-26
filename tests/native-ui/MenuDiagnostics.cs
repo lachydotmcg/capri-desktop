@@ -1,10 +1,10 @@
 using System.Diagnostics;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Diagnostics;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media.Imaging;
 using Avalonia.Rendering;
@@ -40,11 +40,7 @@ internal static class MenuDiagnostics
             Capture("attached", menu);
         };
         menu.DetachedFromVisualTree += (_, _) => Capture("detached", menu);
-        ((IPopupHostProvider)menu).PopupHostChanged += host =>
-        {
-            WatchRoot(host as TopLevel, "root");
-            Capture("host-changed", menu);
-        };
+        BindPopupHostChanged(menu);
         WatchItems(menu.Items);
         Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) =>
             Write("dispatcher-error", new { type = e.Exception.GetType().FullName, message = Limited(e.Exception.Message, 1024) });
@@ -60,8 +56,8 @@ internal static class MenuDiagnostics
                 if (e.NameScope.Find<Popup>("PART_Popup") is not Popup popup) return;
                 popup.Opened += (_, _) =>
                 {
-                    WatchRoot(popup.Host as TopLevel, "submenu");
-                    Write("submenu-opened", new { header = Limited(item.Header?.ToString(), 120), host = Root(popup.Host as TopLevel) });
+                    WatchRoot(PopupHost(popup), "submenu");
+                    Write("submenu-opened", new { header = Limited(item.Header?.ToString(), 120), host = Root(PopupHost(popup)) });
                 };
                 popup.Closed += (_, _) => Write("submenu-closed", new { header = Limited(item.Header?.ToString(), 120) });
             };
@@ -77,12 +73,12 @@ internal static class MenuDiagnostics
         {
             if (layouts++ == 0) Write("first-layout", new { role, host = Root(root) });
         };
-        var renderer = ((IRenderRoot)root).Renderer;
+        var renderer = RendererOf(root);
         EventHandler<SceneInvalidatedEventArgs> scene = (_, e) =>
         {
             if (scenes++ < 2) Write("scene-invalidated", new { role, dirty = e.GetType().GetProperty("DirtyRect", Members)?.GetValue(e)?.ToString(), host = Root(root) });
         };
-        renderer.GetType().GetEvent("SceneInvalidated", Members)?.GetAddMethod(true)?.Invoke(renderer, new object[] { scene });
+        renderer?.GetType().GetEvent("SceneInvalidated", Members)?.GetAddMethod(true)?.Invoke(renderer, new object[] { scene });
         root.Opened += (_, _) => Write("host-opened", new { role, host = Root(root) });
         root.Closed += (_, _) => Write("host-closed", new { role, xid = root.TryGetPlatformHandle()?.Handle.ToInt64() });
         Write("watch-host", new { role, host = Root(root) });
@@ -90,7 +86,7 @@ internal static class MenuDiagnostics
 
     internal static void Capture(string stage, ContextMenu menu, object detail = null)
     {
-        var host = ((IPopupHostProvider)menu).PopupHost as TopLevel ?? TopLevel.GetTopLevel(menu);
+        var host = MenuHost(menu) ?? TopLevel.GetTopLevel(menu);
         Write(stage, new
         {
             detail,
@@ -106,7 +102,7 @@ internal static class MenuDiagnostics
             submenus = menu.Items.OfType<MenuItem>().Where(i => i.IsSubMenuOpen).Select(i => new
             {
                 header = Limited(i.Header?.ToString(), 120),
-                hosts = i.GetVisualDescendants().OfType<Popup>().Select(p => Root(p.Host as TopLevel)).ToArray()
+                hosts = i.GetVisualDescendants().OfType<Popup>().Select(p => Root(PopupHost(p))).ToArray()
             }).ToArray(),
             rows = menu.Items.OfType<MenuItem>().Where(i => i.IsVisible).Select(i => new
             {
@@ -144,7 +140,7 @@ internal static class MenuDiagnostics
             internalPopup = Field("_popup"),
             internalMapped = Field("_mapped"),
             separateRenderWindow = Field("_useRenderWindow"),
-            renderer = ((IRenderRoot)root).Renderer.GetType().Name,
+            renderer = RendererOf(root)?.GetType().Name,
             surfaces = (platform?.GetType().GetProperty("Surfaces", Members)?.GetValue(platform) as System.Collections.IEnumerable)?.Cast<object>().Select(s => s.GetType().Name).ToArray()
         };
         if (xid != 0 && Volatile.Read(ref records) < MaximumRecords && nativeQueries.Wait(0))
@@ -227,6 +223,33 @@ internal static class MenuDiagnostics
     }
 
     private static string Limited(string text, int count) => text == null || text.Length <= count ? text : text.Substring(0, count);
+
+    private static void BindPopupHostChanged(ContextMenu menu)
+    {
+        var provider = typeof(ContextMenu).GetInterface("Avalonia.Controls.Diagnostics.IPopupHostProvider");
+        var changed = provider?.GetEvent("PopupHostChanged");
+        if (changed?.EventHandlerType == null) return;
+        var param = Expression.Parameter(changed.EventHandlerType.GetMethod("Invoke").GetParameters()[0].ParameterType, "host");
+        var callback = typeof(MenuDiagnostics).GetMethod(nameof(OnPopupHostChanged), BindingFlags.Static | BindingFlags.NonPublic);
+        var handler = Expression.Lambda(changed.EventHandlerType, Expression.Call(callback, Expression.Constant(menu), Expression.Convert(param, typeof(object))), param).Compile();
+        changed.AddEventHandler(menu, handler);
+    }
+
+    private static void OnPopupHostChanged(ContextMenu menu, object host)
+    {
+        WatchRoot(host as TopLevel, "root");
+        Capture("host-changed", menu);
+    }
+
+    private static TopLevel PopupHost(Popup popup) => typeof(Popup).GetProperty("Host", Members)?.GetValue(popup) as TopLevel;
+
+    private static TopLevel MenuHost(ContextMenu menu)
+    {
+        var provider = typeof(ContextMenu).GetInterface("Avalonia.Controls.Diagnostics.IPopupHostProvider");
+        return provider?.GetProperty("PopupHost")?.GetValue(menu) as TopLevel;
+    }
+
+    private static object RendererOf(TopLevel root) => typeof(TopLevel).GetProperty("Renderer", Members)?.GetValue(root);
     [StructLayout(LayoutKind.Sequential)]
     private struct Cookie { public uint Sequence; }
     [StructLayout(LayoutKind.Sequential)]

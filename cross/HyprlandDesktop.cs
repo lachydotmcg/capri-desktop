@@ -516,6 +516,11 @@ namespace CapriDesktop
 
         internal override void BindScreens(IReadOnlyList<Screen> screens)
         {
+            BindScreenBounds(screens.Select(s => (s.DisplayName, s.Bounds)).ToArray());
+        }
+
+        internal override void BindScreenBounds(IReadOnlyList<(string DisplayName, PixelRect Bounds)> screens)
+        {
             HyprlandSnapshot state = desktop.VisualSnapshot;
             // Window-motion events can invalidate an action snapshot without changing
             // output identity. Retain visual geometry until a fresh layout replaces it;
@@ -524,7 +529,7 @@ namespace CapriDesktop
             List<HyprlandDisplayMap> bound = new List<HyprlandDisplayMap>();
             foreach (HyprlandOutput output in state.Outputs)
             {
-                Screen[] matching = screens.Where(s => s.DisplayName == output.Name).ToArray();
+                var matching = screens.Where(s => s.DisplayName == output.Name).ToArray();
                 if (matching.Length == 1) bound.Add(new HyprlandDisplayMap(output, matching[0].Bounds));
                 else
                 {

@@ -63,7 +63,7 @@ namespace CapriDesktop
 
         internal MainframeWindow(string title)
         {
-            Title = "Capri " + title; NativeSurface.Register(this, NativeSurfaceRole.Mainframe); SystemDecorations = SystemDecorations.None; CanResize = false;
+            Title = "Capri " + title; NativeSurface.Register(this, NativeSurfaceRole.Mainframe); WindowDecorations = Avalonia.Controls.WindowDecorations.None; CanResize = false;
             Background = Brushes.Transparent; TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             FontFamily = MainframeTheme.Text; FontSize = MainframeTheme.Size; Foreground = MainframeTheme.White;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;

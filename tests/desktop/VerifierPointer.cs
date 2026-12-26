@@ -35,8 +35,8 @@ internal static partial class DesktopTests
             using var service = new HyprlandDesktop(fake, false, p => "synthetic", () => 1000);
             await service.CaptureSnapshotAsync(default);
             var desk = new HyprlandDesk(service);
-            var screens = new[] { new Screen(1, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1080), true) };
-            desk.BindScreens(screens);
+            var screens = new[] { ((string)null, new PixelRect(0, 0, 1920, 1080)) };
+            desk.BindScreenBounds(screens);
             fake.Hold = true;
             var older = scenario == 1 ? service.CaptureSnapshotAsync(default) : ReadPointer(service);
             await fake.Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -56,8 +56,8 @@ internal static partial class DesktopTests
                 Check(desk.Pointer() == null, "Old map rejects changed layout/session sample " + scenario);
             if (scenario == 2)
             {
-                var newScreens = new[] { new Screen(1, new PixelRect(100, 0, 1920, 1080), new PixelRect(100, 0, 1920, 1080), true) };
-                desk.BindScreens(newScreens);
+                var newScreens = new[] { ((string)null, new PixelRect(100, 0, 1920, 1080)) };
+                desk.BindScreenBounds(newScreens);
                 Equal(new PixelPoint(130,140), desk.Pointer()!.Value, "Fresh matching map restores pointer movement");
             }
         }

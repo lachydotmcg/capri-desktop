@@ -563,7 +563,7 @@ namespace CapriDesktop
             e.Handled = true;
         }
         protected override void OnKeyUp(KeyEventArgs e) { keying = false; Settle(); base.OnKeyUp(e); }
-        protected override void OnLostFocus(Avalonia.Interactivity.RoutedEventArgs e) { keying = false; Settle(); InvalidateVisual(); base.OnLostFocus(e); }
+        protected override void OnLostFocus(Avalonia.Input.FocusChangedEventArgs e) { keying = false; Settle(); InvalidateVisual(); base.OnLostFocus(e); }
         private void Arrow(DrawingContext context, double tip, int way, bool open)
         {
             double y = Bounds.Height / 2 - 1.5, back = tip - way * 7;

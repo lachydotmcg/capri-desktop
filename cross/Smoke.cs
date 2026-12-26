@@ -3565,7 +3565,7 @@ namespace CapriDesktop
                     var bodyRow = pet.ContextMenu.Items[i] as MenuItem; var trayRow = tray.Items[i] as NativeMenuItem;
                     if (bodyRow != null && (trayRow == null || trayRow.Header != bodyRow.Header as string || (bodyRow.Header as string) == "Brain" || (bodyRow.Header as string) == "Settings")) throw new Exception("The tray menu does not match the Mainframe menu.");
                 }
-                if (frame == null || frame.SystemDecorations != SystemDecorations.None || frame.Zoom != (Pet.FrameSize(before.MainframeSize) == 0 ? 1 : Pet.FrameSize(before.MainframeSize) / 100.0)) throw new Exception("Her Mainframe did not open with the saved scale.");
+                if (frame == null || frame.WindowDecorations != WindowDecorations.None || frame.Zoom != (Pet.FrameSize(before.MainframeSize) == 0 ? 1 : Pet.FrameSize(before.MainframeSize) / 100.0)) throw new Exception("Her Mainframe did not open with the saved scale.");
                 int closed = 0;
                 frame.Closed += (_, _) => closed++;
                 frame.Close();
@@ -4008,7 +4008,7 @@ namespace CapriDesktop
                 pet.SetMainframeSize(sizeWas); pet.SetAdvancedSettings(advancedWas); frame.ShowSettings(pagedWas);
                 frame.Fit(frame.Page.Width, frame.PageHeight, zoomWas);
                 frame.Width = widthWas; frame.Height = heightWas;
-                if (focusWas != null) focusWas.Focus(); else frame.FocusManager.ClearFocus();
+                if (focusWas != null) focusWas.Focus(); else ClearFocus(frame);
                 keyed.SetValue(frame, keyedWas);
                 frame.GlideTo(scrollWas); frame.Settle(); frame.UpdateLayout();
                 Look.Position(frame, positionWas);
@@ -4016,12 +4016,18 @@ namespace CapriDesktop
             }
         }
 
+        private static void ClearFocus(Mainframe frame)
+        {
+            frame.FocusManager.Focus(null);
+            if (frame.FocusManager.GetFocusedElement() != null) frame.FocusManager.Focus(null);
+        }
+
         private void KeyMarkPicture(Mainframe frame, Control control, string kind, bool marked)
         {
             string name = "keys-mark-" + kind + "-100.png";
             if (control == null || !control.IsVisible || !control.IsEnabled) throw new Exception("Her marked option is missing from " + name + ".");
             frame.Width = frame.Page.Width; frame.Height = Math.Max(frame.Height, Canvas.GetTop(control) + control.Height + 28);
-            if (marked) frame.HoldRow(control); else frame.FocusManager.ClearFocus();
+            if (marked) frame.HoldRow(control); else ClearFocus(frame);
             frame.Settle();
             if (marked ? frame.HeldNow != control || !frame.HeldMarked : frame.HeldNow != null || frame.HeldMarked) throw new Exception("Her mark is wrong before saving " + name + ".");
             string path = Path.Combine(folder, name);
@@ -5108,7 +5114,7 @@ namespace CapriDesktop
             var languageMenu = (Avalonia.Controls.Primitives.Popup)typeof(NeonPicker).GetField("popup", fields).GetValue(languagePicker);
             if (languageMenu == null || !languageMenu.IsOpen) throw new Exception("The Mainframe language picker didn't open its menu.");
             var languageList = (ScrollViewer)((Border)((NeonPlate)((Grid)languageMenu.Child).Children[0]).Child).Child;
-            ((Layoutable)languageMenu.Host).UpdateLayout();
+            ((Layoutable)TopLevel.GetTopLevel(languageMenu.Child)).UpdateLayout();
             bool listScrolls = languageList.Presenter is Avalonia.Controls.Presenters.ScrollContentPresenter && languageList.Extent.Height > languageList.Viewport.Height && languageList.Viewport.Height > 0;
             languageList.Offset = new Vector(0, languageList.Extent.Height);
             bool listMoved = languageList.Offset.Y > 0;
@@ -6312,7 +6318,7 @@ namespace CapriDesktop
             if (!frame.ModsShown || frame.SettingsShown || frame.ModsBrowser != null) throw new Exception("The title bar's Mods key did not open her Mods page.");
             frame.Press("Browse mods");
             ModsWindow sheet = frame.ModsBrowser;
-            if (sheet == null || sheet.SystemDecorations != SystemDecorations.None || sheet.Owner != frame) throw new Exception("Browse mods on her Mods page did not open the mods directory window.");
+            if (sheet == null || sheet.WindowDecorations != WindowDecorations.None || sheet.Owner != frame) throw new Exception("Browse mods on her Mods page did not open the mods directory window.");
             frame.Press("Browse mods"); frame.OpenPage("mods");
             if (frame.ModsBrowser != sheet || !frame.ModsShown) throw new Exception("Browse mods or the Mods page route opened a second directory window.");
             try
@@ -14741,7 +14747,7 @@ namespace CapriDesktop
                 if (fake.Calls.Count != 1 || fake.Count("revoke " + one) != 1 || fake.View.Phones[0].Id != two || revoke.Text != "Revoke") throw new Exception("Held Enter armed or revoked the phone that slid into the row.");
                 RemoteSheetKey(revoke, Key.Enter, true); RemoteSheetKey(revoke, Key.Enter);
                 if (revoke.Text != "Sure?" || fake.Calls.Count != 1) throw new Exception("Enter up did not release the Revoke hold.");
-                revoke.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent));
+                revoke.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
                 RemoteSheetKey(revoke, Key.Enter); RemoteSheetKey(revoke, Key.Enter);
                 if (fake.Calls.Count != 2 || fake.Count("revoke " + two) != 1 || fake.View.Phones[0].Id != three || revoke.Text != "Revoke") throw new Exception("Lost focus did not release the Revoke hold once.");
                 RemoteSheetKey(revoke, Key.Enter, true); RemoteSheetKey(revoke, Key.Enter); RemoteSheetKey(revoke, Key.Enter, true);
@@ -14757,7 +14763,7 @@ namespace CapriDesktop
                 for (int i = 0; i < 3; i++) RemoteSheetKey(remove, Key.Enter);
                 if (fake.Count("remove") != 1 || fake.View.Phones.Count != 0 || remove.Text != "Remove all phones") throw new Exception("Held Enter repeated or rearmed Remove all.");
                 RemoteSheetKey(remove, Key.Enter, true); RemoteSheetKey(remove, Key.Enter);
-                remove.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent)); RemoteSheetKey(remove, Key.Enter); RemoteSheetKey(remove, Key.Enter);
+                remove.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent)); RemoteSheetKey(remove, Key.Enter); RemoteSheetKey(remove, Key.Enter);
                 if (fake.Count("remove") != 2 || remove.Text != "Remove all phones") throw new Exception("Lost focus did not release Remove all once.");
                 RemoteSheetKey(remove, Key.Enter, true); RemoteSheetKey(remove, Key.Enter); RemoteSheetKey(remove, Key.Enter, true);
                 RemoteSheetFocus(sheet, remove); RemoteSheetKey(remove, Key.Space); RemoteSheetKey(remove, Key.Space);
@@ -14769,7 +14775,7 @@ namespace CapriDesktop
                 if (fake.Count("off") != 1 || fake.Count("on") != 0 || power.Checked) throw new Exception("Held Enter repeated Remote off.");
                 RemoteSheetKey(power, Key.Enter, true); RemoteSheetKey(power, Key.Enter);
                 if (fake.Count("on") != 1 || !power.Checked) throw new Exception("Enter up did not release Remote.");
-                power.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent)); RemoteSheetKey(power, Key.Enter); RemoteSheetKey(power, Key.Enter);
+                power.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent)); RemoteSheetKey(power, Key.Enter); RemoteSheetKey(power, Key.Enter);
                 if (fake.Count("off") != 2 || power.Checked) throw new Exception("Lost focus did not release Remote once.");
                 RemoteSheetKey(power, Key.Enter, true); RemoteSheetFocus(sheet, power);
                 RemoteSheetKey(power, Key.Space); RemoteSheetKey(power, Key.Space);
@@ -14781,7 +14787,7 @@ namespace CapriDesktop
                 if (fake.Count("host keys.example") != 1) throw new Exception("Held host Enter saved more than once.");
                 RemoteSheetKey(host.Box, Key.Enter, true); RemoteSheetKey(host.Box, Key.Enter);
                 if (fake.Count("host keys.example") != 2) throw new Exception("Enter up did not release the host box.");
-                host.Box.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent)); RemoteSheetKey(host.Box, Key.Enter); RemoteSheetKey(host.Box, Key.Enter);
+                host.Box.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent)); RemoteSheetKey(host.Box, Key.Enter); RemoteSheetKey(host.Box, Key.Enter);
                 if (fake.Count("host keys.example") != 3) throw new Exception("Lost focus did not release host Enter once.");
                 RemoteSheetKey(host.Box, Key.Enter, true);
                 fake.RemovePhones = false;
@@ -14795,7 +14801,7 @@ namespace CapriDesktop
                     if (fake.Count(call) != before + 1) throw new Exception("Held Enter repeated " + name + ".");
                     RemoteSheetKey(control, Key.Enter, true); RemoteSheetKey(control, Key.Enter);
                     if (fake.Count(call) != before + 2) throw new Exception("Enter up did not release " + name + ".");
-                    control.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent)); RemoteSheetKey(control, Key.Enter); RemoteSheetKey(control, Key.Enter);
+                    control.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent)); RemoteSheetKey(control, Key.Enter); RemoteSheetKey(control, Key.Enter);
                     if (fake.Count(call) != before + 3) throw new Exception("Lost focus did not release " + name + " once.");
                     RemoteSheetKey(control, Key.Enter, true);
                 }
