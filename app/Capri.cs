@@ -4319,6 +4319,7 @@ namespace CapriDesktop
                 bool hasExit = menu.Items.Contains(exitHoloItem);
                 if (HoloShowing && !hasExit) menu.Items.Insert(Math.Min(menu.Items.Count, callLook == null ? 2 : 1), exitHoloItem);
                 else if (!HoloShowing && hasExit) menu.Items.Remove(exitHoloItem);
+                if (MainframeGlass.On && !GlassGpu.Started) GlassGpu.Warm();
                 ScaleMenus();
                 TakeMenuFocus();
             };
@@ -4699,7 +4700,7 @@ namespace CapriDesktop
                 if (!testing) CheckExplore(signalNow);
                 if (preferences.ExploreAway) signalIdle = awayInput.Quiet();
                 // Showing herself sends the new launch away. While she's quitting it waits, and takes her place once she's gone.
-                if (restore.WaitOne(0)) { RestoreAtCursor(); mainframe.Restore(); if (!quitting) shown.Set(); }
+                if (restore.WaitOne(0)) { GlassWindow.Asked(); RestoreAtCursor(); mainframe.Restore(); if (!quitting) shown.Set(); }
                 if (startMarker != null && clock.Elapsed.TotalSeconds >= 15) Settled();
                 ShowCloseNotice();
                 CheckVoiceReady();
@@ -13956,6 +13957,7 @@ namespace CapriDesktop
             Job.TraceFolder = data;
             Job.Trace = delegate(string line) { lock (asked) File.AppendAllText(traced, DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + Environment.NewLine); };
             Commentary.Trace = Job.Trace;
+            GlassWindow.Trace = Job.Trace;
             System.Windows.Forms.Timer polling = new System.Windows.Forms.Timer { Interval = 400 };
             polling.Tick += delegate
             {
@@ -13963,6 +13965,7 @@ namespace CapriDesktop
                 string text;
                 try { text = File.ReadAllText(asked); File.Delete(asked); }
                 catch (IOException) { return; }
+                if (text.Trim() == "close mainframe") { MainframeGlass.DismissShown(); return; }
                 if (text.Trim().Length > 0) Hear(text.Trim());
             };
             polling.Start();
@@ -21179,6 +21182,7 @@ namespace CapriDesktop
             WatchGameCursor(false);
             FrontWatch.Stop();
             Tunes.Stop();
+            GlassGpu.Shutdown();
             try { Favourites.Save(); } catch (Exception) { }
             StopRemote();
             StopMailWatch();

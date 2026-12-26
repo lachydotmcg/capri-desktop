@@ -173,6 +173,12 @@ namespace CapriDesktop
             Hide();
         }
 
+        internal void ReleaseAll()
+        {
+            ClearArt();
+            Hide();
+        }
+
         internal double BlinkedAt { get { return blinkAt; } }
 
         internal bool HoldsArt { get { return art != null; } }
