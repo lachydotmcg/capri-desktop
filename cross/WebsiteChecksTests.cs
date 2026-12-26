@@ -95,6 +95,7 @@ namespace CapriDesktop
             using CancellationTokenRegistration stopClient = timeout.Token.Register(client.Close);
             try
             {
+                NetGate.Demand(new Uri("https://127.0.0.1"));
                 Task serve = Task.Run(() =>
                 {
                     using TcpClient socket = listener.AcceptTcpClientAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
@@ -108,7 +109,6 @@ namespace CapriDesktop
                     catch (IOException) { }
                     catch (AuthenticationException) { }
                 });
-                NetGate.Demand(new Uri("https://127.0.0.1"));
                 client.Connect(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
                 bool accepted;
                 try
