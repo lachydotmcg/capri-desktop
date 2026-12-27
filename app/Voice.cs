@@ -4550,17 +4550,6 @@ namespace CapriDesktop
 
         private static string Slow(string name) { return name + " took over " + (Patience / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " s to answer."; }
 
-        // Fish Audio's old s1 reads only its own names, in round brackets.
-        internal static string Rounded(string text)
-        {
-            string rounded = Voice.Cue.Replace(text ?? "", delegate(Match cue)
-            {
-                string name = cue.Groups["cue"].Value.ToLowerInvariant();
-                return Regex.IsMatch(name, "^(?:" + Voice.Feelings + ")$") ? "(" + name + ")" : "";
-            });
-            return Regex.Replace(rounded, @"[ \t]{2,}", " ").Trim();
-        }
-
         internal byte[] Speak(string text)
         {
             string url, api, model, speaker, key;
@@ -4573,9 +4562,8 @@ namespace CapriDesktop
                 key = Key;
             }
             bool fish = api == Fish;
-            // Only Fish Audio says her emotion cues, and its old s1 takes its own names in round brackets.
+            // Only Fish Audio says her emotion cues.
             if (!fish) text = Voice.Uncued(text);
-            else if (string.Equals(model, "s1", StringComparison.OrdinalIgnoreCase)) text = Rounded(text);
             string name = Name(url, api);
             int pitch = VoiceFx.Pitch, speed = VoiceFx.Speed, robot = VoiceFx.ServerRobot, glitch = VoiceFx.ServerGlitch;
             VoiceFx.Layering layers = VoiceFx.Layers;

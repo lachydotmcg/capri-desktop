@@ -36071,9 +36071,9 @@ namespace CapriDesktop
             string cueShown = Voice.Uncued("[excited] We won! [laughing] Ha ha!") + " | " + Voice.Uncued("It's fine [sighing].") + " | " + Voice.Uncued("(sad)(whispering) I miss you") + " | "
                 + Voice.Uncued("[Google](https://g.co), [1] and (happy to help)") + " | " + Brain.Visible("[hurt] [Sighing] Wow.") + " | " + Brain.Clean("[whispers sweetly] Rude, choom.");
             string cueBack = Voice.Recued("[excited] We won, choom! [laughing] Ha ha!", "We won! Ha ha!") + " | " + Voice.Recued("Ha [laughing]", "Ha") + " | " + Voice.Spoken("[excited] We won! [GLITCH] Ha *ha*!", true) + " | "
-                + Voice.Spoken("[excited] We won!") + " | " + VoiceServer.Rounded("[laughing] Hey choom, [whispers sweetly] this is Fish.");
+                + Voice.Spoken("[excited] We won!");
             if (cueShown != "We won! Ha ha! | It's fine. | I miss you | [Google](https://g.co), [1] and (happy to help) | Wow. | Rude, choom."
-                || cueBack != "[excited] We won! [laughing] Ha ha! | Ha [laughing] | [excited] We won! Ha ha! | We won! | (laughing) Hey choom, this is Fish.")
+                || cueBack != "[excited] We won! [laughing] Ha ha! | Ha [laughing] | [excited] We won! Ha ha! | We won!")
                 throw new Exception("Her emotion cues came off or went back wrong: " + cueShown + " / " + cueBack);
             int feelPitch, feelPace, feelLoud, calmPitch, calmPace, calmLoud, bitPitch, bitPace, bitLoud;
             bool feltExcited = VoiceFeel.Shift(Voice.FeelingOf("[very excited] We won! [sighing] Fine."), out feelPitch, out feelPace, out feelLoud);
@@ -67992,19 +67992,21 @@ namespace CapriDesktop
                                 || vsBody.IndexOf("\r\nAuthorization: Bearer fish-test-4321\r\n", StringComparison.Ordinal) < 0 || vsBody.IndexOf("\r\nmodel: " + VoiceServer.FishFree + "\r\n", StringComparison.Ordinal) < 0
                                 || !vsBody.EndsWith("\r\n\r\n{\"text\":\"Hey chewm, this is Fish.\",\"reference_id\":\"0123456789abcdef0123456789abcdef\",\"format\":\"wav\",\"sample_rate\":24000}", StringComparison.Ordinal))
                                 throw new Exception("Fish Audio's API got the wrong request: " + string.Join(" / ", vsNotes.ToArray()) + " / " + vsFished.Length + " samples / " + vsBody);
-                            // Her emotion cues (F54) go to Fish Audio as they are, to its old s1 in round brackets, and to other voices not at all.
+                            // Her emotion cues (F54) go to Fish Audio as they are, and to other voices not at all.
                             vsOff(vsFish.Or(vsFree, vsNoted), "[laughing] Hey choom, [whispers sweetly] this is Fish.");
                             lock (vsAsked) vsBody = vsAsked[vsAsked.Count - 1];
                             string vsCued = vsBody.Substring(vsBody.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4);
                             vsFish.Model = "s1";
                             vsOff(vsFish.Or(vsFree, vsNoted), "[laughing] Hey choom, [whispers sweetly] this is Fish.");
                             lock (vsAsked) vsBody = vsAsked[vsAsked.Count - 1];
+                            string vsOld = vsBody;
                             string vsCuedOld = vsBody.Substring(vsBody.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4);
                             vsFish.Model = VoiceServer.FishFree;
                             vsOff(vsBare.Or(vsFree, vsNoted), "[laughing] Just the words.");
                             lock (vsAsked) vsBody = vsAsked[vsAsked.Count - 1];
                             if (vsNotes.Count != 0 || !vsCued.StartsWith("{\"text\":\"[laughing] Hey chewm, [whispers sweetly] this is Fish.\"", StringComparison.Ordinal)
-                                || !vsCuedOld.StartsWith("{\"text\":\"(laughing) Hey chewm, this is Fish.\"", StringComparison.Ordinal) || !vsBody.EndsWith("\r\n\r\n{\"input\":\"Just the words.\",\"response_format\":\"wav\"}", StringComparison.Ordinal))
+                                || vsOld.IndexOf("\r\nmodel: s1\r\n", StringComparison.Ordinal) < 0
+                                || !vsCuedOld.StartsWith("{\"text\":\"[laughing] Hey chewm, [whispers sweetly] this is Fish.\"", StringComparison.Ordinal) || !vsBody.EndsWith("\r\n\r\n{\"input\":\"Just the words.\",\"response_format\":\"wav\"}", StringComparison.Ordinal))
                                 throw new Exception("Her emotion cues went to the wrong voices: " + string.Join(" / ", vsNotes.ToArray()) + " / " + vsCued + " / " + vsCuedOld + " / " + vsBody);
                             // Voice model files: what a folder holds, its name on her button, and archives unpacked into her models folder.
                             string vsModels = Path.Combine(Path.GetDirectoryName(settingsPath), "models-test");
