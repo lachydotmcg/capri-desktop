@@ -938,6 +938,7 @@ namespace CapriDesktop
         {
             this.desktop = desktop;
             folder = Program.Smoke ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Capri");
+            if (Program.Smoke == null) MaxPass.DataDir = folder;
             if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && Program.Smoke == null) Listen = new Ears(folder, () => Saved.Ears, () => TheirLanguage).Listen;
             HearingInstalled = delegate { return Ears.Models(EarsFolder).Count > 0; };
             HearingTapRun = Program.Smoke == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ? HearingTap.Run : delegate(Action<double> level, CancellationToken stop) { return Task.CompletedTask; };
@@ -1081,6 +1082,11 @@ namespace CapriDesktop
             // A cloud key they saved thinks for her instead of Ollama, on the model they picked.
             string brainKey = ReadSecret(BrainKeyFile);
             MaxPass.Allowed = delegate { return PointsOn; };
+            Brain.LunaUpdated = delegate(Cloud updated)
+            {
+                if (!quitting && updated != null && updated.Luna)
+                    Dispatcher.UIThread.Post(delegate { if (!quitting && PointsOn) Points.SyncLunaFromCloud(updated); });
+            };
             if (Points.HasPass && !Points.MaxActive) Points.StopPass(Saved.PointsOff);
             if (brainKey != null && Cloud.KindOf(brainKey) != null && !string.IsNullOrEmpty(Saved.CloudModel))
             {
@@ -1106,7 +1112,7 @@ namespace CapriDesktop
             RestorePointsPass();
             voice.Key = ReadVoiceKey();
             // Her keys, for Brain.Scrubbed to keep out of errors.txt. It can run on any thread.
-            Brain.Secrets = delegate { Cloud remote = Brain.Remote; return new[] { remote == null ? null : remote.Key, Brain.ServerKey, voice.Key, fishVoice.Key, openAiVoice.Key }; };
+            Brain.Secrets = delegate { Cloud remote = Brain.Remote; return new[] { remote == null || remote.Luna ? null : remote.Key, Brain.ServerKey, voice.Key, fishVoice.Key, openAiVoice.Key }; };
             voice.VoiceId = string.IsNullOrEmpty(Saved.VoiceId) ? null : Saved.VoiceId;
             voice.Model = Saved.SpeechModel;
             elevenLabs = new ElevenLabsSpeaker(voice);
@@ -7267,6 +7273,19 @@ namespace CapriDesktop
             KeepBrainTier();
             StopProviderWork();
             Brain.Remote = new Cloud(key, model);
+            if (Brain.Remote.Luna && Brain.LastLuna != null && Brain.LastLuna.LunaRead)
+            {
+                Brain.Remote.LunaTier = Brain.LastLuna.LunaTier;
+                Brain.Remote.LunaChatsLeft = Brain.LastLuna.LunaChatsLeft;
+                Brain.Remote.LunaChatsMax = Brain.LastLuna.LunaChatsMax;
+                Brain.Remote.LunaGlancesLeft = Brain.LastLuna.LunaGlancesLeft;
+                Brain.Remote.LunaGlancesMax = Brain.LastLuna.LunaGlancesMax;
+                Brain.Remote.LunaWatchMin = Brain.LastLuna.LunaWatchMin;
+                Brain.Remote.LunaStreak = Brain.LastLuna.LunaStreak;
+                Brain.Remote.LunaExpiresMs = Brain.LastLuna.LunaExpiresMs;
+                Brain.Remote.LunaResets = Brain.LastLuna.LunaResets;
+                Brain.Remote.LunaRead = true;
+            }
             Brain.Model = model;
             Saved.BrainProvider = Brain.Remote.Kind;
             Saved.CloudModel = model;

@@ -708,7 +708,7 @@ namespace CapriDesktop
 
         private static void AddSecret(List<string> secrets, string plain)
         {
-            if (!string.IsNullOrEmpty(plain) && !secrets.Contains(plain)) secrets.Add(plain);
+            if (!string.IsNullOrEmpty(plain) && !Cloud.IsLuna(plain) && !secrets.Contains(plain)) secrets.Add(plain);
         }
 
         internal static readonly BrainProviderSpec[] Catalog =

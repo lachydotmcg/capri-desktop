@@ -179,6 +179,7 @@ namespace CapriDesktop
             Func<string> wasPaste = FirstRunPaste;
             Func<bool> wasLanding = FirstRunLanding;
             Action wasSetUp = FirstRunSetUp;
+            Action wasLuna = FirstRunUseLuna;
             Action<string> wasPlan = FirstRunUsePlan;
             Action<string> wasBrowse = Browse;
             string wasLanguage = Brain.Language, wasNick = Brain.Nickname, wasModel = brain.Model;
@@ -186,7 +187,7 @@ namespace CapriDesktop
             FormWindowState mainframeState = mainframe.WindowState;
             List<string> browsed = new List<string>();
             string planned = null;
-            int setups = 0;
+            int setups = 0, lunas = 0;
             Action pump = delegate { for (int i = 0; i < 10; i++) { Application.DoEvents(); Thread.Sleep(15); } };
             Action<string> passed = delegate(string line) { checks.Add(line); SmokeRun.Flush(checks); };
             Action reset = delegate
@@ -199,6 +200,7 @@ namespace CapriDesktop
                 greetTried = false;
                 planned = null;
                 setups = 0;
+                lunas = 0;
                 browsed.Clear();
             };
             Func<int, int, Mainframe.FirstRunCard> open = delegate(int screen, int pick)
@@ -210,6 +212,7 @@ namespace CapriDesktop
             try
             {
                 FirstRunSetUp = delegate { setups++; SettingUp = true; };
+                FirstRunUseLuna = delegate { lunas++; };
                 FirstRunLanding = delegate { return false; };
                 FirstRunUsePlan = delegate(string kind) { planned = kind; };
                 string secretKey = "AIzaSySecretSmokeKey1234567890";
@@ -254,6 +257,13 @@ namespace CapriDesktop
                 passed("PASS BACK, NEXT and Set up again walk the NO AI path to DONE and back");
 
                 // 4. Full ON THIS PC path + per-step Skip on Job + OPEN MAINFRAME on DONE.
+                reset();
+                card = open(FirstRun.Pick, FirstRun.Luna);
+                card.View.Next();
+                if (lunas != 1 || setups != 0 || card.View.Screen != FirstRun.Me) throw new Exception("FREE GPT-6 LUNA didn't connect once and move to ME: " + card.View.Screen);
+                card.Dispose();
+                passed("PASS FREE GPT-6 LUNA connects instantly without downloading and advances to ME");
+
                 reset();
                 card = open(FirstRun.Pick, FirstRun.Local);
                 card.View.Next();
@@ -355,6 +365,7 @@ namespace CapriDesktop
                 FirstRunPaste = wasPaste;
                 FirstRunLanding = wasLanding;
                 FirstRunSetUp = wasSetUp;
+                FirstRunUseLuna = wasLuna;
                 FirstRunUsePlan = wasPlan;
                 if (firstRun != null && !firstRun.IsDisposed) firstRun.Dispose();
                 firstRun = null;

@@ -471,7 +471,7 @@ namespace CapriDesktop
 
         internal static bool ValidCloudKind(string kind)
         {
-            return kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai" || kind == "opencode";
+            return kind == "luna" || kind == "nvidia" || kind == "google" || kind == "openrouter" || kind == "openai" || kind == "anthropic" || kind == "deepseek" || kind == "xai" || kind == "opencode";
         }
         private string ProviderKeyFile(string kind) { return ValidCloudKind(kind) ? Path.Combine(Program.Smoke ?? folder, "brain-" + kind + "-key") : null; }
         internal string ReadProviderKey(string kind)
@@ -500,7 +500,7 @@ namespace CapriDesktop
         private int CloudTierFor(string kind, int tier)
         {
             if (!Cloud.MediumKind(kind)) return 2;
-            if (kind == "nvidia") return 1;
+            if (kind == "nvidia" || kind == "luna") return 1;
             if (tier == 1 || tier == 2) return tier;
             return Brain.Remote?.Kind == kind && MainframeTier == 2 ? 2 : 1;
         }
@@ -680,6 +680,10 @@ namespace CapriDesktop
             Save();
             NotifySettings();
             if (Program.Smoke == null && Brain.Remote != null) ListCloud();
+        }
+        internal void ConnectLuna()
+        {
+            SaveBrainKey(Brain.LunaKey, 1);
         }
         internal void SelectLocalBrain()
         {

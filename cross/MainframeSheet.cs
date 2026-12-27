@@ -1182,6 +1182,7 @@ namespace CapriDesktop
 
         private static readonly (string Id, string Label, string Hint, string Summary)[] BrainProviders =
         {
+            ("luna", "Free GPT-6 Luna", "Free", "Built-in cloud brain. No API key needed. 20 replies + 20 glances/day (up to 250/day with a Luna Pass)."),
             ("local", "Local", "Local", "Run models on your computer through Ollama."),
             ("nvidia", "NVIDIA", "Free", "Free NVIDIA API key. Rate limited; good to try."),
             ("google", "Google AI Studio", "Free / Paid", "Google Gemini models on Free tier or Paid credits."),
@@ -1373,6 +1374,7 @@ namespace CapriDesktop
             foreach (var entry in new[] { customNameBox, customAddrBox, customKeyBox })
                 entry.Box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Program.Guard(() => customConnectAction()); } };
 
+            var lunaUse = Button("Use Free GPT-6 Luna", 396, 154, 210, 28, () => pet.ConnectLuna()); lunaUse.Accent = MainframeTheme.Cyan;
             var noAiUse = Button("Use No AI", 396, 154, 164, 28, () => pet.SetNoAi(true)); noAiUse.Accent = MainframeTheme.Cyan;
             var closeButton = Button("Close", 628, closeY, 104, 28, Close);
             Rows["Connect"] = cloudConnect;
@@ -1514,7 +1516,8 @@ namespace CapriDesktop
                 noAiRow.Flag = noAiAct ? "Active" : selectedId == "no-ai" ? "Selected" : null;
                 noAiRow.InvalidateVisual();
 
-                bool isCloud = Pet.ValidCloudKind(selectedId);
+                bool isLuna = selectedId == "luna";
+                bool isCloud = !isLuna && Pet.ValidCloudKind(selectedId);
                 bool isLocal = selectedId == "local";
                 bool isClaude = selectedId == ClaudePlanBrain.ProviderId;
                 bool isPlan = isClaude || selectedId == "chatgpt-plan";
@@ -1525,9 +1528,25 @@ namespace CapriDesktop
                 showGroup(localControls, isLocal);
                 showGroup(planControls, isPlan);
                 showGroup(customControls, isCustom);
+                lunaUse.IsVisible = isLuna;
                 noAiUse.IsVisible = isNoAi;
 
-                if (isCloud)
+                if (isLuna)
+                {
+                    var spec = Array.Find(BrainProviders, p => p.Id == "luna");
+                    bool active = activeId == "luna" && pet.Brain.Remote != null && pet.Brain.Remote.Luna;
+                    detailTitle.Text = spec.Label;
+                    detailBadge.Text = spec.Hint;
+                    detailSummary.Text = spec.Summary;
+                    lunaUse.Text = active ? "Reconnect GPT-6 Luna" : "Use Free GPT-6 Luna";
+                    lunaUse.IsEnabled = !pet.MainframeConnecting;
+                    PointsShop shop = pet.Points;
+                    say(pet.MainframeConnecting ? "Connecting to Free GPT-6 Luna..."
+                        : !string.IsNullOrEmpty(pet.MainframeProblem) ? pet.MainframeProblem
+                        : shop != null ? (shop.LunaPassActive ? "Luna Pass active · " : "Free daily tier · ") + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " replies and " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " screen glances left today."
+                        : "Free built-in GPT-6 Luna. No API key needed.");
+                }
+                else if (isCloud)
                 {
                     var spec = Array.Find(BrainProviders, p => p.Id == selectedId);
                     bool dual = isDual(selectedId);
@@ -1581,7 +1600,7 @@ namespace CapriDesktop
                     bool active = activeId == "local" && !pet.MainframeNoAi;
                     detailTitle.Text = "Local";
                     detailBadge.Text = "Local";
-                    detailSummary.Text = BrainProviders[0].Summary;
+                    detailSummary.Text = Array.Find(BrainProviders, p => p.Id == "local").Summary;
                     localUse.IsEnabled = !active;
                     localSetup.IsVisible = !pet.MainframeNoAi;
                     var choices = new List<string>(active ? pet.MainframeModels : Array.Empty<string>());

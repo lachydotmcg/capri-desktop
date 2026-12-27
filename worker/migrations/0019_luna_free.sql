@@ -1,4 +1,4 @@
-CREATE TABLE luna_days (
+CREATE TABLE IF NOT EXISTS luna_days (
   day TEXT NOT NULL,
   device TEXT NOT NULL,
   chats INTEGER NOT NULL DEFAULT 0,
@@ -7,15 +7,15 @@ CREATE TABLE luna_days (
   held INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, device)
 );
-CREATE INDEX luna_days_day ON luna_days (day);
+CREATE INDEX IF NOT EXISTS luna_days_day ON luna_days (day);
 
-CREATE TABLE luna_streaks (
+CREATE TABLE IF NOT EXISTS luna_streaks (
   device TEXT PRIMARY KEY NOT NULL,
   streak INTEGER NOT NULL DEFAULT 1,
   last_day TEXT NOT NULL
 );
 
-CREATE TABLE luna_passes (
+CREATE TABLE IF NOT EXISTS luna_passes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   device TEXT NOT NULL,
   tier TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE luna_passes (
   redemption TEXT UNIQUE NOT NULL,
   off INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX luna_passes_device_exp ON luna_passes (device, expires);
-CREATE INDEX luna_passes_device_day ON luna_passes (device, day);
-CREATE INDEX luna_passes_address_day ON luna_passes (address, day);
-CREATE INDEX luna_passes_network_day ON luna_passes (network, day);
+CREATE INDEX IF NOT EXISTS luna_passes_device_exp ON luna_passes (device, expires);
+CREATE INDEX IF NOT EXISTS luna_passes_device_day ON luna_passes (device, day);
+CREATE INDEX IF NOT EXISTS luna_passes_address_day ON luna_passes (address, day);
+CREATE INDEX IF NOT EXISTS luna_passes_network_day ON luna_passes (network, day);

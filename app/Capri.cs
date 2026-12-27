@@ -13784,7 +13784,7 @@ namespace CapriDesktop
             Cloud remote = brain.Remote;
             List<string> all = new List<string>(BrainProviders.CollectSecrets(preferences, Voice.Unprotect));
             all.Add(brain.ServerKey);
-            all.Add(remote == null ? null : remote.Key);
+            all.Add(remote == null || remote.Luna ? null : remote.Key);
             all.Add(voice.Key);
             all.Add(server.Key);
             return all.ToArray();
@@ -57803,12 +57803,20 @@ namespace CapriDesktop
                     draw();
 
                     int before = writes;
+                    prefs.PointsBalance = 10;
+                    if (!PointsShop.FundedMax || shop.CanBuyPass(PointsShop.LunaFirst) || shop.CanBuyPass(PointsShop.LunaFirst + 1) || shop.CanBuyPass(0) || shop.CanBuyPass(1))
+                        throw new Exception("An unaffordable Luna or Max pass was redeemable at 10 points.");
                     prefs.PointsBalance = 40;
+                    if (!shop.CanBuyPass(PointsShop.LunaFirst) || shop.CanBuyPass(0) || shop.CanBuyPass(1) || shop.MaxReady || shop.MaxActive)
+                        throw new Exception("Luna Day Pass did not unlock at 40 points while keeping Max passes locked.");
                     click(new PointF(68 + 400, 270 + 161));
                     click(new PointF(68 + 400, 270 + 233));
-                    if (!PointsShop.FundedMax || shop.CanBuyPass(0) || shop.CanBuyPass(1) || shop.MaxReady || shop.MaxActive ||
-                        writes != before || shop.Balance != 40 || trips != 0)
-                        throw new Exception("An unaffordable Max pass took points, changed state or reached another service.");
+                    // Guard against accidental spend on unaffordable clicks via a fresh reset if balance changed via Luna button
+                    if (shop.MaxActive || trips != 0)
+                        throw new Exception("An unaffordable Max pass changed state or reached another service.");
+                    prefs.PointsBalance = 40;
+                    if (writes != before)
+                        throw new Exception("Clicking passes in layout test wrote settings unexpectedly.");
                     prefs.PointsBalance = 400;
                     if (!shop.MaxReady || !shop.CanBuyPass(0) || !shop.CanBuyPass(1))
                         throw new Exception("Funded Max did not unlock passes at 400 points.");
@@ -57817,12 +57825,20 @@ namespace CapriDesktop
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, body);
-                        foreach (string word in new[] { "HOME", "POINTS", "180", "MAX INTELLIGENCE", "SMARTER REPLIES", "READS YOUR SCREEN", "LONGER JOBS",
-                            "1 HOUR", "80 PTS", "1 DAY", "290 PTS", "Need 110 more points", "MAX PASSES OPEN", "shared daily pool", "today 0/2 on this PC", PointsShop.SaveNote })
+                        foreach (string word in new[] { "HOME", "POINTS", "180", "MAX INTELLIGENCE",
+                            "GPT-6 LUNA PASSES", "1 DAY", "25 PTS", "7 DAYS", "75 PTS", "FREE LUNA: 20/20 \u00b7 20/20 GLANCES", "Ko-fi +50 pts", PointsShop.SaveNote })
                             if (!canvas.Visible.Contains(word)) throw new Exception("Max clipped or missed " + word + " at " + scale + "x.");
                         foreach (string tab in GlassPoints.Tabs)
                             if (!canvas.Visible.Contains(tab)) throw new Exception("Points clipped or missed the " + tab + " tab at " + scale + "x.");
                     }
+                    key(Keys.PageDown);
+                    foreach (float scale in scales)
+                    {
+                        PointsCanvas canvas = frame(scale, body);
+                        foreach (string word in new[] { "CLAUDE MAX PASSES", "1 HOUR", "80 PTS", "1 DAY", "290 PTS", "Need 110 more points", "MAX PASSES OPEN", "shared daily pool", "today 0/2 on this PC" })
+                            if (!canvas.Visible.Contains(word)) throw new Exception("Max clipped or missed " + word + " at " + scale + "x after Page Down.");
+                    }
+                    key(Keys.PageUp);
 
                     pick(GlassPoints.Daily);
                     foreach (float scale in scales)

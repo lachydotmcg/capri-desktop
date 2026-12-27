@@ -43,7 +43,7 @@ namespace CapriDesktop
     internal sealed class FirstRunCard : MainframeWindow
     {
         internal const int Wide = 380, Wake = 1, Yours = 2, Job = 3, Last = 3;
-        internal const string Hello = "Hey, choom. I'm Capri. I need a brain before I can talk back. Pick one.";
+        internal const string Hello = "Hey, choom. I'm Capri. Pick a brain; Free GPT-6 Luna works right away.";
         private static readonly string[] FreeNames = { "Google AI Studio (Gemini)", "NVIDIA", "OpenRouter" };
         private static readonly string[] FreePages = { "https://aistudio.google.com/apikey", "https://build.nvidia.com/settings/api-keys", "https://openrouter.ai/keys" };
         private readonly Pet pet;
@@ -147,8 +147,8 @@ namespace CapriDesktop
         private double BuildWake()
         {
             line = Words("Line", Brained ? "My brain's already in. Nothing to download." : Hello, 28, 84, 324, 36, MainframeTheme.White, 12.5);
-            List<string> names = new List<string> { "On this computer", "Free key" };
-            List<string> hints = new List<string> { "Free, private", "About a minute" };
+            List<string> names = new List<string> { "Free GPT-6 Luna", "On this computer", "Free key" };
+            List<string> hints = new List<string> { "Instant, no key", "Free, private", "About a minute" };
             if (TerminalJobs.Supported)
             {
                 names.Add("Claude plan"); hints.Add("Claude Code");
@@ -163,7 +163,7 @@ namespace CapriDesktop
                 y += 24;
             }
             y += 10;
-            if (pick == 1)
+            if (pick == 2)
             {
                 NeonPicker free = Add(new NeonPicker(), 28, y, 324, 28, "Get a free key");
                 free.Check = false;
@@ -174,12 +174,12 @@ namespace CapriDesktop
                 Key("Connect", "Connect", 272, y + 36, 80, 28, Connect, true);
                 y += 72;
             }
-            else if (pick == 2)
+            else if (pick == 3)
             {
                 planConnect = Key("Connect Claude", "Connect Claude", 28, y, 324, 28, pet.UseClaudePlan, true);
                 y += 36;
             }
-            else if (pick == 3)
+            else if (pick == 4)
             {
                 planConnect = Key("Connect ChatGPT", "Connect ChatGPT", 28, y, 324, 28, pet.UsePlan, true);
                 y += 36;
@@ -323,16 +323,17 @@ namespace CapriDesktop
             if (pet.MainframePlanConnecting) return problem ?? "Connecting plan...";
             if (Brained) return "My brain's in and ready: " + pet.MainframeBrainName + ".";
             if (problem != null) return problem;
-            if (pick == 1) return "Press Get a free key, make one, paste it here and press Connect.";
-            if (pick == 2) return "Press Connect Claude to check Claude Code. You can keep going while it connects.";
-            if (pick == 3) return "Press Connect ChatGPT and sign in. You can keep going while it connects.";
-            return "Next starts my own brain downloading. You can keep going while it does.";
+            if (pick == 2) return "Press Get a free key, make one, paste it here and press Connect.";
+            if (pick == 3) return "Press Connect Claude to check Claude Code. You can keep going while it connects.";
+            if (pick == 4) return "Press Connect ChatGPT and sign in. You can keep going while it connects.";
+            if (pick == 1) return "Next starts my own brain downloading. You can keep going while it does.";
+            return "Next connects Free GPT-6 Luna right away. No download or API key needed.";
         }
 
         internal void Refresh()
         {
             if (closed) return;
-            if (planConnect != null) planConnect.IsEnabled = !pet.MainframePlanConnecting && !(pick == 2 && pet.Brain.Provider is ClaudePlanBrain) && !(pick == 3 && pet.Brain.Provider is PlanBrain);
+            if (planConnect != null) planConnect.IsEnabled = !pet.MainframePlanConnecting && !(pick == 3 && pet.Brain.Provider is ClaudePlanBrain) && !(pick == 4 && pet.Brain.Provider is PlanBrain);
             if (note != null)
             {
                 note.Text = BrainNote();
@@ -380,6 +381,7 @@ namespace CapriDesktop
         private string firstJob;
         internal Action<string> FirstJobTo;
         internal Action FirstRunPulls;
+        internal Action FirstRunLuna;
         internal readonly List<string> FirstRunLines = new List<string>();
 
         internal static bool WantsFirstRun(bool fresh, int step) { return fresh || step > 0; }
@@ -421,7 +423,14 @@ namespace CapriDesktop
 
         internal void FirstRunWake(int pick)
         {
-            if (pick != 0 || FirstRunBrainReady || pulling) return;
+            if (FirstRunBrainReady) return;
+            if (pick == 0)
+            {
+                if (FirstRunLuna != null) FirstRunLuna();
+                else ConnectLuna();
+                return;
+            }
+            if (pick != 1 || pulling) return;
             if (MainframeTier != 0) SetBrainTier(0);
             if (FirstRunPulls != null) FirstRunPulls();
             else PullBrain();

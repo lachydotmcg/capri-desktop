@@ -313,8 +313,9 @@ internal static class WindowsBrainProviderChecks
 
     private static void TestSheetStateAndCatalogHelpers()
     {
-        Check("windows provider catalog includes dual-mode, separate Claude/ChatGPT plans, and No AI",
-            BrainProviders.FindSpec("local") != null
+        Check("windows provider catalog includes Luna, dual-mode, separate Claude/ChatGPT plans, and No AI",
+            BrainProviders.FindSpec("luna") != null && BrainProviders.ValidCloudKind("luna") && Cloud.IsLuna(Brain.LunaKey)
+            && BrainProviders.FindSpec("local") != null
             && BrainProviders.FindSpec("google") != null && BrainProviders.FindSpec("google").DualMode
             && BrainProviders.FindSpec("openrouter") != null && BrainProviders.FindSpec("openrouter").DualMode
             && BrainProviders.FindSpec("claude-plan") != null && BrainProviders.FindSpec("claude-plan").Plan

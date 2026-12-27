@@ -1800,6 +1800,7 @@ namespace CapriDesktop
         private bool freshInstall;
         // Stand-ins for the smoke test: her brain's download, the clipboard and a plan.
         internal Action FirstRunSetUp;
+        internal Action FirstRunUseLuna;
         internal Func<string> FirstRunPaste = delegate
         {
             try { return Clipboard.ContainsText() ? Clipboard.GetText() : null; }
@@ -1919,6 +1920,7 @@ namespace CapriDesktop
 
         internal void FirstRunLuna()
         {
+            if (FirstRunUseLuna != null) { FirstRunUseLuna(); return; }
             ConnectLuna();
         }
 

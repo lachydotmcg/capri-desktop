@@ -2615,9 +2615,10 @@ namespace CapriDesktop
             string nickWas = Brain.Nickname, modelWas = pet.Brain.Model;
             int repliesWas = pet.Replies;
             List<string> sent = new List<string>();
-            int pulls = 0;
+            int pulls = 0, lunaConnects = 0;
             pet.FirstJobTo = delegate(string job) { sent.Add(job); };
             pet.FirstRunPulls = delegate { pulls++; };
+            pet.FirstRunLuna = delegate { lunaConnects++; };
             pet.FirstRunLines.Clear();
             try
             {
@@ -2627,23 +2628,33 @@ namespace CapriDesktop
                 pet.StartFirstRun(true);
                 FirstRunCard card = pet.FirstRunWindow;
                 if (card == null || card.Screen != 1 || pet.Saved.FirstRunStep != 1) throw new Exception("A fresh install didn't open the card on its first screen.");
-                if (card.Crowded() != null || !card.NoteText.StartsWith("Next starts", StringComparison.Ordinal)) throw new Exception("The brain screen was crowded or said the wrong thing: " + card.Crowded() + " / " + card.NoteText);
+                if (card.Picked != 0 || card.Crowded() != null || !card.NoteText.StartsWith("Next connects Free GPT-6 Luna", StringComparison.Ordinal)) throw new Exception("The brain screen was crowded or said the wrong thing: " + card.Crowded() + " / " + card.NoteText);
                 card.SavePicture(Path.Combine(folder, "first-run-1-brain.png"));
                 card.Press("Free key");
                 card.UpdateLayout();
-                if (card.Picked != 1 || card.Crowded() != null || !card.Rows.ContainsKey("Brain API key") || !card.Rows.ContainsKey("Connect")) throw new Exception("Free key didn't show its key box.");
+                if (card.Picked != 2 || card.Crowded() != null || !card.Rows.ContainsKey("Brain API key") || !card.Rows.ContainsKey("Connect")) throw new Exception("Free key didn't show its key box.");
                 card.SavePicture(Path.Combine(folder, "first-run-1-free-key.png"));
                 card.Press("Skip");
-                if (card.Screen != 2 || pulls != 0 || pet.Saved.FirstRunStep != 2) throw new Exception("Skip on the brain screen started a download or didn't move on.");
+                if (card.Screen != 2 || pulls != 0 || lunaConnects != 0 || pet.Saved.FirstRunStep != 2) throw new Exception("Skip on the brain screen started a download or didn't move on.");
                 card.Press("Skip");
                 if (card.Screen != 3 || Brain.Nickname != nickWas) throw new Exception("Skip on the name screen saved a name or didn't move on.");
                 card.Press("Skip all");
-                if (pet.FirstRunOpen || pet.Saved.FirstRunStep != 0 || sent.Count != 0 || pulls != 0) throw new Exception("Skip all left the card up, kept its step or did something.");
+                if (pet.FirstRunOpen || pet.Saved.FirstRunStep != 0 || sent.Count != 0 || pulls != 0 || lunaConnects != 0) throw new Exception("Skip all left the card up, kept its step or did something.");
                 checks.Add("PASS first run: Skip moves on without downloading or saving a name, Skip all ends the card, and the step is saved only while it's up");
 
                 pet.Saved.FirstRunStep = 0;
                 pet.StartFirstRun(true);
                 card = pet.FirstRunWindow;
+                card.Press("Next");
+                if (lunaConnects != 1 || pulls != 0 || card.Screen != 2 || pet.Saved.FirstRunStep != 2) throw new Exception("Next with Free GPT-6 Luna picked didn't connect it once and move on.");
+                card.Press("Skip all");
+
+                pet.Saved.FirstRunStep = 0;
+                pet.StartFirstRun(true);
+                card = pet.FirstRunWindow;
+                card.Press("On this computer");
+                card.UpdateLayout();
+                if (card.Picked != 1 || card.Crowded() != null || !card.NoteText.StartsWith("Next starts", StringComparison.Ordinal)) throw new Exception("On this computer option said the wrong thing: " + card.Crowded() + " / " + card.NoteText);
                 card.Press("Next");
                 if (pulls != 1 || card.Screen != 2 || pet.Saved.FirstRunStep != 2) throw new Exception("Next with her own brain picked didn't start it once and move on.");
                 if (!card.Rows.ContainsKey("Name") || card.Rows["Name"] is not NeonEntry named || named.Cue != Onboarding.NameCue) throw new Exception("The name box is missing or has the wrong cue.");
@@ -2701,6 +2712,7 @@ namespace CapriDesktop
                 if (pet.FirstRunWindow != null) pet.FirstRunWindow.Close();
                 pet.FirstJobTo = null;
                 pet.FirstRunPulls = null;
+                pet.FirstRunLuna = null;
                 pet.Saved.FirstRunStep = 0;
                 pet.ModList.UseColours(null);
                 pet.Brain.Model = modelWas;
