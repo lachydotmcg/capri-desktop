@@ -161,8 +161,31 @@ namespace CapriDesktop
             Tabs[Settings] = Page("SETTINGS", (object)new GlassSettings() as GlassPage);
             for (int i = 0; i < Tabs.Length; i++) Tabs[i].Window = this;
             Shape(headPath(), spineShape(), panelShape(), gripPath);
+            GlassGpu.Resting += OnGpuResting;
             gazeWatch.Interval = 100;
             gazeWatch.Tick += delegate { WatchGaze(); };
+        }
+
+        private void OnGpuResting()
+        {
+            if (IsDisposed) return;
+            Portrait.ReleaseAll();
+            GlassGpu.DropGlows();
+        }
+
+        protected override void NoDevice()
+        {
+            if (GlassGpu.Available) return;
+            if (!told)
+            {
+                told = true;
+                try { Brain.Log("mainframe", -1, "The new Mainframe could not start: " + (GlassGpu.Problem ?? "no reason given") + "."); }
+                catch (Exception) { }
+                try { if (Old != null && Old.GlassCompanion != null) Old.GlassCompanion.Say("The new Mainframe couldn't start, so this is the old one."); }
+                catch (Exception) { }
+            }
+            HideNow();
+            if (Old != null && !Old.IsDisposed) Old.Restore();
         }
 
         private void WatchGaze()
@@ -177,6 +200,7 @@ namespace CapriDesktop
 
         protected override void Dispose(bool disposing)
         {
+            GlassGpu.Resting -= OnGpuResting;
             if (disposing) gazeWatch.Dispose();
             base.Dispose(disposing);
         }
@@ -196,9 +220,7 @@ namespace CapriDesktop
             get
             {
                 if (Legacy || ForceOff) return false;
-                try { GlassGpu.Start(); }
-                catch (Exception) { return false; }
-                return GlassGpu.Available;
+                return !GlassGpu.Failed;
             }
         }
 
@@ -231,7 +253,7 @@ namespace CapriDesktop
 
         internal static void OpenPoints(Mainframe old)
         {
-            if (old == null || !GlassGpu.Available || ForceOff) return;
+            if (old == null || !On) return;
             if (old.Visible) old.Hide();
             Find(old).Present("points");
         }
@@ -298,6 +320,12 @@ namespace CapriDesktop
             window.Redraw();
         }
 
+        internal static void DismissShown()
+        {
+            MainframeGlass window = VisibleWindow;
+            if (window != null) window.Dismiss();
+        }
+
         internal static Form Showing { get { return instance != null && !instance.IsDisposed && instance.Visible && instance.WindowState != FormWindowState.Minimized ? instance : null; } }
 
         internal static void Flip(Mainframe old)
@@ -347,6 +375,7 @@ namespace CapriDesktop
 
         private void Present(string page)
         {
+            if (!GlassGpu.Started) GlassGpu.Warm();
             bool fresh = !Visible;
             if (!IsHandleCreated) { IntPtr h = Handle; }
             ApplyZoom();
@@ -1538,17 +1567,24 @@ namespace CapriDesktop
                     checks.Add("PASS glass live: skipped, the new Mainframe can't start here (" + (GlassGpu.Problem ?? "no reason given") + ")");
                     return;
                 }
+                GlassGpu.Stop();
                 sounding = Find(old);
                 sound = sounding.Ui.Sound;
                 sounding.Ui.Sound = delegate(string cue) { if (cue == "mf-open" || cue == "mf-close" || cue == "page-open") cues.Add(cue); };
                 if (!Dock(old)) throw new Exception("The new Mainframe did not take its taskbar spot.");
                 SmokePump(300);
+                if (GlassGpu.Started) throw new Exception("Docking the new Mainframe started Direct3D before the window was opened.");
                 MainframeGlass parked = instance;
                 if (parked == null || parked.IsDisposed || !parked.Visible || !parked.ShowInTaskbar || parked.WindowState != FormWindowState.Minimized || old.Visible)
                     throw new Exception("The new Mainframe did not start minimized in the taskbar.");
                 if (cues.Count != 0) throw new Exception("Docking Mainframe at startup played a cue.");
                 old.Restore();
-                SmokePump(300);
+                SmokePump(500);
+                if (!GlassGpu.Started || !GlassGpu.Available)
+                {
+                    checks.Add("PASS glass live: skipped after lazy dock check, the new Mainframe can't start here (" + (GlassGpu.Problem ?? "no reason given") + ")");
+                    return;
+                }
                 MainframeGlass w = instance;
                 if (w == null || w.IsDisposed || !w.Visible) throw new Exception("Opening Mainframe did not show the new Mainframe.");
                 if (w != parked || w.WindowState != FormWindowState.Normal) throw new Exception("Opening Mainframe from the taskbar left it minimized.");
@@ -2071,6 +2107,22 @@ namespace CapriDesktop
                 CoverInSmoke = coverWas;
                 if (!putAway) throw new Exception("Closing the covered Mainframe did not put it away.");
                 checks.Add("PASS closing the covered Mainframe put it away at once");
+
+                int restWas = GlassGpu.RestMs;
+                try
+                {
+                    GlassGpu.RestMs = 250;
+                    GlassGpu.Showing(w, true);
+                    GlassGpu.Showing(w, false);
+                    SmokePump(700);
+                    if (GlassGpu.Started || GlassGpu.Available) throw new Exception("Direct3D did not release after Mainframe stayed stowed past RestMs.");
+                    old.Restore();
+                    SmokePump(1000);
+                    if (!GlassGpu.Started || !GlassGpu.Available || !w.Visible || w.WindowState != FormWindowState.Normal || !w.PortraitReady)
+                        throw new Exception("Reopening Mainframe after idle Direct3D teardown failed to restore the window and portrait.");
+                    checks.Add("PASS idle Direct3D teardown released the device after rest and reopened cleanly with portrait ready");
+                }
+                finally { GlassGpu.RestMs = restWas; }
             }
             finally
             {

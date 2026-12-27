@@ -274,6 +274,22 @@ namespace CapriDesktop
         private const int DpiChangedMessage = 0x02e0;
         private const int DisplayChangedMessage = 0x007e;
         private const int SettingChangedMessage = 0x001a;
+        // Set by --bench, to time how long opening takes.
+        internal static Action<string> Trace;
+        private static long asked;
+
+        internal static void Asked()
+        {
+            if (Trace != null) asked = Stopwatch.GetTimestamp();
+        }
+
+        internal static void TraceSinceAsked(string what, bool last)
+        {
+            if (asked == 0 || Trace == null) return;
+            Trace("glass: " + what + " after " + ((Stopwatch.GetTimestamp() - asked) * 1000.0 / Stopwatch.Frequency).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
+            if (last) asked = 0;
+        }
+
         private readonly IGlassScene scene;
         private readonly GlassClock clock = new GlassClock();
         private GlassSwap swap;
@@ -346,13 +362,11 @@ namespace CapriDesktop
             base.OnHandleCreated(e);
             closingHandle = false;
             recoveredSinceFrame = false;
-            GlassGpu.Start();
             GlassGpu.Resetting += OnGpuResetting;
             subscribed = true;
             UpdateLayout(0);
             GlassWindowNative.NoRounding(Handle);
             ApplyShape();
-            EnsureTarget();
             SyncBackdrop(true);
             UpdateActivity();
         }
@@ -366,6 +380,7 @@ namespace CapriDesktop
                 subscribed = false;
             }
             clock.Enable(false);
+            GlassGpu.Showing(this, false);
             ReleaseTarget();
             clock.ForgetFrame();
             RemoveBackdrop();
@@ -518,10 +533,18 @@ namespace CapriDesktop
 
         private void EnsureTarget()
         {
-            if (!IsHandleCreated || closingHandle || swap != null) return;
+            if (!CanDraw || swap != null) return;
+            if (StartsBehind && !GlassGpu.Ready)
+            {
+                Waiting();
+                GlassGpu.Warm(Warmed);
+                return;
+            }
+            GlassGpu.Start();
             if (!GlassGpu.Available)
             {
                 RenderProblem = GlassGpu.Problem;
+                NoDevice();
                 return;
             }
             try
@@ -538,6 +561,18 @@ namespace CapriDesktop
             }
         }
 
+        // A window that can show something else meanwhile opens without waiting for the device.
+        protected virtual bool StartsBehind { get { return false; } }
+        protected virtual void Waiting() { }
+        protected virtual void FrameDrawn() { }
+        protected virtual void NoDevice() { }
+
+        private void Warmed()
+        {
+            try { if (IsHandleCreated && !closingHandle) BeginInvoke((Action)UpdateActivity); }
+            catch (InvalidOperationException) { }
+        }
+
         private void ReleaseTarget()
         {
             clock.Unbind();
@@ -549,7 +584,8 @@ namespace CapriDesktop
         private void OnGpuResetting()
         {
             ReleaseTarget();
-            if (IsHandleCreated && !closingHandle)
+            clock.Enable(false);
+            if (CanDraw)
                 GlassWindowNative.PostMessage(Handle, RecoverMessage, IntPtr.Zero, IntPtr.Zero);
         }
 
@@ -564,7 +600,10 @@ namespace CapriDesktop
 
         private void UpdateActivity()
         {
-            clock.Enable(CanDraw && swap != null);
+            bool can = CanDraw;
+            GlassGpu.Showing(this, can);
+            if (can && swap == null) EnsureTarget();
+            clock.Enable(can && swap != null);
         }
 
         public void Redraw()
@@ -608,6 +647,8 @@ namespace CapriDesktop
                 swap.Draw(scene, now, scale);
                 cpu = GlassClock.Now - now;
                 presented = true;
+                if (this is MainframeGlass) TraceSinceAsked("first frame", true);
+                FrameDrawn();
                 recoveredSinceFrame = false;
                 moving = scene.Moving(now);
                 IGlassPaced paced = scene as IGlassPaced;
@@ -754,7 +795,6 @@ namespace CapriDesktop
                     DrawFrame(message.WParam.ToInt32());
                     return;
                 case RecoverMessage:
-                    EnsureTarget();
                     UpdateActivity();
                     return;
                 case PaintMessage:

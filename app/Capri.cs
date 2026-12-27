@@ -4319,6 +4319,7 @@ namespace CapriDesktop
                 bool hasExit = menu.Items.Contains(exitHoloItem);
                 if (HoloShowing && !hasExit) menu.Items.Insert(Math.Min(menu.Items.Count, callLook == null ? 2 : 1), exitHoloItem);
                 else if (!HoloShowing && hasExit) menu.Items.Remove(exitHoloItem);
+                if (MainframeGlass.On && !GlassGpu.Started) GlassGpu.Warm();
                 ScaleMenus();
                 TakeMenuFocus();
             };
@@ -4699,7 +4700,7 @@ namespace CapriDesktop
                 if (!testing) CheckExplore(signalNow);
                 if (preferences.ExploreAway) signalIdle = awayInput.Quiet();
                 // Showing herself sends the new launch away. While she's quitting it waits, and takes her place once she's gone.
-                if (restore.WaitOne(0)) { RestoreAtCursor(); mainframe.Restore(); if (!quitting) shown.Set(); }
+                if (restore.WaitOne(0)) { GlassWindow.Asked(); RestoreAtCursor(); mainframe.Restore(); if (!quitting) shown.Set(); }
                 if (startMarker != null && clock.Elapsed.TotalSeconds >= 15) Settled();
                 ShowCloseNotice();
                 CheckVoiceReady();
@@ -4807,6 +4808,7 @@ namespace CapriDesktop
             base.OnShown(e);
             signals.Start();
             Ledges.Enabled = !testing;
+            if (!testing) FrontWatch.Start();
             if (!testing) Native.WatchScreen(Handle);
             if (!testing) WatchGameCursor(true);
             if (!testing) GlassQuick.Start(this);
@@ -11105,6 +11107,10 @@ namespace CapriDesktop
             groove.Want(!testing && musicOn && !preferences.NoDance && preferences.Motion && !hidden);
         }
 
+        private static readonly string[] CyberpunkNames = { "Cyberpunk2077" };
+        private int homeStamp = int.MinValue, homeScannedAt;
+        private bool homeKnown, homeHadSong;
+
         private void CheckHome(double now)
         {
             if (homeBusy || now - homeAt < 15) return;
@@ -11115,12 +11121,19 @@ namespace CapriDesktop
                 bool game = false, song = false;
                 try
                 {
-                    Process[] running = Process.GetProcessesByName("Cyberpunk2077");
-                    game = running.Length > 0;
-                    foreach (Process process in running) process.Dispose();
+                    game = FrontWatch.FindProcess(CyberpunkNames) != 0;
                     NightCity.Running = game;
-                    foreach (OpenWindow window in Hands.Windows()) if ((string.Equals(window.Program, "Spotify", StringComparison.OrdinalIgnoreCase) || string.Equals(window.Program, "AppleMusic", StringComparison.OrdinalIgnoreCase) || (window.Title ?? "").IndexOf("YouTube", StringComparison.OrdinalIgnoreCase) >= 0 || (window.Title ?? "").IndexOf("Apple Music", StringComparison.OrdinalIgnoreCase) >= 0) && Hands.NightCity(window.Title)) song = true;
-                    // A paused YouTube tab keeps its title, so the song has to be playing too.
+                    int stamp = FrontWatch.Stamp, tick = Environment.TickCount;
+                    bool scan = !FrontWatch.Live || !homeKnown || homeHadSong || stamp != homeStamp || unchecked(tick - homeScannedAt) >= 60000;
+                    if (scan)
+                    {
+                        foreach (OpenWindow window in Hands.Windows()) if ((string.Equals(window.Program, "Spotify", StringComparison.OrdinalIgnoreCase) || string.Equals(window.Program, "AppleMusic", StringComparison.OrdinalIgnoreCase) || (window.Title ?? "").IndexOf("YouTube", StringComparison.OrdinalIgnoreCase) >= 0 || (window.Title ?? "").IndexOf("Apple Music", StringComparison.OrdinalIgnoreCase) >= 0) && Hands.NightCity(window.Title)) song = true;
+                        // A paused YouTube tab keeps its title, so the song has to be playing too.
+                        homeHadSong = song;
+                        homeStamp = stamp;
+                        homeScannedAt = tick;
+                        homeKnown = true;
+                    }
                     if (song) song = MusicPlaying();
                 }
                 catch (Exception) { }
@@ -11200,13 +11213,8 @@ namespace CapriDesktop
                 if (playerLooked == 0 || unchecked(Environment.TickCount - playerLooked) >= 10000)
                 {
                     playerLooked = Environment.TickCount;
-                    // One list of what's running, not one per player: each list is a snapshot of every process on the PC.
-                    int found = 0, rank = SilentPlayers.Length;
-                    foreach (Process each in Process.GetProcesses())
-                    {
-                        for (int i = 0; i < rank; i++) if (string.Equals(each.ProcessName, SilentPlayers[i], StringComparison.OrdinalIgnoreCase)) { rank = i; found = each.Id; break; }
-                        each.Dispose();
-                    }
+                    // Toolhelp snapshot avoids allocating managed Process objects for every running process.
+                    int found = FrontWatch.FindProcess(SilentPlayers);
                     if (found != playerOpen)
                     {
                         if (playerEars != null) playerEars.Dispose();
@@ -11263,12 +11271,14 @@ namespace CapriDesktop
                 tuneBusy = true;
                 tuneAt = now;
                 double asked = Tunes.Now;
-                ThreadPool.QueueUserWorkItem(delegate
+                Action look = delegate
                 {
                     Tune tune = null;
                     try { tune = Tunes.Read(); } catch (Exception) { }
                     Post(delegate { tuneBusy = false; Tuned(tune, clock.Elapsed.TotalSeconds, asked); });
-                });
+                };
+                // Kept and unchanged, it's answered here; only a read that has to ask Windows goes off her window's thread.
+                if (!Tunes.ReadsSessions || !Tunes.AtHand(player.SentAt, look)) ThreadPool.QueueUserWorkItem(delegate { look(); });
             }
             if (!player.Visible) return;
             PlayerLegs();
@@ -13947,6 +13957,7 @@ namespace CapriDesktop
             Job.TraceFolder = data;
             Job.Trace = delegate(string line) { lock (asked) File.AppendAllText(traced, DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + Environment.NewLine); };
             Commentary.Trace = Job.Trace;
+            GlassWindow.Trace = Job.Trace;
             System.Windows.Forms.Timer polling = new System.Windows.Forms.Timer { Interval = 400 };
             polling.Tick += delegate
             {
@@ -13954,6 +13965,7 @@ namespace CapriDesktop
                 string text;
                 try { text = File.ReadAllText(asked); File.Delete(asked); }
                 catch (IOException) { return; }
+                if (text.Trim() == "close mainframe") { MainframeGlass.DismissShown(); return; }
                 if (text.Trim().Length > 0) Hear(text.Trim());
             };
             polling.Start();
@@ -20394,6 +20406,8 @@ namespace CapriDesktop
             RenderFrame();
         }
 
+        private bool sleptPaint;
+
         private void RenderFrame()
         {
             if (!IsHandleCreated || hidden || docked || HoloShowing || IsDisposed) return;
@@ -20430,8 +20444,12 @@ namespace CapriDesktop
             cell = Along(cell, shown, shown);
             UpdateTalk(now);
             if (pill.Visible) UpdatePill(now);
+            if (screenOff && !testing) { sleptPaint = true; return; }
+            bool wakePaint = sleptPaint;
+            sleptPaint = false;
             bool mods = ModsListen(host => host.drawing != null);
-            if (!BodyChanged(now, shown, cell, talk, mods) && under == drawnUnder && stoodIn == drawnUnderOf) return;
+            if (!wakePaint && !BodyChanged(now, shown, cell, talk, mods) && under == drawnUnder && stoodIn == drawnUnderOf) return;
+            if (wakePaint && bodySurface != null) bodySurface.Forget();
             Bitmap tween = perchMix > 0 ? Tween(shown, cell, following) : null;
             if (bodySurface == null || bodySurface.Image.Size != Size)
             {
@@ -21168,6 +21186,9 @@ namespace CapriDesktop
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             WatchGameCursor(false);
+            FrontWatch.Stop();
+            Tunes.Stop();
+            GlassGpu.Shutdown();
             try { Favourites.Save(); } catch (Exception) { }
             StopRemote();
             StopMailWatch();
@@ -73100,6 +73121,9 @@ namespace CapriDesktop
         [DllImport("user32.dll", SetLastError = true)] private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, ref Point destination, ref Size size, IntPtr source, ref Point origin, int colorKey, ref Blend blend, int flags);
         [DllImport("user32.dll", SetLastError = true)] private static extern bool UpdateLayeredWindowIndirect(IntPtr window, ref LayerInfo info);
         [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+        [StructLayout(LayoutKind.Sequential)] private struct MonitorBox { internal int Size; internal WindowBox Monitor, Work; internal int Flags; }
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, int flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorBox box);
         [DllImport("kernel32.dll")] private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
         internal const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x00000001, ES_DISPLAY_REQUIRED = 0x00000002;
         [DllImport("kernel32.dll")] internal static extern uint SetThreadExecutionState(uint state);
@@ -73130,17 +73154,57 @@ namespace CapriDesktop
         internal static bool Gaming()
         {
             if (FakedGaming.HasValue) return FakedGaming.Value;
+            int state = NotificationState();
+            return state == 2 || state == 3;
+        }
+
+        private static readonly object stateLock = new object();
+        private static IntPtr stateFront;
+        private static WindowBox stateBounds;
+        private static int stateStyle, stateAt, stateKept;
+
+        // Windows' answer takes a while to come, so it's asked again after a second, or at once when the window in front is
+        // another one or has changed its size or frame. 0 when Windows can't say.
+        private static int NotificationState()
+        {
+            IntPtr front = IntPtr.Zero;
+            WindowBox bounds = new WindowBox();
+            int style = 0, now = Environment.TickCount;
+            bool keep = FrontWatch.Live;
+            if (keep)
+            {
+                front = GetForegroundWindow();
+                GetWindowRect(front, out bounds);
+                style = GetWindowLong(front, -16);
+                lock (stateLock)
+                    if (stateAt != 0 && front == stateFront && style == stateStyle && bounds.Left == stateBounds.Left && bounds.Top == stateBounds.Top
+                        && bounds.Right == stateBounds.Right && bounds.Bottom == stateBounds.Bottom && unchecked(now - stateAt) < 1000) return stateKept;
+            }
             int state;
-            try { return SHQueryUserNotificationState(out state) == 0 && (state == 2 || state == 3); }
-            catch (EntryPointNotFoundException) { return false; }
+            try { if (SHQueryUserNotificationState(out state) != 0) state = 0; }
+            catch (EntryPointNotFoundException) { state = 0; }
+            if (keep)
+                lock (stateLock)
+                {
+                    stateFront = front;
+                    stateStyle = style;
+                    stateBounds = bounds;
+                    stateKept = state;
+                    stateAt = now == 0 ? 1 : now;
+                }
+            return state;
         }
 
         // A Direct3D game in exclusive full screen, which nothing can draw over.
-        internal static bool Exclusive()
+        internal static bool Exclusive() { return NotificationState() == 3; }
+
+        // Whether a window reaches over the whole of its monitor, which is read live so a game that changes the screen's size counts.
+        internal static bool Covering(IntPtr window)
         {
-            int state;
-            try { return SHQueryUserNotificationState(out state) == 0 && state == 3; }
-            catch (EntryPointNotFoundException) { return false; }
+            WindowBox bounds;
+            MonitorBox monitor = new MonitorBox { Size = Marshal.SizeOf(typeof(MonitorBox)) };
+            if (!GetWindowRect(window, out bounds) || !GetMonitorInfo(MonitorFromWindow(window, 2), ref monitor)) return true;
+            return bounds.Left <= monitor.Monitor.Left && bounds.Top <= monitor.Monitor.Top && bounds.Right >= monitor.Monitor.Right && bounds.Bottom >= monitor.Monitor.Bottom;
         }
 
         internal static bool Covers(Rectangle window, Rectangle monitor) { return !window.IsEmpty && window.Contains(monitor); }
@@ -73161,12 +73225,7 @@ namespace CapriDesktop
         // The smoke test points this at its own window to play a switcher.
         internal static Func<IntPtr, string> KindOf = ClassOf;
 
-        internal static string ClassOf(IntPtr window)
-        {
-            System.Text.StringBuilder kind = new System.Text.StringBuilder(128);
-            GetClassName(window, kind, kind.Capacity);
-            return kind.ToString();
-        }
+        internal static string ClassOf(IntPtr window) { return FrontWatch.Class(window); }
 
         internal static bool Switcher(IntPtr window) { return window != IntPtr.Zero && Array.IndexOf(Switchers, KindOf(window)) >= 0; }
 
@@ -73182,14 +73241,15 @@ namespace CapriDesktop
 
         private static bool Fills(IntPtr front)
         {
-            if (Exclusive()) return true;
-            if (front == IntPtr.Zero || IsZoomed(front) || Titled(front)) return false;
-            if (Overlay(GetWindowLong(front, -20))) return false;
-            if (Gaming()) return true;
-            string kind = KindOf(front);
-            if (kind == "Progman" || kind == "WorkerW" || kind == "Shell_TrayWnd") return false;
-            WindowBox bounds;
-            return GetWindowRect(front, out bounds) && Covers(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom), Screen.FromHandle(front).Bounds);
+            // Exclusive full screen always covers its monitor, so Windows is only asked when its answer can change hers.
+            if (front == IntPtr.Zero) return Exclusive();
+            if (IsZoomed(front) || Titled(front) || Overlay(GetWindowLong(front, -20))) return Covering(front) && Exclusive();
+            if (Covering(front))
+            {
+                string kind = KindOf(front);
+                if (kind != "Progman" && kind != "WorkerW" && kind != "Shell_TrayWnd") return true;
+            }
+            return Gaming();
         }
 
         private static bool lowered;

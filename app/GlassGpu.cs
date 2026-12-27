@@ -42,6 +42,156 @@ namespace CapriDesktop
         private static GlassD2D canvas;
         private static int thread;
         private static bool started;
+        internal static bool Started { get { return started; } }
+        // A device that could not start stays that way, so the old Mainframe is used without trying again.
+        internal static bool Failed { get { return started && !Available; } }
+
+        // The Direct3D device can be made on any thread, and it is most of the wait. Only the bare pointer crosses
+        // to the UI thread: a wrapper made on another thread could not be used there.
+        private static readonly object warmGate = new object();
+        private static readonly List<Action> warmDone = new List<Action>();
+        private static readonly ManualResetEvent warmDoneEvent = new ManualResetEvent(true);
+        private static IntPtr warmed;
+        private static bool warming;
+        private static System.Threading.Timer warmSpare;
+        private static bool warmBroken;
+        internal static int SpareMs = 90000;
+
+        // Start would not have to make the device itself.
+        internal static bool Ready
+        {
+            get
+            {
+                if (started) return true;
+                lock (warmGate) return warmed != IntPtr.Zero || warmBroken;
+            }
+        }
+
+        // Called from the UI thread. done runs at once, or later on the warming thread.
+        internal static void Warm(Action done = null)
+        {
+            if (started)
+            {
+                CountDown();
+                if (done != null) done();
+                return;
+            }
+            bool ready, begin = false;
+            lock (warmGate)
+            {
+                ready = warmed != IntPtr.Zero || warmBroken;
+                if (warmed != IntPtr.Zero) KeepSpare();
+                else if (!ready)
+                {
+                    if (done != null) warmDone.Add(done);
+                    begin = !warming;
+                    if (begin)
+                    {
+                        warming = true;
+                        warmDoneEvent.Reset();
+                    }
+                }
+            }
+            if (begin)
+            {
+                Thread worker = new Thread(WarmUp);
+                worker.IsBackground = true;
+                worker.Name = "Capri glass warm";
+                worker.Start();
+            }
+            if (ready && done != null) done();
+        }
+
+        private static void WarmUp()
+        {
+            IntPtr native = IntPtr.Zero;
+            Action[] waiting = new Action[0];
+            try
+            {
+                LoadSystem("d2d1.dll");
+                LoadSystem("dwrite.dll");
+                LoadSystem("dcomp.dll");
+                native = CreateNative();
+            }
+            catch (Exception) { }
+            finally
+            {
+                lock (warmGate)
+                {
+                    warmed = native;
+                    warmBroken = native == IntPtr.Zero;
+                    if (native != IntPtr.Zero) KeepSpare();
+                    waiting = warmDone.ToArray();
+                    warmDone.Clear();
+                    warming = false;
+                    warmDoneEvent.Set();
+                }
+            }
+            foreach (Action done in waiting) done();
+        }
+
+        private static void KeepSpare()
+        {
+            if (warmSpare == null) warmSpare = new System.Threading.Timer(delegate { DropSpare(); }, null, SpareMs, Timeout.Infinite);
+            else warmSpare.Change(SpareMs, Timeout.Infinite);
+        }
+
+        private static void DropSpare()
+        {
+            lock (warmGate)
+            {
+                if (warmed != IntPtr.Zero) { Marshal.Release(warmed); warmed = IntPtr.Zero; }
+                if (warmSpare != null) { warmSpare.Dispose(); warmSpare = null; }
+            }
+        }
+
+        private static IntPtr TakeWarm()
+        {
+            bool wait;
+            lock (warmGate) wait = warming;
+            if (wait) warmDoneEvent.WaitOne();
+            lock (warmGate)
+            {
+                IntPtr native = warmed;
+                warmed = IntPtr.Zero;
+                warmBroken = false;
+                if (warmSpare != null) { warmSpare.Dispose(); warmSpare = null; }
+                return native;
+            }
+        }
+
+        // The windows on screen that draw with the device. With none for a while, it is all let go.
+        private static readonly HashSet<object> shown = new HashSet<object>();
+        private static System.Windows.Forms.Timer rest;
+        internal static int RestMs = 60000;
+        internal static event Action Resting;
+
+        internal static void Showing(object window, bool on)
+        {
+            if (on ? shown.Add(window) : shown.Remove(window)) CountDown();
+        }
+
+        private static void CountDown()
+        {
+            if (rest != null) rest.Stop();
+            if (shown.Count != 0 || !started || !Available || Thread.CurrentThread.ManagedThreadId != thread) return;
+            if (rest == null)
+            {
+                rest = new System.Windows.Forms.Timer();
+                rest.Tick += delegate { Rested(); };
+            }
+            rest.Interval = RestMs;
+            rest.Start();
+        }
+
+        private static void Rested()
+        {
+            rest.Stop();
+            if (shown.Count != 0 || !started || !Available) return;
+            Action resting = Resting;
+            if (resting != null) resting();
+            Stop();
+        }
 
         internal static void Check(int hr, string operation)
         {
@@ -67,9 +217,11 @@ namespace CapriDesktop
             started = true;
             Generation++;
             Application.ApplicationExit += Exit;
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            IntPtr spare = TakeWarm();
             try
             {
-                OpenDevice();
+                OpenDevice(spare);
                 Guid iid = typeof(ID2D1Factory1).GUID;
                 Check(GlassNative.D2D1CreateFactory(0, ref iid, IntPtr.Zero, out Factory), "Create the drawing factory");
                 Check(Factory.CreateDevice(Dxgi, out Device), "Create the drawing device");
@@ -81,6 +233,13 @@ namespace CapriDesktop
             {
                 Problem = error.Message;
                 ReleaseDevice();
+                if (spare != IntPtr.Zero)
+                {
+                    started = false;
+                    thread = 0;
+                    Application.ApplicationExit -= Exit;
+                    Start();
+                }
                 return;
             }
             try
@@ -91,6 +250,19 @@ namespace CapriDesktop
                 Problem = null;
             }
             catch (Exception error) { Problem = error.Message; }
+            // A spare that sat through a driver reset is no good, so try once more from the start.
+            if (!Available && spare != IntPtr.Zero)
+            {
+                ReleaseDevice();
+                started = false;
+                thread = 0;
+                Application.ApplicationExit -= Exit;
+                Start();
+                return;
+            }
+            if (GlassWindow.Trace != null)
+                GlassWindow.Trace("glass: device start " + ((System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0", CultureInfo.InvariantCulture) + " ms" + (spare != IntPtr.Zero ? " with a warm device" : " from cold"));
+            CountDown();
         }
 
         // On Windows Server 2025 a WARP device opened before Windows.Data.Pdf can crash
@@ -112,21 +284,37 @@ namespace CapriDesktop
             internal static void Prepare() { }
         }
 
-        private static void OpenDevice()
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr LoadLibraryEx(string name, IntPtr reserved, uint flags);
+
+        private static void LoadSystem(string name)
         {
-            IntPtr native = IntPtr.Zero, dxgi = IntPtr.Zero;
+            LoadLibraryEx(Path.Combine(Environment.SystemDirectory, name), IntPtr.Zero, 0x800);
+        }
+
+        private static IntPtr CreateNative()
+        {
+            IntPtr native;
+            int level;
+            GraphicsLifetime.Prepare();
+            int hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
+            if (hr < 0)
+            {
+                if (native != IntPtr.Zero) { Marshal.Release(native); native = IntPtr.Zero; }
+                hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 5, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
+            }
+            if (hr < 0 && native != IntPtr.Zero) Marshal.Release(native);
+            Check(hr, "Start Direct3D");
+            return native;
+        }
+
+        private static void OpenDevice(IntPtr spare)
+        {
+            IntPtr native = spare, dxgi = IntPtr.Zero;
             IDXGIAdapter adapter = null;
             try
             {
-                int level;
-                GraphicsLifetime.Prepare();
-                int hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
-                if (hr < 0)
-                {
-                    if (native != IntPtr.Zero) { Marshal.Release(native); native = IntPtr.Zero; }
-                    hr = GlassNative.D3D11CreateDevice(IntPtr.Zero, 5, IntPtr.Zero, 32, IntPtr.Zero, 0, 7, out native, out level, IntPtr.Zero);
-                }
-                Check(hr, "Start Direct3D");
+                if (native == IntPtr.Zero) native = CreateNative();
                 Guid iid = typeof(IDXGIDevice).GUID;
                 Check(Marshal.QueryInterface(native, ref iid, out dxgi), "Get the DXGI device");
                 Dxgi = (IDXGIDevice)Marshal.GetObjectForIUnknown(dxgi);
@@ -148,12 +336,20 @@ namespace CapriDesktop
             Start();
         }
 
+        internal static void Shutdown()
+        {
+            DropSpare();
+            if (started) Stop();
+        }
+
         internal static void Stop()
         {
+            DropSpare();
             if (!started) return;
             if (Thread.CurrentThread.ManagedThreadId != thread) throw new InvalidOperationException("Glass needs its UI thread.");
             Available = false;
             Application.ApplicationExit -= Exit;
+            if (rest != null) rest.Stop();
             try
             {
                 Action reset = Resetting;
@@ -233,7 +429,12 @@ namespace CapriDesktop
             for (int attempt = 0; ; attempt++)
             {
                 if (canvas == null) throw new InvalidOperationException(Problem);
-                try { return ReadFrame(scene, now, scale); }
+                try
+                {
+                    Bitmap frame = ReadFrame(scene, now, scale);
+                    CountDown();
+                    return frame;
+                }
                 catch (GlassGpuException error)
                 {
                     if (attempt != 0 || !Lost(error.Code)) throw;

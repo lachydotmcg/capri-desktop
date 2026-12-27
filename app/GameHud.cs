@@ -760,8 +760,10 @@ namespace CapriDesktop
 
         private static bool Fills(IntPtr window, Rectangle bounds)
         {
-            if (Native.Exclusive()) return true;
-            return !Native.Titled(window) && (Native.Gaming() || bounds.Contains(Screen.FromRectangle(bounds).Bounds));
+            bool covers = bounds.Contains(Screen.FromRectangle(bounds).Bounds);
+            // Exclusive full screen always covers its monitor, so Windows is only asked when its answer can change hers.
+            if (Native.Titled(window)) return (covers || Native.Covering(window)) && Native.Exclusive();
+            return covers || Native.Gaming();
         }
 
         // The game in front, or null.
@@ -771,7 +773,7 @@ namespace CapriDesktop
             if (sight == null || sight.Window == IntPtr.Zero) return null;
             int process;
             Native.GetWindowThreadProcessId(sight.Window, out process);
-            if (!IsGame(sight, PathOf(process), Fills(sight.Window, sight.Bounds))) return null;
+            if (!IsGame(sight, FrontWatch.Path(sight.Window) ?? "", Fills(sight.Window, sight.Bounds))) return null;
             return new GameSeen { Window = sight.Window, Process = process, Name = sight.Program ?? "", Bounds = sight.Bounds };
         }
 

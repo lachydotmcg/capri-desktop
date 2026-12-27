@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Net;
+#if !CROSS
+using System.Runtime.InteropServices;
+#endif
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
@@ -114,10 +117,18 @@ namespace CapriDesktop
 
         private string Wanted() { lock (gate) return wanted; }
 
+#if !CROSS
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool WaitNamedPipe(string name, int timeout);
+#endif
+
         private static NamedPipeClientStream Connect()
         {
             foreach (string name in Names())
             {
+#if !CROSS
+                if (!WaitNamedPipe(@"\\.\pipe\" + name, 1) && Marshal.GetLastWin32Error() == 2) continue;
+#endif
                 NamedPipeClientStream pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
                 try { pipe.Connect(100); return pipe; }
                 catch (TimeoutException) { pipe.Dispose(); }

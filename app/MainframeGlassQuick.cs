@@ -1184,7 +1184,10 @@ namespace CapriDesktop
         private static System.Windows.Forms.Timer watch;
         private static bool gameOpen;
         private static readonly GlassQuickHooks hooks = new GlassQuickHooks();
-        internal static Func<string> Game = delegate { return Hands.GameOpen(); };
+        private static readonly Func<string> defaultGame = delegate { return Hands.GameOpen(); };
+        internal static Func<string> Game = defaultGame;
+        private static int lastWatchStamp = int.MinValue, lastWatchTick;
+        private static bool lastWatchKnown;
 
         private static bool GlassOn { get { return MainframeGlass.On; } }
 
@@ -1410,12 +1413,14 @@ namespace CapriDesktop
         internal static void Start(Companion capri)
         {
             Bound = capri;
+            lastWatchKnown = false;
             if (capri != null) Prefs.Load(capri.QuickFolder);
             Refresh();
         }
 
         internal static void Refresh()
         {
+            lastWatchKnown = false;
             bool wanted = GlassOn && Bound != null && Prefs.Games;
             if (!wanted)
             {
@@ -1436,6 +1441,14 @@ namespace CapriDesktop
 
         private static void Watch()
         {
+            if (FrontWatch.Live && Game == defaultGame)
+            {
+                int stamp = FrontWatch.Stamp, tick = Environment.TickCount;
+                if (lastWatchKnown && stamp == lastWatchStamp && unchecked(tick - lastWatchTick) < 15000) return;
+                lastWatchStamp = stamp;
+                lastWatchTick = tick;
+                lastWatchKnown = true;
+            }
             bool open;
             try { open = Game() != null; }
             catch (Exception) { open = false; }
@@ -1457,6 +1470,7 @@ namespace CapriDesktop
             hooks.Stop();
             if (watch != null) { watch.Dispose(); watch = null; }
             gameOpen = false;
+            lastWatchKnown = false;
             if (hotkey != null) { hotkey.Dispose(); hotkey = null; }
             if (shared != null) { shared.Dispose(); shared = null; }
         }
