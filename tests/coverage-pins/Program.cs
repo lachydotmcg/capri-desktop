@@ -71,6 +71,14 @@ internal static class Program
         {
             Fail("mail move: " + error.Message);
         }
+        try
+        {
+            I18nSlice1.Check(Pass);
+        }
+        catch (Exception error)
+        {
+            Fail("i18n slice 1: " + error.Message);
+        }
         Console.WriteLine("failures={0}", failures);
         return failures == 0 ? 0 : 1;
     }

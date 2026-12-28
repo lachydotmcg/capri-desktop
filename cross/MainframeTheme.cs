@@ -11,6 +11,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace CapriDesktop
@@ -102,6 +103,40 @@ namespace CapriDesktop
             if (desktop != null) foreach (var window in desktop.Windows) RepaintAll(window);
             if (also != null) RepaintAll(also);
         }
+        private static readonly object lingoGate = new object();
+        private static bool lingoAttached;
+
+        static MainframeTheme()
+        {
+            AttachLingo();
+        }
+
+        internal static void AttachLingo()
+        {
+            lock (lingoGate)
+            {
+                if (lingoAttached) return;
+                Lingo.Changed += OnLingoChanged;
+                lingoAttached = true;
+            }
+        }
+
+        internal static void DetachLingo()
+        {
+            lock (lingoGate)
+            {
+                if (!lingoAttached) return;
+                Lingo.Changed -= OnLingoChanged;
+                lingoAttached = false;
+            }
+        }
+
+        private static void OnLingoChanged()
+        {
+            if (Dispatcher.UIThread.CheckAccess()) Reword();
+            else Dispatcher.UIThread.Post(Reword);
+        }
+
         internal static void Reword()
         {
             var desktop = Application.Current == null ? null : Application.Current.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
@@ -111,6 +146,8 @@ namespace CapriDesktop
                 window.InvalidateMeasure();
                 foreach (var child in window.GetVisualDescendants())
                 {
+                    var entry = child as NeonEntry;
+                    if (entry != null) entry.Reword();
                     var layout = child as Avalonia.Layout.Layoutable;
                     if (layout != null) layout.InvalidateMeasure();
                     child.InvalidateVisual();
@@ -610,13 +647,33 @@ namespace CapriDesktop
     internal sealed class NeonEntry : Decorator
     {
         internal readonly TextBox Box;
+        private string rawCue;
         internal bool Chevron;
         internal event Action Drop;
-        internal string Cue { get { return Box.Watermark as string; } set { Box.Watermark = value; } }
+        internal string Cue
+        {
+            get { return rawCue; }
+            set
+            {
+                rawCue = value ?? "";
+                ApplyCue();
+            }
+        }
         internal NeonEntry(string cue, bool secret = false)
         {
-            Box = MainframeTheme.Input(cue, secret); Child = Box; Padding = new Thickness(10, 1);
+            rawCue = cue ?? "";
+            Box = MainframeTheme.Input(Lingo.Of(rawCue) ?? "", secret); Child = Box; Padding = new Thickness(10, 1);
             Box.PropertyChanged += (_, _) => InvalidateVisual();
+        }
+        internal void Reword()
+        {
+            ApplyCue();
+            InvalidateVisual();
+        }
+        private void ApplyCue()
+        {
+            string shown = Lingo.Of(rawCue) ?? "";
+            if (!string.Equals(Box.Watermark as string, shown, StringComparison.Ordinal)) Box.Watermark = shown;
         }
         protected override Size ArrangeOverride(Size finalSize)
         {
