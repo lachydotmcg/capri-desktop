@@ -128,6 +128,27 @@ internal static class Program
             System.Threading.Tasks.Task.Run(() => CapriDesktop.Program.GuardAsync(async () => { await System.Threading.Tasks.Task.Yield(); throw new FormatException("async runtime fault"); })).GetAwaiter().GetResult();
             string written = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
             Check(written.Contains("FormatException: async runtime fault"), "GuardAsync catches and logs runtime exceptions without crashing");
+            string prevWritten = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
+            bool macRefused = false;
+            try { MacAppUpdater.Pick("{not json", new Version(1, 0, 0), MacAppUpdater.SiliconName); }
+            catch (AppImageUpdateException) { macRefused = true; }
+            string afterMac = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
+            Check(macRefused && afterMac.Length > prevWritten.Length && afterMac.Contains("mac updater") && afterMac.Contains("SerializationException"), "MacAppUpdater logs malformed release JSON before refusing it");
+            Func<string[], string, bool> prevTake = Eyes.Take;
+            string beforeEyes = afterMac;
+            try
+            {
+                Eyes.Take = (tool, path) =>
+                {
+                    if (tool[0] == "bad-tool") throw new IOException("missing fixture");
+                    File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+                    return true;
+                };
+                byte[] shot = Eyes.Screenshot(new List<string[]> { new[] { "bad-tool" }, new[] { "good-tool" } }, false);
+                string afterEyes = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
+                Check(shot != null && shot.Length == 3 && afterEyes.Length > beforeEyes.Length && afterEyes.Contains("bad-tool") && afterEyes.Contains("IOException"), "Eyes logs fallback screenshot tool failures and still tries the next tool");
+            }
+            finally { Eyes.Take = prevTake; }
         }
         finally
         {

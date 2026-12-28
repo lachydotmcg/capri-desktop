@@ -58,7 +58,10 @@ namespace CapriDesktop
             Func<string, bool> allowed = trusted ?? LinuxAppImageUpdater.Official;
             LinuxAppImageUpdater.ReleaseDocument release = null;
             try { using (MemoryStream input = new MemoryStream(Encoding.UTF8.GetBytes(json ?? ""))) release = (LinuxAppImageUpdater.ReleaseDocument)new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(LinuxAppImageUpdater.ReleaseDocument)).ReadObject(input); }
-            catch (Exception) { }
+            catch (Exception error) when (error is System.Runtime.Serialization.SerializationException || error is System.Xml.XmlException || error is FormatException)
+            {
+                if (!string.IsNullOrWhiteSpace(json)) Brain.Log("mac updater", -1, error.GetType().Name);
+            }
             if (release == null || Pet.ReleaseVersion(release.Tag) == null) throw new AppImageUpdateException("GitHub's answer didn't name a Capri version.");
             if (release.Draft || release.Prerelease) throw new AppImageUpdateException("That release isn't finished yet.");
             string version = Pet.Newer(release.Tag, mine);
