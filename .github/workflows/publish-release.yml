@@ -1,0 +1,89 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing git tag to publish (e.g. v1.0.5)
+        required: true
+      title:
+        description: Release title (e.g. Capri 1.0.5)
+        required: true
+      ci_run_id:
+        description: Green CI workflow run ID holding the windows artifact
+        required: true
+      mac_linux_run_id:
+        description: Green Mac and Linux workflow run ID holding mac and linux artifacts
+        required: true
+      notes:
+        description: Initial release notes text
+        required: false
+        default: Release notes updating...
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - name: Publish release and checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
+          MAC_LINUX_RUN_ID: ${{ inputs.mac_linux_run_id }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid tag: $TAG"
+            exit 1
+          fi
+          if ! [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]] || ! [[ "$MAC_LINUX_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Run IDs must be numeric."
+            exit 1
+          fi
+
+          STAGE="$RUNNER_TEMP/release-assets"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/win" "$STAGE/mac" "$STAGE/linux" "$STAGE/upload"
+
+          gh run download "$CI_RUN_ID" --name windows --dir "$STAGE/win"
+          gh run download "$MAC_LINUX_RUN_ID" --name mac --dir "$STAGE/mac"
+          gh run download "$MAC_LINUX_RUN_ID" --name linux --dir "$STAGE/linux"
+
+          cp "$STAGE/win/Capri-Setup.exe" "$STAGE/win/Capri.exe" "$STAGE/win/CapriCore.dll" "$STAGE/upload/"
+          cp "$STAGE/mac/Capri-mac-apple-silicon.zip" "$STAGE/mac/Capri-mac-intel.zip" "$STAGE/upload/"
+          cp "$STAGE/linux/Capri-linux-x64.tar.gz" "$STAGE/linux/Capri-linux-x64.AppImage" "$STAGE/linux/Capri-linux-arm64.tar.gz" "$STAGE/linux/Capri-linux-arm64.AppImage" "$STAGE/upload/"
+
+          expected=(
+            Capri-Setup.exe
+            Capri.exe
+            CapriCore.dll
+            Capri-mac-apple-silicon.zip
+            Capri-mac-intel.zip
+            Capri-linux-x64.tar.gz
+            Capri-linux-x64.AppImage
+            Capri-linux-arm64.tar.gz
+            Capri-linux-arm64.AppImage
+          )
+          for name in "${expected[@]}"; do
+            test -s "$STAGE/upload/$name" || { echo "::error::Missing or empty asset: $name"; exit 1; }
+          done
+          ls -lh "$STAGE/upload"
+
+          gh release create "$TAG" --title "$TITLE" --notes "$NOTES" "$STAGE/upload"/*
+          bash ci/release-sums.sh "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
