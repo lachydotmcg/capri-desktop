@@ -70,9 +70,10 @@ namespace CapriDesktop
     {
         internal const string ModeOff = "off";
         internal const string ModeAuto = "auto";
+        internal const string ModeLuna = "luna";
         internal const string ModeLocal = "local";
         internal const string ModeNvidia = "nvidia";
-        internal static readonly string[] Modes = { ModeOff, ModeAuto, ModeLocal, ModeNvidia };
+        internal static readonly string[] Modes = { ModeOff, ModeAuto, ModeLuna, ModeLocal, ModeNvidia };
         internal const int MaxTargets = 16;
         internal const int TimeoutMs = 8000;
         internal const string NvidiaModelId = "nvidia/nemotron-3.5-decision-8b";
@@ -89,9 +90,9 @@ namespace CapriDesktop
         internal static string NormalizeMode(string value, string envFallback = null)
         {
             string mode = (value ?? "").Trim().ToLowerInvariant();
-            if (mode == ModeAuto || mode == ModeLocal || mode == ModeNvidia || mode == ModeOff) return mode;
+            if (mode == ModeAuto || mode == ModeLuna || mode == ModeLocal || mode == ModeNvidia || mode == ModeOff) return mode;
             string env = (envFallback ?? "").Trim().ToLowerInvariant();
-            if (env == ModeAuto || env == ModeLocal || env == ModeNvidia || env == ModeOff) return env;
+            if (env == ModeAuto || env == ModeLuna || env == ModeLocal || env == ModeNvidia || env == ModeOff) return env;
             return ModeOff;
         }
 
@@ -99,9 +100,16 @@ namespace CapriDesktop
         {
             string m = NormalizeMode(mode, envFallback);
             if (m == ModeAuto) return "Auto";
+            if (m == ModeLuna) return "Free GPT-6 Luna";
             if (m == ModeLocal) return "Local (Nemotron 8B)";
             if (m == ModeNvidia) return "NVIDIA API (Free)";
             return "Off";
+        }
+
+        internal static string LunaDecisionsUrl(string lunaBase)
+        {
+            if (string.IsNullOrWhiteSpace(lunaBase)) return null;
+            return lunaBase.Trim().TrimEnd('/') + "/v1/decisions";
         }
 
         internal static bool IsNvidiaKey(string key)
@@ -171,6 +179,112 @@ namespace CapriDesktop
             return sb.ToString();
         }
 
+        internal static string BuildOpenAiDecisionsRequestJson(string modelId, string state, List<DecisionQuestion> questions)
+        {
+            StringBuilder sb = new StringBuilder(1024);
+            sb.Append('{');
+            sb.Append("\"model\":").Append(PluginJson.Quote(string.IsNullOrEmpty(modelId) ? "gpt-6-luna" : modelId));
+            sb.Append(",\"input\":").Append(PluginJson.Quote(state ?? ""));
+            sb.Append(",\"questions\":[");
+            if (questions != null)
+            {
+                int written = 0;
+                for (int i = 0; i < questions.Count; i++)
+                {
+                    DecisionQuestion q = questions[i];
+                    if (q == null) continue;
+                    if (written > 0) sb.Append(',');
+                    written++;
+                    string apiType = q.Type == "noul" ? "predicate" : (q.Type ?? "choice");
+                    sb.Append("{\"type\":").Append(PluginJson.Quote(apiType));
+                    sb.Append(",\"name\":").Append(PluginJson.Quote(q.Name ?? ""));
+                    sb.Append(",\"instructions\":").Append(PluginJson.Quote(q.Instructions ?? ""));
+                    if (apiType == "choice" && q.ChoiceCriteria != null)
+                    {
+                        sb.Append(",\"choices\":[");
+                        for (int j = 0; j < q.ChoiceCriteria.Count; j++)
+                        {
+                            if (j > 0) sb.Append(',');
+                            sb.Append("{\"value\":").Append(PluginJson.Quote(q.ChoiceCriteria[j].Key ?? ""));
+                            sb.Append(",\"description\":").Append(PluginJson.Quote(q.ChoiceCriteria[j].Value ?? "")).Append('}');
+                        }
+                        sb.Append(']');
+                    }
+                    else if (apiType == "score" && q.ScoreCriteria != null)
+                    {
+                        sb.Append(",\"levels\":[");
+                        for (int j = 0; j < q.ScoreCriteria.Length; j++)
+                        {
+                            if (j > 0) sb.Append(',');
+                            sb.Append(PluginJson.Quote(q.ScoreCriteria[j] ?? ""));
+                        }
+                        sb.Append(']');
+                    }
+                    sb.Append('}');
+                }
+            }
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        private static DecisionAnswer ParseAnswer(Dictionary<string, object> item)
+        {
+            DecisionAnswer ans = new DecisionAnswer();
+            object val;
+            string ansType = item.TryGetValue("type", out val) && val is string ? (string)val : null;
+            if (item.TryGetValue("choice", out val) && val is string) ans.Choice = (string)val;
+            if (item.TryGetValue("confidence", out val)) ans.Confidence = AsDouble(val, -1);
+            if (item.TryGetValue("noul", out val)) ans.Noul = AsDouble(val, -1);
+            else if ((ansType == "predicate" || ans.Choice == null) && item.TryGetValue("probability", out val)) ans.Noul = AsDouble(val, -1);
+            if (item.TryGetValue("score", out val)) ans.Score = AsDouble(val, double.NaN);
+            object probsObj = null;
+            if (!item.TryGetValue("probabilities", out probsObj)
+                && !item.TryGetValue("probs", out probsObj)
+                && !item.TryGetValue("choice_probabilities", out probsObj))
+                item.TryGetValue("distribution", out probsObj);
+            Dictionary<string, object> probsMap = probsObj as Dictionary<string, object>;
+            if (probsMap != null)
+            {
+                foreach (KeyValuePair<string, object> p in probsMap)
+                {
+                    double d = AsDouble(p.Value, -1);
+                    if (d >= 0) ans.Probabilities[p.Key] = d;
+                }
+            }
+            else
+            {
+                List<object> probsList = probsObj as List<object>;
+                if (probsList != null)
+                {
+                    for (int i = 0; i < probsList.Count; i++)
+                    {
+                        Dictionary<string, object> entry = probsList[i] as Dictionary<string, object>;
+                        if (entry == null) continue;
+                        object kObj;
+                        string k = null;
+                        if (entry.TryGetValue("value", out kObj) && kObj is string) k = (string)kObj;
+                        else if (entry.TryGetValue("level", out kObj) && kObj is string) k = (string)kObj;
+                        else if (entry.TryGetValue("name", out kObj) && kObj is string) k = (string)kObj;
+                        if (k == null) continue;
+                        object pObj;
+                        if (entry.TryGetValue("probability", out pObj))
+                        {
+                            double d = AsDouble(pObj, -1);
+                            if (d >= 0) ans.Probabilities[k] = d;
+                        }
+                    }
+                }
+            }
+            if (ans.Choice != null)
+            {
+                double p;
+                if (ans.Probabilities.TryGetValue(ans.Choice, out p)) ans.ChoiceConfidence = p;
+                else if (ans.Confidence >= 0) ans.ChoiceConfidence = ans.Confidence;
+                else if (item.TryGetValue("probability", out val)) ans.ChoiceConfidence = AsDouble(val, 0);
+            }
+            return ans;
+        }
+
         internal static DecisionResponse ParseResponseJson(string json)
         {
             object rootObj;
@@ -178,49 +292,38 @@ namespace CapriDesktop
             Dictionary<string, object> root = rootObj as Dictionary<string, object>;
             if (root == null) return null;
             object answersObj;
-            Dictionary<string, object> answers = root.TryGetValue("answers", out answersObj) ? answersObj as Dictionary<string, object> : null;
-            if (answers == null)
+            if (!root.TryGetValue("answers", out answersObj))
             {
                 object wrap;
                 if (root.TryGetValue("result", out wrap) || root.TryGetValue("data", out wrap))
                 {
                     Dictionary<string, object> inner = wrap as Dictionary<string, object>;
-                    if (inner != null && inner.TryGetValue("answers", out answersObj)) answers = answersObj as Dictionary<string, object>;
+                    if (inner != null) inner.TryGetValue("answers", out answersObj);
                 }
             }
-            if (answers == null) return null;
+            Dictionary<string, object> answersMap = answersObj as Dictionary<string, object>;
+            List<object> answersList = answersObj as List<object>;
+            if (answersMap == null && answersList == null) return null;
             DecisionResponse res = new DecisionResponse();
-            foreach (KeyValuePair<string, object> pair in answers)
+            if (answersMap != null)
             {
-                Dictionary<string, object> item = pair.Value as Dictionary<string, object>;
-                if (item == null) continue;
-                DecisionAnswer ans = new DecisionAnswer();
-                object val;
-                if (item.TryGetValue("choice", out val) && val is string) ans.Choice = (string)val;
-                if (item.TryGetValue("confidence", out val)) ans.Confidence = AsDouble(val, -1);
-                if (item.TryGetValue("noul", out val)) ans.Noul = AsDouble(val, -1);
-                if (item.TryGetValue("score", out val)) ans.Score = AsDouble(val, double.NaN);
-                Dictionary<string, object> probs = null;
-                if (item.TryGetValue("probabilities", out val)) probs = val as Dictionary<string, object>;
-                else if (item.TryGetValue("probs", out val)) probs = val as Dictionary<string, object>;
-                else if (item.TryGetValue("choice_probabilities", out val)) probs = val as Dictionary<string, object>;
-                else if (item.TryGetValue("distribution", out val)) probs = val as Dictionary<string, object>;
-                if (probs != null)
+                foreach (KeyValuePair<string, object> pair in answersMap)
                 {
-                    foreach (KeyValuePair<string, object> p in probs)
-                    {
-                        double d = AsDouble(p.Value, -1);
-                        if (d >= 0) ans.Probabilities[p.Key] = d;
-                    }
+                    Dictionary<string, object> item = pair.Value as Dictionary<string, object>;
+                    if (item == null) continue;
+                    res.Answers[pair.Key] = ParseAnswer(item);
                 }
-                if (ans.Choice != null)
+            }
+            else
+            {
+                for (int i = 0; i < answersList.Count; i++)
                 {
-                    double p;
-                    if (ans.Probabilities.TryGetValue(ans.Choice, out p)) ans.ChoiceConfidence = p;
-                    else if (ans.Confidence >= 0) ans.ChoiceConfidence = ans.Confidence;
-                    else if (item.TryGetValue("probability", out val)) ans.ChoiceConfidence = AsDouble(val, 0);
+                    Dictionary<string, object> item = answersList[i] as Dictionary<string, object>;
+                    if (item == null) continue;
+                    object nameObj;
+                    if (!item.TryGetValue("name", out nameObj) || !(nameObj is string) || string.IsNullOrEmpty((string)nameObj)) continue;
+                    res.Answers[(string)nameObj] = ParseAnswer(item);
                 }
-                res.Answers[pair.Key] = ans;
             }
             return res;
         }
@@ -345,13 +448,24 @@ namespace CapriDesktop
 
         internal static void Checks(List<string> checks)
         {
-            Assert(NormalizeMode(" NVIDIA ", "local") == ModeNvidia && NormalizeMode("bad", "local") == ModeLocal && NormalizeMode(null, "bad") == ModeOff, "DecisionBrainShared.NormalizeMode failed.");
+            Assert(NormalizeMode(" NVIDIA ", "local") == ModeNvidia && NormalizeMode(" LUNA ", "local") == ModeLuna && NormalizeMode("bad", "local") == ModeLocal && NormalizeMode(null, "bad") == ModeOff, "DecisionBrainShared.NormalizeMode failed.");
+            Assert(ModeLabel(ModeLuna) == "Free GPT-6 Luna" && LunaDecisionsUrl("https://capri-reactions.lachydotmcg.workers.dev/luna/") == "https://capri-reactions.lachydotmcg.workers.dev/luna/v1/decisions", "DecisionBrainShared Luna helpers failed.");
             Assert(ModeLabel(ModeNvidia) == "NVIDIA API (Free)" && IsNvidiaKey("nvapi-test") && !IsNvidiaKey("sk-test") && NvidiaSystemOneUrl("https://integrate.api.nvidia.com/") == "https://integrate.api.nvidia.com/v1/systemone", "DecisionBrainShared NVIDIA helpers failed.");
             string req = BuildNvidiaRequestJson("Line \"1\"\n\\end", new List<DecisionQuestion> { DecisionQuestion.Choice("move", "Pick", new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("click:t1", "Click") }) });
             object parsedReq;
             Assert(PluginJson.TryParse(req, out parsedReq) && PluginJson.Str(PluginJson.Map(parsedReq), "model") == NvidiaModelId, "DecisionBrainShared.BuildNvidiaRequestJson failed.");
+            string oaiReq = BuildOpenAiDecisionsRequestJson("gpt-6-luna", "State text", new List<DecisionQuestion>
+            {
+                DecisionQuestion.Choice("move", "Pick", new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("click:t2", "Click 2") }),
+                DecisionQuestion.Noul("safe", "Safe?"),
+                DecisionQuestion.Score("risk", "Risk?", new[] { "Low", "High" })
+            });
+            object parsedOai;
+            Assert(PluginJson.TryParse(oaiReq, out parsedOai) && PluginJson.Str(PluginJson.Map(parsedOai), "model") == "gpt-6-luna" && PluginJson.Str(PluginJson.Map(parsedOai), "input") == "State text" && (PluginJson.Map(parsedOai)["questions"] as List<object>).Count == 3, "DecisionBrainShared.BuildOpenAiDecisionsRequestJson failed.");
             DecisionResponse res = ParseResponseJson("{\"answers\":{\"move\":{\"choice\":\"click:t1\",\"probabilities\":{\"click:t1\":0.95},\"confidence\":0.91}}}");
             Assert(res != null && res.Answers["move"].Choice == "click:t1" && Math.Abs(res.Answers["move"].EffectiveConfidence - 0.91) < 0.001, "DecisionBrainShared.ParseResponseJson failed.");
+            DecisionResponse oaiRes = ParseResponseJson("{\"model\":\"gpt-6-luna\",\"answers\":[{\"type\":\"choice\",\"name\":\"move\",\"choice\":\"click:t2\",\"probabilities\":[{\"value\":\"click:t2\",\"probability\":0.96},{\"value\":\"escalate\",\"probability\":0.04}],\"confidence\":0.92},{\"type\":\"predicate\",\"name\":\"safe\",\"probability\":0.99},{\"type\":\"score\",\"name\":\"risk\",\"score\":0.2,\"probabilities\":[{\"level\":\"Low\",\"probability\":0.8},{\"level\":\"High\",\"probability\":0.2}]}]}");
+            Assert(oaiRes != null && oaiRes.Answers["move"].Choice == "click:t2" && Math.Abs(oaiRes.Answers["move"].ChoiceConfidence - 0.96) < 0.001 && Math.Abs(oaiRes.Answers["move"].EffectiveConfidence - 0.92) < 0.001 && Math.Abs(oaiRes.Answers["safe"].Noul - 0.99) < 0.001 && Math.Abs(oaiRes.Answers["risk"].Score - 0.2) < 0.001 && Math.Abs(oaiRes.Answers["risk"].Probabilities["Low"] - 0.8) < 0.001, "DecisionBrainShared.ParseResponseJson OpenAI array format failed.");
             Assert(ParseResponseJson("{\"answers\":{}} trailing") == null && ParseResponseJson("") == null, "DecisionBrainShared.ParseResponseJson accepted malformed input.");
             Assert(ExtractLiteralText("Type \"hello\" into chat") == "hello" && ExtractLiteralText("search YouTube for lofi beats") == "lofi beats" && ExtractLiteralText("write an essay") == null, "DecisionBrainShared.ExtractLiteralText failed.");
             List<DecisionTarget> list = new List<DecisionTarget>

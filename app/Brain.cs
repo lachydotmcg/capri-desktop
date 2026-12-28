@@ -44,6 +44,7 @@ namespace CapriDesktop
 #else
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
             + "Free GPT-6 Luna is unlocked for everyone for 7 days with 250 replies and 150 screen glances a day, no API key needed. Pick it in Setup or Mainframe > Settings > BRAIN.\n"
+            + "Also adds Free GPT-6 Luna Decisions for fast computer use under Settings > BRAIN.\n"
             + "New +100 points one-time reward for joining The Guild Discord under Points > One-Time.\n"
             + "Lean Capri performance upgrades cut cold startup time by 3.3x, drop idle RAM and CPU use, pause D3D11 glass when idle, and make media detection event-driven.\n"
             + "Fixed the hover sigil floating far to the left when Capri stands near the bottom-right corner.";

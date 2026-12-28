@@ -557,7 +557,7 @@ namespace CapriDesktop
     // locally via llama.cpp b13385+ or remotely via NVIDIA's free NIM endpoint.
     internal sealed class DecisionBrain
     {
-        internal const string ModeOff = DecisionBrainShared.ModeOff, ModeAuto = DecisionBrainShared.ModeAuto, ModeLocal = DecisionBrainShared.ModeLocal, ModeNvidia = DecisionBrainShared.ModeNvidia;
+        internal const string ModeOff = DecisionBrainShared.ModeOff, ModeAuto = DecisionBrainShared.ModeAuto, ModeLuna = DecisionBrainShared.ModeLuna, ModeLocal = DecisionBrainShared.ModeLocal, ModeNvidia = DecisionBrainShared.ModeNvidia;
         internal static readonly string[] Modes = DecisionBrainShared.Modes;
         internal const int MaxTargets = DecisionBrainShared.MaxTargets;
         internal const int TimeoutMs = DecisionBrainShared.TimeoutMs;
@@ -569,10 +569,12 @@ namespace CapriDesktop
         internal double RouteThreshold = 0.75;
 
         internal readonly DecisionEngine LocalEngine;
+        internal Func<bool> LunaAvailable;
         internal Func<string> NvidiaKey;
         internal Func<string> ModeGetter;
         // Test/benchmark override: receives (url, bearerOrNull, jsonBody) and returns raw JSON response.
         internal Func<string, string, string, string> Transport;
+        private long lunaCooldownUntilTicks;
 
         internal int FastSteps;
         internal int Escalations;
@@ -601,17 +603,23 @@ namespace CapriDesktop
 
         internal bool Enabled { get { return Mode != ModeOff; } }
 
+        private bool HasLuna() { return LunaAvailable != null && LunaAvailable(); }
+        private bool LunaInCooldown() { return DateTime.UtcNow.Ticks < Interlocked.Read(ref lunaCooldownUntilTicks); }
+
         internal string StatusNote()
         {
             string mode = Mode;
             Pick installed = LocalEngine != null ? LocalEngine.Installed() : null;
+            bool hasLuna = HasLuna();
             string key = NvidiaKey != null ? NvidiaKey() : null;
             bool hasNvidia = DecisionBrainShared.IsNvidiaKey(key);
             string tag = LocalEngine != null ? LocalEngine.BackendTag : "Vulkan";
             if (mode == ModeOff) return installed != null ? "Installed locally (" + tag + ", off)." : "Main brain runs every step.";
+            if (mode == ModeLuna) return hasLuna ? (LunaInCooldown() ? "Luna Decisions cooling down." : "Ready on Free GPT-6 Luna.") : "7-day Free GPT-6 Luna event unavailable.";
             if (mode == ModeLocal) return installed != null ? "Ready on this PC (" + tag + ")." : "Not downloaded yet. Click Install below.";
             if (mode == ModeNvidia) return hasNvidia ? "Ready on your free NVIDIA key." : "Add a free NVIDIA key in Brain.";
             if (installed != null) return "Using local Nemotron 8B (" + tag + ").";
+            if (hasLuna) return LunaInCooldown() ? "Luna Decisions cooling down." : "Using Free GPT-6 Luna Decisions.";
             if (hasNvidia) return "Using your free NVIDIA key.";
             return "Click Install below or add a free NVIDIA key.";
         }
@@ -625,17 +633,24 @@ namespace CapriDesktop
             if (mode == ModeOff) return false;
             if (Transport != null)
             {
+                if (mode == ModeLuna) { url = DecisionBrainShared.LunaDecisionsUrl(Brain.Luna); backend = "luna"; return true; }
                 if (mode == ModeNvidia) { url = DecisionBrainShared.NvidiaSystemOneUrl(Brain.Nvidia); bearer = NvidiaKey != null ? NvidiaKey() : null; backend = "nvidia"; return true; }
                 url = "http://127.0.0.1:0/v1/systemone";
                 backend = "local";
                 return true;
             }
             bool wantLocal = mode == ModeLocal || mode == ModeAuto;
+            bool wantLuna = mode == ModeLuna || mode == ModeAuto;
             bool wantNvidia = mode == ModeNvidia || mode == ModeAuto;
             if (wantLocal && LocalEngine != null && LocalEngine.ReadyOnDisk)
             {
                 string addr = LocalEngine.Ensure();
                 if (addr != null) { url = addr + "/v1/systemone"; backend = "local"; return true; }
+            }
+            if (wantLuna && HasLuna() && !LunaInCooldown())
+            {
+                string lunaUrl = DecisionBrainShared.LunaDecisionsUrl(Brain.Luna);
+                if (!string.IsNullOrEmpty(lunaUrl)) { url = lunaUrl; backend = "luna"; return true; }
             }
             if (wantNvidia)
             {
@@ -655,17 +670,20 @@ namespace CapriDesktop
         {
             string url, bearer, backend;
             if (!ResolveEndpoint(out url, out bearer, out backend)) return null;
-            string payload = BuildRequestJson(backend == "nvidia" ? DecisionEngine.NvidiaModelId : null, state, questions);
+            string payload = backend == "luna"
+                ? DecisionBrainShared.BuildOpenAiDecisionsRequestJson(Brain.LunaModel, state, questions)
+                : BuildRequestJson(backend == "nvidia" ? DecisionEngine.NvidiaModelId : null, state, questions);
             Stopwatch sw = Stopwatch.StartNew();
             string raw;
             try
             {
                 if (Transport != null) raw = Transport(url, bearer, payload);
+                else if (backend == "luna") raw = PostLunaJson(url, payload);
                 else raw = PostJson(url, bearer, payload, backend == "local");
             }
             catch (Exception error)
             {
-                Brain.Log("decision", (int)sw.ElapsedMilliseconds, backend + " /v1/systemone failed: " + error.Message);
+                Brain.Log("decision", (int)sw.ElapsedMilliseconds, backend + (backend == "luna" ? " /v1/decisions" : " /v1/systemone") + " failed: " + error.Message);
                 return null;
             }
             sw.Stop();
@@ -678,6 +696,61 @@ namespace CapriDesktop
             LastLatencyMs = parsed.LatencyMs;
             LastBackend = backend;
             return parsed;
+        }
+
+        private string PostLunaJson(string url, string body)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(body);
+            string path = new Uri(url).AbsolutePath;
+            bool retriedClock = false, retriedKey = false;
+            while (true)
+            {
+                HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, "brain");
+                request.Method = "POST";
+                request.ContentType = "application/json";
+                request.Accept = "application/json";
+                request.AllowAutoRedirect = false;
+                request.Timeout = TimeoutMs;
+                request.ReadWriteTimeout = TimeoutMs;
+                string signErr;
+                long signedAt;
+                if (!MaxPass.SignLunaRequest(request, "POST", path, bytes, out signErr, out signedAt, retriedKey))
+                    throw new IOException(signErr ?? "Couldn't sign in for Free GPT-6 Luna Decisions.");
+                request.ContentLength = bytes.Length;
+                try
+                {
+                    using (Stream stream = NetGate.Stream(request)) stream.Write(bytes, 0, bytes.Length);
+                    using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request, redirects: false))
+                    using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                        return reader.ReadToEnd();
+                }
+                catch (WebException error)
+                {
+                    HttpWebResponse resp = error.Response as HttpWebResponse;
+                    if (resp != null)
+                    {
+                        int status = (int)resp.StatusCode;
+                        if (status == 401 && !retriedClock && MaxPass.TrySyncClockFromHeaders(resp.Headers, signedAt))
+                        {
+                            resp.Dispose();
+                            retriedClock = true;
+                            continue;
+                        }
+                        if (status == 401 && !retriedKey)
+                        {
+                            resp.Dispose();
+                            retriedKey = true;
+                            continue;
+                        }
+                        if (status == 429 || status == 503)
+                        {
+                            Interlocked.Exchange(ref lunaCooldownUntilTicks, DateTime.UtcNow.AddMinutes(10).Ticks);
+                        }
+                        resp.Dispose();
+                    }
+                    throw;
+                }
+            }
         }
 
         private static string PostJson(string url, string bearer, string body, bool local)
@@ -1139,6 +1212,21 @@ namespace CapriDesktop
                 DecisionRoute route = db.RouteUtterance("open Spotify and build me a synthwave playlist", false);
                 if (route == null || route.Kind != "computer_use" || route.Confidence < 0.9)
                     throw new Exception("RouteUtterance failed to classify computer_use.");
+
+                // 7b. Free GPT-6 Luna Decisions (/luna/v1/decisions) OpenAI array schema check.
+                string seenLunaPayload = null;
+                db.ModeGetter = delegate { return ModeLuna; };
+                db.LunaAvailable = delegate { return true; };
+                db.Transport = delegate(string u, string b, string reqJson)
+                {
+                    if (u.IndexOf("/luna/v1/decisions", StringComparison.Ordinal) < 0) throw new Exception("Wrong Luna Decisions URL: " + u);
+                    seenLunaPayload = reqJson;
+                    return "{\"model\":\"gpt-6-luna\",\"answers\":[{\"type\":\"choice\",\"name\":\"move\",\"choice\":\"click:t3\",\"probabilities\":[{\"value\":\"click:t3\",\"probability\":0.97},{\"value\":\"escalate\",\"probability\":0.03}],\"confidence\":0.96}],\"usage\":{\"input_tokens\":320,\"output_tokens\":0}}";
+                };
+                DecisionStep lunaStep = db.DecideComputerStep("Open Settings", new List<string>(), Computer.Look(), 0, "");
+                if (lunaStep == null || lunaStep.Tool != "click" || lunaStep.Args.Target != "3" || lunaStep.Backend != "luna"
+                    || seenLunaPayload == null || seenLunaPayload.IndexOf("\"input\":", StringComparison.Ordinal) < 0 || seenLunaPayload.IndexOf("\"questions\":[", StringComparison.Ordinal) < 0)
+                    throw new Exception("ModeLuna Decisions request/response failed.");
 
                 // 8. Uninstall removes only Capri's decision files and preserves unrelated user files.
                 eng.Uninstall();

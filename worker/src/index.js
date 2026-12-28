@@ -55,6 +55,7 @@ const lunaCutoff = env => {
 };
 const lunaFreeBaseChats = 250;
 const lunaFreeBaseGlances = 150;
+const lunaFreeBaseDecisions = 1000;
 const lunaFreeWatchMin = 30;
 const lunaDefaultDailyBudget = 28000000; // $28.00 / day (~$196 over 7 days, hard ceiling under $200 credit)
 const lunaClosed = 'Free GPT-6 Luna is offline right now. Try again shortly or pick another brain.';
@@ -67,10 +68,10 @@ const lunaDailyBudget = env => {
 const lunaResetsAt = now => new Date((Math.floor(now / maxDay) + 1) * maxDay).toISOString();
 const lunaYesterday = now => maxDayText(now - maxDay);
 const lunaCostMicros = usage => {
-  const prompt = Math.max(0, usage?.prompt_tokens || 0);
-  const cached = Math.min(prompt, Math.max(0, usage?.prompt_tokens_details?.cached_tokens || 0));
+  const prompt = Math.max(0, usage?.prompt_tokens ?? usage?.input_tokens ?? 0);
+  const cached = Math.min(prompt, Math.max(0, usage?.prompt_tokens_details?.cached_tokens ?? usage?.input_tokens_details?.cached_tokens ?? 0));
   const uncached = Math.max(0, prompt - cached);
-  const output = Math.max(0, usage?.completion_tokens || 0);
+  const output = Math.max(0, usage?.completion_tokens ?? usage?.output_tokens ?? 0);
   return Math.ceil(uncached * lunaInputCost + cached * lunaCachedCost + output * lunaOutputCost);
 };
 const pointsPay = [5, 5, 3, 4, 3, 6];
@@ -233,13 +234,15 @@ const lunaStateFor = async (env, device, day, now) => {
   const resets = lunaResetsAt(now);
   const ends = lunaCutoff(env);
   try {
-    const used = await env.DB.prepare('SELECT chats, glances FROM luna_days WHERE day = ? AND device = ?').bind(day, device).first() || { chats: 0, glances: 0 };
+    const used = await env.DB.prepare('SELECT chats, glances, decisions FROM luna_days WHERE day = ? AND device = ?').bind(day, device).first() || { chats: 0, glances: 0, decisions: 0 };
     return {
       tier: 'event',
-      chats_left: Math.max(0, lunaFreeBaseChats - used.chats),
+      chats_left: Math.max(0, lunaFreeBaseChats - (used.chats || 0)),
       chats_max: lunaFreeBaseChats,
-      glances_left: Math.max(0, lunaFreeBaseGlances - used.glances),
+      glances_left: Math.max(0, lunaFreeBaseGlances - (used.glances || 0)),
       glances_max: lunaFreeBaseGlances,
+      decisions_left: Math.max(0, lunaFreeBaseDecisions - (used.decisions || 0)),
+      decisions_max: lunaFreeBaseDecisions,
       watch_min: lunaFreeWatchMin,
       streak: 1,
       expires: 0,
@@ -253,6 +256,8 @@ const lunaStateFor = async (env, device, day, now) => {
       chats_max: lunaFreeBaseChats,
       glances_left: lunaFreeBaseGlances,
       glances_max: lunaFreeBaseGlances,
+      decisions_left: lunaFreeBaseDecisions,
+      decisions_max: lunaFreeBaseDecisions,
       watch_min: lunaFreeWatchMin,
       streak: 1,
       expires: 0,
@@ -268,6 +273,8 @@ const lunaApplyHeaders = (headers, state) => {
   headers.set('capri-luna-chats-max', String(state.chats_max));
   headers.set('capri-luna-glances-left', String(state.glances_left));
   headers.set('capri-luna-glances-max', String(state.glances_max));
+  headers.set('capri-luna-decisions-left', String(state.decisions_left ?? lunaFreeBaseDecisions));
+  headers.set('capri-luna-decisions-max', String(state.decisions_max ?? lunaFreeBaseDecisions));
   headers.set('capri-luna-watch-min', String(state.watch_min));
   headers.set('capri-luna-streak', String(state.streak || 1));
   headers.set('capri-luna-expires', state.expires > 0 ? new Date(state.expires).toISOString() : '');
@@ -1008,7 +1015,8 @@ const lunaBrain = async (request, env, ctx, path) => {
   if (request.headers.has('Origin')) return fail(403, 'origin_blocked', 'Use the Capri app.');
   if (!env.SALT) return fail(503, 'luna_not_ready', lunaClosed);
   const models = path === '/luna/v1/models' && request.method === 'GET';
-  if (!models && (path !== '/luna/v1/chat/completions' || request.method !== 'POST')) return fail(404, 'not_found', 'Not found');
+  const isDecisions = path === '/luna/v1/decisions' && request.method === 'POST';
+  if (!models && !isDecisions && (path !== '/luna/v1/chat/completions' || request.method !== 'POST')) return fail(404, 'not_found', 'Not found');
   const now = Date.now(), day = maxDayText(now);
   if (now >= lunaCutoff(env)) return fail(503, 'luna_ended', lunaEnded);
   if (!lunaOpen(env, now)) return fail(503, 'luna_off', lunaClosed);
@@ -1016,7 +1024,7 @@ const lunaBrain = async (request, env, ctx, path) => {
   if (!maxUuid.test(device) || device.length !== 36) return fail(401, 'bad_device', 'Missing device identity.');
   let raw = '';
   if (!models) {
-    try { raw = await maxText(request, 8 * 1024 * 1024); }
+    try { raw = await maxText(request, isDecisions ? 512 * 1024 : 8 * 1024 * 1024); }
     catch { return fail(400, 'bad_request', 'Bad request'); }
     if (raw === null) return fail(413, 'too_large', 'That request is too large for Free GPT-6 Luna.');
   }
@@ -1037,6 +1045,132 @@ const lunaBrain = async (request, env, ctx, path) => {
 
   let sent;
   try { sent = JSON.parse(raw); } catch { }
+  if (isDecisions) {
+    if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return fail(400, 'bad_request', 'Bad request');
+    const validInput = (typeof sent.input === 'string' && sent.input.length > 0) || (Array.isArray(sent.input) && sent.input.length > 0);
+    if (!validInput) return fail(400, 'bad_request', 'Bad decision input');
+    let inputJson = '';
+    try { inputJson = JSON.stringify(sent.input); } catch { return fail(400, 'bad_request', 'Bad decision input'); }
+    if (inputJson.length > 131072) return fail(413, 'too_large', 'That decision request is too large.');
+    if (Array.isArray(sent.input)) {
+      let decImages = 0;
+      for (const item of sent.input) {
+        if (item?.type === 'input_image' || item?.type === 'image_url') decImages++;
+        if (Array.isArray(item?.content)) {
+          for (const part of item.content) if (part?.type === 'input_image' || part?.type === 'image_url') decImages++;
+        }
+      }
+      if (decImages > 2) return fail(400, 'too_many_images', 'Free GPT-6 Luna Decisions accepts up to 2 images.');
+    }
+    if (!Array.isArray(sent.questions) || sent.questions.length < 1 || sent.questions.length > 8) {
+      return fail(400, 'bad_request', 'Provide 1 to 8 questions.');
+    }
+    const cleanQuestions = [];
+    for (const q of sent.questions) {
+      if (!q || typeof q !== 'object' || Array.isArray(q)) return fail(400, 'bad_request', 'Bad question');
+      if (!['choice', 'predicate', 'score'].includes(q.type)) return fail(400, 'bad_request', 'Unsupported question type');
+      if (typeof q.name !== 'string' || !q.name.trim() || typeof q.instructions !== 'string') return fail(400, 'bad_request', 'Bad question fields');
+      const clean = { type: q.type, name: q.name.trim().slice(0, 64), instructions: q.instructions.slice(0, 2000) };
+      if (q.type === 'choice') {
+        if (!Array.isArray(q.choices) || q.choices.length < 1 || q.choices.length > 32) return fail(400, 'bad_request', 'Bad choice options');
+        clean.choices = [];
+        for (const c of q.choices) {
+          if (typeof c === 'string' && c.length > 0) clean.choices.push({ value: c.slice(0, 64), description: c.slice(0, 240) });
+          else if (c && typeof c === 'object' && typeof c.value === 'string' && c.value.length > 0) {
+            clean.choices.push({ value: c.value.slice(0, 64), description: typeof c.description === 'string' ? c.description.slice(0, 240) : '' });
+          } else return fail(400, 'bad_request', 'Bad choice option');
+        }
+      } else if (q.type === 'score') {
+        if (!Array.isArray(q.levels) || q.levels.length < 2 || q.levels.length > 10 || q.levels.some(lv => typeof lv !== 'string' || !lv.length)) {
+          return fail(400, 'bad_request', 'Bad score levels');
+        }
+        clean.levels = q.levels.map(lv => lv.slice(0, 240));
+      }
+      cleanQuestions.push(clean);
+    }
+
+    const decBody = { model: targetModel, input: sent.input, questions: cleanQuestions };
+    const poolCap = lunaDailyBudget(env);
+    const decGuess = Math.max(50, Math.min(20000, Math.ceil((raw.length / 4) * lunaInputCost)));
+    const keepDay = lunaYesterday(now);
+    const decTaken = await env.DB.batch([
+      env.DB.prepare('DELETE FROM luna_days WHERE day < ?').bind(keepDay),
+      env.DB.prepare("INSERT OR IGNORE INTO luna_days (day, device) VALUES (?, 'pool')").bind(day),
+      env.DB.prepare('INSERT OR IGNORE INTO luna_days (day, device) VALUES (?, ?)').bind(day, device),
+      env.DB.prepare(`UPDATE luna_days SET decisions = decisions + 1
+        WHERE day = ? AND device = ? AND decisions < ?
+        AND (SELECT spent + held FROM luna_days WHERE day = ? AND device = 'pool') + ? <= ?
+        RETURNING chats, glances, decisions`).bind(day, device, state.decisions_max, day, decGuess, poolCap),
+      env.DB.prepare("UPDATE luna_days SET held = held + ? WHERE day = ? AND device = 'pool' AND changes() = 1").bind(decGuess, day),
+      env.DB.prepare("SELECT spent, held FROM luna_days WHERE day = ? AND device = 'pool'").bind(day),
+      env.DB.prepare('SELECT chats, glances, decisions FROM luna_days WHERE day = ? AND device = ?').bind(day, device)
+    ]);
+    if (!decTaken[3].results.length) {
+      const devRow = decTaken[6].results[0] || { chats: 0, glances: 0, decisions: 0 };
+      const updated = {
+        ...state,
+        chats_left: Math.max(0, state.chats_max - (devRow.chats || 0)),
+        glances_left: Math.max(0, state.glances_max - (devRow.glances || 0)),
+        decisions_left: Math.max(0, state.decisions_max - (devRow.decisions || 0))
+      };
+      lunaApplyHeaders(headers, updated);
+      if ((devRow.decisions || 0) >= state.decisions_max) {
+        return fail(429, 'luna_decisions_used', "You've used today's 1000 free GPT-6 Luna decisions. They reset tomorrow.");
+      }
+      return fail(429, 'luna_pool_full', "Today's shared Free GPT-6 Luna pool is full. It resets tomorrow.");
+    }
+    const decUsed = decTaken[3].results[0];
+    const decAfter = {
+      ...state,
+      chats_left: Math.max(0, state.chats_max - (decUsed.chats || 0)),
+      glances_left: Math.max(0, state.glances_max - (decUsed.glances || 0)),
+      decisions_left: Math.max(0, state.decisions_max - (decUsed.decisions || 0))
+    };
+    lunaApplyHeaders(headers, decAfter);
+    const apiKey = (env.OPENAI_API_KEY || '').trim();
+    const decisionsUrl = (env.OPENAI_DECISIONS_URL || (env.OPENAI_URL ? env.OPENAI_URL.replace(/\/v1\/chat\/completions\/?$/, '/v1/decisions') : 'https://api.openai.com/v1/decisions')).trim();
+    const decWork = (async () => {
+      let cost = 0, refund = false;
+      try {
+        let response, bytes, parsed;
+        try {
+          response = await fetch(decisionsUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+            body: JSON.stringify(decBody),
+            redirect: 'manual',
+            signal: AbortSignal.timeout(10000)
+          });
+          bytes = await response.arrayBuffer();
+          try { parsed = JSON.parse(new TextDecoder().decode(bytes)); } catch { }
+        } catch {
+          refund = true;
+          return fail(502, 'luna_upstream', "Couldn't reach GPT-6 Luna Decisions. Try again.");
+        }
+        if (parsed?.usage) cost = lunaCostMicros(parsed.usage);
+        else if (response.status >= 500 || response.status === 429 || response.status === 401 || response.status === 403) refund = true;
+        else if (response.ok) cost = decGuess;
+        const returned = new Headers();
+        for (const name of ['content-type', 'x-request-id', 'retry-after']) {
+          if (response.headers.has(name)) returned.set(name, response.headers.get(name));
+        }
+        if (refund) {
+          lunaApplyHeaders(returned, { ...decAfter, decisions_left: Math.min(decAfter.decisions_max, decAfter.decisions_left + 1) });
+        } else {
+          for (const [k, v] of headers) returned.set(k, v);
+        }
+        return new Response(bytes, { status: response.status, statusText: response.statusText, headers: returned });
+      } finally {
+        await env.DB.batch([
+          env.DB.prepare("UPDATE luna_days SET spent = spent + ?, held = MAX(0, held - ?) WHERE day = ? AND device = 'pool'").bind(cost, decGuess, day),
+          env.DB.prepare('UPDATE luna_days SET spent = spent + ?, decisions = MAX(0, decisions - ?) WHERE day = ? AND device = ?').bind(cost, refund ? 1 : 0, day, device)
+        ]).catch(() => {});
+      }
+    })();
+    ctx.waitUntil(decWork);
+    return decWork;
+  }
+
   if (!sent || typeof sent !== 'object' || Array.isArray(sent) || !Array.isArray(sent.messages) || !sent.messages.length) {
     return fail(400, 'bad_request', 'Bad request');
   }
@@ -1137,7 +1271,7 @@ const lunaBrain = async (request, env, ctx, path) => {
         return fail(502, 'luna_upstream', "Couldn't reach GPT-6 Luna. Try again.");
       }
       if (parsed?.usage) cost = lunaCostMicros(parsed.usage);
-      else if (response.status >= 500 || response.status === 429) refund = true;
+      else if (response.status >= 500 || response.status === 429 || response.status === 401 || response.status === 403) refund = true;
       else if (response.ok) cost = guess;
 
       const returned = new Headers();
@@ -2059,7 +2193,7 @@ const stats = async (request, env) => {
     env.DB.prepare('SELECT day, version, platform, os, store, lines FROM crashes ORDER BY id DESC LIMIT 30')
   ]).catch(() => [{ results: [] }, { results: [] }, { results: [] }]);
   const [lunaDaysRes, lunaPassesRes] = await env.DB.batch([
-    env.DB.prepare("SELECT day, SUM(CASE WHEN device <> 'pool' THEN 1 ELSE 0 END) AS users, SUM(CASE WHEN device <> 'pool' THEN chats ELSE 0 END) AS chats, SUM(CASE WHEN device <> 'pool' THEN glances ELSE 0 END) AS glances, SUM(CASE WHEN device = 'pool' THEN spent ELSE 0 END) AS spent FROM luna_days GROUP BY day ORDER BY day"),
+    env.DB.prepare("SELECT day, SUM(CASE WHEN device <> 'pool' THEN 1 ELSE 0 END) AS users, SUM(CASE WHEN device <> 'pool' THEN chats ELSE 0 END) AS chats, SUM(CASE WHEN device <> 'pool' THEN glances ELSE 0 END) AS glances, SUM(CASE WHEN device <> 'pool' THEN decisions ELSE 0 END) AS decisions, SUM(CASE WHEN device = 'pool' THEN spent ELSE 0 END) AS spent FROM luna_days GROUP BY day ORDER BY day"),
     env.DB.prepare('SELECT COUNT(*) AS active FROM luna_passes WHERE off = 0 AND expires > ?').bind(now)
   ]).catch(() => [{ results: [] }, { results: [] }]);
   const first = result => (result.results && result.results[0]) || {};
@@ -2076,7 +2210,7 @@ const stats = async (request, env) => {
       ends: new Date(lunaCutoff(env)).toISOString(),
       daily_budget_dollars: lunaDailyBudget(env) / 1000000,
       active_passes: first(lunaPassesRes).active || 0,
-      days: lunaDaysRes.results.map(r => ({ day: r.day, users: r.users || 0, chats: r.chats || 0, glances: r.glances || 0, spent_dollars: (r.spent || 0) / 1000000 }))
+      days: lunaDaysRes.results.map(r => ({ day: r.day, users: r.users || 0, chats: r.chats || 0, glances: r.glances || 0, decisions: r.decisions || 0, spent_dollars: (r.spent || 0) / 1000000 }))
     },
     codes: codeRows.results.map(row => ({ id: row.id, name: row.name, kind: row.kind, tag: row.tag, dollars: row.budget / 1000000, spent: row.spent / 1000000, left: row.kind === 'staff' && row.budget === 0 ? null : Math.max(0, row.budget - row.spent) / 1000000, expires: row.expires || null, off: row.off, requests: row.requests, used: row.used || null, in_flight: row.in_flight })),
     max: {

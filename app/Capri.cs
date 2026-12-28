@@ -3402,6 +3402,8 @@ namespace CapriDesktop
 
         internal void ConnectLuna()
         {
+            if (!testing && preferences != null && string.IsNullOrEmpty(preferences.DecisionMode))
+                preferences.DecisionMode = DecisionBrain.ModeAuto;
             ConnectText(Brain.LunaKey, 1);
         }
 
@@ -4246,6 +4248,7 @@ namespace CapriDesktop
             decisionEngine.YieldMainLocal = delegate { engine.Stop(); };
             decisionBrain = new DecisionBrain(decisionEngine);
             decisionBrain.ModeGetter = delegate { return preferences != null ? preferences.DecisionMode : null; };
+            decisionBrain.LunaAvailable = delegate { return Points != null && Points.LunaEventOpen && MaxPass.Enabled; };
             decisionBrain.NvidiaKey = delegate
             {
                 Cloud remote = brain != null ? brain.Remote : null;
@@ -9052,7 +9055,7 @@ namespace CapriDesktop
 
         internal bool FastHandsOn { get { return !preferences.SlowHands; } }
 
-        internal static readonly string[] DecisionModeLabels = { "Off", "Auto", "Local", "NVIDIA" };
+        internal static readonly string[] DecisionModeLabels = { "Off", "Auto", "Luna", "Local", "NVIDIA" };
 
         internal int DecisionModeIndex
         {

@@ -734,7 +734,7 @@ namespace CapriDesktop
                 Label = "Fast decision model",
                 Kind = "pick",
                 Advanced = false,
-                Hint = "Fast clicks via Nemotron 3.5 Decision; falls back when unsure."
+                Hint = "Fast clicks via GPT-6 Luna Decisions or Nemotron 8B; falls back when unsure."
             };
             decisionRow.Options = delegate { return Companion.DecisionModeLabels; };
             decisionRow.Index = delegate { return capri.DecisionModeIndex; };

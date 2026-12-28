@@ -158,7 +158,9 @@ namespace CapriDesktop
 
             List<string> hudLabels = new List<string>();
             for (int i = 0; i < lanes.Count; i++) hudLabels.Add(lanes[i].Label ?? ("Lane " + (i + 1)));
-            string backendTag = decisionBrain.Mode == DecisionBrain.ModeNvidia ? "NVIDIA" : "NEMOTRON 8B";
+            string backendTag = decisionBrain.Mode == DecisionBrain.ModeNvidia ? "NVIDIA"
+                : (decisionBrain.Mode == DecisionBrain.ModeLuna || (decisionBrain.Mode == DecisionBrain.ModeAuto && string.Equals(decisionBrain.LastBackend, "luna", StringComparison.Ordinal))) ? "LUNA DECISIONS"
+                : "NEMOTRON 8B";
             SpeedrunHud.StartParallel(hudLabels, backendTag);
             Computer.Arm();
 

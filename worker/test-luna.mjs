@@ -139,6 +139,8 @@ assert.equal(modelsRes.headers.get('capri-luna-chats-left'), '250');
 assert.equal(modelsRes.headers.get('capri-luna-chats-max'), '250');
 assert.equal(modelsRes.headers.get('capri-luna-glances-left'), '150');
 assert.equal(modelsRes.headers.get('capri-luna-glances-max'), '150');
+assert.equal(modelsRes.headers.get('capri-luna-decisions-left'), '1000');
+assert.equal(modelsRes.headers.get('capri-luna-decisions-max'), '1000');
 assert.equal(modelsRes.headers.get('capri-luna-watch-min'), '30');
 assert.equal(modelsRes.headers.get('capri-luna-ends'), '2027-01-05T00:00:00.000Z');
 const modelsJson = await modelsRes.json();
@@ -254,7 +256,69 @@ assert.equal((await redeemRes.json()).error, 'luna_free_event');
 const balRow = db.sqlite.prepare('SELECT balance FROM device_points WHERE device = ?').get(dev.device);
 assert.equal(balRow.balance, 100);
 
-// 8. $28/day hard pool ceiling protects the $200 credit
+// 8. Decisions API (/luna/v1/decisions): separate 1000/day bucket, $0 output cost, refund on 5xx, validation & origin block
+const originBlocked = await lunaCall(dev, '/luna/v1/decisions', { input: 'hi', questions: [{ type: 'predicate', name: 'ok', instructions: 'ok?' }] }, { Origin: 'https://evil.test' });
+assert.equal(originBlocked.status, 403);
+const badDec = await lunaCall(dev, '/luna/v1/decisions', { input: '', questions: [] });
+assert.equal(badDec.status, 400);
+
+const spentBeforeDec = db.sqlite.prepare("SELECT spent FROM luna_days WHERE device = 'pool'").get().spent;
+upstreamHandler = async (url, body) => {
+  assert.equal(url, 'https://api.openai.com/v1/decisions');
+  assert.equal(body.model, 'gpt-6-luna');
+  assert.equal(body.questions.length, 2);
+  return Response.json({
+    model: 'gpt-6-luna',
+    answers: [
+      { type: 'choice', name: 'move', choice: 'click:t2', confidence: 0.94, probabilities: [{ value: 'click:t2', probability: 0.94 }, { value: 'escalate', probability: 0.06 }] },
+      { type: 'predicate', name: 'safe', probability: 0.98 }
+    ],
+    usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 0 }
+  });
+};
+const decRes = await lunaCall(dev, '/luna/v1/decisions', {
+  input: 'Goal: click Search\n[2] button "Search"',
+  questions: [
+    { type: 'choice', name: 'move', instructions: 'Pick next step', choices: [{ value: 'click:t2', description: 'Click Search' }, { value: 'escalate', description: 'Escalate' }] },
+    { type: 'predicate', name: 'safe', instructions: 'Is this safe?' }
+  ]
+});
+assert.equal(decRes.status, 200);
+assert.equal(decRes.headers.get('capri-luna-decisions-left'), '999');
+assert.equal(decRes.headers.get('capri-luna-chats-left'), '247');
+assert.equal(decRes.headers.get('capri-luna-glances-left'), '0');
+const spentAfterDec = db.sqlite.prepare("SELECT spent, held FROM luna_days WHERE device = 'pool'").get();
+assert.equal(spentAfterDec.spent - spentBeforeDec, 100); // 1000 * 0.10 + 0 output
+assert.equal(spentAfterDec.held, 0);
+
+// Upstream 500 and 401 refund decision count
+upstreamHandler = async () => new Response('fail', { status: 500 });
+const decFail = await lunaCall(dev, '/luna/v1/decisions', {
+  input: 'Goal: test refund',
+  questions: [{ type: 'predicate', name: 'ok', instructions: 'Is ok?' }]
+});
+assert.equal(decFail.status, 500);
+assert.equal(decFail.headers.get('capri-luna-decisions-left'), '999');
+
+upstreamHandler = async () => Response.json({ error: { code: 'missing_scope' } }, { status: 401 });
+const decUnauth = await lunaCall(dev, '/luna/v1/decisions', {
+  input: 'Goal: test 401 refund',
+  questions: [{ type: 'predicate', name: 'ok', instructions: 'Is ok?' }]
+});
+assert.equal(decUnauth.status, 401);
+assert.equal(decUnauth.headers.get('capri-luna-decisions-left'), '999');
+
+// Per-device 1000/day decision cap
+db.sqlite.prepare("UPDATE luna_days SET decisions = 1000 WHERE day = '2026-12-28' AND device = ?").run(dev.device);
+const decCap = await lunaCall(dev, '/luna/v1/decisions', {
+  input: 'Goal: over limit',
+  questions: [{ type: 'predicate', name: 'ok', instructions: 'Is ok?' }]
+});
+assert.equal(decCap.status, 429);
+assert.equal((await decCap.json()).error.code, 'luna_decisions_used');
+db.sqlite.prepare("UPDATE luna_days SET decisions = 1 WHERE day = '2026-12-28' AND device = ?").run(dev.device);
+
+// 9. $28/day hard pool ceiling protects the $200 credit (chat + decisions)
 db.sqlite.prepare("UPDATE luna_days SET spent = 28000000 WHERE device = 'pool'").run();
 const capped = await lunaCall(dev, '/luna/v1/chat/completions', {
   messages: [{ role: 'user', content: 'over pool' }],
@@ -262,13 +326,25 @@ const capped = await lunaCall(dev, '/luna/v1/chat/completions', {
 });
 assert.equal(capped.status, 429);
 assert.equal((await capped.json()).error.code, 'luna_pool_full');
+const decPoolCapped = await lunaCall(dev, '/luna/v1/decisions', {
+  input: 'over pool',
+  questions: [{ type: 'predicate', name: 'ok', instructions: 'Is ok?' }]
+});
+assert.equal(decPoolCapped.status, 429);
+assert.equal((await decPoolCapped.json()).error.code, 'luna_pool_full');
 
-// 9. After the 7-day cutoff, luna_open is false and /luna returns 503 luna_ended
+// 10. After the 7-day cutoff, luna_open is false and /luna returns 503 luna_ended
 now = Date.UTC(2027, 0, 5, 0, 0, 1);
 const endedState = await (await pointsPost(dev, '/points/state', {}, 'state')).json();
 assert.equal(endedState.luna_open, false);
 const endedCall = await lunaCall(dev, '/luna/v1/models');
 assert.equal(endedCall.status, 503);
 assert.equal((await endedCall.json()).error.code, 'luna_ended');
+const endedDec = await lunaCall(dev, '/luna/v1/decisions', {
+  input: 'after cutoff',
+  questions: [{ type: 'predicate', name: 'ok', instructions: 'Is ok?' }]
+});
+assert.equal(endedDec.status, 503);
+assert.equal((await endedDec.json()).error.code, 'luna_ended');
 
-console.log('PASS GPT-6 Luna 7-day free event (250/150, 30s watch, $28/day cap, Jan 5 cutoff, no passes) + Join The Guild Discord (+100 PTS)');
+console.log('PASS GPT-6 Luna 7-day free event (250/150/1000 decisions, 30s watch, $28/day cap, Jan 5 cutoff, no passes) + Join The Guild Discord (+100 PTS)');
