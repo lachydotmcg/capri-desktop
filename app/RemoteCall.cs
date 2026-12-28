@@ -12,6 +12,14 @@ namespace CapriDesktop
     // speakers play it, goes to every phone on a call in quarter-second parts, and Interrupt on a phone (call.hush) asks
     // for her answer to its line to stop. There's no mic, speaker or brain in here: Capri joins it to them in
     // app/RemoteLive.cs, and app/RemoteTests gives it stand-in ears.
+    internal sealed class RemoteWatcher
+    {
+        internal string Device, Name;
+#if !CROSS
+        internal RemoteMonitor Monitor;
+#endif
+    }
+
     internal sealed class RemoteCall : IDisposable
     {
         internal const int Rate = 16000;
@@ -635,7 +643,7 @@ namespace CapriDesktop
             caller.VoiceSince = Environment.TickCount;
             string message = new RemoteJson.Writer().Text("type", "call.voice").Number("n", caller.VoiceN++).Number("rate", caller.VoiceRate).Text("pcm", RemoteCrypto.B64u(bytes)).ToString();
             voiceParts++;
-            voiceBytes += RemoteScreen.Envelope(message.Length);
+            voiceBytes += RemoteCrypto.Envelope(message.Length);
             Send(caller.Device, message);
         }
 
@@ -690,19 +698,34 @@ namespace CapriDesktop
         // Her answer cut into the pieces her voice makes one at a time on a call: a sentence each, any too short to be
         // worth a voice of its own (like "Oh.") joined to the next, and at most MostPieces, the last taking what's left.
         internal const int LeastPiece = 12, MostPieces = 8;
-        private static readonly Regex Ends = new Regex(@"(?<=[.!?\u2026][""'\u201D\u2019)\]]*)\s+|(?<=[\u3002\uFF01\uFF1F])\s*");
-        private static readonly Regex Worded = new Regex(@"[\p{L}\p{Nd}]");
+        private static readonly Regex Ends = new Regex(@"(?<=[.!?\u2026][""'\u201D\u2019)\]]*)\s+|(?<=[\u3002\uFF01\uFF1F])\s*", RegexOptions.None, TimeSpan.FromSeconds(1));
+        private static readonly Regex Worded = new Regex(@"[\p{L}\p{Nd}]", RegexOptions.None, TimeSpan.FromSeconds(1));
+
+        private static bool HasWord(string text)
+        {
+            try { return Worded.IsMatch(text); }
+            catch (RegexMatchTimeoutException)
+            {
+                for (int i = 0; i < text.Length; i++)
+                    if (char.IsLetterOrDigit(text[i])) return true;
+                return false;
+            }
+        }
 
         internal static List<string> Pieces(string words)
         {
             List<string> pieces = new List<string>();
+            string trimmed = (words ?? "").Trim();
+            string[] sentences;
+            try { sentences = Ends.Split(trimmed); }
+            catch (RegexMatchTimeoutException) { sentences = new[] { trimmed }; }
             string piece = "";
-            foreach (string sentence in Ends.Split((words ?? "").Trim()))
+            foreach (string sentence in sentences)
             {
                 string one = sentence.Trim();
                 if (one.Length == 0) continue;
                 piece = piece.Length == 0 ? one : piece + " " + one;
-                if (piece.Length >= LeastPiece && Worded.IsMatch(piece) && pieces.Count < MostPieces - 1)
+                if (piece.Length >= LeastPiece && HasWord(piece) && pieces.Count < MostPieces - 1)
                 {
                     pieces.Add(piece);
                     piece = "";
@@ -710,7 +733,7 @@ namespace CapriDesktop
             }
             if (piece.Length == 0) return pieces;
             // A short or wordless last bit goes with the piece before it.
-            if (pieces.Count > 0 && (piece.Length < LeastPiece || !Worded.IsMatch(piece))) pieces[pieces.Count - 1] += " " + piece;
+            if (pieces.Count > 0 && (piece.Length < LeastPiece || !HasWord(piece))) pieces[pieces.Count - 1] += " " + piece;
             else pieces.Add(piece);
             return pieces;
         }
