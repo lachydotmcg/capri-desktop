@@ -251,7 +251,114 @@ def decoder_command(worker, manifest):
     return command, environment
 
 
+def _expand_paths(paths):
+    return {str(path) for path in paths} | {str(path.resolve()) for path in paths}
+
+
+def _voice_paths(profile_path, cache=None, output=None):
+    broad = {Path(path).resolve() for path in BROAD} | {Path.home().resolve()}
+    reads, writes, cache_dirs, visited = set(), set(), set(), set()
+
+    def validate_write(value, label, *, allow_dir=True):
+        if not isinstance(value, str) or not Path(value).is_absolute():
+            raise ValueError(f'Invalid voice {label} path')
+        target = Path(value)
+        if target.is_symlink() or target.resolve() in broad:
+            raise ValueError(f'Voice {label} reference is too broad or linked')
+        if not allow_dir and target.is_dir():
+            raise ValueError(f'Voice {label} path must be a file')
+        writes.add(target)
+        if allow_dir:
+            cache_dirs.add(target)
+
+    def inspect(path):
+        path = Path(path)
+        if not path.is_absolute():
+            raise ValueError('Invalid voice profile path')
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024 * 1024:
+            raise ValueError('Invalid voice profile')
+        if path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o022:
+            raise ValueError('The voice profile must be private')
+        resolved_key = str(path.resolve())
+        if resolved_key in visited or len(visited) >= 8:
+            raise ValueError('Invalid recursive voice profile')
+        visited.add(resolved_key)
+        reads.add(path)
+
+        def walk(value, key=''):
+            if isinstance(value, dict):
+                for name, child in value.items():
+                    walk(child, name)
+            elif isinstance(value, list):
+                for child in value:
+                    walk(child, key)
+            elif key == 'cache_dir':
+                validate_write(value, 'cache')
+            elif key == 'base_profile':
+                if not isinstance(value, str) or not Path(value).is_absolute():
+                    raise ValueError('Invalid voice base profile path')
+                inspect(value)
+            elif isinstance(value, str) and value.startswith('/'):
+                target = Path(value)
+                if target.resolve() in broad:
+                    raise ValueError('Voice reference is too broad')
+                if target.exists():
+                    reads.add(target)
+
+        walk(json.loads(path.read_text()))
+
+    inspect(profile_path)
+    if cache is not None:
+        validate_write(str(cache), 'cache')
+    if output is not None:
+        validate_write(str(output), 'output', allow_dir=False)
+    if not writes:
+        raise ValueError('Voice cache directory is required')
+    return reads, writes, cache_dirs
+
+
+def _voice_command(worker, profile_path, cache=None, output=None):
+    worker, profile_path = Path(worker).absolute(), Path(profile_path)
+    if not worker.is_file():
+        raise ValueError('Voice worker is missing')
+    broad = {Path(path).resolve() for path in BROAD} | {Path.home().resolve()}
+    if worker.parent.resolve() in broad:
+        raise ValueError('Runtime reference is too broad')
+    reads, writes, cache_dirs = _voice_paths(profile_path, cache=cache, output=output)
+    reads.add(worker.parent)
+    bridge = worker.parent.parent
+    for extra in (bridge / 'voice', bridge / 'parent_watch.py'):
+        if extra.exists() and not extra.is_symlink() and extra.resolve() not in broad:
+            reads.add(extra)
+    reads.update(Path(path) for path in SYSTEM_READS)
+    resolved = runtime()
+    environment = {'PATH': '/usr/bin:/bin', 'HOME': '/var/empty', 'TMPDIR': '/var/empty', 'LANG': 'en_US.UTF-8',
+        'PYTHONNOUSERSITE': '1', 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1', '__PYVENV_LAUNCHER__': resolved['launcher']}
+    command = ['/usr/bin/sandbox-exec', '-p', profile(_expand_paths(reads), _expand_paths(writes), resolved, network=False),
+               resolved['executable'], '-B', '-E', '-s', '-u', str(worker), '--profile', str(profile_path)]
+    return command, environment, cache_dirs
+
+
+def voice_command(worker, profile_path, cache=None, output=None):
+    command, environment, _ = _voice_command(worker, profile_path, cache=cache, output=output)
+    return command, environment
+
+
 def launch(args):
+    if args.kind == 'voice':
+        python = Path(args.python).absolute()
+        if not python.is_file():
+            raise ValueError('Retained worker setup is missing')
+        command, environment, cache_dirs = _voice_command(args.worker, args.resource, cache=args.cache)
+        for directory in sorted(cache_dirs):
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if directory.is_symlink() or not directory.is_dir():
+                raise ValueError('The voice cache directory must be a directory')
+            if directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
+                raise ValueError('The voice cache directory must be private')
+        os.chdir('/var/empty')
+        os.execve('/usr/bin/sandbox-exec', ['sandbox-exec', *command[1:]], environment)
+        return
     if args.kind not in ('plan', 'account') or args.cache is not None:
         raise ValueError('This retained worker has no qualified Mac sandbox')
     python, worker, resource = (Path(value).absolute() for value in (args.python, args.worker, args.resource))

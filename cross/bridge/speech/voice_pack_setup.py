@@ -11,23 +11,40 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
+import sys
 import tempfile
 import urllib.request
 import zipfile
 
 from .voice_worker import (VOICE_PACK_VARIANT, VOICE_PACK_LOCK_SHA256,
-    VOICE_PACK_ROW_SHA256, file_hash, load_profile, verify_runtime, voice_pack_lock)
+    VOICE_PACK_ROW_SHA256, file_hash, load_profile, verify_kokoro_runtime, voice_pack_lock)
+
+
+RENAME_NOREPLACE = 1
+RENAME_EXCL = 0x00000004
 
 
 def publish_directory(source, destination):
-    """Linux no-replace rename closes the final destination-exists race."""
-    libc = ctypes.CDLL(None, use_errno=True)
-    rename = getattr(libc, "renameat2", None)
-    if rename is None:
+    """Atomic no-replace rename closes the final destination-exists race."""
+    if sys.platform == "darwin":
+        libc = ctypes.CDLL(None, use_errno=True)
+        rename = getattr(libc, "renamex_np", None)
+        if rename is None:
+            raise OSError(errno.ENOSYS, "Atomic no-replace rename is unavailable")
+        rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+        failed = rename(os.fsencode(source), os.fsencode(destination), RENAME_EXCL)
+    elif sys.platform == "linux":
+        libc = ctypes.CDLL(None, use_errno=True)
+        rename = getattr(libc, "renameat2", None)
+        if rename is None:
+            raise OSError(errno.ENOSYS, "Atomic no-replace rename is unavailable")
+        rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+        failed = rename(-100, os.fsencode(source), -100, os.fsencode(destination), RENAME_NOREPLACE)
+    else:
         raise OSError(errno.ENOSYS, "Atomic no-replace rename is unavailable")
-    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-    rename.restype = ctypes.c_int
-    if rename(-100, os.fsencode(source), -100, os.fsencode(destination), 1):
+    if failed:
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code))
 
@@ -150,7 +167,7 @@ def create_profile(model_dir, runtime_profile, output):
     old = load_profile(runtime_profile)
     if old.get("backend") != "kokoro-onnx":
         raise ValueError("Reuse the verified existing Kokoro runtime profile")
-    verify_runtime(old)
+    verify_kokoro_runtime(old)
     lock = voice_pack_lock()
     selected = set(lock["linux_data_paths"])
     profile = {"schema": 3, "kind": "preset", "backend": "kokoro-onnx",
@@ -175,7 +192,7 @@ def create_profile(model_dir, runtime_profile, output):
         with os.fdopen(fd, "w") as stream:
             json.dump(profile, stream, indent=2); stream.write("\n")
             stream.flush(); os.fsync(stream.fileno())
-        load_profile(temporary); verify_runtime(profile)
+        load_profile(temporary); verify_kokoro_runtime(profile)
         os.link(temporary, output)
     finally:
         temporary.unlink(missing_ok=True)

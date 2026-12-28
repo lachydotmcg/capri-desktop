@@ -310,10 +310,107 @@ class MacSandboxChecks(unittest.TestCase):
         self.assertEqual(command, '/usr/bin/sandbox-exec')
 
     def test_unqualified_worker_kinds_are_still_rejected(self):
-        for kind in ('voice', 'ears', 'decoder'):
+        for kind in ('ears', 'decoder'):
             with self.subTest(kind=kind), patch.object(os, 'execve') as execute, self.assertRaises(ValueError):
                 sandbox.launch(SimpleNamespace(kind=kind, cache=None))
             execute.assert_not_called()
+
+    def voice_fixture(self, mode=0o600, extra=None, cache_dir=None, base_profile=None, model_dir=None):
+        bridge = self.root / 'bridge'
+        speech = bridge / 'speech'
+        speech.mkdir(parents=True, exist_ok=True)
+        worker = speech / 'voice_worker.py'
+        worker.write_text('')
+        voice_dir = bridge / 'voice'
+        voice_dir.mkdir(exist_ok=True)
+        (voice_dir / 'lachy-capri-voice-1.lock.json').write_text('{}')
+        parent_watch = bridge / 'parent_watch.py'
+        parent_watch.write_text('')
+        model = Path(model_dir) if model_dir is not None else (self.root / 'kokoro/model')
+        if model_dir is None:
+            model.mkdir(parents=True, exist_ok=True)
+            (model / 'model.onnx').write_bytes(b'weights')
+        cache = Path(cache_dir) if cache_dir is not None else (self.root / 'kokoro/cache')
+        if cache_dir is None:
+            cache.mkdir(parents=True, exist_ok=True)
+            cache.chmod(0o700)
+        profile_path = self.root / 'kokoro/profile.json'
+        profile_path.parent.mkdir(parents=True, exist_ok=True)
+        body = {'schema': 3, 'backend': 'kokoro-onnx', 'model_dir': str(model), 'cache_dir': str(cache)}
+        if base_profile is not None:
+            body['base_profile'] = str(base_profile)
+        if extra is not None:
+            body['extra'] = extra
+        profile_path.write_text(json.dumps(body))
+        profile_path.chmod(mode)
+        return worker, profile_path, model, cache, voice_dir, parent_watch
+
+    def test_voice_runs_under_seatbelt_without_network_and_writes_only_cache_and_output(self):
+        worker, profile_path, model, cache, voice_dir, parent_watch = self.voice_fixture()
+        output = self.root / 'kokoro/out/turn.wav'
+        with patch.object(sandbox, 'runtime', return_value=self.resolved):
+            command, environment = sandbox.voice_command(worker, profile_path, output=output)
+        self.assertEqual(command[:2], ['/usr/bin/sandbox-exec', '-p'])
+        self.assertEqual(command[3:], [str(self.executable), '-B', '-E', '-s', '-u', str(worker), '--profile', str(profile_path)])
+        rules = command[2]
+        self.assertNotIn('network', rules.replace('com.apple.networkd', ''))
+        for path in (worker.parent, voice_dir, parent_watch, model, profile_path):
+            self.assertIn('(allow file-read* (subpath ' + sandbox.quoted(path) + '))', rules)
+        writes = [line for line in rules.splitlines() if line.startswith('(allow file-write*')]
+        self.assertEqual(writes, [
+            '(allow file-write* (subpath ' + sandbox.quoted(path) + '))'
+            for path in sorted({str(cache), str(cache.resolve()), str(output), str(output.resolve())})
+        ])
+        self.assertEqual(environment['HF_HUB_OFFLINE'], '1')
+        self.assertEqual(environment['__PYVENV_LAUNCHER__'], str(self.launcher))
+        self.assertNotIn('ANTHROPIC_API_KEY', environment)
+
+    def test_launch_voice_wires_sandbox_exec_with_cache_only_writes(self):
+        worker, profile_path, model, cache, _, _ = self.voice_fixture()
+        extra_cache = self.root / 'kokoro/extra-cache'
+        arguments = SimpleNamespace(kind='voice', python=str(self.launcher), worker=str(worker),
+                                    resource=str(profile_path), cache=str(extra_cache))
+        with patch.object(sandbox, 'runtime', return_value=self.resolved), \
+                patch.object(os, 'chdir') as chdir, patch.object(os, 'execve') as execute:
+            sandbox.launch(arguments)
+            chdir.assert_called_once_with('/var/empty')
+        execute.assert_called_once()
+        command, argv, environment = execute.call_args.args
+        self.assertEqual(command, '/usr/bin/sandbox-exec')
+        self.assertEqual(argv[3:], [str(self.executable), '-B', '-E', '-s', '-u', str(worker), '--profile', str(profile_path)])
+        rules = argv[2]
+        self.assertNotIn('network', rules.replace('com.apple.networkd', ''))
+        writes = [line for line in rules.splitlines() if line.startswith('(allow file-write*')]
+        self.assertEqual(writes, [
+            '(allow file-write* (subpath ' + sandbox.quoted(path) + '))'
+            for path in sorted({str(cache), str(cache.resolve()), str(extra_cache), str(extra_cache.resolve())})
+        ])
+        self.assertIn('(allow file-read* (subpath ' + sandbox.quoted(model) + '))', rules)
+        self.assertTrue(extra_cache.is_dir())
+        self.assertEqual(extra_cache.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(environment['HF_HUB_OFFLINE'], '1')
+
+    def test_voice_rejects_invalid_broad_relative_or_writable_paths(self):
+        worker, profile_path, _, _, _, _ = self.voice_fixture(mode=0o666)
+        with patch.object(sandbox, 'runtime', return_value=self.resolved), self.assertRaises(ValueError):
+            sandbox.voice_command(worker, profile_path)
+        for broad in ('/', '/Users', str(Path.home()), '/tmp'):
+            with self.subTest(broad=broad):
+                worker, profile_path, _, _, _, _ = self.voice_fixture(extra=[broad])
+                with patch.object(sandbox, 'runtime', return_value=self.resolved), self.assertRaises(ValueError):
+                    sandbox.voice_command(worker, profile_path)
+        worker, profile_path, _, _, _, _ = self.voice_fixture(cache_dir='relative/cache')
+        with patch.object(sandbox, 'runtime', return_value=self.resolved), self.assertRaises(ValueError):
+            sandbox.voice_command(worker, profile_path)
+        worker, profile_path, _, _, _, _ = self.voice_fixture()
+        with patch.object(sandbox, 'runtime', return_value=self.resolved), self.assertRaises(ValueError):
+            sandbox.voice_command(worker, profile_path, cache='relative/cache')
+        with patch.object(sandbox, 'runtime', return_value=self.resolved), self.assertRaises(ValueError):
+            sandbox.voice_command(worker, profile_path, output='relative/out.wav')
+        link_cache = self.root / 'kokoro/link-cache'
+        link_cache.symlink_to(self.root / 'kokoro/cache')
+        with patch.object(sandbox, 'runtime', return_value=self.resolved), self.assertRaises(ValueError):
+            sandbox.voice_command(worker, profile_path, cache=link_cache)
 
     def decoder_fixture(self, mode=0o600, extra=None):
         model = self.root / 'asr/moonshine/model'
