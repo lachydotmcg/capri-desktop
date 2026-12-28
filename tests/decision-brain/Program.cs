@@ -188,7 +188,15 @@ internal static class Program
         Require(DecisionBrainShared.ExtractLiteralText("search the web for capri desktop") == "capri desktop", "Search-the-web extraction failed.");
         Require(DecisionBrainShared.ExtractLiteralText("look up rust async in Chrome.") == "rust async", "Look-up extraction failed.");
         Require(DecisionBrainShared.ExtractLiteralText("type hello world into chat box") == "hello world", "Type-into extraction failed.");
-        Require(DecisionBrainShared.ExtractLiteralText("type hello world into search box") == "box", "Existing search-before-type precedence changed unexpectedly.");
+        Require(DecisionBrainShared.ExtractLiteralText("type hello world into search box") == "hello world", "Type-into before search box extraction failed.");
+        Require(DecisionBrainShared.ExtractLiteralText("in Chrome, type hello world into search box") == "hello world", "Prefixed type-into before search box extraction failed.");
+        Require(DecisionBrainShared.ExtractLiteralText("type hello into search box for results") == "hello", "Type-into before search-box-for extraction failed.");
+        Require(DecisionBrainShared.ExtractLiteralText("type \"hello\" into box") == "hello", "Quoted type-into extraction failed.");
+        Require(DecisionBrainShared.ExtractLiteralText("search for hello world") == "hello world", "Search-for extraction failed.");
+        Require(DecisionBrainShared.ExtractLiteralText("search for foo bar") == "foo bar", "Search-for foo bar extraction failed.");
+        Require(DecisionBrainShared.ExtractLiteralText("search box for cat pictures") == "cat pictures", "Search-box-for extraction failed.");
+        Require(DecisionBrainShared.ExtractLiteralText("search YouTube for type beats in studio") == "type beats", "Search-for containing type-in must keep search query.");
+        Require(DecisionBrainShared.ExtractLiteralText("search for how to write tests in python") == "how to write tests", "Search-for containing write-in must keep search query.");
         Require(DecisionBrainShared.ExtractLiteralText("enter alpha in field") == "alpha", "Enter-in extraction failed.");
         Require(DecisionBrainShared.ExtractLiteralText("write status into note") == "status", "Write-into extraction failed.");
         Require(DecisionBrainShared.ExtractLiteralText("find the Close button") == null, "Non-literal task returned text.");
