@@ -19,10 +19,10 @@ jobs:
     env:
       CAN_NOTARIZE: ${{ secrets.MAC_CERT_P12 != '' && secrets.APPLE_APP_PASSWORD != '' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: 10.0.x
       - name: Build
@@ -114,13 +114,13 @@ jobs:
           done
           (cd dist/arm64 && ditto -c -k . ../../Capri-mac-apple-silicon.zip)
           (cd dist/x64 && ditto -c -k . ../../Capri-mac-intel.zip)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mac
           path: |
             Capri-mac-apple-silicon.zip
             Capri-mac-intel.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: smoke-mac
@@ -147,10 +147,10 @@ jobs:
       TARGET: linux-${{ matrix.arch }}
       APPIMAGE_ARCH: ${{ matrix.appimage }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: 10.0.x
       - name: Native Linux dependencies
@@ -204,14 +204,14 @@ jobs:
           rc=0
           xvfb-run -a -s "-screen 0 1920x1080x24" bash -c 'openbox & sleep 2; xcompmgr & sleep 1; "./Capri-$TARGET.AppImage" --appimage-extract-and-run --smoke "$PWD/smoke/appimage"' || rc=$?
           bash ci/smoke-gate.sh smoke/appimage/smoke-test.txt 20 "$rc"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-${{ matrix.arch }}
           path: |
             Capri-linux-${{ matrix.arch }}.tar.gz
             Capri-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: smoke-linux-${{ matrix.arch }}
@@ -223,7 +223,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/upload-artifact/merge@v4
+      - uses: actions/upload-artifact/merge@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux
           pattern: linux-*
