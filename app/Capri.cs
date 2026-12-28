@@ -67999,13 +67999,13 @@ namespace CapriDesktop
                             vsFish.Model = "s1";
                             vsOff(vsFish.Or(vsFree, vsNoted), "[laughing] Hey choom, [whispers sweetly] this is Fish.");
                             lock (vsAsked) vsBody = vsAsked[vsAsked.Count - 1];
-                            string vsOld = vsBody;
+                            string vsBodyOld = vsBody;
                             string vsCuedOld = vsBody.Substring(vsBody.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4);
                             vsFish.Model = VoiceServer.FishFree;
                             vsOff(vsBare.Or(vsFree, vsNoted), "[laughing] Just the words.");
                             lock (vsAsked) vsBody = vsAsked[vsAsked.Count - 1];
                             if (vsNotes.Count != 0 || !vsCued.StartsWith("{\"text\":\"[laughing] Hey chewm, [whispers sweetly] this is Fish.\"", StringComparison.Ordinal)
-                                || vsOld.IndexOf("\r\nmodel: s1\r\n", StringComparison.Ordinal) < 0
+                                || vsBodyOld.IndexOf("\r\nmodel: s1\r\n", StringComparison.Ordinal) < 0
                                 || !vsCuedOld.StartsWith("{\"text\":\"[laughing] Hey chewm, [whispers sweetly] this is Fish.\"", StringComparison.Ordinal) || !vsBody.EndsWith("\r\n\r\n{\"input\":\"Just the words.\",\"response_format\":\"wav\"}", StringComparison.Ordinal))
                                 throw new Exception("Her emotion cues went to the wrong voices: " + string.Join(" / ", vsNotes.ToArray()) + " / " + vsCued + " / " + vsCuedOld + " / " + vsBody);
                             // Voice model files: what a folder holds, its name on her button, and archives unpacked into her models folder.
