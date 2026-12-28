@@ -802,7 +802,14 @@ namespace CapriDesktop
             try { return Hold(); }
             finally { Shortcut = before; }
         }
-        internal static string Line { get { return NativeStopHint?.Invoke() ?? "Capri's using your mouse. Say stop to stop her."; } }
+        internal static string Line
+        {
+            get
+            {
+                Func<string> hint = NativeStopHint;
+                return (hint != null ? hint() : null) ?? "Capri's using your mouse. Say stop to stop her.";
+            }
+        }
 #else
         internal const string Line = "Capri's using your mouse. Esc stops her.";
 #endif
