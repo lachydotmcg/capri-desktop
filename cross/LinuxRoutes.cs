@@ -12,6 +12,24 @@ namespace CapriDesktop
 {
     internal static class LinuxRoutes
     {
+        private static readonly TimeSpan PatternTimeout = TimeSpan.FromMilliseconds(200);
+        private static readonly Regex ServicePattern = new Regex(@"(?i)\A(?:please )?(?:(?:can|could|would) you )?(?:check|read|show|inspect|get)\b.*?\b(?:status|state)\b.*?(?<![a-z0-9_.@:/-])([a-z0-9_.@:-]+\.service)(?=$|\s|[.!?](?:\s|$))", RegexOptions.None, PatternTimeout);
+        private static readonly Regex SystemStatusPattern = new Regex(@"(?i)\A(?:please )?(?:(?:can|could|would) you )?(?:list|show|report|check)\b.*\b(?:running processes|process list|cpu|memory|system status)\b", RegexOptions.None, PatternTimeout);
+        private static readonly Regex WhatsRunningPattern = new Regex(@"(?i)\Awhat(?:'s| is) running[?!.]?\z", RegexOptions.None, PatternTimeout);
+        private static readonly Regex DirectPattern = new Regex(@"^(?:please )?(force close|force quit|kill|end task for|close|quit|switch to|minimize) (.+?)[.!?]*$", RegexOptions.IgnoreCase, PatternTimeout);
+
+        private static Match MatchTimed(Regex pattern, string input)
+        {
+            try { return pattern.Match(input); }
+            catch (RegexMatchTimeoutException) { return Match.Empty; }
+        }
+
+        private static bool IsMatchTimed(Regex pattern, string input)
+        {
+            try { return pattern.IsMatch(input); }
+            catch (RegexMatchTimeoutException) { return false; }
+        }
+
         internal static KeyValuePair<string, ToolArguments> Request(string text)
         {
             string asked = (text ?? "").Trim();
@@ -21,10 +39,10 @@ namespace CapriDesktop
                 string verb = job.Groups[1].Value.ToLowerInvariant();
                 return new KeyValuePair<string, ToolArguments>("terminal_job", new ToolArguments { JobId=job.Groups[2].Value, Action=verb=="stop" || verb=="cancel" || verb=="terminate" ? "stop" : "read", Asked=text });
             }
-            Match service = Regex.Match(asked, @"(?i)\A(?:please )?(?:(?:can|could|would) you )?(?:check|read|show|inspect|get)\b.*?\b(?:status|state)\b.*?(?<![a-z0-9_.@:/-])([a-z0-9_.@:-]+\.service)(?=$|\s|[.!?](?:\s|$))");
+            Match service = MatchTimed(ServicePattern, asked);
             if (service.Success && !Regex.IsMatch(asked, @"(?i)\b(how|explain|describe)\b"))
                 return new KeyValuePair<string, ToolArguments>("linux_system", new ToolArguments { Action="service_status", Name=service.Groups[1].Value, Asked=text });
-            if (Regex.IsMatch(asked, @"(?i)\A(?:please )?(?:(?:can|could|would) you )?(?:list|show|report|check)\b.*\b(?:running processes|process list|cpu|memory|system status)\b") || Regex.IsMatch(asked, @"(?i)\Awhat(?:'s| is) running[?!.]?\z"))
+            if (IsMatchTimed(SystemStatusPattern, asked) || IsMatchTimed(WhatsRunningPattern, asked))
             {
                 bool processes=Regex.IsMatch(asked,@"(?i)process|running"), status=Regex.IsMatch(asked,@"(?i)cpu|memory|system status");
                 return new KeyValuePair<string,ToolArguments>("linux_system",new ToolArguments { Action=processes && status ? "overview" : processes ? "processes" : "status", Asked=text });
@@ -35,7 +53,7 @@ namespace CapriDesktop
         internal static ToolArguments Direct(string text)
         {
             if (HyprlandDesktop.Current == null) return null;
-            Match match = Regex.Match(text ?? "", @"^(?:please )?(force close|force quit|kill|end task for|close|quit|switch to|minimize) (.+?)[.!?]*$", RegexOptions.IgnoreCase);
+            Match match = MatchTimed(DirectPattern, text ?? "");
             if (!match.Success) return null;
             string verb = match.Groups[1].Value.ToLowerInvariant(), name = match.Groups[2].Value.Trim();
             if (!Selector(name) && verb != "force close" && verb != "force quit" && verb != "kill" && verb != "end task for") return null;

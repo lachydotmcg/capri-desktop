@@ -401,6 +401,8 @@ namespace CapriDesktop
             return "Sent " + keys.Replace("+", " + ") + ".";
         }
 
+        private static readonly Regex CurrentGamePattern = new Regex(@"(?i)^\s*(?:(?:please|can you|could you)\s+)?(?:play|continue|resume)(?:\s+(?:(?:the|this|current|open|active)\s+)*game)?(?:\s+with me)?(?:\s+(?:for|until)\b.*)?\s*[.!?]*$", RegexOptions.None, TimeSpan.FromMilliseconds(200));
+
         internal static bool GameMatches(ComputerJob job)
         {
             string owner = job.Asked ?? job.Task ?? "";
@@ -408,7 +410,9 @@ namespace CapriDesktop
             string wanted = Regex.Replace(owner.ToLowerInvariant(), @"[^\p{L}\p{N}]+", " ");
             string name = Regex.Replace(app.ToLowerInvariant(), @"[^\p{L}\p{N}]+", " ").Trim();
             bool named = name.Length > 1 && (" " + wanted + " ").Contains(" " + name + " ", StringComparison.Ordinal);
-            bool current = Regex.IsMatch(owner, @"(?i)^\s*(?:(?:please|can you|could you)\s+)?(?:play|continue|resume)(?:\s+(?:(?:the|this|current|open|active)\s+)*game)?(?:\s+with me)?(?:\s+(?:for|until)\b.*)?\s*[.!?]*$");
+            bool current;
+            try { current = CurrentGamePattern.IsMatch(owner); }
+            catch (RegexMatchTimeoutException) { current = false; }
             if (named || current) job.Game.AppName = app;
             return named || current;
         }

@@ -62,6 +62,17 @@ internal static class Program
             Check(LinuxRoutes.ServiceRequested(request, "restart", "example.service"), "affirmative exact service request admitted");
         foreach (string request in new[] { "do not restart example.service", "can you explain restart example.service", "restart another.service", "stop example.service", "restart example.service and stop other.service", "if it fails restart example.service", "restart exampleXservice", "restart Example.service" })
             Check(!LinuxRoutes.ServiceRequested(request, "restart", "example.service"), "negative conditional mismatched or compound service request denied");
+        Stopwatch routeClock = Stopwatch.StartNew();
+        KeyValuePair<string, ToolArguments> slowRoute = LinuxRoutes.Request("check " + string.Concat(Enumerable.Repeat("status ", 4000)) + "x");
+        routeClock.Stop();
+        Check(slowRoute.Key == null && routeClock.ElapsedMilliseconds < 1000, "pathological service status route times out safely");
+        Check(!SelfTools.InstallAsked(new ToolArguments { Asked = "hey" + string.Concat(Enumerable.Repeat(" ,", 4000)) + "x" }), "pathological install request returns false");
+        Check(TerminalJobs.Intent(new ToolArguments { Asked = "please " + string.Concat(Enumerable.Repeat("please ", 4000)) + "x", Command = "echo hi" }) != null, "pathological terminal intent fails closed");
+        var gameJob = new ComputerJob { Asked = "play" + string.Concat(Enumerable.Repeat(" the", 2000)) + " x", Binding = new ComputerSnapshot("s", "l", new ComputerTarget("0x1", 1, "b", "Mines", new ComputerRect(0, 0, 10, 10), 1, 1, false), new ComputerOutput("O", new ComputerRect(0, 0, 10, 10), 1, 0, 10, 10), 0, 0, true, 1, 1) };
+        Check(!MacFingers.GameMatches(gameJob), "pathological mac game request does not match");
+        Check(MiniPlayer.LinuxSong("org.mpris.MediaPlayer2.test", "\"xesam:title\" variant string \"" + new string('a', 50000)) == null, "unclosed mpris title returns null safely");
+        MiniPlayer.Song parsedSong = MiniPlayer.LinuxSong("org.mpris.MediaPlayer2.test", "\"xesam:title\" variant string \"Track\" \"xesam:artist\" variant array [ string \"Artist\" ] \"PlaybackStatus\" variant string \"Playing\"");
+        Check(parsedSong != null && parsedSong.Title == "Track" && parsedSong.Artist == "Artist" && parsedSong.Playing, "valid mpris metadata still parses");
         Action<string> originalRun = Hands.Run;
         string opened = null;
         try

@@ -45,11 +45,14 @@ namespace CapriDesktop
             }
         }
 
+        private static readonly Regex InstallPattern = new Regex(@"\A(?:hey[, ]+)?(?:capri[,!: ]+)?(?:please )?(?:(?:can|could|would|will) you )?(?:update (?:capri|yourself)|install (?:the |your |a )?(?:(?:latest|new) )?(?:capri )?update(?: for capri)?|get (?:the )?(?:latest|new) (?:version of capri|capri update))(?: (?:now|please|to (?:the )?latest version))?[.!?]*\z", RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+
         internal static bool InstallAsked(ToolArguments args)
         {
             if (args.FromFriend || args.FromAgent || string.IsNullOrWhiteSpace(args.Asked)) return false;
             string text = args.Asked.Trim();
-            return Regex.IsMatch(text, @"\A(?:hey[, ]+)?(?:capri[,!: ]+)?(?:please )?(?:(?:can|could|would|will) you )?(?:update (?:capri|yourself)|install (?:the |your |a )?(?:(?:latest|new) )?(?:capri )?update(?: for capri)?|get (?:the )?(?:latest|new) (?:version of capri|capri update))(?: (?:now|please|to (?:the )?latest version))?[.!?]*\z", RegexOptions.IgnoreCase);
+            try { return InstallPattern.IsMatch(text); }
+            catch (RegexMatchTimeoutException) { return false; }
         }
 
         internal static ToolArguments JobRequest(string text)

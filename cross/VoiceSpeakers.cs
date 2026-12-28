@@ -249,10 +249,14 @@ namespace CapriDesktop
             return Voice.Wave(samples, rate);
         }
 
+        private static readonly Regex ErrorMessagePattern = new Regex("\"(?:message|detail|msg|error)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.None, TimeSpan.FromSeconds(1));
+
         private static string Said(string reply)
         {
             string text = reply ?? "";
-            Match message = Regex.Match(text, "\"(?:message|detail|msg|error)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            Match message;
+            try { message = ErrorMessagePattern.Match(text); }
+            catch (RegexMatchTimeoutException) { return ""; }
             if (message.Success)
             {
                 text = message.Groups[1].Value;

@@ -138,7 +138,12 @@ namespace CapriDesktop
             return candidates[0];
         }
         internal static bool Matches(OpenWindow window, string name) => !Regex.IsMatch(window.Title ?? "", @"(?i)\blauncher\b") && (Names(window.Title, name) || Names(window.Program, name));
-        private static bool Unspecified(string owner) => Regex.IsMatch(owner ?? "", @"(?ix)^\s*(?:(?:please|can\s+you|could\s+you|let['’]s)\s+)*(?:play|continue|resume)(?:\s+(?:(?:the|a|some|any|this|current|open|active)\s+)*games?)?(?:\s+with\s+me)?(?:\s+(?:for|until)\b.*)?\s*[.!?]*$");
+        private static readonly Regex UnspecifiedPattern = new Regex(@"(?ix)^\s*(?:(?:please|can\s+you|could\s+you|let['’]s)\s+)*(?:play|continue|resume)(?:\s+(?:(?:the|a|some|any|this|current|open|active)\s+)*games?)?(?:\s+with\s+me)?(?:\s+(?:for|until)\b.*)?\s*[.!?]*$", RegexOptions.None, TimeSpan.FromMilliseconds(200));
+        private static bool Unspecified(string owner)
+        {
+            try { return UnspecifiedPattern.IsMatch(owner ?? ""); }
+            catch (RegexMatchTimeoutException) { return false; }
+        }
         private static bool OwnerNames(OpenWindow window, string owner)
         {
             if (Regex.IsMatch(window.Title ?? "", @"(?i)\blauncher\b")) return false;
