@@ -1011,7 +1011,9 @@ namespace CapriDesktop
             tear = 0;
             Calls.Voice(chatting, muted, TalkLit(chatting, muted, listenForName), level);
             float fitted;
-            Point at = GlassCallRow.Place(centre, callBody, scale, work, out fitted);
+            bool onLeft, onSide;
+            Point at = GlassCallRow.Place(centre, callBody, scale, work, out fitted, out onLeft, out onSide);
+            Calls.SetPlacement(onLeft, onSide);
             Bitmap image = Calls.Render(fitted, now);
             try { Present(image, at); }
             catch { image.Dispose(); throw; }

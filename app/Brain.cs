@@ -34,22 +34,20 @@ namespace CapriDesktop
     // fixed text she shows without a brain all read it, so the next release only edits these lines.
     internal static class News
     {
-        internal const string Version = "1.0.4";
+        internal const string Version = "1.0.5";
 #if CROSS
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
-            + "Points and rewards now recover automatically from system clock drift or device key mismatches, and preserve pre-seal 1.0 points.\n"
-            + "Keenable zero-account web search is included out of the box as a starter plug-in.\n"
-            + "Includes stability, privacy and points reliability improvements across Mac and Linux.";
-        internal static readonly string Line = "I'm on " + Version + ". Points sync auto-recovers from clock drift and Keenable web search is ready out of the box.";
+            + "Free GPT-6 Luna is unlocked for everyone for 7 days with 250 replies and 150 screen glances a day, no API key needed. Pick it in Setup or Mainframe > BRAIN.\n"
+            + "New +100 points one-time reward for joining The Guild community under Points > One-Time.\n"
+            + "Includes stability, points and built-in cloud brain improvements across Mac and Linux.";
+        internal static readonly string Line = "I'm on " + Version + ". Free GPT-6 Luna is live for everyone for 7 days in Mainframe > BRAIN, no API key needed.";
 #else
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
-            + "Install the Fast decision model (Nemotron 3.5 Decision 8B) in one click under Settings > BRAIN, with drive picker plus optional NVIDIA CUDA and AMD ROCm speedup.\n"
-            + "Try Turbo hands, parallel multi-window tasks and the live Speedrun timer HUD under Settings > BRAIN.\n"
-            + "Try Rapid voice commands under Settings > VOICE for fast hands-free bursts, plus Minecraft Java voice piloting.\n"
-            + "Sprite rendering, 4K capture downscaling, click hit-testing and Quick Tools fades are dramatically faster with fewer antivirus false positives.\n"
-            + "Multi-GPU PCs pick the dedicated Vulkan or ROCm card automatically, Brain VRAM resets CPU fallback, and Listen for Capri stays reliable over long sessions.\n"
-            + "Neoni Pad uses doorway pathfinding, points sync auto-recovers from clock drift or key resets, Keenable web search ships built in, and Voice has a native Use CPU for HD voice switch.";
-        internal static readonly string Line = "I'm on " + Version + ". Try the 1-click Fast decision model, Turbo hands and Rapid voice commands in Settings, or ask me what's new.";
+            + "Free GPT-6 Luna is unlocked for everyone for 7 days with 250 replies and 150 screen glances a day, no API key needed. Pick it in Setup or Mainframe > Settings > BRAIN.\n"
+            + "New +100 points one-time reward for joining The Guild Discord under Points > One-Time.\n"
+            + "Lean Capri performance upgrades cut cold startup time by 3.3x, drop idle RAM and CPU use, pause D3D11 glass when idle, and make media detection event-driven.\n"
+            + "Fixed the hover sigil floating far to the left when Capri stands near the bottom-right corner.";
+        internal static readonly string Line = "I'm on " + Version + ". Free GPT-6 Luna is live for everyone for 7 days in Settings > BRAIN, plus +100 points for joining The Guild Discord!";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 
@@ -394,9 +392,10 @@ namespace CapriDesktop
         private volatile string codeNote = "Capri code: Claude Haiku 5.5.";
         internal PointsShop Pass;
         internal volatile bool PassRefused;
-        internal volatile string LunaTier = "free";
-        internal volatile int LunaChatsLeft = 20, LunaChatsMax = 20, LunaGlancesLeft = 20, LunaGlancesMax = 20, LunaWatchMin = 45, LunaStreak = 1;
+        internal volatile string LunaTier = "event";
+        internal volatile int LunaChatsLeft = 250, LunaChatsMax = 250, LunaGlancesLeft = 150, LunaGlancesMax = 150, LunaWatchMin = 30, LunaStreak = 1;
         internal long LunaExpiresMs;
+        internal long LunaEndsMs = 1799107200000L;
         internal DateTimeOffset LunaResets;
         internal bool LunaRead;
         internal string CodeNote { get { return Pass == null ? codeNote : Pass.PassNote; } }
@@ -405,8 +404,7 @@ namespace CapriDesktop
         {
             get
             {
-                string head = LunaTier == "luna_week" ? "Luna Week Pass" : LunaTier == "luna_day" ? "Luna Day Pass" : "Free GPT-6 Luna";
-                return head + ": " + LunaChatsLeft + "/" + LunaChatsMax + " replies, " + LunaGlancesLeft + "/" + LunaGlancesMax + " glances left today";
+                return "Free GPT-6 Luna (7-day event): " + LunaChatsLeft + "/" + LunaChatsMax + " replies, " + LunaGlancesLeft + "/" + LunaGlancesMax + " glances left today";
             }
         }
         internal void ReadLuna(WebHeaderCollection headers)
@@ -426,6 +424,8 @@ namespace CapriDesktop
             if (DateTimeOffset.TryParse(headers["capri-luna-expires"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out dt))
                 LunaExpiresMs = dt.ToUnixTimeMilliseconds();
             else LunaExpiresMs = 0;
+            if (DateTimeOffset.TryParse(headers["capri-luna-ends"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out dt))
+                LunaEndsMs = dt.ToUnixTimeMilliseconds();
             if (DateTimeOffset.TryParse(headers["capri-luna-resets"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out dt))
                 LunaResets = dt;
             LunaRead = true;

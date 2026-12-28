@@ -56,12 +56,12 @@ const b64url = buf => Buffer.from(buf).toString('base64').replace(/\+/g, '-').re
 const sha256Hex = s => createHash('sha256').update(s).digest('hex');
 
 const db = new Database();
-const env = { DB: db, SALT: 'luna-salt', MAX_SECRET: 'luna-max-secret', OPENAI_API_KEY: 'sk-test-luna-key', LUNA_DAILY_DOLLARS: '6.5' };
+const env = { DB: db, SALT: 'luna-salt', MAX_SECRET: 'luna-max-secret', OPENAI_API_KEY: 'sk-test-luna-key', LUNA_DAILY_DOLLARS: '28' };
 const pending = [];
 const ctx = { waitUntil(p) { pending.push(p); } };
 const settle = async () => { await Promise.all(pending.splice(0)); };
 
-let now = Date.UTC(2026, 11, 20, 12, 0, 0);
+let now = Date.UTC(2026, 11, 28, 12, 0, 0);
 Date.now = () => now;
 
 const forwarded = [];
@@ -121,14 +121,26 @@ async function lunaCall(dev, path, bodyObj = null, extraHeaders = {}) {
   return res;
 }
 
-// 1. Register device & check GET /luna/v1/models
+async function pointsPost(dev, path, bodyObj, purpose) {
+  const proof = await dev.sign('POST', path, purpose);
+  return worker.fetch(new Request('https://capri.test' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'capri-max': '1', 'CF-Connecting-IP': dev.ip },
+    body: JSON.stringify({ device: dev.device, ...bodyObj, proof })
+  }), env, ctx);
+}
+
+// 1. Register device & check GET /luna/v1/models reflects the 7-day free event (250/150, 30s watch min, ends Jan 5 2027)
 const dev = await makeDevice();
 const modelsRes = await lunaCall(dev, '/luna/v1/models');
 assert.equal(modelsRes.status, 200);
-assert.equal(modelsRes.headers.get('capri-luna-tier'), 'free');
-assert.equal(modelsRes.headers.get('capri-luna-chats-left'), '20');
-assert.equal(modelsRes.headers.get('capri-luna-glances-left'), '20');
-assert.equal(modelsRes.headers.get('capri-luna-watch-min'), '45');
+assert.equal(modelsRes.headers.get('capri-luna-tier'), 'event');
+assert.equal(modelsRes.headers.get('capri-luna-chats-left'), '250');
+assert.equal(modelsRes.headers.get('capri-luna-chats-max'), '250');
+assert.equal(modelsRes.headers.get('capri-luna-glances-left'), '150');
+assert.equal(modelsRes.headers.get('capri-luna-glances-max'), '150');
+assert.equal(modelsRes.headers.get('capri-luna-watch-min'), '30');
+assert.equal(modelsRes.headers.get('capri-luna-ends'), '2027-01-05T00:00:00.000Z');
 const modelsJson = await modelsRes.json();
 assert.equal(modelsJson.data[0].id, 'gpt-6-luna');
 
@@ -146,8 +158,8 @@ const chatRes = await lunaCall(dev, '/luna/v1/chat/completions', {
   stream: true
 });
 assert.equal(chatRes.status, 200);
-assert.equal(chatRes.headers.get('capri-luna-chats-left'), '19');
-assert.equal(chatRes.headers.get('capri-luna-glances-left'), '20');
+assert.equal(chatRes.headers.get('capri-luna-chats-left'), '249');
+assert.equal(chatRes.headers.get('capri-luna-glances-left'), '150');
 assert.equal(forwarded.length, 1);
 assert.equal(forwarded[0].body.model, 'gpt-6-luna');
 assert.equal(forwarded[0].body.stream, false);
@@ -160,21 +172,20 @@ const poolRow = db.sqlite.prepare("SELECT spent, held FROM luna_days WHERE devic
 assert.equal(poolRow.spent, 120);
 assert.equal(poolRow.held, 0);
 
-// 3. Separate glance bucket: exhausting 20 glances blocks glance with luna_glances_used, while chat still works!
-for (let i = 0; i < 20; i++) {
-  const g = await lunaCall(dev, '/luna/v1/chat/completions', {
-    messages: [{ role: 'system', content: 'Capri' }, { role: 'user', content: 'screen' }],
-    max_completion_tokens: 200
-  }, { 'capri-luna-kind': 'glance' });
-  assert.equal(g.status, 200);
-}
-const glance21 = await lunaCall(dev, '/luna/v1/chat/completions', {
+// 3. Separate glance bucket: 150 free glances, 151st blocked while chat still works
+db.sqlite.prepare("UPDATE luna_days SET glances = 149 WHERE day = '2026-12-28' AND device = ?").run(dev.device);
+const glance150 = await lunaCall(dev, '/luna/v1/chat/completions', {
+  messages: [{ role: 'system', content: 'Capri' }, { role: 'user', content: 'screen' }],
+  max_completion_tokens: 200
+}, { 'capri-luna-kind': 'glance' });
+assert.equal(glance150.status, 200);
+assert.equal(glance150.headers.get('capri-luna-glances-left'), '0');
+const glance151 = await lunaCall(dev, '/luna/v1/chat/completions', {
   messages: [{ role: 'user', content: 'screen again' }],
   max_completion_tokens: 200
 }, { 'capri-luna-kind': 'glance' });
-assert.equal(glance21.status, 429);
-const glanceErr = await glance21.json();
-assert.equal(glanceErr.error.code, 'luna_glances_used');
+assert.equal(glance151.status, 429);
+assert.equal((await glance151.json()).error.code, 'luna_glances_used');
 
 // Chat still works after glances are exhausted!
 const chatStillWorks = await lunaCall(dev, '/luna/v1/chat/completions', {
@@ -182,7 +193,7 @@ const chatStillWorks = await lunaCall(dev, '/luna/v1/chat/completions', {
   max_completion_tokens: 400
 });
 assert.equal(chatStillWorks.status, 200);
-assert.equal(chatStillWorks.headers.get('capri-luna-chats-left'), '18');
+assert.equal(chatStillWorks.headers.get('capri-luna-chats-left'), '248');
 
 // 4. Glance spoofing with tools counts against chats, not glances!
 const spoofed = await lunaCall(dev, '/luna/v1/chat/completions', {
@@ -191,24 +202,46 @@ const spoofed = await lunaCall(dev, '/luna/v1/chat/completions', {
   max_completion_tokens: 200
 }, { 'capri-luna-kind': 'glance' });
 assert.equal(spoofed.status, 200);
-assert.equal(spoofed.headers.get('capri-luna-chats-left'), '17');
+assert.equal(spoofed.headers.get('capri-luna-chats-left'), '247');
 
-// 5. Upstream 500 error refunds the user's turn count
+// 5. Upstream 502 error refunds the user's turn count
 upstreamHandler = async () => new Response('boom', { status: 502 });
 const failed = await lunaCall(dev, '/luna/v1/chat/completions', {
   messages: [{ role: 'user', content: 'should refund' }],
   max_completion_tokens: 200
 });
 assert.equal(failed.status, 502);
-assert.equal(failed.headers.get('capri-luna-chats-left'), '17');
-upstreamHandler = async (url, body) => Response.json({
+assert.equal(failed.headers.get('capri-luna-chats-left'), '247');
+upstreamHandler = async () => Response.json({
   id: 'chatcmpl-ok',
   choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
   usage: { prompt_tokens: 500, completion_tokens: 50 }
 });
 
-// 6. Instant Luna Day Pass redemption (no 1-hour wait!) upgrades limits to 250/150 & watch_min 30s
-db.sqlite.prepare("INSERT OR REPLACE INTO device_points (device, balance, lifetime, day, updated) VALUES (?, 100, 100, '2026-12-20', ?)").run(dev.device, now);
+// 6. Points state reports luna_open + luna_ends, and Join The Guild Discord (follow id 8) pays +100 once!
+const stateRes = await pointsPost(dev, '/points/state', {}, 'state');
+assert.equal(stateRes.status, 200);
+const stateJson = await stateRes.json();
+assert.equal(stateJson.luna_open, true);
+assert.equal(stateJson.luna_ends, Date.UTC(2027, 0, 5, 0, 0, 0));
+assert.equal(stateJson.luna.chats_max, 250);
+assert.equal(stateJson.luna.glances_max, 150);
+
+const guildEarn1 = await pointsPost(dev, '/points/earn', { kind: 'follow', id: 8, double_flip: false }, 'earn\nfollow\n8\n0');
+assert.equal(guildEarn1.status, 200);
+const guildJson1 = await guildEarn1.json();
+assert.equal(guildJson1.ok, true);
+assert.equal(guildJson1.amount, 100);
+assert.equal(guildJson1.balance, 100);
+
+const guildEarn2 = await pointsPost(dev, '/points/earn', { kind: 'follow', id: 8, double_flip: false }, 'earn\nfollow\n8\n0');
+assert.equal(guildEarn2.status, 200);
+const guildJson2 = await guildEarn2.json();
+assert.equal(guildJson2.ok, false);
+assert.equal(guildJson2.error, 'already_claimed');
+assert.equal(guildJson2.balance, 100);
+
+// 7. Luna passes are disabled during the free 7-day event (no points deducted)
 const redemption = crypto.randomUUID();
 const redeemProof = await dev.sign('POST', '/max/redeem', 'luna_day\n' + redemption);
 const redeemRes = await worker.fetch(new Request('https://capri.test/max/redeem', {
@@ -216,50 +249,26 @@ const redeemRes = await worker.fetch(new Request('https://capri.test/max/redeem'
   headers: { 'Content-Type': 'application/json', 'capri-max': '1', 'CF-Connecting-IP': dev.ip },
   body: JSON.stringify({ device: dev.device, pass: 'luna_day', redemption, proof: redeemProof })
 }), env, ctx);
-assert.equal(redeemRes.status, 200);
-const redeemJson = await redeemRes.json();
-assert.equal(redeemJson.code, 'capri-luna');
-assert.equal(redeemJson.balance, 75);
-assert.equal(redeemJson.chat_limit, 250);
-assert.equal(redeemJson.glance_limit, 150);
-assert.equal(redeemJson.watch_min, 30);
+assert.equal(redeemRes.status, 400);
+assert.equal((await redeemRes.json()).error, 'luna_free_event');
+const balRow = db.sqlite.prepare('SELECT balance FROM device_points WHERE device = ?').get(dev.device);
+assert.equal(balRow.balance, 100);
 
-// Glances immediately work again under Luna Day Pass!
-const passGlance = await lunaCall(dev, '/luna/v1/chat/completions', {
-  messages: [{ role: 'user', content: 'pass glance' }],
-  max_completion_tokens: 200
-}, { 'capri-luna-kind': 'glance' });
-assert.equal(passGlance.status, 200);
-assert.equal(passGlance.headers.get('capri-luna-tier'), 'luna_day');
-assert.equal(passGlance.headers.get('capri-luna-watch-min'), '30');
-assert.equal(passGlance.headers.get('capri-luna-chats-max'), '250');
-assert.equal(passGlance.headers.get('capri-luna-glances-max'), '150');
-
-// 7. Priority pool protection: at 90% of daily budget, free user gets 429 luna_pool_full while Luna Pass user succeeds!
-db.sqlite.prepare("UPDATE luna_days SET spent = 5900000 WHERE device = 'pool'").run();
-const freeDev = await makeDevice('198.51.100.22');
-const freeBlocked = await lunaCall(freeDev, '/luna/v1/chat/completions', {
-  messages: [{ role: 'user', content: 'hi' }],
+// 8. $28/day hard pool ceiling protects the $200 credit
+db.sqlite.prepare("UPDATE luna_days SET spent = 28000000 WHERE device = 'pool'").run();
+const capped = await lunaCall(dev, '/luna/v1/chat/completions', {
+  messages: [{ role: 'user', content: 'over pool' }],
   max_completion_tokens: 100
 });
-assert.equal(freeBlocked.status, 429);
-assert.equal((await freeBlocked.json()).error.code, 'luna_pool_full');
-const passPriority = await lunaCall(dev, '/luna/v1/chat/completions', {
-  messages: [{ role: 'user', content: 'priority hi' }],
-  max_completion_tokens: 100
-});
-assert.equal(passPriority.status, 200);
+assert.equal(capped.status, 429);
+assert.equal((await capped.json()).error.code, 'luna_pool_full');
 
-// 8. Streak escalation: Day 2 -> 25/25, Day 3 -> 30/30
-now += 86400000;
-const day2 = await lunaCall(freeDev, '/luna/v1/models');
-assert.equal(day2.headers.get('capri-luna-streak'), '2');
-assert.equal(day2.headers.get('capri-luna-chats-max'), '25');
-assert.equal(day2.headers.get('capri-luna-glances-max'), '25');
-now += 86400000;
-const day3 = await lunaCall(freeDev, '/luna/v1/models');
-assert.equal(day3.headers.get('capri-luna-streak'), '3');
-assert.equal(day3.headers.get('capri-luna-chats-max'), '30');
-assert.equal(day3.headers.get('capri-luna-glances-max'), '30');
+// 9. After the 7-day cutoff, luna_open is false and /luna returns 503 luna_ended
+now = Date.UTC(2027, 0, 5, 0, 0, 1);
+const endedState = await (await pointsPost(dev, '/points/state', {}, 'state')).json();
+assert.equal(endedState.luna_open, false);
+const endedCall = await lunaCall(dev, '/luna/v1/models');
+assert.equal(endedCall.status, 503);
+assert.equal((await endedCall.json()).error.code, 'luna_ended');
 
-console.log('PASS GPT-6 Luna free tier, separate glance bucket, prefix trim, cost metering, refund on 5xx, Luna Passes, priority pool and streak escalation');
+console.log('PASS GPT-6 Luna 7-day free event (250/150, 30s watch, $28/day cap, Jan 5 cutoff, no passes) + Join The Guild Discord (+100 PTS)');

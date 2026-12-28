@@ -6785,7 +6785,7 @@ namespace CapriDesktop
                         lunaUse.Text = active == "luna" ? "Reconnect GPT-6 Luna" : "Use Free GPT-6 Luna";
                         PointsShop shop = owner.capri.Points;
                         note.Text = string.IsNullOrEmpty(lastCloudProblem)
-                            ? (shop != null ? (shop.LunaPassActive ? "Luna Pass active · " : "Free daily tier · ") + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " replies and " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " screen glances left today." : "Free built-in GPT-6 Luna. No API key needed.")
+                            ? (shop != null ? "7-day free event \u00b7 " + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " replies and " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " screen glances left today." : "Free GPT-6 Luna for 7 days. No API key needed.")
                             : lastCloudProblem;
                     }
                     AcceptButton = isCloud ? (IButtonControl)cloudConnect : isLuna ? (IButtonControl)lunaUse : isCustom ? (IButtonControl)customSaveUse : (IButtonControl)doneButton;

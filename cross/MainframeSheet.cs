@@ -1182,7 +1182,7 @@ namespace CapriDesktop
 
         private static readonly (string Id, string Label, string Hint, string Summary)[] BrainProviders =
         {
-            ("luna", "Free GPT-6 Luna", "Free", "Built-in cloud brain. No API key needed. 20 replies + 20 glances/day (up to 250/day with a Luna Pass)."),
+            ("luna", "Free GPT-6 Luna", "7-Day Event", "Free for everyone for 7 days. No API key needed. 250 replies + 150 glances/day."),
             ("local", "Local", "Local", "Run models on your computer through Ollama."),
             ("nvidia", "NVIDIA", "Free", "Free NVIDIA API key. Rate limited; good to try."),
             ("google", "Google AI Studio", "Free / Paid", "Google Gemini models on Free tier or Paid credits."),
@@ -1543,8 +1543,8 @@ namespace CapriDesktop
                     PointsShop shop = pet.Points;
                     say(pet.MainframeConnecting ? "Connecting to Free GPT-6 Luna..."
                         : !string.IsNullOrEmpty(pet.MainframeProblem) ? pet.MainframeProblem
-                        : shop != null ? (shop.LunaPassActive ? "Luna Pass active · " : "Free daily tier · ") + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " replies and " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " screen glances left today."
-                        : "Free built-in GPT-6 Luna. No API key needed.");
+                        : shop != null ? "7-day free event \u00b7 " + shop.LunaChatsLeft + "/" + shop.LunaChatsMax + " replies and " + shop.LunaGlancesLeft + "/" + shop.LunaGlancesMax + " screen glances left today."
+                        : "Free GPT-6 Luna for 7 days. No API key needed.");
                 }
                 else if (isCloud)
                 {

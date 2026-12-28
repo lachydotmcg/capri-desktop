@@ -164,9 +164,10 @@ namespace CapriDesktop
             new PointsFollow("Follow the animator @_0.qewiw.0_", "https://www.tiktok.com/@_0.qewiw.0_", "the TikTok profile @_0.qewiw.0_", "Following", 25, ServiceLogo.TikTok),
             new PointsFollow("Star Capri on GitHub", "https://github.com/lachydotmcg/capri-desktop", "the GitHub repository lachydotmcg/capri-desktop", "Starred", 25, ServiceLogo.GitHub),
             new PointsFollow("Follow lachydotmcg on GitHub", "https://github.com/lachydotmcg", "the GitHub profile lachydotmcg", "Following", 25, ServiceLogo.GitHub),
-            new PointsFollow("Follow lachysdev on Ko-fi", "https://ko-fi.com/lachysdev", "the Ko-fi page ko-fi.com/lachysdev", "Following", 50, null)
+            new PointsFollow("Follow lachysdev on Ko-fi", "https://ko-fi.com/lachysdev", "the Ko-fi page ko-fi.com/lachysdev", "Following", 50, null),
+            new PointsFollow("Join The Guild Discord", "https://discord.gg/2g9CvuapnX", "The Guild Discord server (The Guild)", "Joined", 100, ServiceLogo.DiscordIcon)
         };
-        internal static readonly int[] FollowOrder = { 0, 7, 1, 2, 3, 4, 5, 6 };
+        internal static readonly int[] FollowOrder = { 8, 0, 7, 1, 2, 3, 4, 5, 6 };
         internal static readonly string[] Milestones = { "10 board wins", "7 days in a row", "100 head pats", "First Max pass" };
         internal static readonly int[] MileGoals = { 10, 7, 100, 1 }, MilePay = { 50, 70, 30, 20 }, MileOrder = { FirstPass, BoardWins, Streak, HeadPats };
 
@@ -239,10 +240,13 @@ namespace CapriDesktop
         internal bool EmberOpen { get; set; }
         private bool lunaOpen = true;
         internal bool LunaOpen { get { return lunaOpen; } set { lunaOpen = value; } }
-        internal string LunaTier = "free";
-        internal int LunaChatsLeft = 20, LunaChatsMax = 20, LunaGlancesLeft = 20, LunaGlancesMax = 20, LunaWatchMin = 45, LunaStreak = 1;
+        internal string LunaTier = "event";
+        internal int LunaChatsLeft = 250, LunaChatsMax = 250, LunaGlancesLeft = 150, LunaGlancesMax = 150, LunaWatchMin = 30, LunaStreak = 1;
         internal long LunaExpiresMs;
+        internal long LunaEndsMs = 1799107200000L;
         internal bool LunaPassActive { get { return Enabled && LunaExpiresMs > 0 && DateTimeOffset.FromUnixTimeMilliseconds(LunaExpiresMs) > Now; } }
+        internal bool LunaEventOpen { get { return LunaOpen && (LunaEndsMs <= 0 || DateTimeOffset.FromUnixTimeMilliseconds(LunaEndsMs) > Now); } }
+        internal DateTimeOffset LunaEventEnds { get { return LunaEndsMs > 0 && LunaEndsMs <= 253402300799999L ? DateTimeOffset.FromUnixTimeMilliseconds(LunaEndsMs) : DateTimeOffset.MinValue; } }
         internal DateTimeOffset LunaEnds { get { return LunaExpiresMs > 0 && LunaExpiresMs <= 253402300799999L ? DateTimeOffset.FromUnixTimeMilliseconds(LunaExpiresMs) : DateTimeOffset.MinValue; } }
         internal string LunaReadyLine(int id)
         {
@@ -261,6 +265,7 @@ namespace CapriDesktop
             LunaWatchMin = remote.LunaWatchMin;
             LunaStreak = remote.LunaStreak;
             LunaExpiresMs = remote.LunaExpiresMs;
+            if (remote.LunaEndsMs > 0) LunaEndsMs = remote.LunaEndsMs;
             Changed();
         }
         internal void ApplyLunaPass(int id, DateTimeOffset expires, int chatLimit, int glanceLimit, int watchMin)
@@ -280,7 +285,7 @@ namespace CapriDesktop
         internal bool CanBuyPass(int id)
         {
             if (!Enabled || !FundedMax || Redeeming) return false;
-            if (IsLunaPass(id)) return LunaOpen && !LunaPassActive && Balance >= LunaPrices[id - LunaFirst];
+            if (IsLunaPass(id)) return false;
             if (HasPass) return false;
             if (IsEmberPass(id)) return EmberOpen && Balance >= EmberPrices[id - EmberFirst];
             return id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id];
@@ -402,6 +407,7 @@ namespace CapriDesktop
             if (res.LunaWatchMin > 0) LunaWatchMin = res.LunaWatchMin;
             if (res.LunaStreak > 0) LunaStreak = res.LunaStreak;
             LunaExpiresMs = res.LunaExpires;
+            if (res.LunaEnds > 0) LunaEndsMs = res.LunaEnds;
         }
 
         internal bool BeginRedeem(int id)

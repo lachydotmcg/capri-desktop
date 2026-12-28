@@ -69,7 +69,7 @@ namespace CapriDesktop
             if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
             if (args.Length >= 3 && args[0] == "--glass-text") return GlassShot.TextRun(args);
             if (args.Length >= 2 && args[0] == "--ui-shots") return UiShots.Run(args);
-            if (args.Length == 2 && args[0] == "--call-shot") return GlassCallRow.Shot(args);
+            if (args.Length >= 2 && args.Length <= 3 && args[0] == "--call-shot") return GlassCallRow.Shot(args);
             if (ServicePointManager.DefaultConnectionLimit < 16) ServicePointManager.DefaultConnectionLimit = 16;
             ServicePointManager.UseNagleAlgorithm = false;
             ServicePointManager.Expect100Continue = false;
@@ -3397,6 +3397,8 @@ namespace CapriDesktop
             GlassSound.Play("max-ready");
             PointsPassSay(Points.LunaReadyLine(id));
         }
+
+        internal bool LunaActive { get { return brain.Remote != null && brain.Remote.Luna; } }
 
         internal void ConnectLuna()
         {
@@ -48317,9 +48319,9 @@ namespace CapriDesktop
                 }
                 if (SelfKnow.Matching("what's new in the latest update notes?") == null || !SelfKnow.Matching("what did this update add to call mode?").Contains(News.Facts)) throw new Exception("Update help missed a question that names the update.");
                 foreach (string fact in new[] {
-                    "Fast decision model", "Nemotron 3.5 Decision 8B", "CUDA", "ROCm", "Turbo hands",
-                    "Speedrun timer HUD", "Rapid voice commands", "Minecraft Java", "Quick Tools",
-                    "Multi-GPU", "Listen for Capri", "Neoni Pad", "Keenable", "Use CPU for HD voice"
+                    "Free GPT-6 Luna", "7 days", "250 replies", "150 screen glances",
+                    "The Guild Discord", "+100 points", "Lean Capri", "3.3x",
+                    "D3D11 glass", "hover sigil"
                 })
                     if (!News.Facts.Contains(fact)) throw new Exception("Windows update help missed " + fact);
                 CloseTalk(); Think = null;
@@ -57803,20 +57805,13 @@ namespace CapriDesktop
                     draw();
 
                     int before = writes;
-                    prefs.PointsBalance = 10;
-                    if (!PointsShop.FundedMax || shop.CanBuyPass(PointsShop.LunaFirst) || shop.CanBuyPass(PointsShop.LunaFirst + 1) || shop.CanBuyPass(0) || shop.CanBuyPass(1))
-                        throw new Exception("An unaffordable Luna or Max pass was redeemable at 10 points.");
                     prefs.PointsBalance = 40;
-                    if (!shop.CanBuyPass(PointsShop.LunaFirst) || shop.CanBuyPass(0) || shop.CanBuyPass(1) || shop.MaxReady || shop.MaxActive)
-                        throw new Exception("Luna Day Pass did not unlock at 40 points while keeping Max passes locked.");
+                    if (!PointsShop.FundedMax || shop.CanBuyPass(PointsShop.LunaFirst) || shop.CanBuyPass(PointsShop.LunaFirst + 1) || shop.CanBuyPass(0) || shop.CanBuyPass(1) || shop.MaxReady || shop.MaxActive)
+                        throw new Exception("Luna passes stayed redeemable during the free event or an unaffordable Max pass unlocked.");
                     click(new PointF(68 + 400, 270 + 161));
                     click(new PointF(68 + 400, 270 + 233));
-                    // Guard against accidental spend on unaffordable clicks via a fresh reset if balance changed via Luna button
-                    if (shop.MaxActive || trips != 0)
-                        throw new Exception("An unaffordable Max pass changed state or reached another service.");
-                    prefs.PointsBalance = 40;
-                    if (writes != before)
-                        throw new Exception("Clicking passes in layout test wrote settings unexpectedly.");
+                    if (shop.MaxActive || trips != 0 || writes != before)
+                        throw new Exception("An unaffordable Max pass changed state, wrote settings or reached another service.");
                     prefs.PointsBalance = 400;
                     if (!shop.MaxReady || !shop.CanBuyPass(0) || !shop.CanBuyPass(1))
                         throw new Exception("Funded Max did not unlock passes at 400 points.");
@@ -57825,20 +57820,13 @@ namespace CapriDesktop
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, body);
-                        foreach (string word in new[] { "HOME", "POINTS", "180", "MAX INTELLIGENCE",
-                            "GPT-6 LUNA PASSES", "1 DAY", "25 PTS", "7 DAYS", "75 PTS", "FREE LUNA: 20/20 \u00b7 20/20 GLANCES", "Ko-fi +50 pts", PointsShop.SaveNote })
+                        foreach (string word in new[] { "HOME", "POINTS", "180", "MAX INTELLIGENCE", "HER CLAUDE BRAIN, NOT HER FREE ONE",
+                            "FREE GPT-6 LUNA \u00b7 7-DAY EVENT", "USE LUNA",
+                            "CLAUDE MAX PASSES", "1 HOUR", "80 PTS", "1 DAY", "290 PTS", "Need 110 more points", "MAX PASSES OPEN", "shared daily pool", "today 0/2 on this PC", PointsShop.SaveNote })
                             if (!canvas.Visible.Contains(word)) throw new Exception("Max clipped or missed " + word + " at " + scale + "x.");
                         foreach (string tab in GlassPoints.Tabs)
                             if (!canvas.Visible.Contains(tab)) throw new Exception("Points clipped or missed the " + tab + " tab at " + scale + "x.");
                     }
-                    key(Keys.PageDown);
-                    foreach (float scale in scales)
-                    {
-                        PointsCanvas canvas = frame(scale, body);
-                        foreach (string word in new[] { "CLAUDE MAX PASSES", "1 HOUR", "80 PTS", "1 DAY", "290 PTS", "Need 110 more points", "MAX PASSES OPEN", "shared daily pool", "today 0/2 on this PC" })
-                            if (!canvas.Visible.Contains(word)) throw new Exception("Max clipped or missed " + word + " at " + scale + "x after Page Down.");
-                    }
-                    key(Keys.PageUp);
 
                     pick(GlassPoints.Daily);
                     foreach (float scale in scales)
@@ -57860,7 +57848,7 @@ namespace CapriDesktop
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, body);
-                        foreach (string word in new[] { "JOIN THE CAPRI DISCORD", "+75", "once each", PointsShop.Checking, "FOLLOW ON TIKTOK" })
+                        foreach (string word in new[] { "JOIN THE GUILD DISCORD", "+100", "JOIN THE CAPRI DISCORD", "+75", "once each", PointsShop.Checking, "FOLLOW ON TIKTOK" })
                             if (!canvas.Visible.Contains(word)) throw new Exception("One-time clipped or missed " + word + " at " + scale + "x.");
                     }
                     key(Keys.PageDown);

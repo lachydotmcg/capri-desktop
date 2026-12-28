@@ -148,7 +148,7 @@ namespace CapriDesktop
         {
             line = Words("Line", Brained ? "My brain's already in. Nothing to download." : Hello, 28, 84, 324, 36, MainframeTheme.White, 12.5);
             List<string> names = new List<string> { "Free GPT-6 Luna", "On this computer", "Free key" };
-            List<string> hints = new List<string> { "Instant, no key", "Free, private", "About a minute" };
+            List<string> hints = new List<string> { "7 days free", "Free, private", "About a minute" };
             if (TerminalJobs.Supported)
             {
                 names.Add("Claude plan"); hints.Add("Claude Code");
@@ -327,7 +327,7 @@ namespace CapriDesktop
             if (pick == 3) return "Press Connect Claude to check Claude Code. You can keep going while it connects.";
             if (pick == 4) return "Press Connect ChatGPT and sign in. You can keep going while it connects.";
             if (pick == 1) return "Next starts my own brain downloading. You can keep going while it does.";
-            return "Next connects Free GPT-6 Luna right away. No download or API key needed.";
+            return "Next connects Free GPT-6 Luna right away. 250 replies/day free for 7 days.";
         }
 
         internal void Refresh()

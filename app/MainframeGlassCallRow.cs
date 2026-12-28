@@ -30,7 +30,7 @@ namespace CapriDesktop
         private static readonly Stopwatch clock = Stopwatch.StartNew();
         internal const int Call = 4, End = 5, First = 6, More = 11, Glyph = 12, ExtraFirst = 13, PeekPart = ExtraFirst + PeekHer;
         internal const int Fold = 0, Stacked = 1, Moded = 2, Extra = 3;
-        private const float Wide = 380, BladeX = 146, Top = 8, CaptionHeight = 55, CaptionWidth = 330;
+        private const float Wide = 380, BladeX = 146, LeftBladeX = Wide - 60, Top = 8, CaptionHeight = 55, CaptionWidth = 330;
         private const float SigilMs = 260, OutMs = 140, OutStepMs = 12, InLeadMs = 30, InMs = 200, InStepMs = 16, SizeLeadMs = 0, SizeMs = 280;
         private static readonly float[] Sizes = { .5f, .8f, 1, 1 };
         private readonly Action<int> pick;
@@ -40,7 +40,7 @@ namespace CapriDesktop
         private GlassAnim row = new GlassAnim();
         private int live, last = -1, glance, other, hover, view, level;
         private readonly Func<HoloView> callView;
-        private bool fresh = true, chatting, muted, talkLit, closedUnderPointer;
+        private bool fresh = true, chatting, muted, talkLit, closedUnderPointer, leftSide, beside;
         private readonly Tween size = new Tween(), drawIn = new Tween();
         private readonly Tween[] stack = { new Tween(), new Tween(), new Tween(), new Tween() };
         private readonly Tween[] modes = { new Tween(), new Tween(), new Tween(), new Tween(), new Tween() };
@@ -51,17 +51,24 @@ namespace CapriDesktop
         private Point pressedAt;
         internal int Down { get; private set; }
 
+        private float AnchorX { get { return leftSide ? LeftBladeX : BladeX; } }
+        private float SigilMiddle(float s) { return beside ? GlassCallSigil.Middle(Top, 1) : GlassCallSigil.Middle(Top, s); }
+        internal void SetPlacement(bool onLeft, bool onSide) { leftSide = onLeft; beside = onSide; }
+
         private struct PlateTarget
         {
             internal GlassRing Ring;
             internal PointF[] Shape;
             internal int Part, Tail;
+            internal bool Left;
+            internal float Anchor;
 
             internal int Hit(float x, float y)
             {
                 if (Shape == null) return 0;
-                if (x < BladeX || !GlassCallSigil.Inside(Shape, x, y)) return 0;
-                return Tail > 0 && GlassCallSigil.OnTail(Ring, Shape, x, y) ? Tail : Part;
+                if (Left ? x > Anchor : x < Anchor) return 0;
+                if (!GlassCallSigil.Inside(Shape, x, y)) return 0;
+                return Tail > 0 && GlassCallSigil.OnTail(Ring, Shape, x, y, Left) ? Tail : Part;
             }
         }
 
@@ -289,18 +296,31 @@ namespace CapriDesktop
 
         internal static Point Place(Point below, Rectangle body, float dpi, Rectangle area, out float fitted)
         {
+            bool onLeft, onSide;
+            return Place(below, body, dpi, area, out fitted, out onLeft, out onSide);
+        }
+
+        internal static Point Place(Point below, Rectangle body, float dpi, Rectangle area, out float fitted, out bool onLeft, out bool onSide)
+        {
+            onLeft = false;
+            onSide = false;
             float k = Math.Min(dpi, Math.Min(Math.Max(1, area.Width) / Wide, Math.Max(1, area.Height - 2) / FullHeight));
             fitted = k;
             int width = Px(Wide, k), maxTop = Math.Max(area.Top, area.Bottom - Px(FullHeight, k) - 2);
             int maxLeft = Math.Max(area.Left, area.Right - width);
             if (below.Y > maxTop && !body.IsEmpty)
             {
+                onSide = true;
                 int gap = Px(8, k);
                 int y = Math.Max(area.Top, Math.Min(body.Top + body.Height / 2 - Px(Top + 94, k), maxTop));
                 int right = Math.Max(area.Left, body.Right + gap - Px(BladeX - 60, k));
                 if (right <= maxLeft) return new Point(right, y);
                 int left = body.Left - gap - width;
-                if (left >= area.Left) return new Point(Math.Min(left, maxLeft), y);
+                if (left >= area.Left)
+                {
+                    onLeft = true;
+                    return new Point(Math.Min(left, maxLeft), y);
+                }
             }
             return new Point(Math.Max(area.Left, Math.Min(below.X - Px(BladeX, k), maxLeft)),
                 Math.Max(area.Top, Math.Min(below.Y, maxTop)));
@@ -332,10 +352,10 @@ namespace CapriDesktop
 
         internal Point ExtraPoint(int index, float s) { return Spot(GlassCallSigil.Modes, Extra, index, false, s); }
 
-        private static Point Spot(GlassRing ring, int which, int index, bool tail, float s)
+        private Point Spot(GlassRing ring, int which, int index, bool tail, float s)
         {
-            float middle = GlassCallSigil.Middle(Top, Sizes[which]);
-            PointF at = tail ? GlassCallSigil.TailCentre(ring, BladeX, middle, index) : GlassCallSigil.Centre(ring, BladeX, middle, index);
+            float middle = SigilMiddle(Sizes[which]);
+            PointF at = tail ? GlassCallSigil.TailCentre(ring, AnchorX, middle, index, leftSide) : GlassCallSigil.Centre(ring, AnchorX, middle, index, leftSide);
             return new Point(Px(at.X, s), Px(at.Y, s));
         }
 
@@ -347,12 +367,14 @@ namespace CapriDesktop
         internal Bitmap Render(float k, double now)
         {
             if (fresh) Show(now);
-            float scale = size.At(now), middle = GlassCallSigil.Middle(Top, scale);
+            float scale = size.At(now), middle = SigilMiddle(scale), anchor = AnchorX;
             float below = GlassCallSigil.Middle(Top, 1) + GlassCallSigil.Below(1) + 4;
             Bitmap image = new Bitmap(Math.Max(1, Px(Wide, k)), Math.Max(1, Px(FullHeight, k)), PixelFormat.Format32bppPArgb);
             drawnUnit = k;
-            drawnTall = view == Stacked && Active < 0 ? GlassCallSigil.Middle(Top, Sizes[Stacked]) + GlassCallSigil.Below(Sizes[Stacked]) + 6 : FullHeight;
-            glyph = RectangleF.FromLTRB(BladeX - 51 * scale - 4, Top - 4, BladeX + 15 * scale + 4, middle + GlassCallSigil.Below(scale) + 4);
+            drawnTall = view == Stacked && Active < 0 ? SigilMiddle(Sizes[Stacked]) + GlassCallSigil.Below(Sizes[Stacked]) + 6 : FullHeight;
+            glyph = leftSide
+                ? RectangleF.FromLTRB(anchor - 15 * scale - 4, middle - 94 * scale - 4, anchor + 51 * scale + 4, middle + GlassCallSigil.Below(scale) + 4)
+                : RectangleF.FromLTRB(anchor - 51 * scale - 4, middle - 94 * scale - 4, anchor + 15 * scale + 4, middle + GlassCallSigil.Below(scale) + 4);
             Array.Clear(targets, 0, targets.Length);
             using (Graphics g = Graphics.FromImage(image))
             {
@@ -365,8 +387,8 @@ namespace CapriDesktop
                 if (view != Fold) DrawRing(g, k, view, active, label, mode, now);
                 float glow = Light(row, "glyph", hover == Glyph, now), shown = drawIn.At(now);
                 Fill(g, new RectangleF(glyph.X * k, glyph.Y * k, glyph.Width * k, glyph.Height * k), Color.Black, 1);
-                if (mode == GlassMotionMode.Reduced) GlassCallSigil.DrawSigil(g, k, BladeX, middle, scale, 1, shown, glow);
-                else GlassCallSigil.DrawSigil(g, k, BladeX, middle, scale, shown, 1, glow);
+                if (mode == GlassMotionMode.Reduced) GlassCallSigil.DrawSigil(g, k, anchor, middle, scale, 1, shown, glow, leftSide);
+                else GlassCallSigil.DrawSigil(g, k, anchor, middle, scale, shown, 1, glow, leftSide);
                 if (view == Moded) DrawCaption(g, k, Names[glance], Tips[glance], below, modes[0].At(now));
                 else if (view == Extra)
                 {
@@ -377,7 +399,7 @@ namespace CapriDesktop
                 {
                     string line;
                     using (Font tip = Look.Mono(14 * k, FontStyle.Regular)) line = LiveLine(g, active, tip, (CaptionWidth - 4) * k);
-                    DrawCaption(g, k, Names[active], line, GlassCallSigil.Middle(Top, Sizes[Stacked]) + GlassCallSigil.Below(Sizes[Stacked]) + 6, stack[2].At(now));
+                    DrawCaption(g, k, Names[active], line, SigilMiddle(Sizes[Stacked]) + GlassCallSigil.Below(Sizes[Stacked]) + 6, stack[2].At(now));
                 }
             }
             return image;
@@ -402,9 +424,10 @@ namespace CapriDesktop
             float tailLight = tailPart == 0 ? 0 : Light(row, key + "-tail", hover == tailPart, now);
             if (Down == part) light = Math.Min(1, light + .25f);
             if (tailPart > 0 && Down == tailPart) tailLight = Math.Min(1, tailLight + .25f);
-            PointF[] shape = GlassCallSigil.Plate(ring, BladeX, middle, index, slide);
+            float anchor = AnchorX;
+            PointF[] shape = GlassCallSigil.Plate(ring, anchor, middle, index, slide, leftSide);
             int plateView = ring == GlassCallSigil.Stack ? Stacked : part >= ExtraFirst ? Extra : Moded;
-            if (plateView == view) targets[index] = new PlateTarget { Ring = ring, Shape = shape, Part = part, Tail = tailPart };
+            if (plateView == view) targets[index] = new PlateTarget { Ring = ring, Shape = shape, Part = part, Tail = tailPart, Left = leftSide, Anchor = anchor };
             else opacity *= .35f;
             Action<Graphics, RectangleF, Color> tailDraw = null;
             if (tailIcon != null)
@@ -423,12 +446,12 @@ namespace CapriDesktop
                     c.Pop();
                 };
             if (iconDraw == null) iconDraw = delegate(Graphics plate, RectangleF box, Color ink, float alpha) { GlassIcons.Plain(new GlassCallInk(plate), icon, box, ink); };
-            GlassCallSigil.DrawPlate(g, k, ring, BladeX, middle, shape, name, light, slide, opacity, tone, iconTone, lit, tail, tailTone, tailLight, font, iconDraw, tailDraw, chevron);
+            GlassCallSigil.DrawPlate(g, k, ring, anchor, middle, shape, name, light, slide, opacity, tone, iconTone, lit, tail, tailTone, tailLight, font, iconDraw, tailDraw, chevron, leftSide);
         }
 
         private void DrawRing(Graphics g, float k, int ring, int active, Font label, GlassMotionMode mode, double now)
         {
-            float middle = GlassCallSigil.Middle(Top, Sizes[ring]);
+            float middle = SigilMiddle(Sizes[ring]);
             if (ring == Stacked) DrawStack(g, k, middle, active, label, mode, now);
             else if (ring == Moded) DrawModes(g, k, middle, label, mode, now);
             else
@@ -815,11 +838,44 @@ namespace CapriDesktop
         {
             try
             {
+                bool leftMode = args.Length > 2 && args[2] == "left";
                 string folder = args[1];
                 Directory.CreateDirectory(folder);
                 const float s = 2f;
                 GlassMotion.Setting = GlassMotionMode.Full;
                 GlassCallRow row = new GlassCallRow(delegate { });
+                if (leftMode)
+                {
+                    row.SetPlacement(true, true);
+                    row.Render(s, 0).Dispose();
+                    Size deskLeft = new Size(Px(Wide + 120, s) + 40, Px(FullHeight, s) + 40);
+                    int[] steps = { 0, 1, 2, 3 };
+                    string[] labels = { "left-fold", "left-stack", "left-modes", "left-extra" };
+                    for (int idx = 0; idx < steps.Length; idx++)
+                    {
+                        double now = 1000 + idx * 1000;
+                        if (steps[idx] == 1) row.Hover(Glyph, now);
+                        else if (steps[idx] == 2) { Click(row, Call, now); row.SetLive(4); }
+                        else if (steps[idx] == 3) { Click(row, Call, now); Click(row, More, now + 10); }
+                        using (Bitmap image = row.Render(s, now + 800))
+                        using (Bitmap shot = new Bitmap(deskLeft.Width, deskLeft.Height, PixelFormat.Format32bppArgb))
+                        {
+                            using (Graphics g = Graphics.FromImage(shot))
+                            {
+                                using (LinearGradientBrush ground = new LinearGradientBrush(new Rectangle(Point.Empty, deskLeft), Color.FromArgb(28, 36, 52), Color.FromArgb(12, 14, 22), 90f))
+                                    g.FillRectangle(ground, new Rectangle(Point.Empty, deskLeft));
+                                // Simulated Capri body right beside the left-side sigil.
+                                Rectangle capriBox = new Rectangle(20 + Px(Wide, s) + Px(8, s), 20 + Px(Top + 14, s), Px(100, s), Px(180, s));
+                                using (SolidBrush fill = new SolidBrush(Color.FromArgb(40, 0, 224, 255))) g.FillRectangle(fill, capriBox);
+                                using (Pen edge = new Pen(Color.FromArgb(180, 0, 224, 255), 2)) g.DrawRectangle(edge, capriBox);
+                                using (Font f = Look.Mono(14 * s, FontStyle.Bold)) Words(g, "CAPRI", f, BubbleLook.Cyan, capriBox.Left + capriBox.Width / 2f, capriBox.Top + capriBox.Height / 2f, true);
+                                g.DrawImageUnscaled(image, 20, 20);
+                            }
+                            shot.Save(Path.Combine(folder, labels[idx] + ".png"), ImageFormat.Png);
+                        }
+                    }
+                    return 0;
+                }
                 int[] hovers = { 0, 0, Glyph, 1, 2, Call, Call, First, First + 1, First + 2, First + 2, 0, More, More, ExtraFirst, ExtraFirst + 1, ExtraFirst + 3, 0, 0, 0 };
                 Size desk = new Size(Px(Wide, s) + 40, Px(FullHeight, s) + 40);
                 for (int frame = 0; frame < 200; frame++)
@@ -905,15 +961,20 @@ namespace CapriDesktop
                 Rectangle body = new Rectangle(work.Left + 300, work.Bottom - 200, 100, 200);
                 Point feet = new Point(body.Left + body.Width / 2, body.Bottom + 2);
                 float fitted, fittedLeft, fittedBelow;
-                Point at = Place(feet, body, dpi, work, out fitted);
+                bool onLeftRight, onSideRight, onLeft, onSide, onLeftBelow, onSideBelow;
+                Point at = Place(feet, body, dpi, work, out fitted, out onLeftRight, out onSideRight);
                 Rectangle rightEdge = new Rectangle(work.Right - 120, body.Top, body.Width, body.Height);
-                Point left = Place(new Point(rightEdge.Left + rightEdge.Width / 2, feet.Y), rightEdge, dpi, work, out fittedLeft);
+                Point left = Place(new Point(rightEdge.Left + rightEdge.Width / 2, feet.Y), rightEdge, dpi, work, out fittedLeft, out onLeft, out onSide);
                 Point openSpace = new Point(feet.X, work.Top + 200);
-                Point below = Place(openSpace, body, dpi, work, out fittedBelow);
-                if (fitted != dpi || fittedLeft != dpi || fittedBelow != dpi || at.X + Px(BladeX - 60, fitted) <= body.Right ||
-                    left.X + Px(Wide, fittedLeft) >= rightEdge.Left || below != new Point(openSpace.X - Px(BladeX, dpi), openSpace.Y))
+                Point below = Place(openSpace, body, dpi, work, out fittedBelow, out onLeftBelow, out onSideBelow);
+                if (fitted != dpi || fittedLeft != dpi || fittedBelow != dpi || onLeftRight || !onSideRight || !onLeft || !onSide || onLeftBelow || onSideBelow ||
+                    at.X + Px(BladeX - 60, fitted) <= body.Right ||
+                    left.X + Px(Wide, fittedLeft) >= rightEdge.Left ||
+                    rightEdge.Left - (left.X + Px(LeftBladeX, fittedLeft)) > Px(75, fittedLeft) ||
+                    below != new Point(openSpace.X - Px(BladeX, dpi), openSpace.Y))
                     throw new Exception("The sigil did not place its blade beside Capri near the taskbar and below her in open space.");
                 GlassMotion.Setting = GlassMotionMode.Off;
+                row.SetPlacement(false, false);
                 row.Hide();
                 using (Bitmap closed = row.Render(fitted, 0))
                 {
@@ -927,9 +988,27 @@ namespace CapriDesktop
                     Click(row, More, 3);
                     using (Bitmap open = row.Render(fitted, 3))
                         if (closed.Size != open.Size || !work.Contains(new Rectangle(at, open.Size)) || row.Hit(row.ExtraPoint(4, fitted)) != ExtraFirst + 4
-                            || row.Hit(Spot(GlassCallSigil.Modes, Extra, HideHer, true, fitted)) != PeekPart)
+                            || row.Hit(row.Spot(GlassCallSigil.Modes, Extra, HideHer, true, fitted)) != PeekPart)
                             throw new Exception("The fitted MORE menu moved its window or lost its Hide/Peek action.");
                 }
+                row.SetPlacement(true, true);
+                row.Hide();
+                using (Bitmap closedLeft = row.Render(fittedLeft, 0))
+                {
+                    Point leftBlade = new Point(Px(LeftBladeX, fittedLeft), Px(GlassCallSigil.Middle(Top, 1), fittedLeft));
+                    if (!work.Contains(new Rectangle(left, closedLeft.Size)) || row.Hit(leftBlade) != Glyph)
+                        throw new Exception("The left-side sigil missed its blade hit region or spilled outside the work area.");
+                    row.Hover(Glyph, 1);
+                    using (Bitmap openLeft = row.Render(fittedLeft, 1))
+                    {
+                        Point typePt = row.StackPoint(0, false, fittedLeft);
+                        Point morePt = row.StackPoint(3, false, fittedLeft);
+                        if (typePt.X >= Px(LeftBladeX, fittedLeft) || morePt.X >= Px(LeftBladeX, fittedLeft) ||
+                            row.Hit(typePt) != 1 || row.Hit(morePt) != More || openLeft.GetPixel(typePt.X, typePt.Y).A < 120)
+                            throw new Exception("The left-side sigil did not expand TYPE and MORE to the left of Capri.");
+                    }
+                }
+                row.SetPlacement(false, false);
             }
             Rectangle small = new Rectangle(-300, -160, 300, 160);
             float fit;

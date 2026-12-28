@@ -683,6 +683,13 @@ namespace CapriDesktop
             if (Capri != null) Capri.RedeemPointsPass(this, id);
         }
 
+        internal void ConnectLuna()
+        {
+            if (Capri != null) Capri.ConnectLuna();
+        }
+
+        internal bool LunaActive { get { return Capri != null && Capri.LunaActive; } }
+
         internal Bitmap PointsPhoto(Func<Bitmap> photo)
         {
             if (!Visible || WindowState == FormWindowState.Minimized || closing) return null;

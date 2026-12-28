@@ -46,30 +46,26 @@ const lunaModelDefault = 'gpt-6-luna';
 const lunaInputCost = 0.10;
 const lunaCachedCost = 0.01;
 const lunaOutputCost = 0.50;
-const lunaFreeBaseChats = 20;
-const lunaFreeBaseGlances = 20;
-const lunaFreeStreakStep = 5;
-const lunaFreeStreakCap = 10;
-const lunaFreeWatchMin = 45;
-const lunaPassWatchMin = 30;
-const lunaDefaultDailyBudget = 6500000; // $6.50 / day (~$195/mo hard ceiling)
-const lunaFreePoolRatio = 0.85;
-const lunaTiers = {
-  luna_day: { life: maxDay, chats: 250, glances: 150, watch_min: lunaPassWatchMin, cost: 25 },
-  luna_week: { life: maxDay * 7, chats: 150, glances: 100, watch_min: lunaPassWatchMin, cost: 75 }
+const lunaCutoffDefault = Date.UTC(2027, 0, 5, 0, 0, 0); // 7-day free event ending Jan 5, 2027 00:00 UTC
+const lunaCutoff = env => {
+  const raw = (env.LUNA_ENDS || '').trim();
+  if (!raw) return lunaCutoffDefault;
+  const n = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+  return Number.isFinite(n) && n > 0 ? n : lunaCutoffDefault;
 };
+const lunaFreeBaseChats = 250;
+const lunaFreeBaseGlances = 150;
+const lunaFreeWatchMin = 30;
+const lunaDefaultDailyBudget = 28000000; // $28.00 / day (~$196 over 7 days, hard ceiling under $200 credit)
 const lunaClosed = 'Free GPT-6 Luna is offline right now. Try again shortly or pick another brain.';
-const lunaOpen = env => env.LUNA_OFF !== '1' && Boolean((env.OPENAI_API_KEY || '').trim());
+const lunaEnded = 'The 7-day Free GPT-6 Luna event has ended. Pick another brain in Mainframe > BRAIN.';
+const lunaOpen = (env, now = Date.now()) => now < lunaCutoff(env) && env.LUNA_OFF !== '1' && Boolean((env.OPENAI_API_KEY || '').trim());
 const lunaDailyBudget = env => {
   const d = Number(env.LUNA_DAILY_DOLLARS);
   return Number.isFinite(d) && d > 0 ? Math.round(d * 1000000) : lunaDefaultDailyBudget;
 };
 const lunaResetsAt = now => new Date((Math.floor(now / maxDay) + 1) * maxDay).toISOString();
 const lunaYesterday = now => maxDayText(now - maxDay);
-const lunaStreakAllowance = streak => {
-  const bonus = Math.min(lunaFreeStreakCap, Math.max(0, (streak || 1) - 1) * lunaFreeStreakStep);
-  return { chats: lunaFreeBaseChats + bonus, glances: lunaFreeBaseGlances + bonus };
-};
 const lunaCostMicros = usage => {
   const prompt = Math.max(0, usage?.prompt_tokens || 0);
   const cached = Math.min(prompt, Math.max(0, usage?.prompt_tokens_details?.cached_tokens || 0));
@@ -79,7 +75,7 @@ const lunaCostMicros = usage => {
 };
 const pointsPay = [5, 5, 3, 4, 3, 6];
 const pointsLimits = [8, 6, 3, 5, 5, 4];
-const pointsFollowPay = [75, 25, 25, 25, 25, 25, 25, 50];
+const pointsFollowPay = [75, 25, 25, 25, 25, 25, 25, 50, 100];
 const pointsMilePay = [50, 70, 30, 20];
 const pointsItemPrices = [150, 300, 500, 900, 1200, 0, 300, 600, 900, 0, 300, 500];
 // Inspired by YunoTheAlien's Tamagotchi & Neoni companion concepts.
@@ -233,54 +229,26 @@ const emberChoice = `SELECT CASE
   ELSE 'ember' END AS result
   FROM (SELECT ? AS device, ? AS day, ? AS address, ? AS network, ? AS at, ? AS cost) args`;
 
-const lunaChoice = `SELECT CASE
-  WHEN NOT EXISTS (SELECT 1 FROM max_devices WHERE id = args.device) THEN 'unknown_device'
-  WHEN EXISTS (SELECT 1 FROM luna_passes WHERE device = args.device AND off = 0 AND expires > args.at) THEN 'one_active'
-  WHEN (SELECT COUNT(*) FROM luna_passes WHERE device = args.device AND day = args.day) >= 2 THEN 'device_limit'
-  WHEN (SELECT COUNT(*) FROM luna_passes WHERE address = args.address AND day = args.day) >= 6 THEN 'address_limit'
-  WHEN (SELECT COUNT(*) FROM luna_passes WHERE network = args.network AND day = args.day) >= 25 THEN 'network_limit'
-  WHEN NOT EXISTS (SELECT 1 FROM device_points WHERE device = args.device AND balance >= args.cost) THEN 'insufficient_points'
-  ELSE 'luna' END AS result
-  FROM (SELECT ? AS device, ? AS day, ? AS address, ? AS network, ? AS at, ? AS cost) args`;
-
-const lunaStateFor = async (env, device, day, now, touchStreak = false) => {
+const lunaStateFor = async (env, device, day, now) => {
   const resets = lunaResetsAt(now);
+  const ends = lunaCutoff(env);
   try {
-    if (touchStreak) {
-      const prev = lunaYesterday(now);
-      await env.DB.prepare(`INSERT INTO luna_streaks (device, streak, last_day) VALUES (?, 1, ?)
-        ON CONFLICT (device) DO UPDATE SET
-          streak = CASE WHEN last_day = ? THEN streak WHEN last_day = ? THEN MIN(streak + 1, 30) ELSE 1 END,
-          last_day = excluded.last_day`).bind(device, day, day, prev).run();
-    }
-    const [passRes, streakRes, dayRes] = await env.DB.batch([
-      env.DB.prepare('SELECT tier, chat_limit, glance_limit, watch_min, expires FROM luna_passes WHERE device = ? AND off = 0 AND expires > ? ORDER BY expires DESC LIMIT 1').bind(device, now),
-      env.DB.prepare('SELECT streak, last_day FROM luna_streaks WHERE device = ?').bind(device),
-      env.DB.prepare('SELECT chats, glances FROM luna_days WHERE day = ? AND device = ?').bind(day, device)
-    ]);
-    const activePass = passRes.results[0] || null;
-    const streakRow = streakRes.results[0] || null;
-    const prev = lunaYesterday(now);
-    const streak = streakRow && (streakRow.last_day === day || streakRow.last_day === prev) ? Math.max(1, streakRow.streak) : 1;
-    const used = dayRes.results[0] || { chats: 0, glances: 0 };
-    const freeAllow = lunaStreakAllowance(streak);
-    const chatsMax = activePass ? activePass.chat_limit : freeAllow.chats;
-    const glancesMax = activePass ? activePass.glance_limit : freeAllow.glances;
-    const watchMin = activePass ? activePass.watch_min : lunaFreeWatchMin;
+    const used = await env.DB.prepare('SELECT chats, glances FROM luna_days WHERE day = ? AND device = ?').bind(day, device).first() || { chats: 0, glances: 0 };
     return {
-      tier: activePass ? activePass.tier : 'free',
-      chats_left: Math.max(0, chatsMax - used.chats),
-      chats_max: chatsMax,
-      glances_left: Math.max(0, glancesMax - used.glances),
-      glances_max: glancesMax,
-      watch_min: watchMin,
-      streak,
-      expires: activePass ? activePass.expires : 0,
+      tier: 'event',
+      chats_left: Math.max(0, lunaFreeBaseChats - used.chats),
+      chats_max: lunaFreeBaseChats,
+      glances_left: Math.max(0, lunaFreeBaseGlances - used.glances),
+      glances_max: lunaFreeBaseGlances,
+      watch_min: lunaFreeWatchMin,
+      streak: 1,
+      expires: 0,
+      ends,
       resets
     };
   } catch {
     return {
-      tier: 'free',
+      tier: 'event',
       chats_left: lunaFreeBaseChats,
       chats_max: lunaFreeBaseChats,
       glances_left: lunaFreeBaseGlances,
@@ -288,6 +256,7 @@ const lunaStateFor = async (env, device, day, now, touchStreak = false) => {
       watch_min: lunaFreeWatchMin,
       streak: 1,
       expires: 0,
+      ends,
       resets
     };
   }
@@ -302,6 +271,7 @@ const lunaApplyHeaders = (headers, state) => {
   headers.set('capri-luna-watch-min', String(state.watch_min));
   headers.set('capri-luna-streak', String(state.streak || 1));
   headers.set('capri-luna-expires', state.expires > 0 ? new Date(state.expires).toISOString() : '');
+  headers.set('capri-luna-ends', new Date(state.ends).toISOString());
   headers.set('capri-luna-resets', state.resets);
 };
 
@@ -375,8 +345,8 @@ const pointsRoute = async (request, env, path) => {
       env.DB.prepare('SELECT treat, count FROM device_treats WHERE device = ? AND count > 0').bind(device)
     ]);
     const row = res[0].results[0];
-    const luna = await lunaStateFor(env, device, day, now, true);
-    return reply({ ok: true, ...pointsFormat(row), treats: pointsTreatsFormat(res[1]), ember_open: emberOpen(env, now), ember_ends: emberCutoff, luna_open: lunaOpen(env), luna });
+    const luna = await lunaStateFor(env, device, day, now);
+    return reply({ ok: true, ...pointsFormat(row), treats: pointsTreatsFormat(res[1]), ember_open: emberOpen(env, now), ember_ends: emberCutoff, luna_open: lunaOpen(env, now), luna_ends: lunaCutoff(env), luna });
   }
 
   if (path === '/points/earn') {
@@ -532,36 +502,7 @@ const maxRoute = async (request, env, path) => {
   const now = Date.now(), day = maxDayText(now);
   if (isEmber && !emberOpen(env, now)) return reply({ error: 'ember_ended', message: emberClosed }, 503);
   if (isLuna) {
-    if (!lunaOpen(env)) return reply({ error: 'luna_off', message: lunaClosed }, 503);
-    const tier = lunaTiers[pass];
-    const expires = now + tier.life;
-    const address = await sha256('luna:' + prefixes.address + ':' + day + ':' + env.SALT);
-    const network = await sha256('luna:' + prefixes.network + ':' + day + ':' + env.SALT);
-    const check = [device, day, address, network, now, tier.cost];
-    const rows = await env.DB.batch([
-      env.DB.prepare(`INSERT INTO luna_passes (device, tier, chat_limit, glance_limit, watch_min, created, expires, day, address, network, redemption)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM (${lunaChoice})
-        WHERE result = 'luna' AND NOT EXISTS (SELECT 1 FROM luna_passes WHERE redemption = ?)
-        ON CONFLICT (redemption) DO NOTHING`).bind(device, pass, tier.chats, tier.glances, tier.watch_min, now, expires, day, address, network, redemption, ...check, redemption),
-      env.DB.prepare('UPDATE device_points SET balance = balance - ?, updated = ? WHERE device = ? AND balance >= ? AND EXISTS (SELECT 1 FROM luna_passes WHERE redemption = ? AND device = ?) AND NOT EXISTS (SELECT 1 FROM points_debits WHERE redemption = ?)').bind(tier.cost, now, device, tier.cost, redemption, device, redemption),
-      env.DB.prepare('INSERT OR IGNORE INTO points_debits (redemption, device, cost, created) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM luna_passes WHERE redemption = ? AND device = ?)').bind(redemption, device, tier.cost, now, redemption, device),
-      env.DB.prepare('SELECT device, tier, chat_limit, glance_limit, watch_min, expires FROM luna_passes WHERE redemption = ?').bind(redemption),
-      env.DB.prepare(`SELECT result FROM (${lunaChoice}) WHERE NOT EXISTS (SELECT 1 FROM luna_passes WHERE redemption = ?)`).bind(...check, redemption),
-      env.DB.prepare('SELECT balance FROM device_points WHERE device = ?').bind(device)
-    ]);
-    const curBalance = rows[5].results[0] ? rows[5].results[0].balance : 0;
-    const row = rows[3].results[0];
-    if (row) {
-      if (row.device !== device || row.tier !== pass) return reply({ error: 'redemption_conflict', message: 'That redemption id was already used.' }, 409);
-      return reply({ code: 'capri-luna', pass, expires: row.expires, balance: curBalance, chat_limit: row.chat_limit, glance_limit: row.glance_limit, watch_min: row.watch_min });
-    }
-    const result = rows[4].results[0]?.result;
-    if (result === 'one_active') return reply({ error: result, message: 'This device already has an active Luna pass.' }, 409);
-    if (result === 'device_limit') return reply({ error: result, message: 'This device has used its two Luna passes today.' }, 429);
-    if (result === 'address_limit') return reply({ error: result, message: 'This connection has used its Luna passes today.' }, 429);
-    if (result === 'network_limit') return reply({ error: result, message: 'This network has used its Luna passes today.' }, 429);
-    if (result === 'insufficient_points') return reply({ error: result, message: 'Not enough verified points on your account.', balance: curBalance }, 400);
-    return reply({ error: 'luna_unavailable', message: "Couldn't redeem a Luna pass right now." }, 503);
+    return reply({ error: 'luna_free_event', message: 'GPT-6 Luna is already free for everyone during the 7-day event! No pass needed.' }, 400);
   }
   const key = await crypto.subtle.importKey('raw', maxBytes(env.MAX_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const signed = await crypto.subtle.sign('HMAC', key, maxBytes(redemption));
@@ -1068,7 +1009,9 @@ const lunaBrain = async (request, env, ctx, path) => {
   if (!env.SALT) return fail(503, 'luna_not_ready', lunaClosed);
   const models = path === '/luna/v1/models' && request.method === 'GET';
   if (!models && (path !== '/luna/v1/chat/completions' || request.method !== 'POST')) return fail(404, 'not_found', 'Not found');
-  if (!lunaOpen(env)) return fail(503, 'luna_off', lunaClosed);
+  const now = Date.now(), day = maxDayText(now);
+  if (now >= lunaCutoff(env)) return fail(503, 'luna_ended', lunaEnded);
+  if (!lunaOpen(env, now)) return fail(503, 'luna_off', lunaClosed);
   const device = (request.headers.get('capri-device') || '').trim();
   if (!maxUuid.test(device) || device.length !== 36) return fail(401, 'bad_device', 'Missing device identity.');
   let raw = '';
@@ -1085,8 +1028,7 @@ const lunaBrain = async (request, env, ctx, path) => {
   const proofCheck = await maxProof(env, request, path, device, 'luna\n' + await sha256(raw), proof);
   if (!proofCheck.ok) return fail(401, 'bad_proof', maxProofMessage(proofCheck), { reason: proofCheck.reason, server_time: proofCheck.server_time });
 
-  const now = Date.now(), day = maxDayText(now);
-  const state = await lunaStateFor(env, device, day, now, true);
+  const state = await lunaStateFor(env, device, day, now);
   lunaApplyHeaders(headers, state);
   const targetModel = (env.LUNA_MODEL || lunaModelDefault).trim();
   if (models) {
@@ -1128,9 +1070,8 @@ const lunaBrain = async (request, env, ctx, path) => {
   const reqEffort = typeof sent.reasoning_effort === 'string' ? sent.reasoning_effort : 'none';
   body.reasoning_effort = hasTools ? 'none' : (['none', 'low'].includes(reqEffort) ? reqEffort : 'none');
 
-  const isPass = state.tier !== 'free';
   const totalBudget = lunaDailyBudget(env);
-  const poolCap = isPass ? totalBudget : Math.floor(totalBudget * lunaFreePoolRatio);
+  const poolCap = totalBudget;
   const limit = isGlance ? state.glances_max : state.chats_max;
   const col = isGlance ? 'glances' : 'chats';
   const guess = lunaEstimateMicros(messages, body.max_completion_tokens);
@@ -1160,17 +1101,11 @@ const lunaBrain = async (request, env, ctx, path) => {
     const overDevice = isGlance ? devRow.glances >= limit : devRow.chats >= limit;
     if (overDevice) {
       if (isGlance) {
-        return fail(429, 'luna_glances_used', isPass
-          ? "You've used today's Luna Pass screen glances. Chat still works, and glances reset tomorrow."
-          : "You've used today's free screen glances. Chat still works! Grab a Luna Pass in the Points Shop (25 pts) for up to 150/day.");
+        return fail(429, 'luna_glances_used', "You've used today's 150 free GPT-6 Luna screen glances. Chat still works, and glances reset tomorrow.");
       }
-      return fail(429, 'luna_chats_used', isPass
-        ? "You've used today's Luna Pass replies. They reset tomorrow, or switch to her offline brain in Mainframe > BRAIN."
-        : "You've used today's free GPT-6 Luna replies! Grab a Luna Pass in the Points Shop (25 pts) for up to 250/day, or switch to her offline brain in Mainframe > BRAIN.");
+      return fail(429, 'luna_chats_used', "You've used today's 250 free GPT-6 Luna replies! They reset tomorrow, or switch to another brain in Mainframe > BRAIN.");
     }
-    return fail(429, 'luna_pool_full', isPass
-      ? "Today's shared GPT-6 Luna pool is full. It resets tomorrow, or switch to her offline brain in Mainframe > BRAIN."
-      : "Today's free GPT-6 Luna pool is busy! Grab a Luna Pass in the Points Shop for priority access, or switch to her offline brain.");
+    return fail(429, 'luna_pool_full', "Today's shared Free GPT-6 Luna pool is full. It resets tomorrow, or switch to another brain in Mainframe > BRAIN.");
   }
 
   const usedNow = taken[3].results[0];
@@ -2137,7 +2072,8 @@ const stats = async (request, env) => {
     help_days: helps.results.map(row => ({ day: dayText(Math.abs(row.day)), place: row.day < 0 ? 'discord' : 'site', count: row.count })),
     free_days: frees.results.map(row => ({ day: dayText(row.day), phones: row.phones, messages: row.messages })),
     luna: {
-      open: lunaOpen(env),
+      open: lunaOpen(env, now),
+      ends: new Date(lunaCutoff(env)).toISOString(),
       daily_budget_dollars: lunaDailyBudget(env) / 1000000,
       active_passes: first(lunaPassesRes).active || 0,
       days: lunaDaysRes.results.map(r => ({ day: r.day, users: r.users || 0, chats: r.chats || 0, glances: r.glances || 0, spent_dollars: (r.spent || 0) / 1000000 }))

@@ -1227,8 +1227,8 @@ namespace CapriDesktop
                 GlassCanvas g = ui.G;
                 int[] order = { FirstRun.Luna, FirstRun.Local, FirstRun.Free, FirstRun.Own, FirstRun.NoAi };
                 string[] names = { "FREE GPT-6 LUNA", "ON THIS PC", "FREE KEY", "MY PLAN OR KEY", "NO AI" };
-                string[] about = { "No download or key. 20/day.", FitLine(), "Google AI Studio, NVIDIA or OpenRouter key.", "Claude or ChatGPT plan, key or Ollama.", "No download, nothing sent. No replies." };
-                string[] tags = { "INSTANT", "OFFLINE", Mock ? "1 MIN" : "ABOUT 1 MIN", Mock ? "1 MIN" : "ABOUT 1 MIN", null };
+                string[] about = { "No download or key. 250/day.", FitLine(), "Google AI Studio, NVIDIA or OpenRouter key.", "Claude or ChatGPT plan, key or Ollama.", "No download, nothing sent. No replies." };
+                string[] tags = { "7 DAYS FREE", "OFFLINE", Mock ? "1 MIN" : "ABOUT 1 MIN", Mock ? "1 MIN" : "ABOUT 1 MIN", null };
                 for (int i = 0; i < order.Length; i++)
                 {
                     ui.BeginRise(playKey, i, dir, GlassMoves.RiseX);

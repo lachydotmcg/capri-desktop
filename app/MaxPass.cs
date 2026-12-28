@@ -38,7 +38,7 @@ namespace CapriDesktop
         internal bool HasLuna, LunaOpen;
         internal string LunaTier, LunaResets;
         internal int LunaChatsLeft, LunaChatsMax, LunaGlancesLeft, LunaGlancesMax, LunaWatchMin, LunaStreak;
-        internal long LunaExpires;
+        internal long LunaExpires, LunaEnds;
         internal string Error, Message;
     }
 
@@ -228,6 +228,7 @@ namespace CapriDesktop
             [DataMember(Name = "watch_min")] public int WatchMin;
             [DataMember(Name = "streak")] public int Streak;
             [DataMember(Name = "expires")] public long Expires;
+            [DataMember(Name = "ends")] public long Ends;
             [DataMember(Name = "resets")] public string Resets;
         }
 
@@ -250,6 +251,7 @@ namespace CapriDesktop
             [DataMember(Name = "count")] public int Count;
             [DataMember(Name = "ember_open")] public bool? EmberOpen;
             [DataMember(Name = "luna_open")] public bool? LunaOpen;
+            [DataMember(Name = "luna_ends")] public long LunaEnds;
             [DataMember(Name = "luna")] public LunaStateReply Luna;
             [DataMember(Name = "message")] public string Message;
             [DataMember(Name = "error")] public string Error;
@@ -674,9 +676,10 @@ namespace CapriDesktop
                         LunaChatsMax = reply.Luna != null ? reply.Luna.ChatsMax : 0,
                         LunaGlancesLeft = reply.Luna != null ? reply.Luna.GlancesLeft : 0,
                         LunaGlancesMax = reply.Luna != null ? reply.Luna.GlancesMax : 0,
-                        LunaWatchMin = reply.Luna != null && reply.Luna.WatchMin > 0 ? reply.Luna.WatchMin : 45,
+                        LunaWatchMin = reply.Luna != null && reply.Luna.WatchMin > 0 ? reply.Luna.WatchMin : 30,
                         LunaStreak = reply.Luna != null && reply.Luna.Streak > 0 ? reply.Luna.Streak : 1,
                         LunaExpires = reply.Luna != null ? reply.Luna.Expires : 0,
+                        LunaEnds = reply.LunaEnds > 0 ? reply.LunaEnds : (reply.Luna != null ? reply.Luna.Ends : 0),
                         LunaResets = reply.Luna != null ? reply.Luna.Resets : null,
                         Error = reply.Error,
                         Message = reply.Message
