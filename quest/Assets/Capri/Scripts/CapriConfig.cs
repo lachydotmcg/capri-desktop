@@ -26,8 +26,8 @@ namespace CapriRoom
         public static int VoiceService { get { return Get("voice", 0); } set { Set("voice", value); } }
         public static string FishKey { get { return Text("fishkey"); } set { Text("fishkey", value); } }
         public static string FishVoice { get { return Text("fishvoice"); } set { Text("fishvoice", value); } }
-        // Fish Audio's free model. Its free window is advertised through 30 November 2026; after that it's unconfirmed.
-        public const string FishFree = "s2.1-pro-free";
+        // Fish Audio's free model, under its fair-use limits.
+        public const string FishFree = "s3-pro-free";
         public static string FishModel { get { string m = Text("fishmodel"); return string.IsNullOrEmpty(m) ? FishFree : m; } set { Text("fishmodel", value); } }
         // Who turns what you say into text. Groq's Whisper has a free tier; Fish Audio needs credit for this.
         public static readonly string[] Hearings = { "Groq (free)", "Fish Audio", "OpenAI" };

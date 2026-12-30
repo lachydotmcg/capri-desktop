@@ -173,7 +173,7 @@ internal static class Program
     private static void FishChecks()
     {
         Check("a saved old free Fish Audio model moves to the new free one", FishFreeModel.Renewed("s2.1-pro-free") == "s3-pro-free", FishFreeModel.Renewed("s2.1-pro-free"));
-        foreach (string kept in new[] { null, "", "s3-pro-free", "s3-pro", "s2.1-pro", "s2-pro", "S2.1-PRO-FREE", "my-model" })
+        foreach (string kept in new[] { null, "", "s3-pro-free", "s3-pro", "s2.1-pro", "s2-pro", "s1", "S2.1-PRO-FREE", "my-model" })
             Check("a saved Fish Audio model stays as it was: " + (kept ?? "none"), FishFreeModel.Renewed(kept) == kept, FishFreeModel.Renewed(kept) ?? "none");
         string id = "0123456789abcdef0123456789abcdef";
         Check("a fish.audio link becomes its voice ID", FishSpeaker.VoiceId("https://fish.audio/m/" + id + "/") == id && FishSpeaker.VoiceId(id) == id && FishSpeaker.VoiceId("Capri Default") == "" && FishSpeaker.VoiceId(null) == "", FishSpeaker.VoiceId("https://fish.audio/m/" + id + "/"));

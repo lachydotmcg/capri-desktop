@@ -4336,7 +4336,7 @@ namespace CapriDesktop
         private void VoiceTier()
         {
             off = capri.Silent;
-            eleven = keySaved ? capri.Speaking : wantEleven;
+            eleven = wantCloud == null && (keySaved ? capri.Speaking : wantEleven);
             bool served = !off && !eleven && capri.ServerPicked, inCloud = served && capri.ServerInCloud;
             if (eleven) cloudName = Eleven;
             else if (inCloud) cloudName = capri.ServerCloudName;
@@ -4393,6 +4393,7 @@ namespace CapriDesktop
             }
             else
             {
+                if (cloud) wantEleven = false;
                 wantCloud = cloud ? cloudName : null;
                 OpenServer(cloud, api);
                 VoiceTier();
@@ -4610,17 +4611,26 @@ namespace CapriDesktop
             if (sheet != null && !sheet.IsDisposed && !sheet.Visible && sheet.Zoom != zoom) sheet.Close();
             if (sheet == null || sheet.IsDisposed) sheet = new ServerSheet(this, zoom);
             sheet.Fill(cloud, api);
+            Form owner = Visible ? (Form)this : MainframeGlass.VisibleWindow;
             if (!sheet.Visible)
             {
                 if (!Visible)
                 {
-                    Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+                    Rectangle area = owner != null ? Screen.FromControl(owner).WorkingArea : Screen.FromPoint(Cursor.Position).WorkingArea;
+                    int x = owner != null ? owner.Left + (owner.Width - sheet.Width) / 2 : area.Left + (area.Width - sheet.Width) / 2;
+                    int y = owner != null ? owner.Top + (owner.Height - sheet.Height) / 2 : area.Top + (area.Height - sheet.Height) / 2;
+                    if (x + sheet.Width > area.Right) x = area.Right - sheet.Width;
+                    if (y + sheet.Height > area.Bottom) y = area.Bottom - sheet.Height;
+                    if (x < area.Left) x = area.Left;
+                    if (y < area.Top) y = area.Top;
                     sheet.StartPosition = FormStartPosition.Manual;
-                    sheet.Location = new Point(
-                        area.Left + Math.Max(0, (area.Width - sheet.Width) / 2),
-                        area.Top + Math.Max(0, (area.Height - sheet.Height) / 2));
+                    sheet.Location = new Point(x, y);
                 }
-                sheet.Show(Visible ? (IWin32Window)this : null);
+                sheet.Show(owner);
+            }
+            else if (owner != null && sheet.Owner != owner)
+            {
+                sheet.Owner = owner;
             }
             sheet.Activate();
         }
