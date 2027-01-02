@@ -18138,7 +18138,7 @@ namespace CapriDesktop
         }
 
         private bool rapidVoiceTest;
-        private bool rapidBusy;
+        private volatile bool rapidBusy;
         private readonly System.Collections.Generic.Queue<RapidQueuedCommand> rapidQueue = new System.Collections.Generic.Queue<RapidQueuedCommand>();
         private bool RapidVoiceActive { get { return RapidVoice.Active && !CallModeOn && (!testing || rapidVoiceTest); } }
 
@@ -18747,60 +18747,67 @@ namespace CapriDesktop
 
             // Hop #2 removed for RapidVoice safe reflexes: execute immediately on this STT worker thread
             // with zero WinForms UI-thread round-trip, then post HUD/status/queue updates asynchronously.
+            // Guards: require wake word when NameMode is on, defer to HeardLocally if Capri is speaking
+            // (so BargeIn/StopVoice always run), and do NOT call ReconcileFinal unless taking the reflex branch
+            // (keeps single-call ReconcileFinal in HeardLocally so any prepared specSight/specStep stays intact).
             if (rapid && callLine == null && problem == null && !string.IsNullOrEmpty(text) && !testing && !CallModeOn && !MicShutsEars && ticket == chatTicket && chatting && local)
             {
-                if (!VoiceStop(text) && Security.Holding == null && !rapidBusy && !MidJob(job))
+                bool addressed = !NameMode || Hands.HeardName(text);
+                bool capriSpeaking = talkState == TalkState.Talking || clock.Elapsed.TotalSeconds < voiceUntil || speaker.Busy;
+                if (addressed && !capriSpeaking && !VoiceStop(text) && Security.Holding == null && !rapidBusy && !MidJob(job))
                 {
-                    string specCommitted;
-                    Sight specSight;
-                    DecisionStep specStep;
-                    int utt = activeUttId >= 0 ? activeUttId : specActiveUtteranceId;
-                    string resolved = specVoice.ReconcileFinal(utt, text, out specCommitted, out specSight, out specStep);
-                    if (string.IsNullOrWhiteSpace(resolved))
-                    {
-                        NextLine();
-                        Post(delegate
-                        {
-                            lineChimed = false;
-                            HearingResult(null, true);
-                            mainframe.VoiceNote(LocalListening, false);
-                            CheckEars(clock.Elapsed.TotalSeconds);
-                        });
-                        return;
-                    }
-                    RapidReflex directReflex = RapidVoice.TryReflex(resolved);
+                    string candidate = SpeculativeVoice.ResolveSelfCorrection(text);
+                    RapidReflex directReflex = string.IsNullOrWhiteSpace(candidate) ? null : RapidVoice.TryReflex(candidate);
                     if (directReflex != null && Interlocked.CompareExchange(ref specPartialBusy, 1, 0) == 0)
                     {
-                        rapidBusy = true;
-                        Interlocked.Increment(ref earsWords);
-                        NextLine();
-                        int reflexTicket = Interlocked.Increment(ref asking);
-                        bool held = false;
-                        bool directUia = false;
-                        double execMs = 0;
-                        string result;
-                        try { result = RapidVoice.ExecuteReflex(directReflex, out held, out directUia, out execMs); }
-                        catch (Exception error) { result = Hands.Problem(error); }
-                        finally { Interlocked.Exchange(ref specPartialBusy, 0); }
-                        SpeedrunHud.StartVoiceReflex(resolved, sttMs, directReflex.Label);
-                        SpeedrunHud.FinishVoiceReflex(result, execMs, directReflex.Count, held, directUia);
-                        string shown = Hands.Shown(result);
-                        Post(delegate
+                        bool started = false;
+                        try
                         {
-                            rapidBusy = false;
-                            lineChimed = false;
-                            HearingResult(null, true);
-                            mainframe.VoiceNote(LocalListening, false);
-                            heard = resolved;
-                            box.Prompt = "> you: ";
-                            if (reflexTicket == asking) Answer(reflexTicket, shown, TalkState.Talking, !held);
-                            CheckEars(clock.Elapsed.TotalSeconds);
-                            DrainRapidQueue();
-                        });
-                        return;
+                            if (!rapidBusy && !MidJob(job) && Security.Holding == null)
+                            {
+                                started = true;
+                                rapidBusy = true;
+                                int utt = activeUttId >= 0 ? activeUttId : specActiveUtteranceId;
+                                string specCommitted;
+                                Sight specSight;
+                                DecisionStep specStep;
+                                string resolved = specVoice.ReconcileFinal(utt, text, out specCommitted, out specSight, out specStep);
+                                if (string.IsNullOrWhiteSpace(resolved)) resolved = candidate;
+                                Interlocked.Increment(ref earsWords);
+                                NextLine();
+                                int reflexTicket = Interlocked.Increment(ref asking);
+                                bool held = false;
+                                bool directUia = false;
+                                double execMs = 0;
+                                string result;
+                                try { result = RapidVoice.ExecuteReflex(directReflex, out held, out directUia, out execMs); }
+                                catch (Exception error) { result = Hands.Problem(error); }
+                                SpeedrunHud.StartVoiceReflex(resolved, sttMs, directReflex.Label);
+                                SpeedrunHud.FinishVoiceReflex(result, execMs, directReflex.Count, held, directUia);
+                                string shown = Hands.Shown(result);
+                                string rawHeard = text;
+                                Post(delegate
+                                {
+                                    ModList.LogHearing(rawHeard, true);
+                                    rapidBusy = false;
+                                    lineChimed = false;
+                                    HearingResult(null, true);
+                                    mainframe.VoiceNote(LocalListening, false);
+                                    heard = resolved;
+                                    box.Prompt = "> you: ";
+                                    if (reflexTicket == asking) Answer(reflexTicket, shown, TalkState.Talking, !held);
+                                    CheckEars(clock.Elapsed.TotalSeconds);
+                                    DrainRapidQueue();
+                                });
+                                return;
+                            }
+                        }
+                        finally
+                        {
+                            if (!started) rapidBusy = false;
+                            Interlocked.Exchange(ref specPartialBusy, 0);
+                        }
                     }
-                    // Preserve resolved text if non-reflex so HeardLocally doesn't re-consume the UtteranceState.
-                    text = resolved;
                 }
             }
 
