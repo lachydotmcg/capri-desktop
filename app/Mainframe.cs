@@ -5977,6 +5977,60 @@ namespace CapriDesktop
             }
         }
 
+        internal sealed class FreeLunaOfferWindow : Form, LookWindow
+        {
+            private readonly Companion capri;
+            private bool handled;
+
+            internal FreeLunaOfferWindow(Companion owner)
+            {
+                capri = owner;
+                Text = "Free GPT-6 Luna + Fast Decisions";
+                AutoScaleMode = AutoScaleMode.Dpi;
+                StartPosition = FormStartPosition.CenterScreen;
+                ShowInTaskbar = true;
+                TopMost = true;
+                FormBorderStyle = FormBorderStyle.FixedDialog;
+                MaximizeBox = MinimizeBox = false;
+                BackColor = Ground;
+                ForeColor = White;
+                Font = Look.Mono(10f, FontStyle.Regular, GraphicsUnit.Point);
+                ClientSize = new Size(560, 344);
+
+                Label heading = new Lettering
+                {
+                    Text = "FREE GPT-6 LUNA + FAST DECISIONS",
+                    Bounds = new Rectangle(20, 18, 520, 26),
+                    ForeColor = Cyan,
+                    Font = Look.Mono(11f, FontStyle.Bold, GraphicsUnit.Point)
+                };
+                Label body = new Lettering
+                {
+                    Text = "Hey \u2014 I opened up free GPT-6 Luna and our new fast decision API for everyone right now.\n\nIt makes everyday clicks, shortcuts, and voice actions way faster \u2014 responding in milliseconds instead of waiting seconds.\n\nBoth are completely free so everyone can have a great experience.\n\n\u2014 Lachy",
+                    Bounds = new Rectangle(20, 52, 520, 194),
+                    ForeColor = White
+                };
+                Label note = new Lettering
+                {
+                    Text = "Switch brains or turn fast decisions off anytime in Mainframe.",
+                    Bounds = new Rectangle(20, 252, 520, 24),
+                    ForeColor = Faint,
+                    Font = Look.Mono(9f, FontStyle.Regular, GraphicsUnit.Point)
+                };
+                Button equip = DialogButton("Equip for free", 20, 292, 156, Cyan);
+                Button fastOnly = DialogButton("Fast decisions only", 188, 292, 204, Border);
+                Button later = DialogButton("Not now", 428, 292, 112, Border);
+                equip.Height = fastOnly.Height = later.Height = 32;
+                equip.Click += delegate { if (handled) return; handled = true; capri.AcceptFreeLunaOffer(true); Close(); };
+                fastOnly.Click += delegate { if (handled) return; handled = true; capri.AcceptFreeLunaOffer(false); Close(); };
+                later.Click += delegate { if (handled) return; handled = true; capri.DismissFreeLunaOffer(); Close(); };
+                FormClosing += delegate { if (!handled) { handled = true; capri.DismissFreeLunaOffer(); } };
+                AcceptButton = equip;
+                CancelButton = later;
+                Controls.AddRange(new Control[] { heading, body, note, equip, fastOnly, later });
+            }
+        }
+
         private sealed class Readout
         {
             private readonly Slider slider;

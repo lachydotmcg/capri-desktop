@@ -207,6 +207,52 @@ namespace CapriDesktop
                 Points.LunaExpiresMs = 0;
                 if (decisionBrain.LunaAvailable() || decisionBrain.LunaConsented())
                     throw new Exception("Clearing the Luna pass left cloud decisions enabled.");
+
+                // Free GPT-6 Luna + fast decisions one-time offer checks (safe no-op during testing/smoke; never hangs CI).
+                bool offerShownWas = lunaOfferShown;
+                string lunaUrlWas = Brain.Luna;
+                try
+                {
+                    lunaOfferShown = false;
+                    preferences.Welcomed = true;
+                    preferences.LunaSpeedPopupSeen = false;
+                    preferences.AllowLunaDecisions = false;
+                    preferences.DecisionMode = DecisionBrain.ModeOff;
+                    Points.LunaEndsMs = now.AddDays(3).ToUnixTimeMilliseconds();
+                    MaybeOfferFreeLuna();
+                    if (lunaOfferShown || lunaOfferWindow != null || preferences.LunaSpeedPopupSeen)
+                        throw new Exception("MaybeOfferFreeLuna did not stay a no-op during testing/smoke.");
+
+                    DismissFreeLunaOffer();
+                    if (!preferences.LunaSpeedPopupSeen || preferences.AllowLunaDecisions || preferences.DecisionMode != DecisionBrain.ModeOff || brain.Remote.Key != "AQ.points-old")
+                        throw new Exception("DismissFreeLunaOffer modified brain or decision preferences.");
+
+                    preferences.LunaSpeedPopupSeen = false;
+                    preferences.AllowLunaDecisions = false;
+                    preferences.DecisionMode = DecisionBrain.ModeOff;
+                    AcceptFreeLunaOffer(false);
+                    if (!preferences.LunaSpeedPopupSeen || !preferences.AllowLunaDecisions || preferences.DecisionMode != DecisionBrain.ModeAuto || brain.Remote.Key != "AQ.points-old")
+                        throw new Exception("AcceptFreeLunaOffer(false) did not enable fast decisions while keeping the main brain.");
+
+                    System.Net.Sockets.TcpListener lunaFake;
+                    Brain.Luna = FakeServer(new[] { "{\"data\":[{\"id\":\"" + Brain.LunaModel + "\"}]}" }, new List<string>(), out lunaFake);
+                    servers.Add(lunaFake);
+                    preferences.LunaSpeedPopupSeen = false;
+                    preferences.AllowLunaDecisions = false;
+                    preferences.DecisionMode = DecisionBrain.ModeOff;
+                    int lookBefore = brainLook;
+                    AcceptFreeLunaOffer(true);
+                    System.Diagnostics.Stopwatch lunaWait = System.Diagnostics.Stopwatch.StartNew();
+                    while (mainframe.Status.EndsWith(" | Checking key...", StringComparison.Ordinal) && lunaWait.ElapsedMilliseconds < 2500) { Application.DoEvents(); Thread.Sleep(5); }
+                    if (!preferences.LunaSpeedPopupSeen || !preferences.AllowLunaDecisions || preferences.DecisionMode != DecisionBrain.ModeAuto || brainLook == lookBefore)
+                        throw new Exception("AcceptFreeLunaOffer(true) did not record choices and invoke ConnectLuna.");
+                }
+                finally
+                {
+                    Brain.Luna = lunaUrlWas;
+                    lunaOfferShown = offerShownWas;
+                }
+                checks.Add("PASS one-time free GPT-6 Luna + fast decisions popup stays silent in tests, dismisses cleanly, enables fast decisions only, and invokes ConnectLuna on equip");
             }
             finally
             {
