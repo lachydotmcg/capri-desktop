@@ -480,8 +480,25 @@ assert.equal((await endedNoPass.json()).error.code, 'luna_ended');
 assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-05' AND device = 'pool'").get().held, 0);
 
 // Rollover day replay with same nonce (day row INSERT OR IGNORE = 1 followed by max_proofs conflict = 0)
+now = Date.UTC(2027, 0, 5, 23, 59, 55);
+const rolloverProof = await dev.sign('POST', '/luna/v1/decisions', 'luna\n' + sha256Hex(passDecRaw));
+const rolloverReq = () => new Request('https://capri.test/luna/v1/decisions', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'CF-Connecting-IP': dev.ip,
+    'capri-device': dev.device,
+    'capri-max-time': String(rolloverProof.timestamp),
+    'capri-max-nonce': rolloverProof.nonce,
+    'capri-max-signature': rolloverProof.signature
+  },
+  body: passDecRaw
+});
+const rolloverFirst = await worker.fetch(rolloverReq(), env, ctx);
+assert.equal(rolloverFirst.status, 200);
+await settle();
 now = Date.UTC(2027, 0, 6, 0, 0, 5);
-const rolloverReplay = await worker.fetch(passDecReq(), env, ctx);
+const rolloverReplay = await worker.fetch(rolloverReq(), env, ctx);
 assert.equal(rolloverReplay.status, 401);
 assert.equal((await rolloverReplay.json()).error.reason, 'replay');
 await settle();
