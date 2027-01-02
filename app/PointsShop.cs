@@ -252,8 +252,8 @@ namespace CapriDesktop
         internal string LunaReadyLine(int id)
         {
             return id == LunaFirst + 1
-                ? "Luna Week Pass is on! 150 replies + 100 glances a day for 7 days."
-                : "Luna Day Pass is on! 250 replies + 150 glances for the next 24 hours.";
+                ? "Luna Week Pass is on! 150 replies + 100 glances a day + fast decisions for 7 days."
+                : "Luna Day Pass is on! 250 replies + 150 glances + fast decisions for the next 24 hours.";
         }
         internal void SyncLunaFromCloud(Cloud remote)
         {

@@ -1237,7 +1237,7 @@ const lunaBrain = async (request, env, ctx, path) => {
     const endedFlag = ended ? 1 : 0;
     const tDbStart = wantTiming ? Date.now() : 0;
     // Single atomic 7-statement D1 batch: ensures rows, inserts replay nonce, reserves decision + pool hold only when
-    // nonce is fresh (changes() = 1), pre-cutoff OR active pass, under device limit, and under pool cap.
+    // nonce is fresh (changes() = 1), pre-cutoff OR active Luna/Claude Max pass, under device limit, and under pool cap.
     const decTaken = await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO luna_days (day, device) VALUES (?, 'pool')").bind(day),
       env.DB.prepare('INSERT OR IGNORE INTO luna_days (day, device) VALUES (?, ?)').bind(day, device),
@@ -1245,12 +1245,16 @@ const lunaBrain = async (request, env, ctx, path) => {
       env.DB.prepare(`UPDATE luna_days SET decisions = decisions + 1
         WHERE day = ? AND device = ?
         AND changes() = 1
-        AND (? = 0 OR EXISTS (SELECT 1 FROM luna_passes WHERE device = ? AND off = 0 AND expires > ?))
+        AND (? = 0 OR EXISTS (SELECT 1 FROM luna_passes WHERE device = ? AND off = 0 AND expires > ?) OR EXISTS (SELECT 1 FROM codes WHERE kind = 'max' AND device = ? AND off = 0 AND expires > ?))
         AND decisions < ?
         AND (SELECT spent + held FROM luna_days WHERE day = ? AND device = 'pool') + ? <= ?
-        RETURNING chats, glances, decisions`).bind(day, device, endedFlag, device, now, lunaFreeBaseDecisions, day, decGuess, poolCap),
+        RETURNING chats, glances, decisions`).bind(day, device, endedFlag, device, now, device, now, lunaFreeBaseDecisions, day, decGuess, poolCap),
       env.DB.prepare("UPDATE luna_days SET held = held + ? WHERE day = ? AND device = 'pool' AND changes() = 1").bind(decGuess, day),
-      env.DB.prepare('SELECT tier, chat_limit, glance_limit, watch_min, expires FROM luna_passes WHERE device = ? AND off = 0 AND expires > ? ORDER BY expires DESC LIMIT 1').bind(device, now),
+      env.DB.prepare(`SELECT tier, chat_limit, glance_limit, watch_min, expires FROM (
+        SELECT 1 AS prio, tier, chat_limit, glance_limit, watch_min, expires FROM luna_passes WHERE device = ? AND off = 0 AND expires > ?
+        UNION ALL
+        SELECT 2 AS prio, 'max' AS tier, 0 AS chat_limit, 0 AS glance_limit, 0 AS watch_min, expires FROM codes WHERE kind = 'max' AND device = ? AND off = 0 AND expires > ?
+      ) ORDER BY prio ASC, expires DESC LIMIT 1`).bind(device, now, device, now),
       env.DB.prepare('SELECT chats, glances, decisions FROM luna_days WHERE day = ? AND device = ?').bind(day, device)
     ]);
     if (wantTiming) tDb = Date.now() - tDbStart;
@@ -1266,7 +1270,7 @@ const lunaBrain = async (request, env, ctx, path) => {
         decisions_left: 0, decisions_max: 0, watch_min: lunaFreeWatchMin, streak: 1, expires: 0, ends, resets
       };
       lunaApplyHeaders(headers, endedState);
-      return fail(503, 'luna_ended', 'The 7-day Free GPT-6 Luna event has ended. Redeem a GPT-6 Luna pass in Mainframe > Points or pick another brain.');
+      return fail(503, 'luna_ended', 'The 7-day Free GPT-6 Luna event has ended. Redeem a Claude Max or GPT-6 Luna pass in Mainframe > Points or pick another brain.');
     }
     const state = {
       tier: passRow ? passRow.tier : 'event',

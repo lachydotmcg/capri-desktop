@@ -7319,6 +7319,7 @@ namespace CapriDesktop
             KeepBrainTier();
             WriteSecret(BrainKeyFile, key, "brain key");
             Save();
+            NotifySettings();
         }
 
         internal void PickCloud(string model)

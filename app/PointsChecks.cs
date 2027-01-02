@@ -147,19 +147,39 @@ namespace CapriDesktop
                 servers.Add(connected);
                 if (!Points.BeginRedeem(0)) throw new Exception("The second fake pass was not redeemable.");
                 Points.FinishRedeem(0, now.AddMinutes(42));
+                preferences.DecisionMode = DecisionBrain.ModeOff;
+                Points.LunaEndsMs = 1;
                 ConnectPointsPass(0, new MaxRedeemResult { Ok = true, Code = code, Expires = now.AddMinutes(42) });
                 wait();
                 if (!Points.MaxActive || brain.Remote.Pass != Points || preferences.PaidKey != paid || preferences.PaidModel != "gpt-90-mini" || reply != Points.ReadyLine || !mainframe.Status.EndsWith(" | " + Points.PassNote, StringComparison.Ordinal) || !cues.Contains("max-ready"))
                     throw new Exception("A connected pass did not confirm the real brain.");
+                if (preferences.DecisionMode != DecisionBrain.ModeAuto || !decisionBrain.LunaAvailable() || !decisionBrain.LunaConsented())
+                    throw new Exception("A connected Claude Max pass did not auto-enable fast decisions.");
                 MaxAbove();
                 if (maxView != null && maxView.Visible) throw new Exception("A smoke run showed the MAX chip.");
                 now = now.AddMinutes(43);
                 CheckPointsPass();
                 if (Points.HasPass || preferences.PaidKey != paid || preferences.Tier != 1 || !preferences.PlanPicked || brain.Remote.Key != "AQ.points-old" || reply != "Max pass ended. I'm back on Gemini.")
                     throw new Exception("The pulse did not restore the exact old brain at expiry.");
+                if (decisionBrain.LunaAvailable() || decisionBrain.LunaConsented())
+                    throw new Exception("An expired Claude Max pass kept fast decision cloud access active.");
+
+                preferences.DecisionMode = DecisionBrain.ModeOff;
+                preferences.PlanPicked = true;
+                preferences.ProviderOn = true;
+                ConnectLunaPass(PointsShop.LunaFirst, new MaxRedeemResult { Ok = true, Expires = now.AddDays(1), ChatLimit = 250, GlanceLimit = 150, WatchMin = 30 });
+                if (!Points.LunaPassActive || brain.Remote == null || !brain.Remote.Luna || brain.Model != Brain.LunaModel || preferences.PlanPicked || preferences.ProviderOn || preferences.DecisionMode != DecisionBrain.ModeAuto || !decisionBrain.LunaAvailable() || !decisionBrain.LunaConsented() || Points.MaxNote != "Luna Day Pass active")
+                    throw new Exception("A redeemed GPT-6 Luna pass did not auto-equip Luna and enable fast decisions.");
+                brain.Remote = new Cloud("AQ.points-old", "gemini-90-flash");
+                brain.Model = brain.Remote.Model;
+                Points.LunaExpiresMs = 0;
+                if (decisionBrain.LunaAvailable() || decisionBrain.LunaConsented())
+                    throw new Exception("Clearing the Luna pass left cloud decisions enabled.");
 
                 if (!Points.UsePass(PointsShop.EmberFirst, now.AddHours(1), code, "Gemini")) throw new Exception("The fake Ember pass did not start.");
                 brain.Remote = Points.PassCloud();
+                if (decisionBrain.LunaAvailable() || decisionBrain.LunaConsented())
+                    throw new Exception("An Ember promo pass unexpectedly enabled GPT-6 Luna Decisions.");
                 brain.Remote.RefusePass(new BrainException("Capri codes aren't ready.", true));
                 CheckPointsPass();
                 if (!Points.HasPass) throw new Exception("A temporary server problem stopped a pass.");
