@@ -242,7 +242,8 @@ namespace CapriDesktop
             string address = null;
             object value;
             if (document.TryGetCurrentPattern(ValuePattern.Pattern, out value)) address = ((ValuePattern)value).Current.Value;
-            List<Target> outline = Outline(document);
+            List<Target> outline = NativeUia.ReadOutline(window, PageNodes, PageTime);
+            if (outline == null || outline.Count == 0) outline = Outline(document);
             string body = ((TextPattern)pattern).DocumentRange.GetText(string.IsNullOrWhiteSpace(find) ? PageTextMost * 2 : 400000);
             return PageText(address, root.Current.Name, outline, body, find);
         }
