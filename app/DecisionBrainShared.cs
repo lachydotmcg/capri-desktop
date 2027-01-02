@@ -36,6 +36,7 @@ namespace CapriDesktop
         internal string Instructions;
         internal List<KeyValuePair<string, string>> ChoiceCriteria;
         internal string[] ScoreCriteria;
+        internal KeyValuePair<string, string>[] ScoreLevels;
 
         internal static DecisionQuestion Choice(string name, string instructions, List<KeyValuePair<string, string>> criteria)
         {
@@ -51,6 +52,11 @@ namespace CapriDesktop
         {
             return new DecisionQuestion { Name = name, Type = "score", Instructions = instructions, ScoreCriteria = criteria };
         }
+
+        internal static DecisionQuestion Score(string name, string instructions, KeyValuePair<string, string>[] levels)
+        {
+            return new DecisionQuestion { Name = name, Type = "score", Instructions = instructions, ScoreLevels = levels };
+        }
     }
 
     internal sealed class DecisionTarget
@@ -64,6 +70,37 @@ namespace CapriDesktop
         internal bool Focused;
         internal bool UnderCursor;
         internal bool WindowButton;
+        internal string Id;
+        internal bool Secret;
+        internal string NormalizedName;
+    }
+
+    internal sealed class DecisionMacroStep
+    {
+        internal string Tool;
+        internal ToolArguments Args;
+        internal bool RequiresEditBox;
+        internal bool RequiresSearchBox;
+        internal string Literal;
+        internal bool Enter;
+    }
+
+    internal sealed class DecisionMacroPlan
+    {
+        internal string Name;
+        internal readonly List<DecisionMacroStep> Steps = new List<DecisionMacroStep>();
+    }
+
+    internal sealed class DecisionCacheEntry
+    {
+        internal string ProcessName;
+        internal string Intent;
+        internal string AutomationId;
+        internal string Role;
+        internal string NormalizedName;
+        internal string Tool;
+        internal int Hits;
+        internal long LastSuccessTicks;
     }
 
     internal static class DecisionBrainShared
@@ -86,16 +123,28 @@ namespace CapriDesktop
         private static readonly Regex TypeIntoPattern = new Regex(@"\b(?:type|enter|write)\s+(.{1,120}?)\s+(?:into|in)\s+", RegexOptions.IgnoreCase, RegexTimeout);
         private static readonly Regex AllowClosePattern = new Regex(@"\b(close|minimize|minimise|maximize|maximise|quit|exit)\b", RegexOptions.IgnoreCase, RegexTimeout);
         private static readonly Regex TokenPattern = new Regex(@"[A-Za-z0-9]{2,}", RegexOptions.None, RegexTimeout);
-        private static readonly Regex DirectLeadFillers = new Regex(@"^(?:(?:hey|yo|ok|okay|alright|uh|um|please|pls|quick|quickly|now|just|go|capri)[,\s!.?]+)+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex DirectLeadFillers = new Regex(@"^(?:(?:hey|yo|ok|okay|alright|uh|um|please|pls|quick|quickly|now|just|go(?:\s+ahead\s+and)?|capri|(?:can|could|would|will)\s+you(?:\s+please)?|i\s+(?:want|need)\s+you\s+to|let'?s)[,\s!.?]+)+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
         private static readonly Regex DirectChainReject = new Regex(@"\b(and|then|after|before|into|for|type|write|search|scroll|drag|hold)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
-        private static readonly Regex DirectTargetPattern = new Regex(@"^(?:click|tap|hit|press|toggle|turn\s+(?:on|off)|switch(?:\s+(?:on|off))?|enable|disable|open|select|pick|choose|check|uncheck)\s+(?:on\s+)?(?:the\s+)?(.{2,64}?)(?:\s+(?:button|tab|link|toggle|switch|checkbox|menu|icon|option|please|now))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
-        private static readonly Regex SingleStepChainReject = new Regex(@"\b(?:and\s+(?!press\s+enter\b|send\b|submit\b|hit\s+enter\b)|then|after\s+that|next\s+|also\s+)\b|,\s*(?:click|tap|hit|press|toggle|turn|switch|enable|disable|open|select|pick|choose|check|uncheck|type|write|enter|search|scroll|drag)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
-        private static readonly Regex SingleStepClickStart = new Regex(@"^(?:(?:please|just|now|go)\s+)*(?:click|tap|hit|toggle|turn\s+(?:on|off)|switch|enable|disable|select|pick|choose|check|uncheck)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex DirectTargetPattern = new Regex(@"^(?:click|tap|hit|press|toggle|turn\s+(?:on|off)|switch(?:\s+(?:on|off))?|enable|disable|open|select|pick|choose|check|uncheck|go\s+to)\s+(?:on\s+)?(?:the\s+)?(.{2,64}?)(?:\s+(?:button|tab|link|toggle|switch|checkbox|menu|icon|option|please|now))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex DirectTypeIntoPattern = new Regex(@"^(?:type|enter|write)\s+[""'\u201c]([^""'\u201d]{1,120})[""'\u201d]\s+(?:into|in)\s+(?:the\s+)?(.{2,64}?)(?:\s+(?:box|field|input|bar|please|now))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex ShortcutHintSuffix = new Regex(@"\s*\((?:ctrl|alt|shift|win|cmd|super|esc|enter|tab|f\d{1,2}|[a-z0-9])[+\w\s-]{0,20}\)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex PoliteQuestionReject = new Regex(@"^(?:explain|tell\s+me|what|why|how|when|where|who|is|are|do|does|did|should|would\s+it|can\s+i)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex PastTenseReject = new Regex(@"^\s*(?:i|we|you|he|she|they)\s+(?:clicked|typed|opened|closed|sent|pressed|scrolled|searched|deleted|bought|posted)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex MultiClauseMarker = new Regex(@"\b(?:and\s+(?!press\s+enter\b|send\b|submit\b|hit\s+enter\b)|then|after\s+that|next\s+|also\s+)\b|;\s*\w|,\s*(?:click|tap|hit|press|toggle|turn|switch|enable|disable|open|select|pick|choose|check|uncheck|type|write|enter|search|scroll|drag)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex SingleStepChainReject = MultiClauseMarker;
+        private static readonly Regex SingleStepClickStart = new Regex(@"^(?:(?:please|just|now|go)\s+)*(?:click|tap|hit|toggle|turn\s+(?:on|off)|switch|enable|disable|select|pick|choose|check|uncheck|go\s+to|accept)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
         private static readonly Regex SingleStepClickReject = new Regex(@"\b(type|write|search|look up|fill|login|log in|sign in)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
         private static readonly Regex SingleStepScroll = new Regex(@"^(?:(?:please|just|now)\s+)*(?:scroll|page)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
         private static readonly Regex SingleStepPress = new Regex(@"^(?:(?:please|just|now)\s+)*(?:press|hit)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
         private static readonly Regex SingleStepType = new Regex(@"^(?:(?:please|just|now)\s+)*(?:type|write|enter|search|look up)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex MacroBrowserSearch = new Regex(@"^(?:open|launch|start|use)\s+(?:the\s+|my\s+)?(google\s+chrome|chrome|microsoft\s+edge|ms\s*edge|edge|mozilla\s+firefox|firefox|opera\s+gx|opera|brave|vivaldi)(?:\s+browser)?(?:,|\s)+(?:and|then|to)\s+(?:search|look\s+up)(?:\s+(?:google|the\s+web))?(?:\s+for)?\s+(.{1,120})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex MacroSiteSearch = new Regex(@"^(?:open|go\s+to|launch)\s+(youtube|google|github|reddit|wikipedia|amazon|spotify|duckduckgo|bing|twitch|twitter|x)(?:\.com|\.org)?(?:,|\s)+(?:and|then|to)\s+(?:search|look\s+up)(?:\s+for)?\s+(.{1,120})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex MacroOpenAndType = new Regex(@"^(?:open|launch|start)\s+([A-Za-z0-9][A-Za-z0-9 .+-]{1,36}?)(?:,|\s)+(?:and|then)\s+(?:type|write)\s+[""'\u201c]([^""'\u201d]{1,120})[""'\u201d](\s+(?:and|then)\s+(?:press|hit)\s+enter)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex MacroInAppSearch = new Regex(@"^in\s+([A-Za-z0-9][A-Za-z0-9 .+-]{1,36}?)[,\s]+(?:search|find|look\s+up)(?:\s+for)?\s+(.{1,120})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex MacroExplorerFolder = new Regex(@"^(?:open\s+(?:file\s+)?explorer(?:,|\s)+(?:and|then|to)\s+(?:go\s+to|open)|go\s+to\s+(?:my\s+)?|open\s+(?:my\s+)?)(downloads|documents|desktop|pictures|videos|music)(?:\s+folder)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex MacroRiskReject = new Regex(@"\b(delete|remove|erase|trash|uninstall|format|buy|purchase|pay|checkout|order|book|donate|subscribe|send|post|publish|tweet|reply|comment|transfer|wire|sign\s*out|log\s*out)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
         private static readonly Regex NonWordNorm = new Regex(@"[^a-z0-9]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex PrefixActionVerb = new Regex(@"^(?:click|tap|hit|press|toggle|turn\s+(?:on|off)|switch(?:\s+(?:on|off))?|enable|disable|open|select|pick|choose|check|uncheck|go\s+to)\s+(?:on\s+)?(?:the\s+)?(.+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
         internal static string NormalizeMode(string value, string envFallback = null)
         {
@@ -220,13 +269,27 @@ namespace CapriDesktop
                         }
                         sb.Append(']');
                     }
-                    else if (apiType == "score" && q.ScoreCriteria != null)
+                    else if (apiType == "score" && (q.ScoreLevels != null || q.ScoreCriteria != null))
                     {
                         sb.Append(",\"levels\":[");
-                        for (int j = 0; j < q.ScoreCriteria.Length; j++)
+                        if (q.ScoreLevels != null)
                         {
-                            if (j > 0) sb.Append(',');
-                            sb.Append(PluginJson.Quote(q.ScoreCriteria[j] ?? ""));
+                            for (int j = 0; j < q.ScoreLevels.Length; j++)
+                            {
+                                if (j > 0) sb.Append(',');
+                                sb.Append("{\"label\":").Append(PluginJson.Quote(q.ScoreLevels[j].Key ?? ""));
+                                sb.Append(",\"description\":").Append(PluginJson.Quote(q.ScoreLevels[j].Value ?? "")).Append('}');
+                            }
+                        }
+                        else
+                        {
+                            for (int j = 0; j < q.ScoreCriteria.Length; j++)
+                            {
+                                if (j > 0) sb.Append(',');
+                                string lv = q.ScoreCriteria[j] ?? "";
+                                sb.Append("{\"label\":").Append(PluginJson.Quote(lv));
+                                sb.Append(",\"description\":").Append(PluginJson.Quote(lv)).Append('}');
+                            }
                         }
                         sb.Append(']');
                     }
@@ -474,11 +537,188 @@ namespace CapriDesktop
             return conf >= minProb && escalateProb < maxEscalate && (topProb - secondProb) >= marginMin;
         }
 
-        private static string NormalizeLabel(string text)
+        internal static string NormalizeLabel(string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return "";
-            try { return NonWordNorm.Replace(text.Trim().ToLowerInvariant(), " ").Trim(); }
+            string trimmed = text.Trim();
+            try
+            {
+                string stripped = ShortcutHintSuffix.Replace(trimmed, "");
+                return NonWordNorm.Replace(stripped.Trim().ToLowerInvariant(), " ").Trim();
+            }
             catch (RegexMatchTimeoutException) { return ""; }
+        }
+
+        internal static string StripPoliteLead(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "";
+            string trimmed = text.Trim();
+            try
+            {
+                if (PastTenseReject.IsMatch(trimmed)) return "";
+                string clean = DirectLeadFillers.Replace(trimmed, "").TrimEnd('.', '!', '?', ',').Trim();
+                if (clean.Length == 0 || PoliteQuestionReject.IsMatch(clean)) return "";
+                return clean;
+            }
+            catch (RegexMatchTimeoutException) { return ""; }
+        }
+
+        internal static string NormalizeIntent(string text)
+        {
+            return NormalizeLabel(StripPoliteLead(text));
+        }
+
+        internal static bool HasMultiClause(string task)
+        {
+            if (string.IsNullOrWhiteSpace(task)) return false;
+            try
+            {
+                string clean = StripPoliteLead(task);
+                return clean.Length > 0 && MultiClauseMarker.IsMatch(clean);
+            }
+            catch (RegexMatchTimeoutException) { return true; }
+        }
+
+        internal static bool HasUniqueNonRiskyPrefixMatch(IList<DecisionTarget> targets, string partialUtterance, Func<string, bool> isRiskyName, out DecisionTarget uniqueMatch)
+        {
+            uniqueMatch = null;
+            if (targets == null || targets.Count == 0 || string.IsNullOrWhiteSpace(partialUtterance)) return false;
+            string clean = StripPoliteLead(partialUtterance);
+            if (clean.Length == 0) return false;
+            try
+            {
+                if (MultiClauseMarker.IsMatch(clean)) return false;
+                Match m = PrefixActionVerb.Match(clean);
+                if (!m.Success) return false;
+                string prefix = NormalizeLabel(m.Groups[1].Value);
+                if (prefix.Length < 2) return false;
+                if (prefix == "here" || prefix == "there" || prefix == "this" || prefix == "that" || prefix == "it") return false;
+                if (isRiskyName != null && isRiskyName(prefix)) return false;
+                bool allowClose = AllowClosePattern.IsMatch(clean);
+                int matchCount = 0;
+                DecisionTarget candidate = null;
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    DecisionTarget t = targets[i];
+                    if (t == null || (t.WindowButton && !allowClose)) continue;
+                    string label = string.IsNullOrEmpty(t.NormalizedName) ? NormalizeLabel(t.Name) : t.NormalizedName;
+                    if (label.Length == 0) continue;
+                    // Prefix check against ALL target labels blocks "click se" when both "Send" and "Settings" exist.
+                    if (label.StartsWith(prefix, StringComparison.Ordinal) || prefix.StartsWith(label + " ", StringComparison.Ordinal))
+                    {
+                        if (isRiskyName != null && isRiskyName(t.Name ?? label)) return false;
+                        if (t.Secret) return false;
+                        matchCount++;
+                        if (matchCount > 1) return false;
+                        candidate = t;
+                    }
+                }
+                if (matchCount == 1 && candidate != null)
+                {
+                    string finalLabel = string.IsNullOrEmpty(candidate.NormalizedName) ? NormalizeLabel(candidate.Name) : candidate.NormalizedName;
+                    if (finalLabel == prefix || (prefix.Length >= 4 && finalLabel.StartsWith(prefix, StringComparison.Ordinal)))
+                    {
+                        uniqueMatch = candidate;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch (RegexMatchTimeoutException) { return false; }
+        }
+
+        private static double TrigramDice(string a, string b)
+        {
+            if (a.Length < 3 || b.Length < 3) return a == b ? 1.0 : 0.0;
+            HashSet<string> sa = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i <= a.Length - 3; i++) sa.Add(a.Substring(i, 3));
+            HashSet<string> sb = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i <= b.Length - 3; i++) sb.Add(b.Substring(i, 3));
+            int hit = 0;
+            foreach (string tri in sa) if (sb.Contains(tri)) hit++;
+            return (2.0 * hit) / (sa.Count + sb.Count);
+        }
+
+        private static double Bm25TokenScore(string[] queryTokens, string[] docTokens, double avgDocLen)
+        {
+            if (queryTokens.Length == 0 || docTokens.Length == 0) return 0.0;
+            const double k1 = 1.2, b = 0.75;
+            Dictionary<string, int> tf = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < docTokens.Length; i++)
+            {
+                int prev;
+                tf.TryGetValue(docTokens[i], out prev);
+                tf[docTokens[i]] = prev + 1;
+            }
+            double sum = 0.0;
+            for (int i = 0; i < queryTokens.Length; i++)
+            {
+                string qt = queryTokens[i];
+                int f;
+                if (!tf.TryGetValue(qt, out f)) continue;
+                double denom = f + k1 * (1.0 - b + b * (docTokens.Length / Math.Max(1.0, avgDocLen)));
+                sum += (f * (k1 + 1.0)) / denom;
+            }
+            return sum / Math.Max(1.0, queryTokens.Length);
+        }
+
+        private static int ScoreTargetLabel(string desired, string[] desiredTokens, HashSet<string> desiredSet, string label, double avgDocLen)
+        {
+            if (label.Length == 0) return 0;
+            if (label == desired) return 100;
+            string[] labelTokens = label.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            HashSet<string> labelSet = new HashSet<string>(labelTokens, StringComparer.Ordinal);
+            if (labelSet.Count == desiredSet.Count && labelSet.SetEquals(desiredSet)) return 95;
+            if (desired.Length >= 4 && label.StartsWith(desired + " ", StringComparison.Ordinal)) return 86;
+            if (desiredSet.Count >= 2 && desiredSet.IsSubsetOf(labelSet)) return 86;
+            double bm25 = Bm25TokenScore(desiredTokens, labelTokens, avgDocLen);
+            double dice = TrigramDice(desired, label);
+            if (dice >= 0.72 && (bm25 >= 0.35 || desired.Length >= 5))
+            {
+                int fuzzy = (int)Math.Round(Math.Min(92.0, 48.0 * dice + 44.0 * Math.Min(1.0, bm25)));
+                if (fuzzy >= 85) return fuzzy;
+                if (dice >= 0.80 && Math.Abs(desired.Length - label.Length) <= 2) return 86;
+            }
+            return (int)Math.Round(70.0 * Math.Max(dice, bm25));
+        }
+
+        internal static bool TryDirectTypeInto(IList<DecisionTarget> targets, string task, out DecisionTarget picked, out string literal)
+        {
+            picked = null;
+            literal = null;
+            if (targets == null || targets.Count == 0 || string.IsNullOrWhiteSpace(task)) return false;
+            try
+            {
+                string clean = StripPoliteLead(task);
+                if (clean.Length == 0 || MultiClauseMarker.IsMatch(clean)) return false;
+                Match m = DirectTypeIntoPattern.Match(clean);
+                if (!m.Success) return false;
+                string lit = m.Groups[1].Value.Trim();
+                string boxQuery = NormalizeLabel(m.Groups[2].Value);
+                if (lit.Length == 0 || boxQuery.Length < 2) return false;
+                string[] qTok = boxQuery.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                HashSet<string> qSet = new HashSet<string>(qTok, StringComparer.Ordinal);
+                double avgLen = 2.0;
+                DecisionTarget best = null;
+                int bestScore = 0, secondScore = 0;
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    DecisionTarget t = targets[i];
+                    if (t == null || !t.Line || t.Secret) continue;
+                    string label = string.IsNullOrEmpty(t.NormalizedName) ? NormalizeLabel(t.Name) : t.NormalizedName;
+                    int score = ScoreTargetLabel(boxQuery, qTok, qSet, label, avgLen);
+                    if (score > bestScore) { secondScore = bestScore; bestScore = score; best = t; }
+                    else if (score > secondScore) secondScore = score;
+                }
+                if (best != null && bestScore >= 85 && (bestScore - secondScore) >= 25)
+                {
+                    picked = best;
+                    literal = lit;
+                    return true;
+                }
+                return false;
+            }
+            catch (RegexMatchTimeoutException) { return false; }
         }
 
         internal static DecisionTarget TryDirectTargetMatch(IList<DecisionTarget> targets, string task)
@@ -487,7 +727,7 @@ namespace CapriDesktop
             if (task.IndexOf('"') >= 0 || task.IndexOf('\'') >= 0 || task.IndexOf('\u201c') >= 0) return null;
             try
             {
-                string clean = DirectLeadFillers.Replace(task.Trim(), "").TrimEnd('.', '!', '?', ',').Trim();
+                string clean = StripPoliteLead(task);
                 if (clean.Length == 0 || DirectChainReject.IsMatch(clean)) return null;
                 Match m = DirectTargetPattern.Match(clean);
                 if (!m.Success) return null;
@@ -495,9 +735,21 @@ namespace CapriDesktop
                 if (desired.Length < 2) return null;
                 if (desired == "here" || desired == "there" || desired == "this" || desired == "that" || desired == "it" || desired == "this one" || desired == "that one")
                     return null;
-                string[] desiredTokens = desired.Split(' ');
+                string[] desiredTokens = desired.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 HashSet<string> desiredSet = new HashSet<string>(desiredTokens, StringComparer.Ordinal);
                 bool allowClose = AllowClosePattern.IsMatch(clean);
+                int totalToks = 0, labelCount = 0;
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    DecisionTarget t = targets[i];
+                    if (t == null) continue;
+                    string lbl = string.IsNullOrEmpty(t.NormalizedName) ? NormalizeLabel(t.Name) : t.NormalizedName;
+                    if (string.IsNullOrEmpty(t.NormalizedName)) t.NormalizedName = lbl;
+                    if (lbl.Length == 0) continue;
+                    labelCount++;
+                    totalToks += lbl.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length;
+                }
+                double avgDocLen = labelCount > 0 ? (double)totalToks / labelCount : 2.0;
 
                 DecisionTarget best = null;
                 int bestScore = 0;
@@ -506,18 +758,9 @@ namespace CapriDesktop
                 {
                     DecisionTarget t = targets[i];
                     if (t == null || (t.WindowButton && !allowClose)) continue;
-                    string label = NormalizeLabel(t.Name);
+                    string label = string.IsNullOrEmpty(t.NormalizedName) ? NormalizeLabel(t.Name) : t.NormalizedName;
                     if (label.Length == 0) continue;
-                    int score = 0;
-                    if (label == desired) score = 100;
-                    else
-                    {
-                        string[] labelTokens = label.Split(' ');
-                        HashSet<string> labelSet = new HashSet<string>(labelTokens, StringComparer.Ordinal);
-                        if (labelSet.Count == desiredSet.Count && labelSet.SetEquals(desiredSet)) score = 90;
-                        else if (desired.Length >= 4 && label.StartsWith(desired + " ", StringComparison.Ordinal)) score = 70;
-                        else if (desiredSet.Count >= 2 && desiredSet.IsSubsetOf(labelSet)) score = 70;
-                    }
+                    int score = ScoreTargetLabel(desired, desiredTokens, desiredSet, label, avgDocLen);
                     if (score > bestScore)
                     {
                         secondScore = bestScore;
@@ -529,11 +772,129 @@ namespace CapriDesktop
                         secondScore = score;
                     }
                 }
-                if (best != null && (bestScore >= 90 && secondScore < bestScore || bestScore >= 70 && secondScore < 70))
+                if (best != null && bestScore >= 85 && (secondScore < bestScore && (bestScore >= 95 ? secondScore < 95 : (bestScore - secondScore) >= 25)))
                     return best;
                 return null;
             }
             catch (RegexMatchTimeoutException) { return null; }
+        }
+
+        internal static DecisionMacroPlan TryCompileSafeMacro(string task)
+        {
+            if (string.IsNullOrWhiteSpace(task)) return null;
+            string clean = StripPoliteLead(task);
+            if (clean.Length == 0) return null;
+            try
+            {
+                if (MacroRiskReject.IsMatch(clean)) return null;
+                Match mb = MacroBrowserSearch.Match(clean);
+                if (mb.Success)
+                {
+                    string browser = CanonicalBrowser(mb.Groups[1].Value);
+                    string query = mb.Groups[2].Value.Trim().Trim('"', '\'');
+                    if (browser != null && query.Length > 0)
+                    {
+                        DecisionMacroPlan plan = new DecisionMacroPlan { Name = "browser_search" };
+                        plan.Steps.Add(new DecisionMacroStep
+                        {
+                            Tool = "open_website",
+                            Args = new ToolArguments { Site = "google", Search = query, Browser = browser }
+                        });
+                        return plan;
+                    }
+                }
+                Match ms = MacroSiteSearch.Match(clean);
+                if (ms.Success)
+                {
+                    string site = ms.Groups[1].Value.Trim().ToLowerInvariant();
+                    string query = ms.Groups[2].Value.Trim().Trim('"', '\'');
+                    if (query.Length > 0)
+                    {
+                        if (site == "x") site = "twitter";
+                        DecisionMacroPlan plan = new DecisionMacroPlan { Name = "site_search" };
+                        plan.Steps.Add(new DecisionMacroStep
+                        {
+                            Tool = "open_website",
+                            Args = new ToolArguments { Site = site, Search = query }
+                        });
+                        return plan;
+                    }
+                }
+                Match mf = MacroExplorerFolder.Match(clean);
+                if (mf.Success)
+                {
+                    string folder = mf.Groups[1].Value.Trim().ToLowerInvariant();
+                    string full = ResolveKnownFolder(folder);
+                    if (!string.IsNullOrEmpty(full))
+                    {
+                        DecisionMacroPlan plan = new DecisionMacroPlan { Name = "explorer_folder" };
+                        plan.Steps.Add(new DecisionMacroStep
+                        {
+                            Tool = "open_app",
+                            Args = new ToolArguments { Name = "explorer " + full }
+                        });
+                        return plan;
+                    }
+                }
+                Match mt = MacroOpenAndType.Match(clean);
+                if (mt.Success)
+                {
+                    string app = mt.Groups[1].Value.Trim();
+                    string text = mt.Groups[2].Value;
+                    bool enter = mt.Groups[3].Success;
+                    if (app.Length > 0 && text.Length > 0)
+                    {
+                        DecisionMacroPlan plan = new DecisionMacroPlan { Name = "open_and_type" };
+                        plan.Steps.Add(new DecisionMacroStep { Tool = "open_app", Args = new ToolArguments { Name = app } });
+                        plan.Steps.Add(new DecisionMacroStep { Tool = "type", Args = new ToolArguments { Text = text, Enter = enter ? "yes" : null }, RequiresEditBox = true, Literal = text, Enter = enter });
+                        return plan;
+                    }
+                }
+                Match mi = MacroInAppSearch.Match(clean);
+                if (mi.Success)
+                {
+                    string app = mi.Groups[1].Value.Trim();
+                    string query = mi.Groups[2].Value.Trim().Trim('"', '\'');
+                    if (app.Length > 0 && query.Length > 0)
+                    {
+                        DecisionMacroPlan plan = new DecisionMacroPlan { Name = "in_app_search" };
+                        plan.Steps.Add(new DecisionMacroStep { Tool = "open_app", Args = new ToolArguments { Name = app } });
+                        plan.Steps.Add(new DecisionMacroStep { Tool = "type", Args = new ToolArguments { Text = query, Enter = "yes" }, RequiresSearchBox = true, Literal = query, Enter = true });
+                        return plan;
+                    }
+                }
+            }
+            catch (RegexMatchTimeoutException) { return null; }
+            return null;
+        }
+
+        private static string CanonicalBrowser(string raw)
+        {
+            string norm = NormalizeLabel(raw);
+            if (norm == "chrome" || norm == "google chrome") return "Chrome";
+            if (norm == "edge" || norm == "microsoft edge" || norm == "ms edge" || norm == "msedge") return "Edge";
+            if (norm == "firefox" || norm == "mozilla firefox") return "Firefox";
+            if (norm == "opera gx") return "Opera GX";
+            if (norm == "opera") return "Opera";
+            if (norm == "brave") return "Brave";
+            if (norm == "vivaldi") return "Vivaldi";
+            return null;
+        }
+
+        private static string ResolveKnownFolder(string folder)
+        {
+            try
+            {
+                string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (folder == "desktop") return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                if (folder == "documents") return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                if (folder == "pictures") return Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+                if (folder == "videos") return Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+                if (folder == "music") return Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+                if (folder == "downloads" && !string.IsNullOrEmpty(profile)) return System.IO.Path.Combine(profile, "Downloads");
+            }
+            catch (Exception) { }
+            return null;
         }
 
         internal static bool LooksSingleStep(string task, string tool)
@@ -541,7 +902,7 @@ namespace CapriDesktop
             if (string.IsNullOrWhiteSpace(task) || string.IsNullOrWhiteSpace(tool)) return false;
             try
             {
-                string clean = DirectLeadFillers.Replace(task.Trim(), "").TrimEnd('.', '!', '?', ',').Trim();
+                string clean = StripPoliteLead(task);
                 if (clean.Length == 0 || SingleStepChainReject.IsMatch(clean)) return false;
                 if (tool == "click") return SingleStepClickStart.IsMatch(clean) && !SingleStepClickReject.IsMatch(clean);
                 if (tool == "scroll") return SingleStepScroll.IsMatch(clean);
@@ -550,6 +911,82 @@ namespace CapriDesktop
                 return false;
             }
             catch (RegexMatchTimeoutException) { return false; }
+        }
+
+        internal static string FormatCompactState(string task, string windowTitle, string program, string literal, IList<string> steps, IList<DecisionTarget> shortlist, DecisionTarget underCursor)
+        {
+            StringBuilder state = new StringBuilder(384);
+            state.Append("G:").Append(task ?? "").Append('\n');
+            state.Append("W:").Append(windowTitle ?? "").Append(" (").Append(program ?? "").Append(")\n");
+            if (underCursor != null)
+                state.Append("U:").Append(underCursor.Number).Append('\n');
+            if (literal != null)
+                state.Append("L:").Append(PluginJson.Quote(literal)).Append('\n');
+            if (steps != null && steps.Count > 0)
+            {
+                state.Append("H:");
+                int from = Math.Max(0, steps.Count - 4);
+                for (int i = from; i < steps.Count; i++)
+                {
+                    if (i > from) state.Append(" | ");
+                    string st = steps[i] ?? "";
+                    state.Append(st.Length > 48 ? st.Substring(0, 48) : st);
+                }
+                state.Append('\n');
+            }
+            else state.Append("H:none\n");
+            state.Append("C:\n");
+            if (shortlist != null)
+            {
+                for (int i = 0; i < shortlist.Count; i++)
+                {
+                    DecisionTarget t = shortlist[i];
+                    if (t == null) continue;
+                    string r = CompactRole(t.Role);
+                    state.Append(t.Number).Append(':').Append(r);
+                    if (!string.IsNullOrEmpty(t.Name))
+                    {
+                        string nm = t.Name.Length > 44 ? t.Name.Substring(0, 44) : t.Name;
+                        state.Append(' ').Append(PluginJson.Quote(nm));
+                    }
+                    if (t.Line && !string.IsNullOrEmpty(t.Value))
+                    {
+                        string vl = t.Value.Length > 24 ? t.Value.Substring(0, 24) : t.Value;
+                        state.Append('=').Append(PluginJson.Quote(vl));
+                    }
+                    if (t.Focused) state.Append('*');
+                    if (t.UnderCursor) state.Append('^');
+                    state.Append('\n');
+                }
+            }
+            return state.ToString();
+        }
+
+        private static string CompactRole(string role)
+        {
+            if (role == "button") return "btn";
+            if (role == "link") return "lnk";
+            if (role == "checkbox") return "chk";
+            if (role == "radio") return "rad";
+            if (role == "menuitem") return "mnu";
+            if (role == "tab") return "tab";
+            if (role == "box" || role == "edit") return "box";
+            if (role == "ocr_text") return "ocr";
+            if (string.IsNullOrEmpty(role)) return "itm";
+            return role.Length > 4 ? role.Substring(0, 4) : role;
+        }
+
+        internal static bool ParseIsoUtcTicks(string raw, out long ticks)
+        {
+            ticks = 0;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            DateTimeOffset dto;
+            if (DateTimeOffset.TryParse(raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out dto))
+            {
+                ticks = dto.UtcDateTime.Ticks;
+                return true;
+            }
+            return false;
         }
 
         private static void Assert(bool condition, string message)
@@ -573,6 +1010,7 @@ namespace CapriDesktop
             });
             object parsedOai;
             Assert(PluginJson.TryParse(oaiReq, out parsedOai) && PluginJson.Str(PluginJson.Map(parsedOai), "model") == "gpt-6-luna" && PluginJson.Str(PluginJson.Map(parsedOai), "input") == "State text" && (PluginJson.Map(parsedOai)["questions"] as List<object>).Count == 3, "DecisionBrainShared.BuildOpenAiDecisionsRequestJson failed.");
+            Assert(oaiReq.IndexOf("{\"label\":\"Low\",\"description\":\"Low\"}", StringComparison.Ordinal) >= 0, "OpenAI score levels must serialize as {label,description} objects.");
             DecisionResponse res = ParseResponseJson("{\"answers\":{\"move\":{\"choice\":\"click:t1\",\"probabilities\":{\"click:t1\":0.95},\"confidence\":0.91}}}");
             Assert(res != null && res.Answers["move"].Choice == "click:t1" && Math.Abs(res.Answers["move"].EffectiveConfidence - 0.91) < 0.001, "DecisionBrainShared.ParseResponseJson failed.");
             DecisionResponse oaiRes = ParseResponseJson("{\"model\":\"gpt-6-luna\",\"answers\":[{\"type\":\"choice\",\"name\":\"move\",\"choice\":\"click:t2\",\"probabilities\":[{\"value\":\"click:t2\",\"probability\":0.96},{\"value\":\"escalate\",\"probability\":0.04}],\"confidence\":0.92},{\"type\":\"predicate\",\"name\":\"safe\",\"probability\":0.99},{\"type\":\"score\",\"name\":\"risk\",\"score\":0.2,\"probabilities\":[{\"level\":\"Low\",\"probability\":0.8},{\"level\":\"High\",\"probability\":0.2}]}]}");
@@ -614,9 +1052,34 @@ namespace CapriDesktop
             Assert(TryDirectTargetMatch(directList, "click Open Settings then click Help") == null, "TryDirectTargetMatch matched chained command.");
             Assert(TryDirectTargetMatch(directList, "click here") == null, "TryDirectTargetMatch matched cursor deictic.");
             Assert(LooksSingleStep("click Open Settings", "click") && LooksSingleStep("scroll down", "scroll") && !LooksSingleStep("type \"hi\" into Search then click Open Settings", "type"), "LooksSingleStep misclassified command.");
+            Assert(StripPoliteLead("Can you please click Open Settings?") == "click Open Settings" && StripPoliteLead("can you explain quantum physics") == "" && StripPoliteLead("I clicked send yesterday") == "", "StripPoliteLead failed.");
+            DecisionTarget hintTarget = new DecisionTarget { Number = 7, Role = "button", Name = "Extensions (Ctrl+Shift+X)" };
+            List<DecisionTarget> fuzzyList = new List<DecisionTarget>
+            {
+                hintTarget,
+                new DecisionTarget { Number = 8, Role = "link", Name = "Pull requests" },
+                new DecisionTarget { Number = 9, Role = "button", Name = "Send" },
+                new DecisionTarget { Number = 10, Role = "button", Name = "Settings" },
+                new DecisionTarget { Number = 11, Role = "box", Name = "Search", Line = true }
+            };
+            Assert(TryDirectTargetMatch(fuzzyList, "can you click extensions") == hintTarget, "Shortcut hint suffix stripping failed.");
+            Assert(TryDirectTargetMatch(fuzzyList, "click pull request") == fuzzyList[1], "Fuzzy BM25+trigram match failed.");
+            DecisionTarget typePicked; string typeLit;
+            Assert(TryDirectTypeInto(fuzzyList, "type \"capri\" into Search", out typePicked, out typeLit) && typePicked.Number == 11 && typeLit == "capri", "TryDirectTypeInto failed.");
+            DecisionTarget pfx;
+            Assert(!HasUniqueNonRiskyPrefixMatch(fuzzyList, "click se", delegate(string n) { return string.Equals(n, "Send", StringComparison.OrdinalIgnoreCase); }, out pfx), "Prefix ambiguity guard allowed 'click se' with Send/Settings.");
+            Assert(HasUniqueNonRiskyPrefixMatch(fuzzyList, "click pull", delegate(string n) { return string.Equals(n, "Send", StringComparison.OrdinalIgnoreCase); }, out pfx) && pfx.Number == 8, "Prefix match missed unique 'click pull'.");
+            DecisionMacroPlan macro1 = TryCompileSafeMacro("open Chrome and search for lofi beats");
+            Assert(macro1 != null && macro1.Steps.Count == 1 && macro1.Steps[0].Tool == "open_website" && macro1.Steps[0].Args.Browser == "Chrome" && macro1.Steps[0].Args.Search == "lofi beats", "Safe macro browser_search failed.");
+            DecisionMacroPlan macro2 = TryCompileSafeMacro("open Notepad and type \"hello\"");
+            Assert(macro2 != null && macro2.Steps.Count == 2 && macro2.Steps[0].Tool == "open_app" && macro2.Steps[1].RequiresEditBox && macro2.Steps[1].Literal == "hello", "Safe macro open_and_type failed.");
+            Assert(TryCompileSafeMacro("open Gmail and send \"hi\"") == null, "Safe macro must reject risky verb 'send'.");
+            Assert(HasMultiClause("open Chrome and search for cats") && !HasMultiClause("click Settings"), "HasMultiClause misclassified.");
+            string compact = FormatCompactState("Click Pull requests", "Issues - GitHub", "chrome", null, null, new List<DecisionTarget> { fuzzyList[1] }, null);
+            Assert(compact.Length < 120 && compact.IndexOf("G:Click Pull requests", StringComparison.Ordinal) == 0 && compact.IndexOf("8:lnk \"Pull requests\"", StringComparison.Ordinal) >= 0, "FormatCompactState output unexpected: " + compact);
 
             if (checks != null)
-                checks.Add("PASS DecisionBrainShared modes, NVIDIA helpers, request/response JSON, literal extraction, target shortlisting, margin gating, and direct matching");
+                checks.Add("PASS DecisionBrainShared modes, NVIDIA helpers, request/response JSON (score levels objects), literal extraction, target shortlisting, margin gating, direct/fuzzy/prefix matching, safe macros, and compact encoding");
         }
     }
 }

@@ -3393,12 +3393,24 @@ namespace CapriDesktop
             }
             cloudModels = new System.Collections.Generic.List<string> { Brain.LunaModel };
             brain.Model = Brain.LunaModel;
+            if (decisionBrain != null) decisionBrain.NotifyLunaPassActivated();
+            if (!testing && preferences != null && string.IsNullOrEmpty(preferences.DecisionMode))
+                preferences.DecisionMode = DecisionBrain.ModeAuto;
             mainframe.ShowCloud(remote, cloudModels);
             GlassSound.Play("max-ready");
             PointsPassSay(Points.LunaReadyLine(id));
         }
 
         internal bool LunaActive { get { return brain.Remote != null && brain.Remote.Luna; } }
+        internal bool AllowLunaDecisionsOn { get { return preferences != null && preferences.AllowLunaDecisions; } }
+
+        internal void ToggleAllowLunaDecisions()
+        {
+            if (preferences == null) return;
+            preferences.AllowLunaDecisions = !preferences.AllowLunaDecisions;
+            SavePreferences();
+            mainframe.Sync();
+        }
 
         internal void ConnectLuna()
         {
@@ -4258,6 +4270,8 @@ namespace CapriDesktop
             decisionBrain = new DecisionBrain(decisionEngine);
             decisionBrain.ModeGetter = delegate { return preferences != null ? preferences.DecisionMode : null; };
             decisionBrain.LunaAvailable = delegate { return Points != null && (Points.LunaEventOpen || Points.LunaPassActive) && MaxPass.Enabled; };
+            // Q1 privacy invariant: cloud /luna/v1/decisions activates ONLY if active main brain is ALREADY Luna OR explicit opt-in toggle is on.
+            decisionBrain.LunaConsented = delegate { return LunaActive || (preferences != null && preferences.AllowLunaDecisions); };
             decisionBrain.NvidiaKey = delegate
             {
                 Cloud remote = brain != null ? brain.Remote : null;
@@ -4272,6 +4286,9 @@ namespace CapriDesktop
             heyCapri = new WakeWord(data);
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
+            // Privacy-safe ModeAuto default: unset DecisionMode defaults to local-only Auto (cloud Luna stays gated by LunaConsented).
+            if (!smoke && preferences.DecisionMode == null)
+                preferences.DecisionMode = DecisionBrain.ModeAuto;
             if (decisionEngine != null) decisionEngine.CustomFolder = preferences.DecisionFolder;
             if (!smoke)
             {
@@ -14158,6 +14175,29 @@ namespace CapriDesktop
             if (InvokeRequired) Invoke(new Action(StopExplore)); else StopExplore();
             running.Think = delegate(string system, string user, System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, ToolArguments>> calls) { return brain.Step(system, user, Computer.Tools, Computer.ClaudeTools, Computer.Listing, calls); };
             running.Decide = !testing && decisionBrain != null && decisionBrain.Enabled ? new Func<string, System.Collections.Generic.List<string>, Sight, int, string, DecisionStep>(decisionBrain.DecideComputerStep) : null;
+            if (!testing && decisionBrain != null && decisionBrain.Enabled)
+            {
+                running.RecordCacheHook = delegate(string proc, string t, Target tgt, string tool)
+                {
+                    if (decisionBrain.ControlCache != null) decisionBrain.ControlCache.Record(proc, t, tgt, tool);
+                };
+                if (decisionBrain.CanUseLunaCloud)
+                {
+                    running.DecideVision = delegate(string t, Sight s)
+                    {
+                        if (s == null || s.Window == IntPtr.Zero) return null;
+                        Picture pic = null;
+                        try
+                        {
+                            pic = Computer.Shoot(null);
+                            if (pic == null || pic.Jpeg == null) return null;
+                            System.Collections.Generic.List<Target> boxes = s.Targets;
+                            return decisionBrain.DecideVisionBoxes(t, pic.Jpeg, boxes);
+                        }
+                        catch (Exception) { return null; }
+                    };
+                }
+            }
             lock (fastSeedGate)
             {
                 if (pendingFastSight != null)
@@ -20052,11 +20092,22 @@ namespace CapriDesktop
                         return s;
                     };
                 }
-                else if (decisionBrain != null && decisionBrain.Enabled && !MidJob(job) && (quick == "use_computer" || ParallelHands.TrySplit(input) != null || RapidVoice.LooksLikeAction(input)))
+                else if (decisionBrain != null && decisionBrain.Enabled && !MidJob(job) && (quick == "use_computer" || ParallelHands.TrySplit(input) != null || RapidVoice.LooksLikeAction(input) || DecisionBrainShared.TryCompileSafeMacro(input) != null || (DecisionBrainShared.StripPoliteLead(input).Length > 0 && RapidVoice.LooksLikeAction(DecisionBrainShared.StripPoliteLead(input)))))
                 {
                     followAllowed = false;
                     think = delegate
                     {
+                        string stripped = DecisionBrainShared.StripPoliteLead(input);
+                        DecisionMacroPlan macro = DecisionBrainShared.TryCompileSafeMacro(stripped.Length > 0 ? stripped : input);
+                        if (macro != null && macro.Steps.Count == 1 && (macro.Steps[0].Tool == "open_website" || macro.Steps[0].Tool == "open_app"))
+                        {
+                            // Preserve original caller browser request on open_website so AimBrowser matches "open Chrome and search ...".
+                            if (macro.Steps[0].Tool == "open_website") macro.Steps[0].Args.Asked = input;
+                            string mr = DoTool(macro.Steps[0].Tool, macro.Steps[0].Args, ticket);
+                            string ms = Hands.Shown(Security.Said(mr));
+                            if (!Security.IsHold(mr) && ticket == asking && ticket != escAsk) brain.Remember(text, ms, typed);
+                            return ms;
+                        }
                         string r = RunJob(input, input);
                         string s = Hands.Shown(Security.Said(r));
                         if (ticket == asking && ticket != escAsk) brain.Remember(text, s, typed);

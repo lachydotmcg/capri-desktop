@@ -57,6 +57,28 @@ namespace CapriDesktop
         internal static Func<long> UtcNowMs;
         private static readonly object Gate = new object();
         private static long clockOffsetMs;
+        private static string cachedDataDir;
+        private static string cachedDeviceId;
+        private static string cachedPublicKeyB64;
+        private static DeviceKey cachedKey;
+        private static readonly object SignGate = new object();
+
+        private static void ClearKeyCacheLocked()
+        {
+            if (cachedKey != null)
+            {
+                try { cachedKey.Dispose(); } catch (Exception) { }
+                cachedKey = null;
+            }
+            cachedDataDir = null;
+            cachedDeviceId = null;
+            cachedPublicKeyB64 = null;
+        }
+
+        internal static void ResetKeyCache()
+        {
+            lock (Gate) ClearKeyCacheLocked();
+        }
 
         internal static void ResetClockOffset() { lock (Gate) clockOffsetMs = 0; }
 
@@ -458,6 +480,23 @@ namespace CapriDesktop
             catch (Exception) { return null; }
         }
 
+        private static DeviceKey GetCachedKeyLocked(string dataDir, out string publicKeyB64, out bool created, bool reload)
+        {
+            if (!reload && cachedKey != null && !string.IsNullOrEmpty(cachedPublicKeyB64)
+                && string.Equals(cachedDataDir, dataDir, StringComparison.OrdinalIgnoreCase))
+            {
+                publicKeyB64 = cachedPublicKeyB64;
+                created = false;
+                return cachedKey;
+            }
+            ClearKeyCacheLocked();
+            DeviceKey loaded = LoadOrCreateKey(dataDir, out publicKeyB64, out created);
+            cachedDataDir = dataDir;
+            cachedPublicKeyB64 = publicKeyB64;
+            cachedKey = loaded;
+            return loaded;
+        }
+
         internal static string EnsureDevice(string dataDir, out string error)
         {
             return EnsureDevice(dataDir, out error, false);
@@ -468,53 +507,62 @@ namespace CapriDesktop
             error = null;
             if (!Enabled) { error = OffMessage; return null; }
             if (string.IsNullOrEmpty(dataDir)) { error = "No Capri data folder."; return null; }
+            if (!forceRefresh)
+            {
+                string quickId = cachedDeviceId;
+                if (quickId != null && cachedKey != null && string.Equals(cachedDataDir, dataDir, StringComparison.OrdinalIgnoreCase))
+                    return quickId;
+            }
             lock (Gate)
             {
                 string idPath = Path.Combine(dataDir, "max-device.id");
                 string pubPath = Path.Combine(dataDir, "max-device.pub");
                 string pub;
                 bool created;
-                DeviceKey key;
-                try { key = LoadOrCreateKey(dataDir, out pub, out created); }
+                try { GetCachedKeyLocked(dataDir, out pub, out created, forceRefresh); }
                 catch (Exception)
                 {
                     error = "Couldn't save this PC's device key.";
                     return null;
                 }
-                using (key)
+                string existing = !forceRefresh && cachedDeviceId != null && string.Equals(cachedDataDir, dataDir, StringComparison.OrdinalIgnoreCase)
+                    ? cachedDeviceId
+                    : ReadSavedId(idPath);
+                string savedPub = ReadSavedPub(pubPath);
+                bool keyChanged = created || (!string.IsNullOrEmpty(savedPub) && !string.Equals(savedPub, pub, StringComparison.Ordinal));
+                if (!forceRefresh && !keyChanged && existing != null)
                 {
-                    string existing = ReadSavedId(idPath);
-                    string savedPub = ReadSavedPub(pubPath);
-                    bool keyChanged = created || (!string.IsNullOrEmpty(savedPub) && !string.Equals(savedPub, pub, StringComparison.Ordinal));
-                    if (!forceRefresh && !keyChanged && existing != null) return existing;
-                    try
+                    cachedDeviceId = existing;
+                    return existing;
+                }
+                try
+                {
+                    int status;
+                    long? headerServerTime;
+                    string raw = PostJson("/max/device", "{\"public_key\":\"" + pub + "\"}", out status, out headerServerTime);
+                    if (headerServerTime.HasValue && Math.Abs(headerServerTime.Value - SignedNowMs()) > 60000)
+                        ApplyServerClock(headerServerTime.Value);
+                    DeviceReply reply = Parse<DeviceReply>(raw);
+                    if (status == 200 && reply != null && !string.IsNullOrEmpty(reply.Device))
                     {
-                        int status;
-                        long? headerServerTime;
-                        string raw = PostJson("/max/device", "{\"public_key\":\"" + pub + "\"}", out status, out headerServerTime);
-                        if (headerServerTime.HasValue && Math.Abs(headerServerTime.Value - SignedNowMs()) > 60000)
-                            ApplyServerClock(headerServerTime.Value);
-                        DeviceReply reply = Parse<DeviceReply>(raw);
-                        if (status == 200 && reply != null && !string.IsNullOrEmpty(reply.Device))
+                        if (existing != null && !string.Equals(existing, reply.Device, StringComparison.Ordinal))
                         {
-                            if (existing != null && !string.Equals(existing, reply.Device, StringComparison.Ordinal))
-                            {
-                                BackupStaleId(dataDir, existing);
-                                Brain.Log("points", 0, "Device ID updated after key mismatch; previous ID kept in max-device.id.old.");
-                            }
-                            SaveDeviceFiles(dataDir, reply.Device, pub);
-                            return reply.Device;
+                            BackupStaleId(dataDir, existing);
+                            Brain.Log("points", 0, "Device ID updated after key mismatch; previous ID kept in max-device.id.old.");
                         }
-                        error = (reply != null && !string.IsNullOrEmpty(reply.Message)) ? reply.Message
-                            : (reply != null && !string.IsNullOrEmpty(reply.Error)) ? reply.Error
-                            : "Couldn't register this PC for Max passes.";
-                        return null;
+                        SaveDeviceFiles(dataDir, reply.Device, pub);
+                        cachedDeviceId = reply.Device;
+                        return reply.Device;
                     }
-                    catch (Exception)
-                    {
-                        error = "Couldn't reach the Max pass server.";
-                        return null;
-                    }
+                    error = (reply != null && !string.IsNullOrEmpty(reply.Message)) ? reply.Message
+                        : (reply != null && !string.IsNullOrEmpty(reply.Error)) ? reply.Error
+                        : "Couldn't register this PC for Max passes.";
+                    return null;
+                }
+                catch (Exception)
+                {
+                    error = "Couldn't reach the Max pass server.";
+                    return null;
                 }
             }
         }
@@ -527,19 +575,23 @@ namespace CapriDesktop
 
         private static string SignPayload(string dataDir, string payload)
         {
+            byte[] data = Encoding.UTF8.GetBytes(payload);
+            DeviceKey key;
             lock (Gate)
             {
                 string pub;
                 bool created;
+                key = GetCachedKeyLocked(dataDir, out pub, out created, false);
+            }
+            lock (SignGate)
+            {
 #if CROSS
-                using (ECDsa dsa = LoadOrCreateKey(dataDir, out pub, out created))
-                    return Base64Url(dsa.SignData(Encoding.UTF8.GetBytes(payload), HashAlgorithmName.SHA256));
+                return Base64Url(key.SignData(data, HashAlgorithmName.SHA256));
 #else
-                using (CngKey key = LoadOrCreateKey(dataDir, out pub, out created))
                 using (ECDsaCng dsa = new ECDsaCng(key))
                 {
                     dsa.HashAlgorithm = CngAlgorithm.Sha256;
-                    byte[] rawSig = dsa.SignData(Encoding.UTF8.GetBytes(payload));
+                    byte[] rawSig = dsa.SignData(data);
                     return Base64Url(rawSig);
                 }
 #endif

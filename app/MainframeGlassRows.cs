@@ -746,6 +746,16 @@ namespace CapriDesktop
             decisionRow.Step = delegate(int by) { if (Enabled) capri.SetDecisionMode((capri.DecisionModeIndex + by + Companion.DecisionModeLabels.Length) % Companion.DecisionModeLabels.Length); };
             decisionRow.Flip = delegate { if (Enabled) capri.SetDecisionMode((capri.DecisionModeIndex + 1) % Companion.DecisionModeLabels.Length); };
             section.Rows.Add(decisionRow);
+            GlassRow allowLunaRow = new GlassRow
+            {
+                Id = "allow_luna_decisions",
+                Label = "Allow Free GPT-6 Luna fast decisions",
+                Kind = "pick",
+                Advanced = false,
+                Hint = "Opt-in: sends active window titles & UI button labels to OpenAI for faster novel steps when using non-Luna brains."
+            };
+            GlassSwitchLogic(allowLunaRow, delegate { return capri.AllowLunaDecisionsOn; }, delegate { return Enabled; }, delegate { capri.ToggleAllowLunaDecisions(); });
+            section.Rows.Add(allowLunaRow);
             GlassRow decisionPackRow = new GlassRow
             {
                 Id = "decision_pack",
