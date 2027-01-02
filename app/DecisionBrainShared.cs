@@ -368,17 +368,21 @@ namespace CapriDesktop
                     if (inner.Length > 0 && (rejected == null || !rejected(inner))) return inner;
                 }
                 Match searchFor = SearchForPattern.Match(task);
+                string searchText = null;
                 if (searchFor.Success)
                 {
                     string q = searchFor.Groups[1].Value.Trim().TrimEnd('.', '!', '?');
-                    if (q.Length > 0 && !q.StartsWith("for ", StringComparison.OrdinalIgnoreCase) && (rejected == null || !rejected(q))) return q;
+                    if (q.Length > 0 && !q.StartsWith("for ", StringComparison.OrdinalIgnoreCase) && (rejected == null || !rejected(q))) searchText = q;
                 }
                 Match typeInto = TypeIntoPattern.Match(task);
+                string typeText = null;
                 if (typeInto.Success)
                 {
                     string t = typeInto.Groups[1].Value.Trim().Trim('"', '\'');
-                    if (t.Length > 0 && (rejected == null || !rejected(t))) return t;
+                    if (t.Length > 0 && (rejected == null || !rejected(t))) typeText = t;
                 }
+                if (typeText != null && (searchText == null || typeInto.Index <= searchFor.Index)) return typeText;
+                if (searchText != null) return searchText;
             }
             catch (RegexMatchTimeoutException)
             {
