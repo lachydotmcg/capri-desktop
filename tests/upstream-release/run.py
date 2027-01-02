@@ -11,6 +11,9 @@ for name in ['app/Hands.cs','cross/Pet.cs','cross/Limbs.cs']:
 with tempfile.TemporaryDirectory(prefix='capri-upstream-regression-') as taskdir:
     task=Path(taskdir)
     for name in ['Program.cs','Stubs.cs','Checks.csproj']:shutil.copy2(here/name,task/name)
+    global_json=source/'global.json'
+    if not global_json.is_file():global_json=here.parents[1]/'global.json'
+    if global_json.is_file():shutil.copy2(global_json,task/'global.json')
     subprocess.run([sys.executable,str(here/'extract.py'),str(source),str(task)],check=True)
     print('Production SHA256 inputs:',flush=True)
     print((task/'EXTRACTION_MANIFEST.json').read_text(),flush=True)
