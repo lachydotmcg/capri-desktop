@@ -100,6 +100,7 @@ internal static class ComputerChecks
         {
             ObservationChecks.Run();
             IndicatorChecks.Run();
+            KWinComputerChecks.Run();
             Desktop desktop = new Desktop();
             CheckTextTargets(desktop);
             ComputerFrame frame = desktop.Capture(desktop.Current, true, CancellationToken.None);

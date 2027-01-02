@@ -11,6 +11,8 @@ using Tmds.DBus.Protocol;
 
 namespace CapriDesktop
 {
+    internal sealed record KWinOutput(string Name, int X, int Y, int Width, int Height, double Scale, int Transform);
+
     // One window as KWin last told her: its id is KWin's internalId, given a small number of hers so it fits a Spot.
     internal sealed class KWinWindow
     {
@@ -35,9 +37,11 @@ namespace CapriDesktop
         private static readonly object data = new object();
         private static readonly Dictionary<string, long> ids = new Dictionary<string, long>();
         private static List<KWinWindow> stack = new List<KWinWindow>();
+        private static List<KWinOutput> outputs = new List<KWinOutput>();
         private static DBusConnection connection;
         private static string scriptPath;
-        private static long nextId = 1;
+        private static string activeKey;
+        private static long nextId = 1, focusEpoch, layoutEpoch;
         internal static double Width;
         internal static volatile bool Heard;
         internal static string Trouble;
@@ -112,6 +116,14 @@ namespace CapriDesktop
             lock (data) foreach (KWinWindow window in stack) if (window.Id == id) return window;
             return null;
         }
+
+        internal static List<KWinOutput> Outputs()
+        {
+            lock (data) return new List<KWinOutput>(outputs);
+        }
+
+        internal static long FocusEpoch { get { lock (data) return focusEpoch; } }
+        internal static long LayoutEpoch { get { lock (data) return layoutEpoch; } }
 
         // Switching, minimizing and closing go through a one-line script too, since only KWin can do them to Wayland windows.
         internal static bool Act(long id, string action)
@@ -194,6 +206,32 @@ namespace CapriDesktop
             };
         }
 
+        private static KWinOutput ParseOutputRow(JsonElement row)
+        {
+            if (row.ValueKind != JsonValueKind.Array || row.GetArrayLength() < 5)
+                throw new InvalidDataException("KWin output row must have at least 5 items.");
+            string name = row[0].GetString() ?? "";
+            int x = row[1].GetInt32(), y = row[2].GetInt32(), width = row[3].GetInt32(), height = row[4].GetInt32();
+            double scale = row.GetArrayLength() > 5 ? row[5].GetDouble() : 1;
+            int transform = row.GetArrayLength() > 6 ? row[6].GetInt32() : 0;
+            if (string.IsNullOrWhiteSpace(name) || width <= 0 || height <= 0 || !double.IsFinite(scale) || scale <= 0 || transform < 0 || transform > 7)
+                throw new InvalidDataException("KWin output row has invalid geometry.");
+            return new KWinOutput(name, x, y, width, height, scale, transform);
+        }
+
+        private static bool SameOutputs(List<KWinOutput> left, List<KWinOutput> right)
+        {
+            if (left.Count != right.Count) return false;
+            for (int i = 0; i < left.Count; i++) if (left[i] != right[i]) return false;
+            return true;
+        }
+
+        private static string ActiveKeyOf(List<KWinWindow> rows)
+        {
+            foreach (KWinWindow window in rows) if (window.Active) return window.Key;
+            return null;
+        }
+
         // "Windows" carries [screen width, [rows...]], "Moved" one row; a row is [id, pid, x, y, w, h, flags, title, class].
         internal static void Hear(string member, string json)
         {
@@ -204,8 +242,16 @@ namespace CapriDesktop
                 if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() < 2 || root[1].ValueKind != JsonValueKind.Array)
                     throw new InvalidDataException("KWin Windows payload must contain [width, rows].");
                 double width = root[0].GetDouble();
+                if (!double.IsFinite(width) || width < 0) throw new InvalidDataException("KWin width must be finite and non-negative.");
                 List<KWinWindow> fresh = new List<KWinWindow>();
                 foreach (JsonElement row in root[1].EnumerateArray()) fresh.Add(ParseRow(row));
+                List<KWinOutput> freshOutputs = null;
+                if (root.GetArrayLength() >= 3 && root[2].ValueKind != JsonValueKind.Null)
+                {
+                    if (root[2].ValueKind != JsonValueKind.Array) throw new InvalidDataException("KWin outputs must be an array.");
+                    freshOutputs = new List<KWinOutput>();
+                    foreach (JsonElement row in root[2].EnumerateArray()) freshOutputs.Add(ParseOutputRow(row));
+                }
                 lock (data)
                 {
                     HashSet<string> seen = new HashSet<string>();
@@ -215,6 +261,19 @@ namespace CapriDesktop
                         seen.Add(window.Key);
                     }
                     foreach (string gone in new List<string>(ids.Keys)) if (!seen.Contains(gone)) ids.Remove(gone);
+                    string nextActive = ActiveKeyOf(fresh);
+                    if (nextActive != activeKey)
+                    {
+                        activeKey = nextActive;
+                        focusEpoch++;
+                    }
+                    bool layoutChanged = width != Width;
+                    if (freshOutputs != null)
+                    {
+                        if (!SameOutputs(outputs, freshOutputs)) layoutChanged = true;
+                        outputs = freshOutputs;
+                    }
+                    if (layoutChanged) layoutEpoch++;
                     Width = width;
                     stack = fresh;
                     Heard = true;
@@ -231,6 +290,16 @@ namespace CapriDesktop
                     moved.Id = stack[index].Id;
                     List<KWinWindow> fresh = new List<KWinWindow>(stack);
                     fresh[index] = moved;
+                    if (moved.Active && activeKey != moved.Key)
+                    {
+                        activeKey = moved.Key;
+                        focusEpoch++;
+                    }
+                    else if (!moved.Active && activeKey == moved.Key)
+                    {
+                        activeKey = ActiveKeyOf(fresh);
+                        focusEpoch++;
+                    }
                     stack = fresh;
                 }
             }
@@ -280,9 +349,13 @@ function wanted(w) { return (w.normalWindow || w.dialog) && !w.deleted && w.pid 
 function all() {
     var out = [], st = workspace.stackingOrder;
     for (var i = st.length - 1; i >= 0; i--) if (wanted(st[i])) out.push(row(st[i]));
-    var right = 0;
-    for (var j = 0; j < workspace.screens.length; j++) { var s = workspace.screens[j].geometry; right = Math.max(right, s.x + s.width); }
-    callDBus(target, '/app/capri/KWin', 'app.capri.KWin', 'Windows', JSON.stringify([right, out]));
+    var right = 0, screens = [];
+    for (var j = 0; j < workspace.screens.length; j++) {
+        var sc = workspace.screens[j], s = sc.geometry, dpr = sc.devicePixelRatio || 1;
+        right = Math.max(right, s.x + s.width);
+        screens.push([String(sc.name || ('screen-' + j)), Math.round(s.x), Math.round(s.y), Math.round(s.width), Math.round(s.height), dpr, 0]);
+    }
+    callDBus(target, '/app/capri/KWin', 'app.capri.KWin', 'Windows', JSON.stringify([right, out, screens]));
 }
 function watch(w) {
     if (!wanted(w)) return;
@@ -315,7 +388,11 @@ all();
             {
                 ids.Clear();
                 stack = new List<KWinWindow>();
+                outputs = new List<KWinOutput>();
+                activeKey = null;
                 nextId = 1;
+                focusEpoch = 0;
+                layoutEpoch = 0;
                 Width = 0;
                 Heard = false;
                 Trouble = null;

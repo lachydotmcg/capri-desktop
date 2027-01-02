@@ -11,6 +11,7 @@
     <Compile Include="ComputerChecks.cs" />
     <Compile Include="ObservationChecks.cs" />
     <Compile Include="IndicatorChecks.cs" />
+    <Compile Include="KWinComputerChecks.cs" />
     <Compile Include="ComputerNativeFixture.cs" />
     <Compile Include="InspectPointChecks.cs" />
   </ItemGroup>
