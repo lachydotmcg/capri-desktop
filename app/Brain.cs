@@ -34,21 +34,20 @@ namespace CapriDesktop
     // fixed text she shows without a brain all read it, so the next release only edits these lines.
     internal static class News
     {
-        internal const string Version = "1.0.5";
+        internal const string Version = "1.0.6";
 #if CROSS
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
-            + "Free GPT-6 Luna is unlocked for everyone for 7 days with 250 replies and 150 screen glances a day, no API key needed. Pick it in Setup or Mainframe > BRAIN.\n"
-            + "New +100 points one-time reward for joining The Guild community under Points > One-Time.\n"
-            + "Includes stability, points and built-in cloud brain improvements across Mac and Linux.";
-        internal static readonly string Line = "I'm on " + Version + ". Free GPT-6 Luna is live for everyone for 7 days in Mainframe > BRAIN, no API key needed.";
+            + "Added Rapid Voice settings and safer cursor reflexes, plus shared Remote Call core support.\n"
+            + "Added native KWin and Niri computer-use capture and input on Linux, plus macOS Kokoro voice worker setup and sandbox support.\n"
+            + "Added live language translation for cues and local search labels.\n"
+            + "Fixed Fish Audio cloud voice switching and tightened regex timeouts and error handling.";
+        internal static readonly string Line = "I'm on " + Version + ". Added Rapid Voice settings, native KWin/Niri Linux computer use, live cue translation, and voice fixes!";
 #else
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
-            + "Free GPT-6 Luna is unlocked for everyone for 7 days with 250 replies and 150 screen glances a day, no API key needed. Pick it in Setup or Mainframe > Settings > BRAIN.\n"
-            + "Also adds Free GPT-6 Luna Decisions for fast computer use under Settings > BRAIN.\n"
-            + "New +100 points one-time reward for joining The Guild Discord under Points > One-Time.\n"
-            + "Lean Capri performance upgrades cut cold startup time by 3.3x, drop idle RAM and CPU use, pause D3D11 glass when idle, and make media detection event-driven.\n"
-            + "Fixed the hover sigil floating far to the left when Capri stands near the bottom-right corner.";
-        internal static readonly string Line = "I'm on " + Version + ". Free GPT-6 Luna is live for everyone for 7 days in Settings > BRAIN, plus +100 points for joining The Guild Discord!";
+            + "Fixed Fish Audio cloud voice switching, removed retired s1 cue rounding, and fixed Glass dialog ownership.\n"
+            + "Improved fast decision brain literal matching and fixed the C# 5 stop hint.\n"
+            + "Added HealthVietnam as a free, no-account starter plug-in under Mods / Plug-ins.";
+        internal static readonly string Line = "I'm on " + Version + ". Fixed Fish Audio voice switching, improved fast decision matching, and added the HealthVietnam starter plug-in!";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 
