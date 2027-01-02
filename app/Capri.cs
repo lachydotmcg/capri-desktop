@@ -18843,7 +18843,9 @@ namespace CapriDesktop
             int at = 0;
             foreach (short[] piece in taken) { Array.Copy(piece, 0, samples, at, piece.Length); at += piece.Length; }
             Action hearingNote = delegate { CheckEars(clock.Elapsed.TotalSeconds); if (!NameOnly) mainframe.VoiceNote("Hearing you...", false); };
-            if (InvokeRequired) Post(hearingNote); else hearingNote();
+            if (!InvokeRequired) hearingNote();
+            else if (rapid && !CallModeOn && !testing) Post(hearingNote);
+            else { try { Invoke(hearingNote); } catch (InvalidOperationException) { } }
             bool playedChime = !NameOnly && !CallModeOn && !unbroken && Chimes.Play(Chime.Heard);
             lineChimed = playedChime;
 
