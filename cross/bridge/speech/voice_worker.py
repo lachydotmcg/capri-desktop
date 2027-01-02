@@ -33,6 +33,62 @@ class WorkerError(ValueError):
 
 
 
+def permitted_cpus():
+    if sys.platform == "linux":
+        return set(os.sched_getaffinity(0))
+    return None
+
+
+def _valid_affinity(affinity, *, unique):
+    allowed = permitted_cpus()
+    if not isinstance(affinity, list) or not 1 <= len(affinity) <= 4:
+        return False
+    if any(type(cpu) is not int or (cpu not in allowed if allowed is not None else cpu < 0) for cpu in affinity):
+        return False
+    return not unique or len(set(affinity)) == len(affinity)
+
+
+def apply_cpu_affinity(affinity):
+    if sys.platform == "linux":
+        os.sched_setaffinity(0, affinity)
+        return sorted(os.sched_getaffinity(0))
+    return []
+
+
+def rss_hwm_bytes():
+    maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return maxrss if sys.platform == "darwin" else maxrss * 1024
+
+
+def bind_parent_lifetime():
+    if sys.platform == "linux":
+        # Linux parent death must stop inference even before the next stdin read.
+        parent = os.getppid()
+        if ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "Cannot bind worker lifetime")
+        if os.getppid() != parent:
+            raise SystemExit(1)
+    elif sys.platform == "darwin":
+        bridge = str(Path(__file__).resolve().parents[1])
+        if bridge not in sys.path:
+            sys.path.insert(0, bridge)
+        from parent_watch import bind_parent
+        bind_parent()
+
+
+def apply_resource_limits(stderr=None):
+    # CPU trial isolation: one failed allocation must not consume host headroom.
+    limit = (16 * 1024**3, 16 * 1024**3)
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, limit)
+    except (OSError, ValueError) as error:
+        if sys.platform == "linux":
+            raise
+        stream = sys.stderr if stderr is None else stderr
+        print(f"warning: RLIMIT_AS unavailable on {sys.platform}: {error}", file=stream, flush=True)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
 def file_hash(path):
     with Path(path).open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
@@ -130,10 +186,7 @@ def load_voice_pack_profile(profile):
     for key in ("model_dir", "cache_dir"):
         if not isinstance(profile.get(key), str) or not Path(profile[key]).is_absolute():
             raise WorkerError("absolute-path-required")
-    affinity = profile.get("cpu_affinity")
-    if (not isinstance(affinity, list) or not 1 <= len(affinity) <= 4
-            or any(type(cpu) is not int or cpu not in os.sched_getaffinity(0) for cpu in affinity)
-            or len(set(affinity)) != len(affinity)):
+    if not _valid_affinity(profile.get("cpu_affinity"), unique=True):
         raise WorkerError("cpu-affinity")
     selected = set(lock["linux_data_paths"])
     expected = {r["path"]: r["sha256"] for r in lock["archive_members"] if r["path"] in selected}
@@ -174,6 +227,9 @@ def default_cpu_affinity():
     Taking the first four logical IDs can accidentally select only two cores
     on an SMT desktop. This selects only this worker's permitted CPU set.
     """
+    if sys.platform != "linux":
+        count = os.cpu_count() or 1
+        return list(range(min(4, max(1, count))))
     cores = {}
     for cpu in sorted(os.sched_getaffinity(0)):
         root = Path(f"/sys/devices/system/cpu/cpu{cpu}")
@@ -215,9 +271,7 @@ def load_kokoro_profile(profile):
     for name in ("model_dir", "cache_dir"):
         if not Path(profile[name]).is_absolute():
             raise WorkerError("absolute-path-required")
-    affinity = profile.get("cpu_affinity")
-    if (not isinstance(affinity, list) or not 1 <= len(affinity) <= 4
-            or any(type(cpu) is not int or cpu not in os.sched_getaffinity(0) for cpu in affinity)):
+    if not _valid_affinity(profile.get("cpu_affinity"), unique=False):
         raise WorkerError("cpu-affinity")
     required = {"model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "LICENSE"}
     files = profile.get("model_files")
@@ -279,7 +333,7 @@ class VoiceWorker:
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._profile_lock = (cache / "kokoro-worker.lock").open("a")
         fcntl.flock(self._profile_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        os.sched_setaffinity(0, profile["cpu_affinity"])
+        applied_affinity = apply_cpu_affinity(profile["cpu_affinity"])
         os.environ.update(OMP_NUM_THREADS=str(profile["threads"]), OPENBLAS_NUM_THREADS="1")
         import sherpa_onnx
         imported = time.monotonic_ns()
@@ -309,7 +363,7 @@ class VoiceWorker:
             "variant": profile.get("variant", "official-v1.0-int8"),
             "speaker_id": profile["speaker_id"], "language": language,
             "model_filename": model_filename, "lexicon_filename": "lexicon-us-en.txt",
-            "cpu_affinity": sorted(os.sched_getaffinity(0)), "gpu_provider": False}
+            "cpu_affinity": applied_affinity, "gpu_provider": False}
         return self.load_metrics
 
     def _synthesize_kokoro(self, text, output, cold, warm_metrics, delivery=None):
@@ -342,7 +396,7 @@ class VoiceWorker:
             "pcm_first_ready_ns": ready, "synthesis_ms": (generated-started)/1e6,
             "write_ms": (ready-generated)/1e6, "duration_ms": duration*1000,
             "rtf": (ready-started)/1e9/duration, "watermark": "none-backend-native",
-            "rss_hwm_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024}
+            "rss_hwm_bytes": rss_hwm_bytes()}
 
     def synthesize(self, text, output, delivery=None):
         if not isinstance(text, str) or not 0 < len(text) <= 384:
@@ -391,13 +445,6 @@ if __name__ == "__main__":
     parser.add_argument("--profile", required=True)
     args = parser.parse_args()
     os.umask(0o077)
-    # Linux parent death must stop inference even before the next stdin read.
-    parent = os.getppid()
-    if ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
-        raise OSError(ctypes.get_errno(), "Cannot bind worker lifetime")
-    if os.getppid() != parent:
-        raise SystemExit(1)
-    # CPU trial isolation: one failed allocation must not consume host headroom.
-    resource.setrlimit(resource.RLIMIT_AS, (16 * 1024**3, 16 * 1024**3))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    bind_parent_lifetime()
+    apply_resource_limits()
     serve(args.profile, sys.stdin, sys.stdout)
