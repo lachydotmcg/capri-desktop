@@ -5979,12 +5979,12 @@ namespace CapriDesktop
 
         internal sealed class FreeLunaOfferWindow : Form, LookWindow
         {
-            private const string BodyText = "Free GPT-6 Luna and the new fast decision API are unlocked for everyone until Jan 10. Everyday clicks, shortcuts, and voice actions now happen almost instantly \u2014 completely free, we just want you to have a great experience.";
-            private static readonly string[][] Examples =
+            private const string BodyText = "Hey! We have free GPT-6 Luna and the new fast decision API running right now until Jan 10. It makes clicking, typing, and voice control way faster, and it is completely free. Do you want to equip it for your Capri? We just want you to have a great experience.";
+            private static readonly string[] Examples =
             {
-                new[] { "\"Hey Capri, open YouTube\"", "instant browser open" },
-                new[] { "\"Hey Capri, scroll down\"", "fires in milliseconds" },
-                new[] { "\"Hey Capri, new tab\"", "zero cloud wait" }
+                "\"Hey Capri, open YouTube and search lofi beats\"",
+                "\"Hey Capri, open Notepad and write a quick note\"",
+                "\"Hey Capri, open Wikipedia and search black holes\""
             };
             private readonly Companion capri;
             private readonly float scale;
@@ -6123,29 +6123,27 @@ namespace CapriDesktop
                     wrapFmt.Alignment = StringAlignment.Near;
                     wrapFmt.LineAlignment = StringAlignment.Near;
                     g.DrawString(BodyText, glass ? GlassLook.Semi(15f * s) : Neon.Type(10.5f), bodyBrush,
-                        new RectangleF(28 * s, 96 * s, 524 * s, 68 * s), wrapFmt);
+                        new RectangleF(28 * s, 94 * s, 524 * s, 72 * s), wrapFmt);
                 }
-                GlassLook.Text(g, "\u2014 LACHY", glass ? GlassLook.Label(13f * s) : Neon.Type(9.5f, true),
-                    new RectangleF(28 * s, 162 * s, 524 * s, 20 * s), coralInk, StringAlignment.Far, 1.6f * s);
+                GlassLook.Text(g, "FROM LACHY", glass ? GlassLook.Label(13.5f * s) : Neon.Type(9.5f, true),
+                    new RectangleF(28 * s, 166 * s, 524 * s, 20 * s), coralInk, StringAlignment.Far, 1.4f * s);
 
-                // Inner "TEST THE SPEED" glass card
-                RectangleF cardBox = new RectangleF(28 * s, 188 * s, 524 * s, 118 * s);
+                // Inner speed test glass card
+                RectangleF cardBox = new RectangleF(28 * s, 192 * s, 524 * s, 114 * s);
                 if (glass) GlassLook.Plate(g, cardBox, s, false, true, 10);
                 else
                 {
                     using (Brush fill = new SolidBrush(Neon.Field)) g.FillRectangle(fill, cardBox);
                     using (Pen border = new Pen(Neon.Cyan, Math.Max(1, s))) g.DrawRectangle(border, cardBox.X, cardBox.Y, cardBox.Width, cardBox.Height);
                 }
-                GlassLook.Text(g, "TEST HOW FAST SHE IS \u2014 TRY SAYING:", glass ? GlassLook.Label(12f * s) : Neon.Type(9f, true),
-                    new RectangleF(44 * s, 198 * s, 492 * s, 20 * s), cyanInk, StringAlignment.Near, 1.3f * s);
+                GlassLook.Text(g, "TRY HER OUT RIGHT NOW:", glass ? GlassLook.Label(12f * s) : Neon.Type(9f, true),
+                    new RectangleF(44 * s, 201 * s, 492 * s, 20 * s), cyanInk, StringAlignment.Near, 1.3f * s);
                 Font cmdFont = glass ? GlassLook.Mono(13f * s) : Neon.Type(9.5f);
-                Font hintFont = glass ? GlassLook.Semi(13f * s) : Neon.Type(9f);
                 for (int i = 0; i < Examples.Length; i++)
                 {
-                    float y = (224 + 26 * i) * s;
+                    float y = (226 + 26 * i) * s;
                     GlassLook.Text(g, "\u25b8", cmdFont, new RectangleF(44 * s, y, 16 * s, 22 * s), cyanInk);
-                    GlassLook.Text(g, Examples[i][0], cmdFont, new RectangleF(60 * s, y, 290 * s, 22 * s), whiteInk);
-                    GlassLook.Text(g, Examples[i][1], hintFont, new RectangleF(346 * s, y, 190 * s, 22 * s), dimInk, StringAlignment.Far);
+                    GlassLook.Text(g, Examples[i], cmdFont, new RectangleF(60 * s, y, 476 * s, 22 * s), whiteInk);
                 }
 
                 // Footnote
