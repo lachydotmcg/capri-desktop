@@ -246,6 +246,12 @@ namespace CapriDesktop
                     while (mainframe.Status.EndsWith(" | Checking key...", StringComparison.Ordinal) && lunaWait.ElapsedMilliseconds < 2500) { Application.DoEvents(); Thread.Sleep(5); }
                     if (!preferences.LunaSpeedPopupSeen || !preferences.AllowLunaDecisions || preferences.DecisionMode != DecisionBrain.ModeAuto || brainLook == lookBefore)
                         throw new Exception("AcceptFreeLunaOffer(true) did not record choices and invoke ConnectLuna.");
+
+                    using (Mainframe.FreeLunaOfferWindow preview = new Mainframe.FreeLunaOfferWindow(this))
+                    {
+                        if (preview.FormBorderStyle != FormBorderStyle.None || preview.ClientSize.Width <= 0 || preview.ClientSize.Height <= 0 || preview.Controls.Count != 4)
+                            throw new Exception("FreeLunaOfferWindow failed borderless Capri Glass construction checks.");
+                    }
                 }
                 finally
                 {
