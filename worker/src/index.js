@@ -46,7 +46,7 @@ const lunaModelDefault = 'gpt-6-luna';
 const lunaInputCost = 0.10;
 const lunaCachedCost = 0.01;
 const lunaOutputCost = 0.50;
-const lunaCutoffDefault = Date.UTC(2027, 0, 5, 0, 0, 0); // 7-day free event ending Jan 5, 2027 00:00 UTC
+const lunaCutoffDefault = Date.UTC(2027, 0, 10, 0, 0, 0); // Free event ending Jan 10, 2027 00:00 UTC
 const lunaCutoff = env => {
   const raw = (env.LUNA_ENDS || '').trim();
   if (!raw) return lunaCutoffDefault;
@@ -59,7 +59,7 @@ const lunaFreeBaseDecisions = 1000;
 const lunaFreeWatchMin = 30;
 const lunaDefaultDailyBudget = 28000000; // $28.00 / day (~$196 over 7 days, hard ceiling under $200 credit)
 const lunaClosed = 'Free GPT-6 Luna is offline right now. Try again shortly or pick another brain.';
-const lunaEnded = 'The 7-day Free GPT-6 Luna event has ended. Pick another brain in Mainframe > BRAIN.';
+const lunaEnded = 'The Free GPT-6 Luna event has ended. Pick another brain in Mainframe > BRAIN.';
 const lunaTiers = {
   luna_day: { cost: 80, life: maxDay, chats: 250, glances: 150, watch_min: 30 },
   luna_week: { cost: 290, life: maxDay * 7, chats: 150, glances: 100, watch_min: 30 }
@@ -596,7 +596,7 @@ const maxRoute = async (request, env, path) => {
   if (isEmber && !emberOpen(env, now)) return reply({ error: 'ember_ended', message: emberClosed }, 503);
   if (isLuna) {
     if (now < lunaCutoff(env)) {
-      return reply({ error: 'luna_free_event', message: 'GPT-6 Luna is already free for everyone during the 7-day event! No pass needed.' }, 400);
+      return reply({ error: 'luna_free_event', message: 'GPT-6 Luna is already free for everyone during the Free GPT-6 Luna event! No pass needed.' }, 400);
     }
     if (!lunaServiceReady(env)) return reply({ error: 'luna_off', message: lunaClosed }, 503);
     const tier = lunaTiers[pass];
@@ -1270,7 +1270,7 @@ const lunaBrain = async (request, env, ctx, path) => {
         decisions_left: 0, decisions_max: 0, watch_min: lunaFreeWatchMin, streak: 1, expires: 0, ends, resets
       };
       lunaApplyHeaders(headers, endedState);
-      return fail(503, 'luna_ended', 'The 7-day Free GPT-6 Luna event has ended. Redeem a Claude Max or GPT-6 Luna pass in Mainframe > Points or pick another brain.');
+      return fail(503, 'luna_ended', 'The Free GPT-6 Luna event has ended. Redeem a Claude Max or GPT-6 Luna pass in Mainframe > Points or pick another brain.');
     }
     const state = {
       tier: passRow ? passRow.tier : 'event',
@@ -1359,7 +1359,7 @@ const lunaBrain = async (request, env, ctx, path) => {
   const state = await lunaStateFor(env, device, day, now);
   lunaApplyHeaders(headers, state);
   if (ended && !state.expires) {
-    return fail(503, 'luna_ended', 'The 7-day Free GPT-6 Luna event has ended. Redeem a GPT-6 Luna pass in Mainframe > Points or pick another brain.');
+    return fail(503, 'luna_ended', 'The Free GPT-6 Luna event has ended. Redeem a GPT-6 Luna pass in Mainframe > Points or pick another brain.');
   }
   if (models) {
     applyTiming(headers);

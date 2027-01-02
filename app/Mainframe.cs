@@ -5979,55 +5979,177 @@ namespace CapriDesktop
 
         internal sealed class FreeLunaOfferWindow : Form, LookWindow
         {
+            private const string BodyText = "Hey! We have free GPT-6 Luna and the new fast decision API running until Jan 10. It makes clicking, typing, and voice way faster, and it is completely free. Want to equip it for your Capri? We just want you to have a good experience.";
+            private const string ExampleChain = "\"Hey Capri, open YouTube, search lofi beats, click the first video, open a new tab, go to Wikipedia, search space, and scroll down.\"";
             private readonly Companion capri;
+            private readonly float scale;
+            private readonly bool glass;
+            private readonly Plate equip;
             private bool handled;
 
             internal FreeLunaOfferWindow(Companion owner)
             {
                 capri = owner;
                 Text = "Free GPT-6 Luna + Fast Decisions";
-                AutoScaleMode = AutoScaleMode.Dpi;
+                FormBorderStyle = FormBorderStyle.None;
+                DoubleBuffered = true;
+                AutoScaleMode = AutoScaleMode.None;
                 StartPosition = FormStartPosition.CenterScreen;
-                ShowInTaskbar = true;
                 TopMost = true;
-                FormBorderStyle = FormBorderStyle.FixedDialog;
+                ShowInTaskbar = true;
                 MaximizeBox = MinimizeBox = false;
-                BackColor = Ground;
-                ForeColor = White;
-                Font = Look.Mono(10f, FontStyle.Regular, GraphicsUnit.Point);
-                ClientSize = new Size(560, 344);
+                KeyPreview = true;
+                BackColor = Neon.Ground;
+                ForeColor = Neon.White;
+                float s = DeviceDpi / 96f;
+                scale = s;
+                glass = GlassLook.On;
+                Font = glass ? GlassLook.Mono(13f * s) : Neon.Type(10f);
+                using (System.IO.Stream source = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("Capri.Chip.ico"))
+                    if (source != null) Icon = new Icon(source);
+                ClientSize = new Size(Px(580, s), Px(412, s));
 
-                Label heading = new Lettering
+                Plate closeBtn = new Plate
                 {
-                    Text = "FREE GPT-6 LUNA + FAST DECISIONS",
-                    Bounds = new Rectangle(20, 18, 520, 26),
-                    ForeColor = Cyan,
-                    Font = Look.Mono(11f, FontStyle.Bold, GraphicsUnit.Point)
+                    Text = "\u00d7",
+                    AccessibleName = "Close",
+                    Accent = Neon.Border,
+                    Font = glass ? GlassLook.Label(16f * s) : Neon.Type(11f, true),
+                    Bounds = new Rectangle(Px(518, s), Px(14, s), Px(28, s), Px(28, s)),
+                    TabIndex = 3
                 };
-                Label body = new Lettering
+                if (glass) Notice.Glassy(closeBtn, false, GlassLook.Dim, s);
+
+                Font keyFont = glass ? GlassLook.Label(13.5f * s) : Neon.Type(10f, true);
+                equip = new Plate
                 {
-                    Text = "Hey \u2014 I opened up free GPT-6 Luna and our new fast decision API for everyone right now.\n\nIt makes everyday clicks, shortcuts, and voice actions way faster \u2014 responding in milliseconds instead of waiting seconds.\n\nBoth are completely free so everyone can have a great experience.\n\n\u2014 Lachy",
-                    Bounds = new Rectangle(20, 52, 520, 194),
-                    ForeColor = White
+                    Text = "Equip for free",
+                    AccessibleName = "Equip for free",
+                    Accent = Neon.Cyan,
+                    Font = keyFont,
+                    Bounds = new Rectangle(Px(28, s), Px(348, s), Px(196, s), Px(38, s)),
+                    TabIndex = 0
                 };
-                Label note = new Lettering
+                Plate fastOnly = new Plate
                 {
-                    Text = "Switch brains or turn fast decisions off anytime in Mainframe.",
-                    Bounds = new Rectangle(20, 252, 520, 24),
-                    ForeColor = Faint,
-                    Font = Look.Mono(9f, FontStyle.Regular, GraphicsUnit.Point)
+                    Text = "Fast decisions only",
+                    AccessibleName = "Fast decisions only",
+                    Accent = Neon.Rose,
+                    Font = keyFont,
+                    Bounds = new Rectangle(Px(236, s), Px(348, s), Px(202, s), Px(38, s)),
+                    TabIndex = 1
                 };
-                Button equip = DialogButton("Equip for free", 20, 292, 156, Cyan);
-                Button fastOnly = DialogButton("Fast decisions only", 188, 292, 204, Border);
-                Button later = DialogButton("Not now", 428, 292, 112, Border);
-                equip.Height = fastOnly.Height = later.Height = 32;
+                Plate later = new Plate
+                {
+                    Text = "Not now",
+                    AccessibleName = "Not now",
+                    Accent = Neon.Border,
+                    Font = keyFont,
+                    Bounds = new Rectangle(Px(450, s), Px(348, s), Px(102, s), Px(38, s)),
+                    TabIndex = 2
+                };
+                if (glass)
+                {
+                    Notice.Glassy(equip, true, GlassLook.Cyan, s);
+                    Notice.Glassy(fastOnly, false, GlassLook.Coral, s);
+                    Notice.Glassy(later, false, GlassLook.Dim, s);
+                }
+
+                closeBtn.Click += delegate { if (handled) return; handled = true; capri.DismissFreeLunaOffer(); Close(); };
                 equip.Click += delegate { if (handled) return; handled = true; capri.AcceptFreeLunaOffer(true); Close(); };
                 fastOnly.Click += delegate { if (handled) return; handled = true; capri.AcceptFreeLunaOffer(false); Close(); };
                 later.Click += delegate { if (handled) return; handled = true; capri.DismissFreeLunaOffer(); Close(); };
                 FormClosing += delegate { if (!handled) { handled = true; capri.DismissFreeLunaOffer(); } };
                 AcceptButton = equip;
                 CancelButton = later;
-                Controls.AddRange(new Control[] { heading, body, note, equip, fastOnly, later });
+                Controls.AddRange(new Control[] { equip, fastOnly, later, closeBtn });
+                if (glass) GlassLook.Clip(this, s); else Neon.Clip(this, 16 * s, 6 * s);
+            }
+
+            private static int Px(float value, float s) { return (int)Math.Round(value * s); }
+
+            protected override void OnShown(EventArgs e)
+            {
+                base.OnShown(e);
+                equip.Focus();
+            }
+
+            protected override void WndProc(ref Message message)
+            {
+                base.WndProc(ref message);
+                if (message.Msg == 0x0084 && message.Result == new IntPtr(1)) message.Result = new IntPtr(2);
+            }
+
+            protected override void OnPaintBackground(PaintEventArgs e)
+            {
+                if (glass) { GlassLook.Quality(e.Graphics); GlassLook.Ground(e.Graphics, ClientSize, scale); return; }
+                Neon.Backdrop(e.Graphics, ClientSize, 210 * scale);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                Graphics g = e.Graphics;
+                float s = scale;
+                GlassLook.Quality(g);
+                Color cyanInk = glass ? GlassLook.Cyan : Neon.Cyan;
+                Color whiteInk = glass ? GlassLook.White : Neon.White;
+                Color coralInk = glass ? GlassLook.Coral : Neon.Rose;
+                Color dimInk = glass ? GlassLook.Dim : Neon.Faint;
+
+                // Top eyebrow with glowing cyan dot
+                using (Brush glow = new SolidBrush(Color.FromArgb(72, cyanInk)))
+                    g.FillEllipse(glow, 26 * s, 26 * s, 10 * s, 10 * s);
+                using (Brush dot = new SolidBrush(cyanInk))
+                    g.FillEllipse(dot, 28 * s, 28 * s, 6 * s, 6 * s);
+                GlassLook.Text(g, "CAPRI 1.0.6  \u00b7  FREE UNTIL JAN 10", glass ? GlassLook.Label(12f * s) : Neon.Type(9f, true),
+                    new RectangleF(42 * s, 20 * s, 466 * s, 22 * s), cyanInk, StringAlignment.Near, 1.4f * s);
+
+                // Hero title + accent rule
+                GlassLook.Text(g, "FREE GPT-6 LUNA + FAST DECISIONS", glass ? GlassLook.Title(22f * s) : Neon.Display(16f),
+                    new RectangleF(28 * s, 44 * s, 482 * s, 34 * s), whiteInk, StringAlignment.Near, 1.0f * s);
+                if (glass) GlassLook.Rule(g, 28 * s, ClientSize.Width - 28 * s, 84 * s, s, 120);
+                else using (Pen rulePen = new Pen(Color.FromArgb(120, Neon.Rule), Math.Max(1, s))) g.DrawLine(rulePen, 28 * s, 84 * s, ClientSize.Width - 28 * s, 84 * s);
+
+                // Warm note from Lachy (wrapped cleanly, no opaque label background)
+                using (StringFormat wrapFmt = new StringFormat(StringFormat.GenericTypographic))
+                using (Brush bodyBrush = new SolidBrush(whiteInk))
+                {
+                    wrapFmt.Alignment = StringAlignment.Near;
+                    wrapFmt.LineAlignment = StringAlignment.Near;
+                    g.DrawString(BodyText, glass ? GlassLook.Semi(15f * s) : Neon.Type(10.5f), bodyBrush,
+                        new RectangleF(28 * s, 92 * s, 524 * s, 78 * s), wrapFmt);
+                }
+                GlassLook.Text(g, "FROM LACHY", glass ? GlassLook.Label(13.5f * s) : Neon.Type(9.5f, true),
+                    new RectangleF(28 * s, 168 * s, 524 * s, 20 * s), coralInk, StringAlignment.Far, 1.4f * s);
+
+                // Inner speed test glass card
+                RectangleF cardBox = new RectangleF(28 * s, 192 * s, 524 * s, 114 * s);
+                if (glass) GlassLook.Plate(g, cardBox, s, false, true, 10);
+                else
+                {
+                    using (Brush fill = new SolidBrush(Neon.Field)) g.FillRectangle(fill, cardBox);
+                    using (Pen border = new Pen(Neon.Cyan, Math.Max(1, s))) g.DrawRectangle(border, cardBox.X, cardBox.Y, cardBox.Width, cardBox.Height);
+                }
+                GlassLook.Text(g, "TRY GIVING HER A BIG CHAIN:", glass ? GlassLook.Label(12f * s) : Neon.Type(9f, true),
+                    new RectangleF(44 * s, 202 * s, 492 * s, 20 * s), cyanInk, StringAlignment.Near, 1.3f * s);
+                Font cmdFont = glass ? GlassLook.Mono(13.5f * s) : Neon.Type(9.5f);
+                GlassLook.Text(g, "\u25b8", cmdFont, new RectangleF(44 * s, 228 * s, 16 * s, 22 * s), cyanInk);
+                using (StringFormat chainFmt = new StringFormat(StringFormat.GenericTypographic))
+                using (Brush cmdBrush = new SolidBrush(whiteInk))
+                {
+                    chainFmt.Alignment = StringAlignment.Near;
+                    chainFmt.LineAlignment = StringAlignment.Near;
+                    g.DrawString(ExampleChain, cmdFont, cmdBrush, new RectangleF(60 * s, 229 * s, 476 * s, 68 * s), chainFmt);
+                }
+
+                // Footnote
+                GlassLook.Text(g, "Switch brains or turn fast decisions off anytime in Mainframe.", glass ? GlassLook.Semi(12.5f * s) : Neon.Type(9f),
+                    new RectangleF(28 * s, 318 * s, 524 * s, 20 * s), dimInk);
+
+                // Outer chamfered rim last
+                if (glass) GlassLook.Rim(g, ClientSize, s);
+                else Neon.Frame(g, ClientSize, s, 16 * s, 6 * s, 52 * s, 26 * s);
             }
         }
 
