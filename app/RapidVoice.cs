@@ -32,11 +32,99 @@ namespace CapriDesktop
         // Testable hooks so deterministic smoke tests run without moving the real cursor or stealing focus.
         internal static Func<Point> CursorAtFunc = delegate { return Computer.CursorAt(); };
         internal static Func<Point, Sight> LookAtPointFunc = InspectPoint;
+        internal static Func<IntPtr, Sight> InspectFocusedFunc = InspectFocusedBounded;
         internal static Func<Target, bool> DirectClickFunc = Computer.TryUiaClick;
         internal static Func<IntPtr, string, bool> DirectScrollFunc = Computer.TryUiaScroll;
         internal static Func<string, ToolArguments, Picture, string> MemberActFunc = Computer.Member;
         internal static Func<string, ToolArguments, Sight, string> DoActFunc = Computer.Do;
         internal static Func<IntPtr> FrontWindowFunc = delegate { return Computer.Front(); };
+        // Optional invalidation hook wired by integrator (e.g. UiaShadowTree.Invalidate).
+        internal static Action<IntPtr> OnActed;
+
+        // Keys that can send chat messages, submit forms, paste secrets, or close/launch apps.
+        // If focus inspection times out or fails on these keys, RapidVoice fails closed and holds.
+        internal static bool NeedsFocusGuard(string keys)
+        {
+            string k = (keys ?? "").Trim().ToLowerInvariant();
+            if (k.Length == 0) return false;
+            return k == "enter" || k == "return" || k == "numpadenter" || k == "space"
+                || k == "ctrl+v" || k == "ctrl+w" || k == "ctrl+q" || k == "alt+f4" || k == "win+r"
+                || k.IndexOf("enter", StringComparison.Ordinal) >= 0;
+        }
+
+        // Bounded 50 ms AutomationElement.FocusedElement inspection (abandon-safe on hung Chromium/Electron).
+        // Returns null on timeout or error so Key reflexes fail closed instead of blocking or guessing.
+        private static Sight InspectFocusedBounded(IntPtr front)
+        {
+            if (front == IntPtr.Zero) return null;
+            Sight result = null;
+            ManualResetEvent done = new ManualResetEvent(false);
+            int refs = 2;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    result = InspectFocusedCore(front);
+                }
+                catch (Exception) { result = null; }
+                finally
+                {
+                    try { done.Set(); } catch (Exception) { }
+                    if (Interlocked.Decrement(ref refs) == 0)
+                    {
+                        try { done.Dispose(); } catch (Exception) { }
+                    }
+                }
+            });
+            bool completed = done.WaitOne(50);
+            if (Interlocked.Decrement(ref refs) == 0)
+            {
+                try { done.Dispose(); } catch (Exception) { }
+            }
+            return completed ? result : null;
+        }
+
+        private static Sight InspectFocusedCore(IntPtr front)
+        {
+            AutomationElement el = AutomationElement.FocusedElement;
+            if (el == null) return null;
+            AutomationElement.AutomationElementInformation cur = el.Current;
+            ControlType ct = cur.ControlType;
+            bool isBox = ct == ControlType.Edit || ct == ControlType.Document;
+            string role = isBox ? "box"
+                : ct == ControlType.CheckBox ? "checkbox"
+                : ct == ControlType.Hyperlink ? "link"
+                : ct == ControlType.TabItem ? "tab"
+                : ct == ControlType.MenuItem ? "menu item"
+                : "button";
+            string program = Computer.FrontProgram() ?? "";
+            string title = "";
+            try
+            {
+                int pid = cur.ProcessId;
+                if (pid > 0)
+                {
+                    using (Process p = Process.GetProcessById(pid))
+                    {
+                        title = p.MainWindowTitle ?? "";
+                        if (program.Length == 0) program = p.ProcessName ?? "";
+                    }
+                }
+            }
+            catch (Exception) { }
+            Sight sight = new Sight { Window = front, Title = title, Program = program };
+            sight.Targets.Add(new Target
+            {
+                Number = 1,
+                Role = role,
+                Name = (cur.Name ?? "").Trim(),
+                Secret = cur.IsPassword,
+                Focused = true,
+                Line = isBox,
+                Element = el
+            });
+            return sight;
+        }
 
         internal static short[][] TrimSilence(short[][] taken, double wake, Func<short[], double> levelOf)
         {
@@ -134,113 +222,142 @@ namespace CapriDesktop
 
             Stopwatch sw = Stopwatch.StartNew();
             Computer.Arm();
-
-            if (reflex.Kind == RapidReflexKind.ClickCursor)
+            Computer.BeginStepSnappy(true);
+            try
             {
-                Point at = CursorAtFunc();
-                Sight sight = LookAtPointFunc(at);
-                if (sight != null && sight.Window != IntPtr.Zero && Computer.AboveHer(sight.Window))
+                if (reflex.Kind == RapidReflexKind.ClickCursor)
                 {
+                    Point at = CursorAtFunc();
+                    Sight sight = LookAtPointFunc(at);
+                    if (sight != null && sight.Window != IntPtr.Zero && Computer.AboveHer(sight.Window))
+                    {
+                        sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
+                        return Computer.AdminWindow;
+                    }
+                    Target target = sight != null && sight.Targets.Count > 0 ? sight.Targets[0] : null;
+                    if (target != null)
+                    {
+                        ToolArguments riskArgs = new ToolArguments { Target = target.Number.ToString(CultureInfo.InvariantCulture) };
+                        string danger = Computer.Risk("click", riskArgs, sight, false);
+                        if (danger != null && !Security.On(Security.Unasked))
+                        {
+                            held = true;
+                            sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
+                            return Computer.Question("click", riskArgs, sight);
+                        }
+                    }
+
+                    string targetName = target != null && !string.IsNullOrEmpty(target.Name) ? Voice.Quote(target.Name) : "here";
+                    if (reflex.Button == "left" && target != null)
+                    {
+                        bool allDirect = true;
+                        for (int i = 0; i < reflex.Count; i++)
+                        {
+                            if (!DirectClickFunc(target)) { allDirect = false; break; }
+                            if (i + 1 < reflex.Count) Thread.Sleep(25);
+                        }
+                        if (allDirect)
+                        {
+                            directUia = true;
+                            if (OnActed != null && sight != null && sight.Window != IntPtr.Zero) OnActed(sight.Window);
+                            sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
+                            return reflex.Count > 1 ? "Clicked " + targetName + " " + reflex.Count + " times." : "Clicked " + targetName + ".";
+                        }
+                    }
+
+                    string memberName = reflex.Button == "right" ? "right_click" : reflex.Button == "double" ? "double_click" : "left_click";
+                    Picture pic = new Picture { Size = new Size(Math.Max(at.X + 40, 1920), Math.Max(at.Y + 40, 1080)), Area = new Rectangle(0, 0, Math.Max(at.X + 40, 1920), Math.Max(at.Y + 40, 1080)), Sight = sight };
+                    ToolArguments clickArgs = new ToolArguments { Coordinate = new double[] { at.X, at.Y } };
+                    string result = "Clicked.";
+                    for (int i = 0; i < reflex.Count; i++)
+                    {
+                        result = MemberActFunc(memberName, clickArgs, pic);
+                        if (Computer.Interrupted) break;
+                        if (i + 1 < reflex.Count) Thread.Sleep(25);
+                    }
+                    if (OnActed != null && sight != null && sight.Window != IntPtr.Zero) OnActed(sight.Window);
                     sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                    return Computer.AdminWindow;
+                    return target != null && !string.IsNullOrEmpty(target.Name)
+                        ? (reflex.Count > 1 ? "Clicked " + targetName + " " + reflex.Count + " times." : "Clicked " + targetName + ".")
+                        : result;
                 }
-                Target target = sight != null && sight.Targets.Count > 0 ? sight.Targets[0] : null;
-                if (target != null)
+
+                if (reflex.Kind == RapidReflexKind.Scroll)
                 {
-                    ToolArguments riskArgs = new ToolArguments { Target = target.Number.ToString(CultureInfo.InvariantCulture) };
-                    string danger = Computer.Risk("click", riskArgs, sight, false);
+                    IntPtr front = FrontWindowFunc();
+                    if (front != IntPtr.Zero && Computer.AboveHer(front))
+                    {
+                        sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
+                        return Computer.AdminWindow;
+                    }
+                    bool usedDirect = false;
+                    if (front != IntPtr.Zero)
+                    {
+                        usedDirect = true;
+                        for (int i = 0; i < reflex.Count; i++)
+                        {
+                            if (!DirectScrollFunc(front, reflex.Direction)) { usedDirect = false; break; }
+                            if (i + 1 < reflex.Count) Thread.Sleep(15);
+                        }
+                    }
+                    if (usedDirect)
+                    {
+                        directUia = true;
+                        if (OnActed != null && front != IntPtr.Zero) OnActed(front);
+                        sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
+                        return "Scrolled " + reflex.Direction + (reflex.Count > 1 ? " " + reflex.Count + " times." : ".");
+                    }
+                    Sight s = front != IntPtr.Zero ? new Sight { Window = front } : null;
+                    ToolArguments scrollArgs = new ToolArguments { Direction = reflex.Direction };
+                    for (int i = 0; i < reflex.Count; i++)
+                    {
+                        DoActFunc("scroll", scrollArgs, s);
+                        if (Computer.Interrupted) break;
+                    }
+                    if (OnActed != null && front != IntPtr.Zero) OnActed(front);
+                    sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
+                    return "Scrolled " + reflex.Direction + (reflex.Count > 1 ? " " + reflex.Count + " times." : ".");
+                }
+
+                if (reflex.Kind == RapidReflexKind.Key)
+                {
+                    IntPtr front = FrontWindowFunc();
+                    if (front != IntPtr.Zero && Computer.AboveHer(front))
+                    {
+                        sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
+                        return Computer.AdminWindow;
+                    }
+                    // P0 S6 safety fix: always check Computer.Risk("press", ...) against focused control
+                    // (50 ms bounded worker, fail-closed on timeout/error for Enter/Space/chords).
+                    Sight focusedSight = InspectFocusedFunc(front);
+                    ToolArguments riskArgs = new ToolArguments { Keys = reflex.Keys };
+                    string danger = Computer.Risk("press", riskArgs, focusedSight, false);
                     if (danger != null && !Security.On(Security.Unasked))
                     {
                         held = true;
                         sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                        return Computer.Question("click", riskArgs, sight);
+                        return Computer.Question("press", riskArgs, focusedSight);
                     }
-                }
-
-                string targetName = target != null && !string.IsNullOrEmpty(target.Name) ? Voice.Quote(target.Name) : "here";
-                if (reflex.Button == "left" && target != null)
-                {
-                    bool allDirect = true;
-                    for (int i = 0; i < reflex.Count; i++)
+                    if (focusedSight == null && NeedsFocusGuard(reflex.Keys) && !Security.On(Security.Unasked))
                     {
-                        if (!DirectClickFunc(target)) { allDirect = false; break; }
-                        if (i + 1 < reflex.Count) Thread.Sleep(25);
-                    }
-                    if (allDirect)
-                    {
-                        directUia = true;
+                        held = true;
                         sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                        return reflex.Count > 1 ? "Clicked " + targetName + " " + reflex.Count + " times." : "Clicked " + targetName + ".";
+                        return "Couldn't confirm what's focused, so I held " + Voice.Quote(reflex.Label) + ". Confirm or turn on Unasked if you want me to press it.";
                     }
+                    string res = MemberActFunc("key", new ToolArguments { Text = reflex.Keys, Repeat = reflex.Count }, null);
+                    if (OnActed != null && front != IntPtr.Zero) OnActed(front);
+                    sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
+                    return res;
                 }
 
-                string memberName = reflex.Button == "right" ? "right_click" : reflex.Button == "double" ? "double_click" : "left_click";
-                Picture pic = new Picture { Size = new Size(Math.Max(at.X + 40, 1920), Math.Max(at.Y + 40, 1080)), Area = new Rectangle(0, 0, Math.Max(at.X + 40, 1920), Math.Max(at.Y + 40, 1080)), Sight = sight };
-                ToolArguments clickArgs = new ToolArguments { Coordinate = new double[] { at.X, at.Y } };
-                string result = "Clicked.";
-                for (int i = 0; i < reflex.Count; i++)
-                {
-                    result = MemberActFunc(memberName, clickArgs, pic);
-                    if (Computer.Interrupted) break;
-                    if (i + 1 < reflex.Count) Thread.Sleep(25);
-                }
-                sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                return target != null && !string.IsNullOrEmpty(target.Name)
-                    ? (reflex.Count > 1 ? "Clicked " + targetName + " " + reflex.Count + " times." : "Clicked " + targetName + ".")
-                    : result;
+                sw.Stop();
+                execMs = sw.Elapsed.TotalMilliseconds;
+                return "Done.";
             }
-
-            if (reflex.Kind == RapidReflexKind.Scroll)
+            finally
             {
-                IntPtr front = FrontWindowFunc();
-                if (front != IntPtr.Zero && Computer.AboveHer(front))
-                {
-                    sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                    return Computer.AdminWindow;
-                }
-                bool usedDirect = false;
-                if (front != IntPtr.Zero)
-                {
-                    usedDirect = true;
-                    for (int i = 0; i < reflex.Count; i++)
-                    {
-                        if (!DirectScrollFunc(front, reflex.Direction)) { usedDirect = false; break; }
-                        if (i + 1 < reflex.Count) Thread.Sleep(15);
-                    }
-                }
-                if (usedDirect)
-                {
-                    directUia = true;
-                    sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                    return "Scrolled " + reflex.Direction + (reflex.Count > 1 ? " " + reflex.Count + " times." : ".");
-                }
-                Sight s = front != IntPtr.Zero ? new Sight { Window = front } : null;
-                ToolArguments scrollArgs = new ToolArguments { Direction = reflex.Direction };
-                for (int i = 0; i < reflex.Count; i++)
-                {
-                    DoActFunc("scroll", scrollArgs, s);
-                    if (Computer.Interrupted) break;
-                }
-                sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                return "Scrolled " + reflex.Direction + (reflex.Count > 1 ? " " + reflex.Count + " times." : ".");
+                Computer.EndStepSnappy();
             }
-
-            if (reflex.Kind == RapidReflexKind.Key)
-            {
-                IntPtr front = FrontWindowFunc();
-                if (front != IntPtr.Zero && Computer.AboveHer(front))
-                {
-                    sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                    return Computer.AdminWindow;
-                }
-                string res = MemberActFunc("key", new ToolArguments { Text = reflex.Keys, Repeat = reflex.Count }, null);
-                sw.Stop(); execMs = sw.Elapsed.TotalMilliseconds;
-                return res;
-            }
-
-            sw.Stop();
-            execMs = sw.Elapsed.TotalMilliseconds;
-            return "Done.";
         }
 
         internal static void Smoke(List<string> checks, string folder)
@@ -249,11 +366,13 @@ namespace CapriDesktop
             bool forcedWas = Forced;
             Func<Point> cursorWas = CursorAtFunc;
             Func<Point, Sight> lookWas = LookAtPointFunc;
+            Func<IntPtr, Sight> focusedWas = InspectFocusedFunc;
             Func<Target, bool> clickWas = DirectClickFunc;
             Func<IntPtr, string, bool> scrollWas = DirectScrollFunc;
             Func<string, ToolArguments, Picture, string> memberWas = MemberActFunc;
             Func<string, ToolArguments, Sight, string> doWas = DoActFunc;
             Func<IntPtr> frontWas = FrontWindowFunc;
+            Action<IntPtr> actedWas = OnActed;
             int presetWas = Security.Preset;
             bool mouseWas = Security.On(Security.Mouse);
             try
@@ -339,6 +458,48 @@ namespace CapriDesktop
                 if (!held || directClicks != beforeRisky || riskyOut.IndexOf("Delete Account", StringComparison.OrdinalIgnoreCase) < 0)
                     throw new Exception("RapidVoice reflex failed to hold risky click under cursor: held=" + held + " clicks=" + (directClicks - beforeRisky) + " out=" + riskyOut);
 
+                // P0 S6 Key-Risk tests: "enter" in chat box holds; timeout (null focus) fails closed; safe enter & esc proceed.
+                int keySends = 0;
+                int actedCalls = 0;
+                MemberActFunc = delegate(string op, ToolArguments a, Picture p) { if (op == "key") keySends++; return "Pressed " + a.Text; };
+                OnActed = delegate { actedCalls++; };
+                RapidReflex enterReflex = TryReflex("press enter");
+                RapidReflex escReflex = TryReflex("escape");
+
+                // 4a. "enter" in Discord chat box MUST hold.
+                InspectFocusedFunc = delegate
+                {
+                    Sight s = new Sight { Window = new IntPtr(88), Title = "#general - Discord", Program = "Discord" };
+                    s.Targets.Add(new Target { Number = 1, Role = "box", Name = "Message #general", Focused = true, Line = true });
+                    return s;
+                };
+                string chatEnterOut = ExecuteReflex(enterReflex, out held, out uia, out ms);
+                if (!held || keySends != 0)
+                    throw new Exception("RapidVoice Key reflex failed to hold Enter in chat box: held=" + held + " keySends=" + keySends + " out=" + chatEnterOut);
+
+                // 4b. "enter" when focus inspection times out (returns null) MUST fail closed and hold.
+                InspectFocusedFunc = delegate { return null; };
+                string timeoutEnterOut = ExecuteReflex(enterReflex, out held, out uia, out ms);
+                if (!held || keySends != 0)
+                    throw new Exception("RapidVoice Key reflex did not fail closed on focus timeout: held=" + held + " keySends=" + keySends + " out=" + timeoutEnterOut);
+
+                // 4c. "enter" in safe non-chat control proceeds and triggers OnActed invalidation.
+                InspectFocusedFunc = delegate
+                {
+                    Sight s = new Sight { Window = new IntPtr(88), Title = "Calculator", Program = "Calculator" };
+                    s.Targets.Add(new Target { Number = 1, Role = "box", Name = "Expression", Focused = true, Line = true });
+                    return s;
+                };
+                ExecuteReflex(enterReflex, out held, out uia, out ms);
+                if (held || keySends != 1 || actedCalls != 1)
+                    throw new Exception("RapidVoice blocked safe Enter or skipped OnActed: held=" + held + " keySends=" + keySends + " acted=" + actedCalls);
+
+                // 4d. Non-destructive "escape" proceeds even when focus inspection returns null.
+                InspectFocusedFunc = delegate { return null; };
+                ExecuteReflex(escReflex, out held, out uia, out ms);
+                if (held || keySends != 2)
+                    throw new Exception("RapidVoice blocked safe Escape when focus was null: held=" + held + " keySends=" + keySends);
+
                 // 5. SpeedrunHud voice telemetry render check (single + parallel with STT ms + queue badge).
                 string hudDir = System.IO.Path.Combine(folder, "rapid-voice-hud");
                 SpeedrunSnapshot voiceSnap = new SpeedrunSnapshot
@@ -376,15 +537,17 @@ namespace CapriDesktop
                 Forced = forcedWas;
                 CursorAtFunc = cursorWas;
                 LookAtPointFunc = lookWas;
+                InspectFocusedFunc = focusedWas;
                 DirectClickFunc = clickWas;
                 DirectScrollFunc = scrollWas;
                 MemberActFunc = memberWas;
                 DoActFunc = doWas;
                 FrontWindowFunc = frontWas;
+                OnActed = actedWas;
                 if (presetWas >= Security.Lockdown && presetWas <= Security.Blackwall) Security.Pick(presetWas);
                 else Security.Set(Security.Mouse, mouseWas);
             }
-            checks.Add("PASS rapid voice: 300 ms VAD cutoff + trailing silence trim, burst/cursor/scroll/key reflexes, under-cursor UIA tagging, risky-click holds preserved, and live voice HUD render");
+            checks.Add("PASS rapid voice: 300 ms VAD cutoff + trailing silence trim, burst/cursor/scroll/key reflexes, under-cursor UIA tagging, risky-click + chat-enter/timeout-fail-closed Key holds preserved, OnActed hook, and live voice HUD render");
         }
     }
 }

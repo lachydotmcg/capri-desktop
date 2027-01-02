@@ -16480,6 +16480,11 @@ namespace CapriDesktop
 
         private void CloseWake()
         {
+            if (chatting && local && !testing)
+            {
+                short[][] ring = heyCapri.TakePrerollFrames();
+                if (ring.Length > 0) ears.StagePreroll(ring);
+            }
             wakeOpen = false;
             if (!testing) heyCapri.Pause();
         }
@@ -17945,6 +17950,22 @@ namespace CapriDesktop
             bool promised = earsAwaited;
             earsAwaited = false;
             Hearing.Own = parakeet;
+            parakeet.ResetVad();
+            if (!testing)
+            {
+                ears.Frame20ms -= OnLocalFrame20ms;
+                ears.Frame20ms += OnLocalFrame20ms;
+                short[][] staged = ears.TakeStagedPreroll();
+                if (wakeOpen)
+                {
+                    short[][] liveRing = heyCapri.TakePrerollFrames();
+                    if (liveRing.Length > 0) staged = liveRing;
+                }
+                if (staged.Length > 0)
+                {
+                    lock (waking) { foreach (short[] f in staged) preroll.Add(f); }
+                }
+            }
             try { if (!testing && !ears.Listening) ears.Start(); }
             catch (VoiceException error)
             {
@@ -18292,10 +18313,175 @@ namespace CapriDesktop
             EarsNote(text, problem);
         }
 
+        private void OnLocalFrame20ms(short[] frame)
+        {
+            if (frame == null || frame.Length == 0 || !local || !earsReady || CallModeOn || dictation != null || testing || MicShutsEars || Chimes.Holding) return;
+            double now = clock.Elapsed.TotalSeconds;
+            if (nameOver || now < voiceUntil) return;
+            lock (waking) { if (pushed != null || linkHeld.Count > 0) return; }
+            parakeet.MarkFrameHandled(Environment.TickCount);
+
+            double level = FullBandVad.Level(frame);
+            bool neuralSpeech = false;
+            bool hasNeural = parakeet.FeedVad(frame, out neuralSpeech);
+            bool rapid = RapidVoiceActive;
+
+            lock (waking)
+            {
+                if (!local || !earsReady || dictation != null || MicShutsEars || earsShut && !nameOver || transcribing && !EarsBesideJob && !carrying && !rapid)
+                {
+                    utterance = null; carrying = false; preroll.Clear(); loudRun = 0; quietRun = 0;
+                    return;
+                }
+                if (room < 0) room = Math.Min(Math.Max(level, 0.0003), WakeLevel / RoomMargin);
+                else if (level < room) room = Math.Max(level, 0.0003);
+                else if (utterance == null) room = Math.Min(level, room * 1.001);
+                double wake = RoomWake();
+                bool echo = !earsGate.Voice(level, room < 0 ? WakeLevel : wake);
+                bool energyLoud = level >= wake;
+                bool active = hasNeural ? (neuralSpeech && !echo) : (energyLoud && !echo);
+
+                // Neural TEN VAD (min_silence=0.1 s) already drops at ~192 ms p50 offset:
+                // RapidVoice endpoints immediately (0 extra ms); Normal chat waits +200 ms (~392 ms total vs 900 ms).
+                // FullBandVad fallback uses 240 ms Rapid / 700 ms Normal (down from 900 ms since fricative tails stay intact).
+                int needQuiet = hasNeural ? (rapid ? 1 : 10) : (rapid ? 12 : 35);
+                int needLoud = hasNeural ? 1 : (rapid ? 2 : 4);
+                int maxPreroll = rapid ? 10 : 20;
+
+                if (noiseHold)
+                {
+                    quietRun = active ? 0 : quietRun + 1;
+                    if (quietRun >= needQuiet)
+                    {
+                        noiseHold = false;
+                        quietRun = 0;
+                        int holding = chatTicket;
+                        Post(delegate { if (holding == chatTicket && local && mainframe.VoiceNoteText == WaitingForPause) mainframe.VoiceNote(LocalListening, false); });
+                    }
+                    return;
+                }
+                if (utterance == null)
+                {
+                    preroll.Add(frame);
+                    // Preserve up to 500 ms staged WakeWord handoff frames during initial idle; cap normal preroll at 200-400 ms.
+                    if (preroll.Count > Math.Max(maxPreroll, 25)) PastChimeRoll(maxPreroll);
+                    loudRun = active ? loudRun + 1 : 0;
+                    if (loudRun < needLoud) return;
+                    utterance = new System.Collections.Generic.List<short[]>(preroll);
+                    carrying = false;
+                    lineBegan = now;
+                    preroll.Clear();
+                    loudRun = 0;
+                    quietRun = 0;
+                    specUtteranceId++;
+                    specLastPartialChunk = 0;
+                    if (!pushing && !MidJob(job))
+                        specVoice.BeginUtterance(specUtteranceId, decisionBrain, false);
+                    return;
+                }
+                utterance.Add(frame);
+                quietRun = (hasNeural ? neuralSpeech : energyLoud) ? 0 : quietRun + 1;
+
+                // 2 s steady fan/hum check (100 x 20 ms frames).
+                if (!hasNeural && utterance.Count >= 100)
+                {
+                    double low = 1, high = 0;
+                    for (int i = utterance.Count - 100; i < utterance.Count; i++)
+                    {
+                        double piece = FullBandVad.Level(utterance[i]);
+                        low = Math.Min(low, piece);
+                        high = Math.Max(high, piece);
+                    }
+                    if (high < low * 1.2)
+                    {
+                        room = Math.Max(room, low); utterance = null; carrying = false; quietRun = 0; nameOver = false;
+                        parakeet.ResetVad();
+                        return;
+                    }
+                }
+                if (quietRun < needQuiet && utterance.Count < 750) return;
+                bool capped = quietRun < needQuiet;
+                bool unbroken = capped || carrying;
+                bool split = capped && !pushing && NameMode;
+                short[][] taken;
+                if (split)
+                {
+                    int cut = utterance.Count - 100;
+                    double cutLevel = FullBandVad.Level(utterance[cut]);
+                    for (int i = cut + 1; i < utterance.Count; i++)
+                    {
+                        double piece = FullBandVad.Level(utterance[i]);
+                        if (piece < cutLevel) { cut = i; cutLevel = piece; }
+                    }
+                    taken = utterance.GetRange(0, cut + 1).ToArray();
+                    utterance.RemoveRange(0, cut + 1);
+                    carrying = true;
+                }
+                else
+                {
+                    taken = utterance.ToArray();
+                    utterance = null;
+                    carrying = false;
+                }
+                quietRun = 0;
+                parakeet.ResetVad();
+                int ticket = chatTicket;
+                int request = asking;
+                if (capped)
+                {
+                    double quietest = 1;
+                    for (int i = 20; i < taken.Length; i++) quietest = Math.Min(quietest, FullBandVad.Level(taken[i]));
+                    room = Math.Max(room, split ? Math.Min(quietest, 0.025) : quietest);
+                    nameOver = false;
+                    if (!split)
+                    {
+                        noiseHold = true;
+                        Interlocked.Increment(ref earsWaits);
+                        Post(delegate { if (ticket == chatTicket && local) mainframe.VoiceNote(WaitingForPause, false); });
+                        return;
+                    }
+                    Interlocked.Increment(ref earsCuts);
+                }
+                if (!capped && !LineCounts(taken, wake, now, false))
+                {
+                    nameOver = false;
+                    Post(delegate { ModList.LogHearing("(a sound too short or quiet to count as speech)", false); });
+                    return;
+                }
+                if (transcribing)
+                {
+                    if (heldLine == null) { heldLine = taken; heldCall = null; heldUnbroken = unbroken; }
+                    else
+                    {
+                        int kept = Math.Min(heldLine.Length, Math.Max(0, 1500 - taken.Length));
+                        short[][] joined = new short[kept + taken.Length][];
+                        Array.Copy(heldLine, heldLine.Length - kept, joined, 0, kept);
+                        Array.Copy(taken, 0, joined, kept, taken.Length);
+                        heldLine = joined;
+                        heldCall = null;
+                        heldUnbroken = heldUnbroken || unbroken;
+                    }
+                    heldTicket = ticket;
+                    heldRequest = request;
+                    heldWake = wake;
+                    heldCallVersion = -1;
+                    return;
+                }
+                transcribing = true;
+                transcribingAt = Environment.TickCount;
+                specActiveUtteranceId = specUtteranceId;
+                int activeUtt = specActiveUtteranceId;
+                // Hop #1 removed: dispatch directly to ThreadPool instead of bouncing through WinForms UI thread.
+                ThreadPool.QueueUserWorkItem(delegate { Transcribe(taken, ticket, request, wake, null, -1, unbroken, activeUtt); });
+            }
+        }
+
         private void Gather(short[] chunk) { Gather(chunk, null); }
 
         private void Gather(short[] chunk, CallChunk callPart)
         {
+            // When 20 ms streaming frontend is actively driving non-call local voice, skip duplicate 100 ms chunk handling.
+            if (callPart == null && !CallModeOn && !testing && local && Environment.TickCount - parakeet.LastFrameHandledAt < 120) return;
             double level = callPart == null ? VoiceLevel(chunk) : VoiceLevel(callPart.User);
             bool appLoud = callPart != null && callPart.AppAudio && VoiceLevel(callPart.CallAudio) >= QuietWake;
             bool echo = !earsGate.Voice(level, room < 0 ? WakeLevel : RoomWake());
@@ -18317,8 +18503,7 @@ namespace CapriDesktop
                 double wake = RoomWake();
                 bool loud = appLoud || level >= wake;
                 bool starts = appLoud || loud && !echo;
-                int specQuiet = (!rapid && !CallModeOn && !pushing) ? specVoice.WantFastCutoff(specUtteranceId) : 0;
-                int needQuiet = rapid ? RapidVoice.RapidQuietChunks : specQuiet > 0 ? specQuiet : RapidVoice.NormalQuietChunks;
+                int needQuiet = rapid ? RapidVoice.RapidQuietChunks : RapidVoice.NormalQuietChunks;
                 int needLoud = rapid ? RapidVoice.RapidLoudChunks : RapidVoice.NormalLoudChunks;
                 int maxPreroll = rapid ? RapidVoice.RapidPrerollChunks : RapidVoice.NormalPrerollChunks;
                 if (noiseHold)
@@ -18348,38 +18533,12 @@ namespace CapriDesktop
                     specUtteranceId++;
                     specLastPartialChunk = 0;
                     if (!testing && !CallModeOn && !pushing && !MidJob(job))
-                        specVoice.BeginUtterance(specUtteranceId, decisionBrain, true);
+                        specVoice.BeginUtterance(specUtteranceId, decisionBrain, false);
                     return;
                 }
                 utterance.Add(chunk);
                 quietRun = loud ? 0 : quietRun + 1;
-                if (!testing && !CallModeOn && !pushing && !transcribing && !MidJob(job) && !rapidBusy
-                    && utterance.Count >= 4 && utterance.Count <= 80 && (utterance.Count - specLastPartialChunk) >= 3
-                    && Hearing.Own != null && Hearing.Own.Ready && Interlocked.CompareExchange(ref specPartialBusy, 1, 0) == 0)
-                {
-                    short[][] snap = utterance.ToArray();
-                    int uttId = specUtteranceId;
-                    double snapWake = wake;
-                    specLastPartialChunk = utterance.Count;
-                    ThreadPool.QueueUserWorkItem(delegate
-                    {
-                        try
-                        {
-                            short[][] trimmed = RapidVoice.TrimSilence(snap, snapWake, VoiceLevel);
-                            int len = 0;
-                            foreach (short[] p in trimmed) len += p.Length;
-                            if (len < Ears.Rate * 2 / 10) return;
-                            short[] flat = new short[len];
-                            int pos = 0;
-                            foreach (short[] p in trimmed) { Array.Copy(p, 0, flat, pos, p.Length); pos += p.Length; }
-                            string partialText;
-                            if (Hearing.TryPartial(flat, out partialText))
-                                ProcessSpeculativePartial(uttId, partialText);
-                        }
-                        catch (Exception) { }
-                        finally { Interlocked.Exchange(ref specPartialBusy, 0); }
-                    });
-                }
+                // Phase 2a: d925a355's 300 ms offline Parakeet re-decode removed (measured +142-466 ms stall & 7-11x CPU).
                 // Two seconds that never vary more than Speech's steadiness allows are a fan or a hum, not a voice: that becomes the room's level and the line is dropped.
                 if (utterance.Count >= 20)
                 {
@@ -18487,8 +18646,10 @@ namespace CapriDesktop
                 transcribing = true;
                 transcribingAt = Environment.TickCount;
                 specActiveUtteranceId = specUtteranceId;
+                int activeUtt = specActiveUtteranceId;
                 int callVersion = callSession.Generation;
-                Post(delegate { Transcribe(taken, ticket, request, wake, callLine, callVersion, unbroken); });
+                // Hop #1 removed: start Transcribe directly on ThreadPool without waiting on WinForms UI thread.
+                ThreadPool.QueueUserWorkItem(delegate { Transcribe(taken, ticket, request, wake, callLine, callVersion, unbroken, activeUtt); });
             }
         }
 
@@ -18517,18 +18678,11 @@ namespace CapriDesktop
             return true;
         }
 
-        // Loudness under about 900 Hz, where a voice is: this low-pass keeps a voice within about 2 dB but drops key clicks and hiss about 7.
+        // Full-band RMS + high-band / zero-crossing-rate voice level: preserves English voiceless endings
+        // (/s/, /t/, /f/, /z/, /k/) that the old 900 Hz low-pass attenuated by 13.7-14.0 dB (80-200 ms tail clip).
         private static double VoiceLevel(short[] samples)
         {
-            if (samples.Length == 0) return 0;
-            double kept = 0;
-            double sum = 0;
-            foreach (short sample in samples)
-            {
-                kept += 0.3 * (sample - kept);
-                sum += kept * kept;
-            }
-            return Math.Sqrt(sum / samples.Length) / 32768.0;
+            return FullBandVad.Level(samples);
         }
 
         private static bool Speech(short[][] taken, double wake = WakeLevel, bool shortWake = false)
@@ -18548,22 +18702,23 @@ namespace CapriDesktop
             return voiced >= minVoiced && (voiced < Ears.Rate * 8 / 10 || high >= low * 1.2);
         }
 
-        private void Transcribe(short[][] taken, int ticket, int request, double wake = WakeLevel, CallChunk[] callLine = null, int callVersion = -1, bool unbroken = false)
+        private void Transcribe(short[][] taken, int ticket, int request, double wake = WakeLevel, CallChunk[] callLine = null, int callVersion = -1, bool unbroken = false, int activeUttId = -1)
         {
-            if (callVersion >= 0 && !callSession.Current(callVersion)) { OldCallLine(ticket); return; }
+            if (callVersion >= 0 && !callSession.Current(callVersion)) { Post(delegate { OldCallLine(ticket); }); return; }
             if (ticket != chatTicket || !local || !chatting) return;
             bool rapid = RapidVoiceActive;
-            if (request != asking && !EarsBesideJob && !CallModeOn && !rapid) { Interlocked.Increment(ref earsStale); nameOver = false; NextLine(); CheckEars(clock.Elapsed.TotalSeconds); return; }
-            // Mid-job a line was heard with her ears open, so her voice starting since doesn't make it hers. On a call a line heard
-            // before her newest turn, or while she thinks or talks, still counts: it takes her next turn.
+            if (request != asking && !EarsBesideJob && !CallModeOn && !rapid) { Interlocked.Increment(ref earsStale); nameOver = false; NextLine(); Post(delegate { CheckEars(clock.Elapsed.TotalSeconds); }); return; }
             bool busy = !CallModeOn && !rapid && ((talkState == TalkState.Thinking && working == null && !PcEars.Active) || clock.Elapsed.TotalSeconds < voiceUntil && !nameOver && !EarsBesideJob);
             if (MicShutsEars || busy || (!CallTranscript.HasSound(callLine) && !Speech(taken, wake, NameMode)))
             {
                 if (busy && !MicShutsEars && Speech(taken, wake, NameMode)) Interlocked.Increment(ref earsBusy);
                 nameOver = false;
                 NextLine();
-                CheckEars(clock.Elapsed.TotalSeconds);
-                if (!earsShut && !unbroken) Missed(NoWords, false);
+                Post(delegate
+                {
+                    CheckEars(clock.Elapsed.TotalSeconds);
+                    if (!earsShut && !unbroken) Missed(NoWords, false);
+                });
                 return;
             }
             if (rapid && callLine == null) taken = RapidVoice.TrimSilence(taken, wake, VoiceLevel);
@@ -18572,25 +18727,84 @@ namespace CapriDesktop
             short[] samples = new short[total];
             int at = 0;
             foreach (short[] piece in taken) { Array.Copy(piece, 0, samples, at, piece.Length); at += piece.Length; }
-            CheckEars(clock.Elapsed.TotalSeconds);
-            if (!NameOnly) mainframe.VoiceNote("Hearing you...", false);
-            lineChimed = !NameOnly && !CallModeOn && !unbroken && Chimes.Play(Chime.Heard);
-            ThreadPool.QueueUserWorkItem(delegate
+            if (!NameOnly) Post(delegate { CheckEars(clock.Elapsed.TotalSeconds); mainframe.VoiceNote("Hearing you...", false); });
+            else Post(delegate { CheckEars(clock.Elapsed.TotalSeconds); });
+            bool playedChime = !NameOnly && !CallModeOn && !unbroken && Chimes.Play(Chime.Heard);
+            lineChimed = playedChime;
+
+            string text = null;
+            string problem = null;
+            CallTranscript line = null;
+            Stopwatch sttClock = Stopwatch.StartNew();
+            try
             {
-                string text = null;
-                string problem = null;
-                CallTranscript line = null;
-                Stopwatch sttClock = Stopwatch.StartNew();
-                try
+                if (callLine == null) text = Hearing.Text(samples);
+                else { line = CallTranscript.Read(callLine); text = line.Text; }
+            }
+            catch (Exception error) { problem = Voice.Short(error.Message); }
+            sttClock.Stop();
+            double sttMs = sttClock.Elapsed.TotalMilliseconds;
+
+            // Hop #2 removed for RapidVoice safe reflexes: execute immediately on this STT worker thread
+            // with zero WinForms UI-thread round-trip, then post HUD/status/queue updates asynchronously.
+            if (rapid && callLine == null && problem == null && !string.IsNullOrEmpty(text) && !testing && !CallModeOn && !MicShutsEars && ticket == chatTicket && chatting && local)
+            {
+                if (!VoiceStop(text) && Security.Holding == null && !rapidBusy && !MidJob(job))
                 {
-                    if (callLine == null) text = Hearing.Text(samples);
-                    else { line = CallTranscript.Read(callLine); text = line.Text; }
+                    string specCommitted;
+                    Sight specSight;
+                    DecisionStep specStep;
+                    int utt = activeUttId >= 0 ? activeUttId : specActiveUtteranceId;
+                    string resolved = specVoice.ReconcileFinal(utt, text, out specCommitted, out specSight, out specStep);
+                    if (string.IsNullOrWhiteSpace(resolved))
+                    {
+                        NextLine();
+                        Post(delegate
+                        {
+                            lineChimed = false;
+                            HearingResult(null, true);
+                            mainframe.VoiceNote(LocalListening, false);
+                            CheckEars(clock.Elapsed.TotalSeconds);
+                        });
+                        return;
+                    }
+                    RapidReflex directReflex = RapidVoice.TryReflex(resolved);
+                    if (directReflex != null && Interlocked.CompareExchange(ref specPartialBusy, 1, 0) == 0)
+                    {
+                        rapidBusy = true;
+                        Interlocked.Increment(ref earsWords);
+                        NextLine();
+                        int reflexTicket = Interlocked.Increment(ref asking);
+                        bool held = false;
+                        bool directUia = false;
+                        double execMs = 0;
+                        string result;
+                        try { result = RapidVoice.ExecuteReflex(directReflex, out held, out directUia, out execMs); }
+                        catch (Exception error) { result = Hands.Problem(error); }
+                        finally { Interlocked.Exchange(ref specPartialBusy, 0); }
+                        SpeedrunHud.StartVoiceReflex(resolved, sttMs, directReflex.Label);
+                        SpeedrunHud.FinishVoiceReflex(result, execMs, directReflex.Count, held, directUia);
+                        string shown = Hands.Shown(result);
+                        Post(delegate
+                        {
+                            rapidBusy = false;
+                            lineChimed = false;
+                            HearingResult(null, true);
+                            mainframe.VoiceNote(LocalListening, false);
+                            heard = resolved;
+                            box.Prompt = "> you: ";
+                            if (reflexTicket == asking) Answer(reflexTicket, shown, TalkState.Talking, !held);
+                            CheckEars(clock.Elapsed.TotalSeconds);
+                            DrainRapidQueue();
+                        });
+                        return;
+                    }
+                    // Preserve resolved text if non-reflex so HeardLocally doesn't re-consume the UtteranceState.
+                    text = resolved;
                 }
-                catch (Exception error) { problem = Voice.Short(error.Message); }
-                sttClock.Stop();
-                double sttMs = sttClock.Elapsed.TotalMilliseconds;
-                Post(delegate { HeardLocally(ticket, request, text, problem, line, callVersion, unbroken, sttMs); });
-            });
+            }
+
+            Post(delegate { HeardLocally(ticket, request, text, problem, line, callVersion, unbroken, sttMs); });
         }
 
         // A line from before the call ended or its app changed is let go without a word, and her ears open again. Left as it
@@ -18695,9 +18909,9 @@ namespace CapriDesktop
                 BargeIn();
             }
             mainframe.VoiceNote(LocalListening, false);
-            string specCommitted;
-            Sight specSight;
-            DecisionStep specStep;
+            string specCommitted = null;
+            Sight specSight = null;
+            DecisionStep specStep = null;
             string remaining = (!CallModeOn && !testing) ? specVoice.ReconcileFinal(specActiveUtteranceId, text, out specCommitted, out specSight, out specStep) : text;
             if (string.IsNullOrWhiteSpace(remaining)) return;
             lock (fastSeedGate)
@@ -18715,72 +18929,8 @@ namespace CapriDesktop
 
         private void ProcessSpeculativePartial(int uttId, string partialText)
         {
-            if (testing || IsDisposed || CallModeOn || MidJob(job) || rapidBusy || MicShutsEars) return;
-            bool needWake = NameMode && !RapidVoiceActive;
-            string rem = SpeculativeVoice.StripWakePrefix(partialText, needWake);
-            if (string.IsNullOrEmpty(rem)) return;
-            bool stable;
-            if (!specVoice.RecordPartial(uttId, rem, out stable)) return;
-
-            RapidReflex rx;
-            string directTool;
-            ToolArguments directArgs;
-            string matchedPrefix;
-            if (SpeculativeVoice.TryEarlySafeReflex(rem, stable, out rx, out directTool, out directArgs, out matchedPrefix))
-            {
-                if (!specVoice.TryMarkCommitted(uttId, matchedPrefix, matchedPrefix)) return;
-                if (rx != null)
-                {
-                    bool held, uia; double ms;
-                    string result = RapidVoice.ExecuteReflex(rx, out held, out uia, out ms);
-                    string shown = Hands.Shown(result);
-                    Post(delegate { if (!IsDisposed) Answer(++asking, shown, TalkState.Talking, !held); });
-                }
-                else if (directTool != null)
-                {
-                    string result = DoTool(directTool, directArgs, asking);
-                    string shown = Hands.Shown(Security.Said(result));
-                    Post(delegate { if (!IsDisposed) Answer(++asking, shown, TalkState.Talking, !Security.IsHold(result)); });
-                }
-                return;
-            }
-
-            if (decisionBrain == null || !decisionBrain.Enabled || SpeculativeVoice.LooksIncompleteTail(rem) || SpeculativeVoice.IsRiskyPhrase(rem))
-                return;
-
-            Sight preSight = specVoice.FreshSight();
-            if (preSight == null || preSight.Window == IntPtr.Zero || Computer.AboveHer(preSight.Window)) return;
-
-            DecisionStep directStep = decisionBrain.TryDirectComputerStep(rem, preSight);
-            if (directStep != null && stable && Security.On(Security.Mouse) && Computer.Risk(directStep.Tool, directStep.Args, preSight, false) == null)
-            {
-                if (!specVoice.TryMarkCommitted(uttId, rem, directStep.Summary)) return;
-                string result;
-                Computer.BeginStepSnappy(Computer.SnappyDecisionHands);
-                try { result = Computer.Do(directStep.Tool, directStep.Args, preSight); }
-                finally { Computer.EndStepSnappy(); }
-                string shown = Hands.Shown(result);
-                Brain.Log("decision", 0, "speculative " + directStep.Summary);
-                Post(delegate { if (!IsDisposed) Answer(++asking, shown, TalkState.Talking, true); });
-                return;
-            }
-
-            if (preSight.Targets.Count >= Computer.FewTargets && RapidVoice.LooksLikeAction(rem) && specVoice.TryBeginSpeculativeQuery(uttId, rem))
-            {
-                DecisionStep step = decisionBrain.DecideComputerStep(rem, new System.Collections.Generic.List<string>(), preSight, 0, "");
-                specVoice.SetPrepared(uttId, rem, preSight, step);
-                if (step != null && step.ActionConfidence >= 0.85 && stable && step.Tool == "click" && Security.On(Security.Mouse) && Computer.Risk("click", step.Args, preSight, false) == null)
-                {
-                    if (!specVoice.TryMarkCommitted(uttId, rem, step.Summary)) return;
-                    string result;
-                    Computer.BeginStepSnappy(Computer.SnappyDecisionHands);
-                    try { result = Computer.Do(step.Tool, step.Args, preSight); }
-                    finally { Computer.EndStepSnappy(); }
-                    string shown = Hands.Shown(result);
-                    Brain.Log("decision", (int)step.LatencyMs, "speculative " + step.Summary);
-                    Post(delegate { if (!IsDisposed) Answer(++asking, shown, TalkState.Talking, true); });
-                }
-            }
+            // Phase 2a: d925a355 offline Parakeet partial re-decoding removed (measured +142-466 ms final stall & 7-11x CPU).
+            // Phase 2b streaming ASR hook (StreamingEars) wires in here only if exp-streaming returns a GO verdict.
         }
 
         // Rapid-fire hands-free voice dispatcher: runs instant reflexes, direct Hands shortcuts, parallel multi-window

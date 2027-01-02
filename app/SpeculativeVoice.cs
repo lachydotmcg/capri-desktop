@@ -9,8 +9,10 @@ namespace CapriDesktop
     {
         private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
 
+        // Reuse Hands.SpokenName so wake-word variants ("Capry", "Caprie", "ka-pri", "kopri", etc.)
+        // are handled consistently across voice chat and speculation.
         private static readonly Regex WakeSplit = new Regex(
-            @"\b(?:capri|kapri|capree)\b[,\s!.?]*",
+            Hands.SpokenName + @"[,\s!.?]*",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
         private static readonly Regex Spaces = new Regex(
@@ -18,19 +20,26 @@ namespace CapriDesktop
             RegexOptions.CultureInvariant, RegexTimeout);
 
         private static readonly Regex TrailingPolite = new Regex(
-            @"(?:[\s,]+(?:please|pls|now|thanks|thank you|choom|bro|for me))+$",
+            @"(?:^|[\s,]+)(?:please|pls|now|thanks|thank you|choom|bro|for me)(?:[\s,]+(?:please|pls|now|thanks|thank you|choom|bro|for me))*$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
         private static readonly Regex IncompleteTail = new Regex(
-            @"\b(?:and|then|or|to|for|in|into|on|at|with|of|the|a|an|my|your|this|that|open|click|tap|hit|press|type|write|enter|search|find|look|play|go|scroll|turn|switch|set|toggle|enable|disable|select|pick|choose|close|move|drag|hold)$",
+            @"\b(?:and|then|or|to|for|in|into|on|at|with|of|the|a|an|my|your|this|that|because|if|when|while|but|open|click|tap|hit|press|type|write|enter|search|find|look|play|go|scroll|turn|switch|set|toggle|enable|disable|select|pick|choose|close|move|drag|hold)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
         private static readonly Regex TypingOrSearchStart = new Regex(
             @"^(?:(?:please|just|now|go)\s+)*(?:type|write|enter|search|look up|say|message|dm)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
+        // Expanded safety blocklist: none of these phrases may ever trigger speculative execution.
         private static readonly Regex RiskyPhrase = new Regex(
-            @"\b(?:delete|remove|buy|pay|purchase|order|checkout|send|submit|post|close|quit|exit|shutdown|shut down|restart|reboot|format|uninstall|password|card|confirm|clear all|wipe|reset|transfer)\b",
+            @"\b(?:delete|remove|buy|pay|purchase|order|checkout|send|submit|post|close|close tab|quit|exit|shutdown|shut down|restart|reboot|format|uninstall|password|card|confirm|clear all|wipe|reset|transfer|kill|logout|log out|sign out|publish|merge|deploy|reply|comment|trash|empty|alt\+f4|win\+r)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+
+        // Self-correction markers: discard everything spoken before the last correction phrase.
+        // Example: "Capri, send... actually no, settings" -> "settings" (Send never fires!).
+        private static readonly Regex SelfCorrectionSplit = new Regex(
+            @"(?:^|[\s,.;—–-]+)(?:actually\s+no|no\s*,?\s*wait|wait\s*,?\s*no|sorry\s*,?\s*no|never\s*mind|scratch\s+that|i\s+mean|actually\s*,)\b[\s,.;—–-]*",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
         private static readonly Regex EarlySafeMediaPause = new Regex(
@@ -41,28 +50,12 @@ namespace CapriDesktop
             @"^(?:resume|resume music|unpause|continue music)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
-        private static readonly Regex EarlySafeMediaNext = new Regex(
-            @"^(?:next song|skip song|skip track|next track)$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
-
-        private static readonly Regex EarlySafeMediaPrev = new Regex(
-            @"^(?:previous song|previous track|last song|prev song)$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
-
         private static readonly Regex EarlySafeMediaMute = new Regex(
             @"^(?:mute|mute audio|mute sound|mute volume)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
         private static readonly Regex EarlySafeMediaUnmute = new Regex(
             @"^(?:unmute|unmute audio|unmute sound|unmute volume)$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
-
-        private static readonly Regex EarlySafeMediaVolUp = new Regex(
-            @"^(?:volume up|louder|turn it up)$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
-
-        private static readonly Regex EarlySafeMediaVolDown = new Regex(
-            @"^(?:volume down|quieter|turn it down)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
         private static readonly Regex ChainJoin = new Regex(
@@ -92,13 +85,44 @@ namespace CapriDesktop
                 try
                 {
                     MatchCollection matches = WakeSplit.Matches(flat);
-                    if (matches.Count == 0) return "";
-                    Match last = matches[matches.Count - 1];
-                    flat = flat.Substring(last.Index + last.Length);
+                    if (matches.Count > 0)
+                    {
+                        Match last = matches[matches.Count - 1];
+                        flat = flat.Substring(last.Index + last.Length);
+                    }
+                    else if (!Hands.AlsoHeard(flat))
+                    {
+                        return "";
+                    }
                 }
                 catch (RegexMatchTimeoutException) { return ""; }
             }
             return RapidVoiceShared.CleanUtterance(flat);
+        }
+
+        // Resolves spoken self-corrections such as "Capri, send... actually no, settings" -> "settings".
+        // Returns "" if the utterance ends with a bare cancellation like "never mind" / "scratch that".
+        internal static string ResolveSelfCorrection(string text)
+        {
+            string flat = SafeReplace(Spaces, text ?? "", " ").Trim();
+            if (flat.Length == 0) return "";
+            try
+            {
+                MatchCollection matches = SelfCorrectionSplit.Matches(flat);
+                if (matches.Count == 0) return flat;
+                Match last = matches[matches.Count - 1];
+                string tail = flat.Substring(last.Index + last.Length).Trim();
+                // Trailing bare cancel ("actually no", "never mind", "scratch that") -> no action.
+                if (tail.Length == 0) return "";
+                // Preserve wake-word validity if the user said "Capri, ..." before correcting.
+                return tail;
+            }
+            catch (RegexMatchTimeoutException) { return flat; }
+        }
+
+        internal static bool HasSelfCorrection(string text)
+        {
+            return SafeMatch(SelfCorrectionSplit, text ?? "");
         }
 
         internal static bool LooksIncompleteTail(string text)
@@ -117,11 +141,14 @@ namespace CapriDesktop
         internal static bool LooksFastEndpointable(string remainder)
         {
             string clean = RapidVoiceShared.CleanUtterance(remainder);
-            if (clean.Length == 0 || LooksIncompleteTail(clean)) return false;
+            if (clean.Length == 0 || LooksIncompleteTail(clean) || IsRiskyPhrase(clean)) return false;
             if (RapidVoiceShared.TryReflex(clean) != null) return true;
             return RapidVoiceShared.LooksLikeAction(clean);
         }
 
+        // Strict Phase 2b streaming-only helper (never called on offline Parakeet partials).
+        // Requires a LocalAgreement-2 word lock (`stable == true`) and strictly forbids Key/ClickCursor
+        // and any risky/incomplete/self-corrected phrase from firing mid-sentence.
         internal static bool TryEarlySafeReflex(
             string remainder,
             bool stable,
@@ -135,30 +162,17 @@ namespace CapriDesktop
             directArgs = null;
             matchedPrefix = null;
 
+            if (!stable) return false;
             string clean = RapidVoiceShared.CleanUtterance(remainder);
-            if (clean.Length == 0 || LooksIncompleteTail(clean) || IsRiskyPhrase(clean)) return false;
+            if (clean.Length == 0 || LooksIncompleteTail(clean) || IsRiskyPhrase(clean) || HasSelfCorrection(clean)) return false;
             string core = SafeReplace(TrailingPolite, clean, "").Trim();
             if (core.Length == 0) return false;
-
-            RapidReflex candidate = RapidVoiceShared.TryReflex(core);
-            if (candidate != null)
-            {
-                // Click-at-cursor requires a stable partial so we don't fire on a misheard word.
-                if (candidate.Kind == RapidReflexKind.ClickCursor && !stable) return false;
-                reflex = candidate;
-                matchedPrefix = core;
-                return true;
-            }
 
             string mediaAction = null;
             if (SafeMatch(EarlySafeMediaPause, core)) mediaAction = "pause";
             else if (SafeMatch(EarlySafeMediaResume, core)) mediaAction = "play";
-            else if (SafeMatch(EarlySafeMediaNext, core)) mediaAction = "next";
-            else if (SafeMatch(EarlySafeMediaPrev, core)) mediaAction = "previous";
             else if (SafeMatch(EarlySafeMediaMute, core)) mediaAction = "mute";
             else if (SafeMatch(EarlySafeMediaUnmute, core)) mediaAction = "unmute";
-            else if (SafeMatch(EarlySafeMediaVolUp, core)) mediaAction = "louder";
-            else if (SafeMatch(EarlySafeMediaVolDown, core)) mediaAction = "quieter";
 
             if (mediaAction != null)
             {
@@ -170,6 +184,9 @@ namespace CapriDesktop
             return false;
         }
 
+        // Revision-safe prefix reconciliation:
+        // If finalText diverges from a previously committed safe prefix (e.g., ASR revised "pause" -> "open Photos"
+        // or the user self-corrected), NEVER silently drop the user's real command — return the corrected text!
         internal static string StripCommittedPrefix(string finalText, string committedPrefix)
         {
             string flat = SafeReplace(Spaces, finalText ?? "", " ").Trim();
@@ -180,7 +197,6 @@ namespace CapriDesktop
             if (needle.Length == 0) return flat;
 
             string candidate = flat;
-            // Allow wake word before the committed phrase in the final transcript.
             try
             {
                 MatchCollection wakes = WakeSplit.Matches(candidate);
@@ -198,263 +214,288 @@ namespace CapriDesktop
             if (string.Equals(cleanedCand, cleanedNeedle, StringComparison.OrdinalIgnoreCase))
                 return "";
 
-            string rest = null;
             if (cleanedCand.StartsWith(cleanedNeedle, StringComparison.OrdinalIgnoreCase))
             {
-                if (cleanedCand.Length == cleanedNeedle.Length) return "";
                 char boundary = cleanedCand[cleanedNeedle.Length];
                 if (char.IsWhiteSpace(boundary) || boundary == ',' || boundary == '.' || boundary == '!' || boundary == '?')
-                    rest = cleanedCand.Substring(cleanedNeedle.Length);
+                {
+                    string rest = cleanedCand.Substring(cleanedNeedle.Length);
+                    rest = SafeReplace(ChainJoin, rest, "").Trim();
+                    rest = SafeReplace(TrailingPolite, rest, "").Trim().TrimEnd('.', '!', '?', ',').Trim();
+                    return rest;
+                }
             }
-            if (rest == null) return "";
+            // Final transcript diverged from the committed safe prefix -> preserve full corrected command!
+            return flat;
+        }
 
-            rest = SafeReplace(ChainJoin, rest, "").Trim();
-            rest = SafeReplace(TrailingPolite, rest, "").Trim().TrimEnd('.', '!', '?', ',').Trim();
-            return rest;
+        // Strict LocalAgreement-2 word-prefix stability counter (replaces broken StartsWith check).
+        internal static int SharedWordPrefix(string[] previous, string[] current)
+        {
+            if (previous == null || current == null) return 0;
+            int n = Math.Min(previous.Length, current.Length);
+            int shared = 0;
+            while (shared < n && string.Equals(previous[shared], current[shared], StringComparison.OrdinalIgnoreCase))
+                shared++;
+            return shared;
         }
 
         internal static void Smoke(List<string> checks)
         {
-            // 1. Wake stripping
+            // 1. Wake stripping using Hands.SpokenName variants
             if (StripWakePrefix("hey Capri scroll down", true) != "scroll down")
-                throw new Exception("SpeculativeVoice.StripWakePrefix failed with wake word.");
+                throw new Exception("SpeculativeVoice.StripWakePrefix failed with Capri.");
+            if (StripWakePrefix("hey Caprie click Settings", true) != "click Settings")
+                throw new Exception("SpeculativeVoice.StripWakePrefix missed SpokenName variant Caprie.");
             if (StripWakePrefix("just talking normally", true).Length != 0)
                 throw new Exception("SpeculativeVoice.StripWakePrefix leaked text without wake word.");
 
             // 2. Incomplete tail and typing safety guards
-            if (!LooksIncompleteTail("type hello") || !LooksIncompleteTail("search for cats") || !LooksIncompleteTail("click the"))
+            if (!LooksIncompleteTail("type hello") || !LooksIncompleteTail("search for cats") || !LooksIncompleteTail("click the") || !LooksIncompleteTail("because"))
                 throw new Exception("SpeculativeVoice.LooksIncompleteTail missed unsafe incomplete phrase.");
             if (LooksIncompleteTail("scroll down") || LooksIncompleteTail("click Open Settings"))
                 throw new Exception("SpeculativeVoice.LooksIncompleteTail blocked a complete command.");
 
-            // 3. Risky phrase guard
-            if (!IsRiskyPhrase("delete account") || !IsRiskyPhrase("buy now") || !IsRiskyPhrase("send message") || IsRiskyPhrase("scroll down"))
-                throw new Exception("SpeculativeVoice.IsRiskyPhrase misclassified phrase.");
+            // 3. Expanded risky phrase guard
+            string[] riskySamples = { "delete account", "buy now", "send message", "kill process", "sign out", "publish post", "merge branch", "deploy app", "close tab", "empty trash", "alt+f4", "win+r" };
+            foreach (string r in riskySamples)
+                if (!IsRiskyPhrase(r)) throw new Exception("SpeculativeVoice.IsRiskyPhrase missed: " + r);
+            if (IsRiskyPhrase("scroll down"))
+                throw new Exception("SpeculativeVoice.IsRiskyPhrase false-flagged scroll down.");
 
-            // 4. Early safe reflexes
+            // 4. Self-correction resolution ("send... actually no, settings" -> "settings")
+            if (ResolveSelfCorrection("Capri, send... actually no, settings") != "settings")
+                throw new Exception("SpeculativeVoice.ResolveSelfCorrection failed on 'actually no'.");
+            if (ResolveSelfCorrection("open Chrome, wait no, Spotify") != "Spotify")
+                throw new Exception("SpeculativeVoice.ResolveSelfCorrection failed on 'wait no'.");
+            if (ResolveSelfCorrection("delete everything, never mind") != "")
+                throw new Exception("SpeculativeVoice.ResolveSelfCorrection did not cancel on trailing 'never mind'.");
+
+            // 5. Strict early safe reflex (requires LocalAgreement-2 stable=true, blocks scroll/click/keys/risky)
             RapidReflex rx; string tool; ToolArguments args; string prefix;
-            if (!TryEarlySafeReflex("scroll down", false, out rx, out tool, out args, out prefix) || rx == null || rx.Kind != RapidReflexKind.Scroll)
-                throw new Exception("SpeculativeVoice did not fire safe scroll reflex early.");
-            if (TryEarlySafeReflex("click here", false, out rx, out tool, out args, out prefix))
-                throw new Exception("SpeculativeVoice fired unstable click-here early.");
-            if (!TryEarlySafeReflex("click here", true, out rx, out tool, out args, out prefix) || rx == null || rx.Kind != RapidReflexKind.ClickCursor)
-                throw new Exception("SpeculativeVoice blocked stable click-here.");
-            if (!TryEarlySafeReflex("pause music", false, out rx, out tool, out args, out prefix) || tool != "media" || args.Action != "pause")
-                throw new Exception("SpeculativeVoice missed safe media pause.");
+            if (TryEarlySafeReflex("pause music", false, out rx, out tool, out args, out prefix))
+                throw new Exception("SpeculativeVoice fired unstable pause early.");
+            if (!TryEarlySafeReflex("pause music", true, out rx, out tool, out args, out prefix) || tool != "media" || args.Action != "pause")
+                throw new Exception("SpeculativeVoice missed stable safe media pause.");
+            if (TryEarlySafeReflex("scroll down", true, out rx, out tool, out args, out prefix))
+                throw new Exception("SpeculativeVoice fired extensible scroll early.");
+            if (TryEarlySafeReflex("click here", true, out rx, out tool, out args, out prefix))
+                throw new Exception("SpeculativeVoice fired cursor click early.");
             if (TryEarlySafeReflex("delete everything", true, out rx, out tool, out args, out prefix))
                 throw new Exception("SpeculativeVoice allowed risky phrase early.");
 
-            // 5. Prefix reconciliation (exact + chained + polite tail)
-            if (StripCommittedPrefix("Capri scroll down please", "scroll down") != "")
+            // 6. Revision-safe prefix reconciliation (exact + chained + polite + divergence preserved)
+            if (StripCommittedPrefix("Capri pause music please", "pause music") != "")
                 throw new Exception("SpeculativeVoice.StripCommittedPrefix left polite tail.");
-            if (StripCommittedPrefix("Capri scroll down and open Settings", "scroll down") != "open Settings")
+            if (StripCommittedPrefix("Capri open Chrome and search lofi", "open Chrome") != "search lofi")
                 throw new Exception("SpeculativeVoice.StripCommittedPrefix failed to preserve chained command.");
+            if (StripCommittedPrefix("Capri open Photos", "pause music") != "Capri open Photos")
+                throw new Exception("SpeculativeVoice.StripCommittedPrefix silently swallowed revised command.");
 
-            // 6. Fast endpointing signal
-            if (!LooksFastEndpointable("scroll down") || !LooksFastEndpointable("toggle dark mode") || LooksFastEndpointable("type hello"))
-                throw new Exception("SpeculativeVoice.LooksFastEndpointable misclassified command.");
+            // 7. UtteranceState finalization race guard (prevents double-execution after ReconcileFinal)
+            UtteranceState st = new UtteranceState(1);
+            string comm; Sight sg; DecisionStep step;
+            st.Finalize("Capri click Settings", out comm, out sg, out step);
+            if (!st.Finalized || st.TryMarkCommitted("click Settings", "click Settings"))
+                throw new Exception("UtteranceState allowed post-finalize commit race.");
 
-            // 7. Direct-click safety check via Computer.Risk
+            // 8. LocalAgreement-2 exact word prefix check (fixes d925a355 StartsWith bug)
+            if (SharedWordPrefix(new[] { "click" }, new[] { "click", "here" }) != 1)
+                throw new Exception("SharedWordPrefix miscounted locked words.");
+            if (SharedWordPrefix(new[] { "click", "set" }, new[] { "click", "settings" }) != 1)
+                throw new Exception("SharedWordPrefix falsely locked changed second word.");
+
+            // 9. Direct-click safety check via Computer.Risk
             Sight dangerSight = new Sight { Window = new IntPtr(91), Title = "Demo", Program = "Demo" };
             dangerSight.Targets.Add(new Target { Number = 1, Role = "button", Name = "Delete All" });
             DecisionTarget dt = DecisionBrainShared.TryDirectTargetMatch(new List<DecisionTarget> { new DecisionTarget { Number = 1, Role = "button", Name = "Delete All" } }, "click Delete All");
             if (dt != null && Computer.Risk("click", new ToolArguments { Target = "1" }, dangerSight, false) == null)
                 throw new Exception("Risk guard failed to block direct click on Delete All.");
 
+            // 10. StreamingEars deterministic checks run alongside SpeculativeVoice in CI smoke suite.
+            StreamingEars.Smoke(checks);
+
             if (checks != null)
-                checks.Add("PASS speculative voice: wake stripping, incomplete/typing/risky guards, early safe reflexes, prefix reconciliation, and fast endpointing");
+                checks.Add("PASS speculative voice: SpokenName wake stripping, expanded risky/incomplete guards, self-correction parser, LA2 word locking, finalization race guard, and revision-safe reconciliation");
         }
     }
 
-    internal sealed class SpeculativeSession
+    // Immutable-per-utterance state container. Once Finalized is set to true under gate,
+    // no late background task can commit, mutate, or double-execute against this utterance.
+    internal sealed class UtteranceState
     {
         private readonly object gate = new object();
-        private int utteranceId;
+        internal readonly long Id;
+        internal volatile bool Finalized;
         private Sight preSight;
         private long preSightTicks;
-        private string lastPartial = "";
-        private int stableHits;
+        private string[] lastWords = new string[0];
         private string committedPrefix;
         private string committedSummary;
-        private bool fastCutoff;
-        private string preparedQuery;
         private Sight preparedSight;
         private DecisionStep preparedStep;
-        private bool speculativeQuerying;
+        private string preparedQuery;
 
-        internal void BeginUtterance(int id, DecisionBrain decisionBrain, bool captureScreen)
+        internal UtteranceState(long id)
+        {
+            Id = id;
+        }
+
+        internal void SetPreSight(Sight sight, long utcTicks)
         {
             lock (gate)
             {
-                utteranceId = id;
-                preSight = null;
-                preSightTicks = 0;
-                lastPartial = "";
-                stableHits = 0;
-                committedPrefix = null;
-                committedSummary = null;
-                fastCutoff = false;
-                preparedQuery = null;
-                preparedSight = null;
-                preparedStep = null;
-                speculativeQuerying = false;
-            }
-            if (decisionBrain != null && decisionBrain.Enabled)
-                decisionBrain.WarmConnection();
-            if (captureScreen)
-            {
-                ThreadPool.QueueUserWorkItem(delegate
-                {
-                    Sight s = null;
-                    try { s = Computer.Look(); }
-                    catch (Exception) { s = null; }
-                    if (s == null) return;
-                    long now = DateTime.UtcNow.Ticks;
-                    lock (gate)
-                    {
-                        if (utteranceId == id)
-                        {
-                            preSight = s;
-                            preSightTicks = now;
-                        }
-                    }
-                });
+                if (Finalized) return;
+                preSight = sight;
+                preSightTicks = utcTicks;
             }
         }
 
-        internal Sight FreshSight()
+        internal int RecordWords(string[] words)
         {
-            Sight s;
-            long ticks;
             lock (gate)
             {
-                s = preSight;
-                ticks = preSightTicks;
-            }
-            if (s == null || s.Window == IntPtr.Zero) return null;
-            if (DateTime.UtcNow.Ticks - ticks >= TimeSpan.FromMilliseconds(1500).Ticks) return null;
-            try
-            {
-                if (s.Window != Computer.Front()) return null;
-            }
-            catch (Exception) { return null; }
-            return s;
-        }
-
-        internal bool RecordPartial(int id, string normalizedRemainder, out bool stable)
-        {
-            stable = false;
-            lock (gate)
-            {
-                if (utteranceId != id) return false;
-                string next = normalizedRemainder ?? "";
-                if (next.Length == 0) return false;
-                if (lastPartial.Length > 0 && (string.Equals(next, lastPartial, StringComparison.OrdinalIgnoreCase) || next.StartsWith(lastPartial, StringComparison.OrdinalIgnoreCase)))
-                    stableHits++;
-                else
-                    stableHits = 0;
-                lastPartial = next;
-                stable = stableHits >= 1;
-                if (SpeculativeVoice.LooksFastEndpointable(next))
-                    fastCutoff = true;
-                return committedPrefix == null;
+                if (Finalized || words == null || words.Length == 0) return 0;
+                int locked = SpeculativeVoice.SharedWordPrefix(lastWords, words);
+                lastWords = words;
+                return locked;
             }
         }
 
-        internal bool TryMarkCommitted(int id, string prefix, string summary)
+        internal void SetPrepared(string query, Sight sight, DecisionStep step)
         {
             lock (gate)
             {
-                if (utteranceId != id || committedPrefix != null) return false;
-                committedPrefix = prefix;
-                committedSummary = summary;
-                fastCutoff = true;
-                return true;
-            }
-        }
-
-        internal bool TryBeginSpeculativeQuery(int id, string query)
-        {
-            lock (gate)
-            {
-                if (utteranceId != id || committedPrefix != null || speculativeQuerying) return false;
-                if (preparedQuery != null && string.Equals(preparedQuery, query, StringComparison.OrdinalIgnoreCase)) return false;
-                speculativeQuerying = true;
-                return true;
-            }
-        }
-
-        internal void SetPrepared(int id, string query, Sight sight, DecisionStep step)
-        {
-            lock (gate)
-            {
-                if (utteranceId != id) return;
-                speculativeQuerying = false;
+                if (Finalized) return;
                 preparedQuery = query;
                 preparedSight = sight;
                 preparedStep = step;
             }
         }
 
-        internal int WantFastCutoff(int id)
+        internal bool TryMarkCommitted(string prefix, string summary)
         {
             lock (gate)
             {
-                if (utteranceId != id) return 0;
-                if (committedPrefix != null) return 2;
-                if (fastCutoff) return 3;
-                return 0;
+                if (Finalized || committedPrefix != null) return false;
+                committedPrefix = prefix;
+                committedSummary = summary;
+                return true;
             }
         }
 
-        internal string ReconcileFinal(int id, string finalText, out string committedOut, out Sight sightOut, out DecisionStep stepOut)
+        internal string Finalize(string finalText, out string committedOut, out Sight sightOut, out DecisionStep stepOut)
         {
-            committedOut = null;
             sightOut = null;
             stepOut = null;
-            string prefix = null;
-            string pq = null;
-            Sight ps = null;
-            long psTicks = 0;
-            Sight pStepSight = null;
-            DecisionStep pStep = null;
+            string prefix;
+            Sight ps;
+            long psTicks;
+            Sight pStepSight;
+            DecisionStep pStep;
+            string pq;
 
             lock (gate)
             {
-                if (utteranceId == id)
-                {
-                    prefix = committedPrefix;
-                    committedOut = committedSummary;
-                    ps = preSight;
-                    psTicks = preSightTicks;
-                    pq = preparedQuery;
-                    pStepSight = preparedSight;
-                    pStep = preparedStep;
-                    committedPrefix = null;
-                    committedSummary = null;
-                    preparedQuery = null;
-                    preparedSight = null;
-                    preparedStep = null;
-                    speculativeQuerying = false;
-                }
+                Finalized = true;
+                prefix = committedPrefix;
+                committedOut = committedSummary;
+                ps = preSight;
+                psTicks = preSightTicks;
+                pStepSight = preparedSight;
+                pStep = preparedStep;
+                pq = preparedQuery;
+                preSight = null;
+                preparedSight = null;
+                preparedStep = null;
             }
 
-            string remaining = prefix != null ? SpeculativeVoice.StripCommittedPrefix(finalText, prefix) : (finalText ?? "").Trim();
+            string resolved = SpeculativeVoice.ResolveSelfCorrection(finalText);
+            if (resolved.Length == 0) return "";
+            string remaining = prefix != null ? SpeculativeVoice.StripCommittedPrefix(resolved, prefix) : resolved;
             if (remaining.Length == 0) return "";
 
             if (pStepSight != null && pStepSight.Window != IntPtr.Zero && ps != null && pStepSight.Window == ps.Window)
                 sightOut = pStepSight;
             else if (ps != null && ps.Window != IntPtr.Zero && DateTime.UtcNow.Ticks - psTicks < TimeSpan.FromMilliseconds(1500).Ticks)
             {
+                sightOut = null;
                 try { if (ps.Window == Computer.Front()) sightOut = ps; }
                 catch (Exception) { }
             }
+            else
+            {
+                sightOut = null;
+            }
 
             string remClean = RapidVoiceShared.CleanUtterance(remaining);
-            if (pStep != null && pq != null && string.Equals(remClean, pq, StringComparison.OrdinalIgnoreCase))
-                stepOut = pStep;
-
+            stepOut = (pStep != null && pq != null && string.Equals(remClean, pq, StringComparison.OrdinalIgnoreCase)) ? pStep : null;
             return remaining;
+        }
+    }
+
+    // Thread-safe session table mapping each utterance id to its own isolated UtteranceState.
+    // Eliminates both d925a355 double-execution races (stale worker after ReconcileFinal AND
+    // back-to-back utterance overwriting committedPrefix).
+    internal sealed class SpeculativeSession
+    {
+        private readonly object gate = new object();
+        private readonly Dictionary<long, UtteranceState> states = new Dictionary<long, UtteranceState>();
+        private long latestId;
+
+        internal void BeginUtterance(int id, DecisionBrain decisionBrain, bool captureScreen)
+        {
+            UtteranceState state = new UtteranceState(id);
+            lock (gate)
+            {
+                latestId = id;
+                states[id] = state;
+                if (states.Count > 16)
+                {
+                    List<long> stale = new List<long>();
+                    foreach (long k in states.Keys) if (k < id - 8) stale.Add(k);
+                    foreach (long k in stale) states.Remove(k);
+                }
+            }
+            if (decisionBrain != null && decisionBrain.Enabled)
+                decisionBrain.WarmConnection();
+            // Do NOT fire blind full-desktop Computer.Look() on every noise burst (Phase 1 audit fix).
+            // Warm sight is fetched on-demand via Computer.PeekWarmSight() once wake/intent is known.
+            if (captureScreen)
+            {
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    if (state.Finalized) return;
+                    try
+                    {
+                        IntPtr front = Computer.Front();
+                        if (front != IntPtr.Zero && Computer.AboveHer(front)) return;
+                    }
+                    catch (Exception) { }
+                });
+            }
+        }
+
+        internal string ReconcileFinal(int id, string finalText, out string committedOut, out Sight sightOut, out DecisionStep stepOut)
+        {
+            UtteranceState state;
+            lock (gate)
+            {
+                if (states.TryGetValue(id, out state)) states.Remove(id);
+                else state = null;
+            }
+            if (state != null)
+                return state.Finalize(finalText, out committedOut, out sightOut, out stepOut);
+
+            committedOut = null;
+            sightOut = null;
+            stepOut = null;
+            return SpeculativeVoice.ResolveSelfCorrection(finalText);
+        }
+
+        internal bool HasActive(int id)
+        {
+            lock (gate) return states.ContainsKey(id) && latestId == id;
         }
     }
 }

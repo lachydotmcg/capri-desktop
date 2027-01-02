@@ -52,10 +52,17 @@ namespace CapriDesktop
     {
         internal const int Rate = 16000;
         internal const int Chunk = Rate / 10;
-        private const int Buffers = 4;
+        internal const int FrameSamples = Rate / 50;
+        internal const int FramesPerChunk = Chunk / FrameSamples;
+        private const int Buffers = 8;
         internal event Action<short[]> Heard;
+        internal event Action<short[]> Frame20ms;
         internal event Action<double> Level;
         internal event Action<string> Changed;
+        private readonly object aggGate = new object();
+        private short[] aggChunk = new short[Chunk];
+        private int aggAt;
+        private readonly UtteranceRing500 stagedPreroll = new UtteranceRing500();
         internal string OpenedId { get { return openedId; } }
         // Muted closes the mic itself, so Windows stops showing her as using it (issue #420), and feeds silence in its place, so
         // everything listening still hears quiet chunks at the same pace. Unmuting opens it again.
@@ -112,10 +119,18 @@ namespace CapriDesktop
         internal Ears(Func<string, Action<short[]>, SoundIn> input, Func<string, string> route, Func<bool> privacy)
         {
             fake = input != null;
-            open = input ?? delegate(string id, Action<short[]> hear) { return new SoundIn(id, hear); };
+            open = input ?? delegate(string id, Action<short[]> hear) { return new SoundIn(id, hear, ReceiveFrame); };
             resolve = route ?? Opens;
             blocked = privacy ?? PrivacyBlocked;
         }
+
+        internal void StagePreroll(short[][] frames)
+        {
+            if (frames == null || frames.Length == 0) return;
+            foreach (short[] f in frames) stagedPreroll.Add(f);
+        }
+
+        internal short[][] TakeStagedPreroll() { return stagedPreroll.TakeAll(); }
 
         [DllImport("winmm.dll")] private static extern int waveInOpen(out IntPtr device, int id, ref WaveFormat format, IntPtr callback, IntPtr instance, int flags);
         [DllImport("winmm.dll")] private static extern int waveInPrepareHeader(IntPtr device, IntPtr header, int size);
@@ -423,7 +438,24 @@ namespace CapriDesktop
 
         private void Capture(string name)
         {
+            // Prefer event-driven WASAPI (AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUTOCONVERTPCM) so packets arrive
+            // on the 10 ms device period with 0 ms Thread.Sleep polling jitter and ~0% idle CPU.
             if (!fake && !preferModern)
+            {
+                try
+                {
+                    lastChunk = Environment.TickCount;
+                    modern = open(openedId, Receive);
+                    Brain.Log("ears", -1, "WASAPI opened " + name + " [" + openedId + "]: " + modern.Format + " -> 16000 Hz, 1 channel, 16-bit PCM.");
+                    if (Changed != null) Changed(null);
+                    return;
+                }
+                catch (Exception error)
+                {
+                    Brain.Log("ears", -1, "WASAPI couldn't open " + name + " [" + openedId + "]: " + VoiceException.Logged(error) + " Trying 20 ms WaveIn.");
+                }
+            }
+            if (!fake)
             {
                 try
                 {
@@ -431,8 +463,6 @@ namespace CapriDesktop
                     signal = new AutoResetEvent(false);
                     int size = Marshal.SizeOf(typeof(WaveHeader));
                     int index = Pick(openedId);
-                    // A mic that went away since isn't swapped for the wave mapper while Windows' default is the cable. WASAPI
-                    // opens it by its id below, or fails.
                     if (index < 0 && openedId != null && MicMix.IsCableOut(DefaultName())) throw new IOException("It went away, and Windows' default is the cable.");
                     CheckWave(waveInOpen(out device, index, ref format, signal.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, 0x00050000), "open");
                     Mixer.NoDucking(openedId, 1);
@@ -441,7 +471,7 @@ namespace CapriDesktop
                     {
                         headers[i] = Marshal.AllocHGlobal(size);
                         Marshal.StructureToPtr(new WaveHeader(), headers[i], false);
-                        WaveHeader header = new WaveHeader { Data = Marshal.AllocHGlobal(Chunk * 2), Length = Chunk * 2 };
+                        WaveHeader header = new WaveHeader { Data = Marshal.AllocHGlobal(FrameSamples * 2), Length = FrameSamples * 2 };
                         Marshal.StructureToPtr(header, headers[i], false);
                         CheckWave(waveInPrepareHeader(device, headers[i], size), "prepare");
                         CheckWave(waveInAddBuffer(device, headers[i], size), "queue");
@@ -451,15 +481,18 @@ namespace CapriDesktop
                     capturing = true;
                     worker = new Thread(Pump) { IsBackground = true, Name = "Capri ears" };
                     worker.Start();
-                    Brain.Log("ears", -1, "WaveIn opened " + name + " [" + openedId + "]: 16000 Hz, 1 channel, 16-bit PCM.");
+                    Brain.Log("ears", -1, "WaveIn opened " + name + " [" + openedId + "]: 16000 Hz, 1 channel, 16-bit PCM (20 ms frames).");
                     if (Changed != null) Changed(null);
                     return;
                 }
                 catch (Exception error)
                 {
                     Release();
-                    preferModern = true;
-                    Brain.Log("ears", -1, "WaveIn couldn't open " + name + " as 16000 Hz mono 16-bit PCM: " + VoiceException.Logged(error) + " Trying WASAPI.");
+                    preferModern = false;
+                    Brain.Log("ears", -1, "WaveIn couldn't open " + name + " as 16000 Hz mono 16-bit PCM: " + VoiceException.Logged(error));
+                    string plain = error is VoiceException ? error.Message : Unopened;
+                    if (Changed != null) Changed(plain);
+                    throw new VoiceException(plain);
                 }
             }
             try
@@ -472,7 +505,6 @@ namespace CapriDesktop
             catch (Exception error)
             {
                 Brain.Log("ears", -1, "WASAPI couldn't open " + name + " [" + openedId + "]: " + VoiceException.Logged(error));
-                // Only her own plain lines reach the hearing line and her bubble; anything else Windows threw is errors.txt's.
                 string plain = error is VoiceException ? error.Message : Unopened;
                 if (Changed != null) Changed(plain);
                 throw new VoiceException(plain);
@@ -577,7 +609,7 @@ namespace CapriDesktop
                         Marshal.WriteInt32(pointer, flags, header.Flags & ~1);
                         CheckWave(waveInAddBuffer(device, pointer, size), "requeue");
                         next = (next + 1) % Buffers;
-                        try { Receive(chunk); }
+                        try { ReceiveFrame(chunk); }
                         catch (Exception) { }
                     }
                 }
@@ -590,6 +622,40 @@ namespace CapriDesktop
             if (!running || muted) return;
             lastChunk = Environment.TickCount;
             Feed(chunk);
+        }
+
+        private void ReceiveFrame(short[] frame)
+        {
+            if (!running || muted || frame == null || frame.Length == 0) return;
+            lastChunk = Environment.TickCount;
+            FeedFrame(frame);
+        }
+
+        internal void FeedFrame(short[] frame)
+        {
+            if (frame == null || frame.Length == 0) return;
+            short[] delivered = Muted ? new short[frame.Length] : frame;
+            Action<short[]> onFrame = Frame20ms;
+            if (onFrame != null) onFrame(delivered);
+            int offset = 0;
+            while (offset < delivered.Length)
+            {
+                short[] ready = null;
+                lock (aggGate)
+                {
+                    int take = Math.Min(Chunk - aggAt, delivered.Length - offset);
+                    Array.Copy(delivered, offset, aggChunk, aggAt, take);
+                    aggAt += take;
+                    offset += take;
+                    if (aggAt == Chunk)
+                    {
+                        ready = aggChunk;
+                        aggChunk = new short[Chunk];
+                        aggAt = 0;
+                    }
+                }
+                if (ready != null) Feed(ready);
+            }
         }
 
         internal void Feed(short[] chunk)
@@ -643,6 +709,11 @@ namespace CapriDesktop
 
         internal void Read(IntPtr data, int frames, bool silent, Action<short[]> hear)
         {
+            Read(data, frames, silent, hear, null);
+        }
+
+        internal void Read(IntPtr data, int frames, bool silent, Action<short[]> hear, Action<short[]> hearFrame)
+        {
             int channel = 0;
             if (!silent)
             {
@@ -672,6 +743,15 @@ namespace CapriDesktop
                     chunk[at++] = (short)Math.Max(-32768, Math.Min(32767, Math.Round(sum * 32768 / Rate)));
                     sum = 0;
                     left = Rate;
+                    if (hearFrame != null)
+                    {
+                        if (at != Ears.FrameSamples) continue;
+                        short[] readyFrame = new short[Ears.FrameSamples];
+                        Array.Copy(chunk, 0, readyFrame, 0, Ears.FrameSamples);
+                        at = 0;
+                        hearFrame(readyFrame);
+                        continue;
+                    }
                     if (at != chunk.Length) continue;
                     short[] ready = chunk;
                     chunk = new short[Ears.Chunk];
@@ -686,23 +766,29 @@ namespace CapriDesktop
     {
         private readonly string id;
         private readonly Action<short[]> hear;
+        private readonly Action<short[]> hearFrame;
         private readonly ISoundClient suppliedClient;
         private readonly ISoundCapture suppliedCapture;
         private readonly Thread worker;
         private readonly ManualResetEvent ready = new ManualResetEvent(false);
+        private readonly ManualResetEvent stopEvent = new ManualResetEvent(false);
         private volatile bool stopped, alive;
         private volatile string failure, failureDetail;
         private string format;
 
-        internal SoundIn(string id, Action<short[]> hear) : this(id, hear, null, null) { }
+        internal SoundIn(string id, Action<short[]> hear) : this(id, hear, null, null, null) { }
 
-        internal SoundIn(string id, Action<short[]> hear, ISoundClient client, ISoundCapture capture)
+        internal SoundIn(string id, Action<short[]> hear, Action<short[]> hearFrame) : this(id, hear, null, null, hearFrame) { }
+
+        internal SoundIn(string id, Action<short[]> hear, ISoundClient client, ISoundCapture capture) : this(id, hear, client, capture, null) { }
+
+        internal SoundIn(string id, Action<short[]> hear, ISoundClient client, ISoundCapture capture, Action<short[]> hearFrame)
         {
-            this.id = id; this.hear = hear; suppliedClient = client; suppliedCapture = capture;
+            this.id = id; this.hear = hear; this.hearFrame = hearFrame; suppliedClient = client; suppliedCapture = capture;
             worker = new Thread(Run) { IsBackground = true, Name = "Capri WASAPI mic" };
             worker.SetApartmentState(ApartmentState.STA);
             worker.Start();
-            if (!ready.WaitOne(3000)) { stopped = true; throw new VoiceException("Windows took too long to open your mic. Plug it in again or pick another under VOICE, then try again."); }
+            if (!ready.WaitOne(3000)) { stopped = true; stopEvent.Set(); throw new VoiceException("Windows took too long to open your mic. Plug it in again or pick another under VOICE, then try again."); }
             if (failure != null) throw new VoiceException(failure, failureDetail);
         }
 
@@ -730,6 +816,9 @@ namespace CapriDesktop
             ISoundClient client = suppliedClient;
             ISoundCapture capture = suppliedCapture;
             IntPtr native = IntPtr.Zero;
+            IntPtr convFmt = IntPtr.Zero;
+            AutoResetEvent packetEvent = null;
+            bool eventDriven = false;
             bool started = false;
             try
             {
@@ -749,7 +838,47 @@ namespace CapriDesktop
                     if (native == IntPtr.Zero) throw new VoiceException("Windows didn't say how your mic records. Plug it in again or pick another under VOICE.", "WASAPI mic format was empty.");
                     pcm = new MicPcm(native);
                     format = pcm.Format;
-                    Check(client.Initialize(0, 0, 1000000, 0, native, IntPtr.Zero), "initialize");
+                    // Prefer event-driven WASAPI with Windows AUTOCONVERTPCM + SRC_DEFAULT_QUALITY -> 16 kHz mono 16-bit PCM
+                    // (0 ms polling jitter, wakes on the 10 ms device period). Fall back cleanly to mix-format polling if rejected.
+                    if (suppliedClient == null)
+                    {
+                        bool initializedConv = false;
+                        try
+                        {
+                            convFmt = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WaveFormat)));
+                            Marshal.StructureToPtr(WaveFormat.Mono(Ears.Rate), convFmt, false);
+                            int evFlags = 0x00040000 | unchecked((int)0x80000000) | 0x08000000;
+                            if (client.Initialize(0, evFlags, 400000, 0, convFmt, IntPtr.Zero) >= 0)
+                            {
+                                initializedConv = true;
+                                pcm = new MicPcm(convFmt);
+                                packetEvent = new AutoResetEvent(false);
+                                if (client.SetEventHandle(packetEvent.SafeWaitHandle.DangerousGetHandle()) >= 0)
+                                {
+                                    eventDriven = true;
+                                    format = pcm.Format + " (event-driven)";
+                                }
+                                else
+                                {
+                                    packetEvent.Dispose();
+                                    packetEvent = null;
+                                    format = pcm.Format + " (converted poll)";
+                                }
+                            }
+                        }
+                        catch (Exception)
+                        {
+                            if (packetEvent != null) { packetEvent.Dispose(); packetEvent = null; }
+                            eventDriven = false;
+                            if (initializedConv) format = pcm.Format + " (converted poll)";
+                        }
+                        if (!initializedConv)
+                            Check(client.Initialize(0, 0, 1000000, 0, native, IntPtr.Zero), "initialize");
+                    }
+                    else
+                    {
+                        Check(client.Initialize(0, 0, 1000000, 0, native, IntPtr.Zero), "initialize");
+                    }
                     Mixer.NoDucking(client);
                     if (capture == null)
                     {
@@ -764,18 +893,41 @@ namespace CapriDesktop
                 }
                 catch (Exception error) { Failed(error); return; }
                 finally { ready.Set(); }
+                WaitHandle[] waitHandles = eventDriven ? new WaitHandle[] { stopEvent, packetEvent } : null;
                 while (!stopped)
                 {
                     int waiting;
                     Check(capture.GetNextPacketSize(out waiting), "packet size");
-                    if (waiting == 0) { Thread.Sleep(Ears.MicPollMs); continue; }
+                    if (waiting == 0)
+                    {
+                        if (eventDriven)
+                        {
+                            if (WaitHandle.WaitAny(waitHandles, 50) == 0) break;
+                        }
+                        else
+                        {
+                            Thread.Sleep(Ears.MicPollMs);
+                        }
+                        continue;
+                    }
                     IntPtr data;
                     int frames, flags;
                     long position, time;
                     int result = capture.GetBuffer(out data, out frames, out flags, out position, out time);
-                    if (result == 0x08890001) { Thread.Sleep(Ears.MicPollMs); continue; }
+                    if (result == 0x08890001)
+                    {
+                        if (eventDriven)
+                        {
+                            if (WaitHandle.WaitAny(waitHandles, 50) == 0) break;
+                        }
+                        else
+                        {
+                            Thread.Sleep(Ears.MicPollMs);
+                        }
+                        continue;
+                    }
                     Check(result, "get buffer");
-                    try { pcm.Read(data, frames, (flags & 2) != 0, hear); }
+                    try { pcm.Read(data, frames, (flags & 2) != 0, hear, hearFrame); }
                     finally { Check(capture.ReleaseBuffer(frames), "release buffer"); }
                 }
             }
@@ -784,6 +936,8 @@ namespace CapriDesktop
             {
                 alive = false;
                 if (started) try { client.Stop(); } catch (Exception) { }
+                if (packetEvent != null) packetEvent.Dispose();
+                if (convFmt != IntPtr.Zero) Marshal.FreeHGlobal(convFmt);
                 if (native != IntPtr.Zero) Marshal.FreeCoTaskMem(native);
                 Release(capture); Release(client); Release(device); Release(devices);
             }
@@ -792,7 +946,8 @@ namespace CapriDesktop
         public void Dispose()
         {
             stopped = true;
-            if (worker.Join(1000)) ready.Dispose();
+            stopEvent.Set();
+            if (worker.Join(1000)) { ready.Dispose(); stopEvent.Dispose(); }
         }
     }
 
@@ -1544,17 +1699,6 @@ namespace CapriDesktop
         // A captured audio source can use the local recognizer without opening the desktop mic.
         internal static string Text(short[] samples, LocalEars own) { return Clean(Recognize(samples, own)); }
 
-        internal static bool TryPartial(short[] samples, out string text)
-        {
-            text = null;
-            LocalEars own = Own;
-            if (own == null || !own.Ready || samples == null || samples.Length == 0) return false;
-            string raw;
-            if (!own.TryHear(samples, out raw)) return false;
-            text = Clean(raw);
-            return text.Length > 0;
-        }
-
         internal static string Clean(string text)
         {
             string plain = Regex.Replace(text ?? "", @"\s+", " ").Trim();
@@ -2133,10 +2277,46 @@ namespace CapriDesktop
         private readonly string root;
         private readonly string engine;
         private readonly object gate = new object();
+        private readonly object vadGate = new object();
         private IntPtr recognizer;
+        private NeuralVad vad;
+        private volatile int lastFrameHandledAt = Environment.TickCount - 10000;
         private string opened;
         private volatile string language = "en";
         internal volatile bool Cancel;
+
+        internal string EarsRoot { get { return root; } }
+        internal bool VadReady { get { NeuralVad v = vad; return v != null && v.Ready; } }
+        internal int LastFrameHandledAt { get { return lastFrameHandledAt; } }
+        internal void MarkFrameHandled(int tick) { lastFrameHandledAt = tick; }
+
+        internal bool FeedVad(short[] frame20ms, out bool speechActive)
+        {
+            speechActive = false;
+            NeuralVad v = vad;
+            if (v == null || !v.Ready) return false;
+            speechActive = v.Accept(frame20ms);
+            return true;
+        }
+
+        internal void ResetVad()
+        {
+            NeuralVad v = vad;
+            if (v != null) v.Reset();
+        }
+
+        internal void EnsureVad()
+        {
+            lock (vadGate)
+            {
+                if (vad != null && vad.Ready) return;
+                string modelPath = NeuralVad.ResolveTenVadPath(root);
+                if (string.IsNullOrEmpty(modelPath) || !VoicePack.Complete(engine)) return;
+                NeuralVad created = new NeuralVad(engine, modelPath, true, 0.5f, 0.1f, 0.1f);
+                if (created.Ready) vad = created;
+                else created.Dispose();
+            }
+        }
 
         internal LocalEars(string data)
         {
@@ -2323,20 +2503,6 @@ namespace CapriDesktop
             }
         }
 
-        internal bool TryHear(short[] samples, out string text)
-        {
-            text = null;
-            if (!Monitor.TryEnter(gate, 0)) return false;
-            try
-            {
-                if (recognizer == IntPtr.Zero || !Ready) return false;
-                text = HearLocked(samples);
-                return true;
-            }
-            catch (Exception) { return false; }
-            finally { Monitor.Exit(gate); }
-        }
-
         private string HearLocked(short[] samples)
         {
             Open();
@@ -2390,6 +2556,7 @@ namespace CapriDesktop
             }
             if (recognizer == IntPtr.Zero) throw new IOException("Her ears wouldn't start.");
             opened = folder;
+            EnsureVad();
         }
 
         // Far more than the real struct, which only grows at its end as sherpa-onnx adds models.
@@ -2403,7 +2570,11 @@ namespace CapriDesktop
         }
 
         // Unloads the model, about 650 MB of memory, once voice chat ends.
-        public void Dispose() { lock (gate) Close(); }
+        public void Dispose()
+        {
+            lock (gate) Close();
+            lock (vadGate) { if (vad != null) { vad.Dispose(); vad = null; } }
+        }
 
         private static IntPtr Utf8(string value)
         {
@@ -3223,6 +3394,7 @@ namespace CapriDesktop
         private readonly string engine;
         private readonly object gate = new object();
         private readonly Ears mic = new Ears();
+        private readonly UtteranceRing500 preroll20ms = new UtteranceRing500();
         private IntPtr spotter, stream;
         private volatile bool held;
         private bool heldWas;
@@ -3237,7 +3409,11 @@ namespace CapriDesktop
             root = models;
             engine = voice;
             mic.Heard += Hear;
+            mic.Frame20ms += preroll20ms.Add;
         }
+
+        // Drains the newest 500 ms of 20 ms frames so voice chat starts with zero audio drop after "Hey Capri".
+        internal short[][] TakePrerollFrames() { return preroll20ms.TakeAll(); }
 
         private string Folder { get { return Path.Combine(root, Pack); } }
 
@@ -3321,6 +3497,7 @@ namespace CapriDesktop
         public void Dispose()
         {
             mic.Stop();
+            preroll20ms.Clear();
             lock (gate) Close();
         }
 
