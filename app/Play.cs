@@ -738,7 +738,7 @@ namespace CapriDesktop
                             paint.DrawString(label, small, Brushes.White, 0, down + 1);
                         }
                     }
-                    return Companion.Jpeg(shot, Longest);
+                    return FastVision.EncodeJpegBilinear(shot, Longest, FastVision.DecisionsJpegQuality);
                 }
             }
             catch (ArgumentException) { return picture.Jpeg; }

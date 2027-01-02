@@ -190,6 +190,42 @@ namespace CapriDesktop
             return boxes;
         }
 
+        private static readonly object modelGate = new object();
+        private static LearningModel cachedModel;
+        private static LearningModelSession cachedSession;
+
+        private static LearningModelSession GetSession(out LearningModel model)
+        {
+            lock (modelGate)
+            {
+                if (cachedModel != null && cachedSession != null)
+                {
+                    model = cachedModel;
+                    return cachedSession;
+                }
+                using (Stream carried = typeof(PlacerEyes).Assembly.GetManifestResourceStream(Model))
+                using (InMemoryRandomAccessStream memory = new InMemoryRandomAccessStream())
+                {
+                    if (carried == null) throw new FileNotFoundException("The object recognition model is missing.");
+                    byte[] bytes = new byte[checked((int)carried.Length)];
+                    int offset = 0;
+                    while (offset < bytes.Length)
+                    {
+                        int read = carried.Read(bytes, offset, bytes.Length - offset);
+                        if (read == 0) throw new EndOfStreamException();
+                        offset += read;
+                    }
+                    memory.WriteAsync(bytes.AsBuffer()).AsTask().GetAwaiter().GetResult();
+                    memory.Seek(0);
+                    cachedModel = LearningModel.LoadFromStream(RandomAccessStreamReference.CreateFromStream(memory));
+                    try { cachedSession = new LearningModelSession(cachedModel, new LearningModelDevice(LearningModelDeviceKind.DirectXHighPerformance)); }
+                    catch (Exception) { cachedSession = new LearningModelSession(cachedModel, new LearningModelDevice(LearningModelDeviceKind.Cpu)); }
+                    model = cachedModel;
+                    return cachedSession;
+                }
+            }
+        }
+
         internal static List<VisionBox> Objects(Bitmap image)
         {
             double fit = Math.Min((double)Square / image.Width, (double)Square / image.Height);
@@ -197,36 +233,22 @@ namespace CapriDesktop
             int left = (Square - width) / 2, top = (Square - height) / 2;
             float[] data = Fill(image, width, height, left, top);
             List<float[]> boxes;
-            using (Stream carried = typeof(PlacerEyes).Assembly.GetManifestResourceStream(Model))
-            using (InMemoryRandomAccessStream memory = new InMemoryRandomAccessStream())
+            LearningModel model;
+            LearningModelSession session = GetSession(out model);
+            lock (modelGate)
+            using (TensorFloat input = TensorFloat.CreateFromArray(new long[] { 1, 3, Square, Square }, data))
             {
-                if (carried == null) throw new FileNotFoundException("The object recognition model is missing.");
-                byte[] bytes = new byte[checked((int)carried.Length)];
-                int offset = 0;
-                while (offset < bytes.Length)
+                LearningModelBinding binding = new LearningModelBinding(session);
+                try
                 {
-                    int read = carried.Read(bytes, offset, bytes.Length - offset);
-                    if (read == 0) throw new EndOfStreamException();
-                    offset += read;
-                }
-                memory.WriteAsync(bytes.AsBuffer()).AsTask().GetAwaiter().GetResult();
-                memory.Seek(0);
-                using (LearningModel model = LearningModel.LoadFromStream(RandomAccessStreamReference.CreateFromStream(memory)))
-                using (LearningModelSession session = new LearningModelSession(model, new LearningModelDevice(LearningModelDeviceKind.Cpu)))
-                using (TensorFloat input = TensorFloat.CreateFromArray(new long[] { 1, 3, Square, Square }, data))
-                {
-                    LearningModelBinding binding = new LearningModelBinding(session);
-                    try
+                    binding.Bind(model.InputFeatures[0].Name, input);
+                    using (TensorFloat output = (TensorFloat)session.Evaluate(binding, "block-placer-eyes").Outputs[model.OutputFeatures[0].Name])
                     {
-                        binding.Bind(model.InputFeatures[0].Name, input);
-                        using (TensorFloat output = (TensorFloat)session.Evaluate(binding, "block-placer-eyes").Outputs[model.OutputFeatures[0].Name])
-                        {
-                            if (output.Shape.Count != 3) throw new InvalidDataException("The object recognition model returned an unexpected result.");
-                            boxes = Decode(output.GetAsVectorView().ToArray(), checked((int)output.Shape[1]), checked((int)output.Shape[2]));
-                        }
+                        if (output.Shape.Count != 3) throw new InvalidDataException("The object recognition model returned an unexpected result.");
+                        boxes = Decode(output.GetAsVectorView().ToArray(), checked((int)output.Shape[1]), checked((int)output.Shape[2]));
                     }
-                    finally { binding.Clear(); }
                 }
+                finally { binding.Clear(); }
             }
             List<VisionBox> found = new List<VisionBox>();
             RectangleF visible = new RectangleF(0, 0, image.Width, image.Height);

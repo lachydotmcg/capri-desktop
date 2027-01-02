@@ -13437,21 +13437,48 @@ namespace CapriDesktop
         // How long the screen gets to drop the task panel from capture before she takes her own screenshot.
         private const int PanelGap = 50;
 
-        // Her own screenshots look straight through the task panel. It leaves capture only for that moment, so their recordings show it.
+        // Her own screenshots look straight through the task panel. It leaves capture only for that moment, so their recordings show it (Capri.cs:71259).
+        // When no overlay overlaps the requested area, skip PanelUnseen & PanelGap completely (0 ms); when overlapping, use 1-2 DWM frames
+        // via FastVision.WaitDwmHide(PanelGap) instead of a blind 50 ms sleep, restoring taskPanel.Affinity == 0 in finally.
         private Bitmap OwnGrab(Rectangle area)
         {
             // One at a time: her side head can look while her hands do, and one finishing mustn't bring the panel back into the
             // other's picture.
             lock (grabGate)
             {
+                if (!AnyOverlayOverlaps(area)) return FastVision.CaptureBitmap(area, 0) ?? Grab(area);
                 bool showing = PanelUnseen(true);
                 try
                 {
-                    if (showing) Thread.Sleep(PanelGap);
+                    if (showing) FastVision.WaitDwmHide(PanelGap);
                     return Grab(area);
                 }
                 finally { PanelUnseen(false); }
             }
+        }
+
+        private bool AnyOverlayOverlaps(Rectangle area)
+        {
+            if (area.IsEmpty) return false;
+            try
+            {
+                Func<bool> check = delegate
+                {
+                    if (taskPanel != null && taskPanel.Visible && taskPanel.Bounds.IntersectsWith(area)) return true;
+                    if (player != null && player.Visible && player.Bounds.IntersectsWith(area)) return true;
+                    if (controlGlow != null && controlGlow.Visible && controlGlow.Bounds.IntersectsWith(area)) return true;
+                    if (GameHud.Showing) return true;
+                    ReactionFeed shown = feed;
+                    if (shown != null && !shown.IsDisposed && shown.Visible) return true;
+                    HoloWindow hw = holoWindow;
+                    if (hw != null && !hw.IsDisposed && hw.Visible) return true;
+                    return false;
+                };
+                if (!InvokeRequired) return check();
+                IAsyncResult done = BeginInvoke(check);
+                return !done.AsyncWaitHandle.WaitOne(200) || (bool)EndInvoke(done);
+            }
+            catch (Exception) { return true; }
         }
 
         private readonly object grabGate = new object();

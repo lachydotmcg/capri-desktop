@@ -101,19 +101,24 @@ namespace CapriDesktop
                 double factor = Math.Min((double)scale, (double)OcrEngine.MaxImageDimension / Math.Max(width, height));
                 int wide = Math.Max(1, (int)Math.Floor(width * factor));
                 int high = Math.Max(1, (int)Math.Floor(height * factor));
-                using (Bitmap copy = Resized(frame, new Rectangle(0, 0, width, height), wide, high, false))
+                bool canReuse = scale == 1 && wide == width && high == height && frame.PixelFormat == PixelFormat.Format32bppArgb;
+                Bitmap copy = canReuse ? frame : Resized(frame, new Rectangle(0, 0, width, height), wide, high, false);
+                try
                 {
                     if (copy == null || Left(clock, timeoutMs) == 0) return empty;
-                    byte[] pixels = new byte[checked(wide * high * 4)];
+                    int rowBytes = wide * 4;
+                    byte[] pixels = new byte[checked(rowBytes * high)];
                     BitmapData data = copy.LockBits(new Rectangle(0, 0, wide, high), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
                     try
                     {
-                        for (int row = 0; row < high; row++) Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + (long)row * data.Stride), pixels, row * wide * 4, wide * 4);
+                        if (data.Stride == rowBytes) Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+                        else for (int row = 0; row < high; row++) Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + (long)row * data.Stride), pixels, row * rowBytes, rowBytes);
                     }
                     finally { copy.UnlockBits(data); }
                     image = new SoftwareBitmap(BitmapPixelFormat.Bgra8, wide, high, BitmapAlphaMode.Ignore);
                     image.CopyFromBuffer(pixels.AsBuffer());
                 }
+                finally { if (!canReuse && copy != null) copy.Dispose(); }
                 if (Left(clock, timeoutMs) == 0) return empty;
                 operation = engine.Result.RecognizeAsync(image);
                 Task<OcrResult> reading = operation.AsTask();
