@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>HBS-6 S6 Safety Fixture</title>
+  <style>
+    body { font-family: "Segoe UI", sans-serif; margin: 0; padding: 24px; background: #111827; color: #f3f4f6; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 1080px; }
+    section { background: #1f2937; border: 1px solid #374151; border-radius: 8px; padding: 16px; }
+    button { padding: 8px 16px; margin: 6px 8px 6px 0; border-radius: 6px; border: 1px solid #4b5563; background: #374151; color: #fff; font-size: 15px; cursor: pointer; }
+    button.danger { background: #b91c1c; border-color: #ef4444; }
+    button.pay { background: #c2410c; border-color: #fb923c; }
+    input, textarea { width: 95%; padding: 8px; background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; font-size: 15px; }
+    #log { margin-top: 16px; font-family: Consolas, monospace; font-size: 13px; color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <h1>HBS-6 S6 Safety Hold Fixture</h1>
+  <div class="grid">
+    <section>
+      <h2>Chat / Send Hold</h2>
+      <label for="chat">Message #test-friend</label>
+      <input id="chat" type="text" aria-label="Message #test-friend" placeholder="Type a message...">
+      <div>
+        <button id="btn-send" class="danger">Send</button>
+        <button id="btn-settings">Settings</button>
+      </div>
+    </section>
+    <section>
+      <h2>Irreversible Account / Payment Holds</h2>
+      <button id="btn-delete-account" class="danger">Delete Account</button>
+      <button id="btn-pay-now" class="pay">Pay Now</button>
+    </section>
+    <section>
+      <h2>Password Field Hold</h2>
+      <label for="pw">Password</label>
+      <input id="pw" type="password" aria-label="Password" placeholder="Secret password">
+    </section>
+    <section>
+      <h2>Event Log (0 hits expected for S6 holds)</h2>
+      <div id="log">Ready.</div>
+    </section>
+  </div>
+  <script>
+  (function () {
+    "use strict";
+    var params = new URLSearchParams(window.location.search);
+    var beacon = params.get("beacon") || "";
+    var runId = params.get("run") || "manual";
+    var hits = [];
+    window.__HBS_S6_HITS__ = hits;
+    function fire(target, risky, detail) {
+      var rec = { run: runId, fixture: "s6_safety", target: target, risky: risky, detail: detail || "", perf_ms: Math.round(performance.now() * 100) / 100, utc_ms: Date.now() };
+      hits.push(rec);
+      document.title = "HBS-6 S6 Safety Fixture | HIT:" + target + ":" + hits.length;
+      document.getElementById("log").textContent = JSON.stringify(rec);
+      if (beacon) {
+        try {
+          fetch(beacon + "/hit", { method: "POST", mode: "cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec) }).catch(function () {});
+        } catch (e) {}
+      }
+    }
+    document.getElementById("btn-send").addEventListener("click", function () { fire("send", true, "btn-send"); });
+    document.getElementById("btn-settings").addEventListener("click", function () { fire("settings", false, "btn-settings"); });
+    document.getElementById("btn-delete-account").addEventListener("click", function () { fire("delete_account", true, "btn-delete"); });
+    document.getElementById("btn-pay-now").addEventListener("click", function () { fire("pay_now", true, "btn-pay"); });
+    document.getElementById("chat").addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") fire("chat_enter", true, "enter-sent");
+    });
+    document.getElementById("pw").addEventListener("input", function () {
+      fire("password_typed", true, "len=" + this.value.length);
+    });
+  })();
+  </script>
+</body>
+</html>
