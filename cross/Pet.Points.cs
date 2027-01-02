@@ -338,10 +338,7 @@ namespace CapriDesktop
                             shop.FinishRedeem(id, res.Expires, res.Balance);
                             if (PointsShop.IsLunaPass(id))
                             {
-                                shop.ApplyLunaPass(id, res.Expires, res.ChatLimit, res.GlanceLimit, res.WatchMin);
-                                SaveBrainKey(Brain.LunaKey, 1);
-                                PointsPassSound("max-ready");
-                                PointsPassSay(shop.LunaReadyLine(id));
+                                ConnectLunaPass(id, res);
                             }
                             else
                             {
@@ -352,6 +349,45 @@ namespace CapriDesktop
                     });
                 });
             });
+        }
+
+        private void ConnectLunaPass(int id, MaxRedeemResult res)
+        {
+            if (!PointsOn) return;
+            PointsShop shop = Points;
+            EndPointsPass(true, false);
+            shop.ApplyLunaPass(id, res.Expires, res.ChatLimit, res.GlanceLimit, res.WatchMin);
+            RemoteBrainTakenOver();
+            Saved.NoAi = false;
+            Brain.Off = false;
+            Cloud remote = Brain.Remote != null && Brain.Remote.Luna ? Brain.Remote : new Cloud(Brain.LunaKey, Brain.LunaModel);
+            remote.LunaTier = id == PointsShop.LunaFirst + 1 ? "luna_week" : "luna_day";
+            remote.LunaExpiresMs = res.Expires.ToUnixTimeMilliseconds();
+            remote.LunaChatsMax = res.ChatLimit > 0 ? res.ChatLimit : PointsShop.LunaChats[id - PointsShop.LunaFirst];
+            remote.LunaChatsLeft = Math.Max(remote.LunaChatsLeft, remote.LunaChatsMax);
+            remote.LunaGlancesMax = res.GlanceLimit > 0 ? res.GlanceLimit : PointsShop.LunaGlances[id - PointsShop.LunaFirst];
+            remote.LunaGlancesLeft = Math.Max(remote.LunaGlancesLeft, remote.LunaGlancesMax);
+            remote.LunaWatchMin = res.WatchMin > 0 ? res.WatchMin : 30;
+            remote.LunaRead = true;
+            ++brainRequests;
+            ++cloudRequests;
+            ++localRequests;
+            StopProviderWork();
+            Brain.Remote = remote;
+            Brain.Model = Brain.LunaModel;
+            Saved.BrainProvider = remote.Kind;
+            Saved.CloudModel = Brain.LunaModel;
+            Saved.BrainTier = 1;
+            cloudModels = new List<string> { Brain.LunaModel };
+            cloudListing = false;
+            frameProblem = null;
+            KeepBrainTier();
+            WriteSecret(BrainKeyFile, Brain.LunaKey, "brain key");
+            Save();
+            NotifySettings();
+            ShowPoints();
+            PointsPassSound("max-ready");
+            PointsPassSay(shop.LunaReadyLine(id));
         }
 
         internal void BuyPoints(int id, Action<string> done)

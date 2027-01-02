@@ -3365,9 +3365,10 @@ namespace CapriDesktop
         private void ConnectLunaPass(int id, MaxRedeemResult res)
         {
             if (!PointsOn) return;
-            Points.ApplyLunaPass(id, res.Expires, res.ChatLimit, res.GlanceLimit, res.WatchMin);
             EndPointsPass(true, false, false);
+            Points.ApplyLunaPass(id, res.Expires, res.ChatLimit, res.GlanceLimit, res.WatchMin);
             if (preferences.NoAi) SetNoAi(false);
+            Brain.Off = false;
             Cloud remote = brain.Remote != null && brain.Remote.Luna ? brain.Remote : new Cloud(Brain.LunaKey, Brain.LunaModel);
             remote.LunaTier = id == PointsShop.LunaFirst + 1 ? "luna_week" : "luna_day";
             remote.LunaExpiresMs = res.Expires.ToUnixTimeMilliseconds();
@@ -3390,14 +3391,16 @@ namespace CapriDesktop
                 BrainProviders.SetKey(preferences, "luna", Brain.LunaKey, 1, Voice.Protect, Voice.Unprotect);
                 preferences.Tier = 1;
                 Keep(remote);
-                ShowTiers();
             }
             cloudModels = new System.Collections.Generic.List<string> { Brain.LunaModel };
             brain.Model = Brain.LunaModel;
             if (decisionBrain != null) decisionBrain.NotifyLunaPassActivated();
-            if (!testing && preferences != null && string.IsNullOrEmpty(preferences.DecisionMode))
+            if (preferences != null && DecisionBrain.NormalizeMode(preferences.DecisionMode) == DecisionBrain.ModeOff)
                 preferences.DecisionMode = DecisionBrain.ModeAuto;
+            SavePreferences();
+            ShowTiers();
             mainframe.ShowCloud(remote, cloudModels);
+            MainframeGlass.Poke(mainframe);
             GlassSound.Play("max-ready");
             PointsPassSay(Points.LunaReadyLine(id));
         }
@@ -3415,8 +3418,11 @@ namespace CapriDesktop
 
         internal void ConnectLuna()
         {
-            if (!testing && preferences != null && string.IsNullOrEmpty(preferences.DecisionMode))
+            if (preferences != null && DecisionBrain.NormalizeMode(preferences.DecisionMode) == DecisionBrain.ModeOff)
+            {
                 preferences.DecisionMode = DecisionBrain.ModeAuto;
+                SavePreferences();
+            }
             ConnectText(Brain.LunaKey, 1);
         }
 
@@ -4270,9 +4276,9 @@ namespace CapriDesktop
             decisionEngine.YieldMainLocal = delegate { engine.Stop(); };
             decisionBrain = new DecisionBrain(decisionEngine);
             decisionBrain.ModeGetter = delegate { return preferences != null ? preferences.DecisionMode : null; };
-            decisionBrain.LunaAvailable = delegate { return Points != null && (Points.LunaEventOpen || Points.LunaPassActive) && MaxPass.Enabled; };
-            // Q1 privacy invariant: cloud /luna/v1/decisions activates ONLY if active main brain is ALREADY Luna OR explicit opt-in toggle is on.
-            decisionBrain.LunaConsented = delegate { return LunaActive || (preferences != null && preferences.AllowLunaDecisions); };
+            decisionBrain.LunaAvailable = delegate { return Points != null && (Points.LunaEventOpen || Points.LunaPassActive || (Points.MaxActive && !Points.Ember)) && MaxPass.Enabled; };
+            // Privacy invariant: cloud /luna/v1/decisions activates ONLY if active main brain is Luna, an active Claude Max / Luna pass includes it, OR explicit opt-in toggle is on.
+            decisionBrain.LunaConsented = delegate { return LunaActive || (preferences != null && preferences.AllowLunaDecisions) || (Points != null && (Points.LunaPassActive || (Points.MaxActive && !Points.Ember))); };
             decisionBrain.NvidiaKey = delegate
             {
                 Cloud remote = brain != null ? brain.Remote : null;
@@ -15477,6 +15483,15 @@ namespace CapriDesktop
                             if (!Points.UsePass(passId, passEnds, key, oldName)) { PointsPassProblem(passId); return; }
                             remote.Pass = Points;
                             Brain.Off = false;
+                            if (!PointsShop.IsEmberPass(passId))
+                            {
+                                if (decisionBrain != null) decisionBrain.NotifyLunaPassActivated();
+                                if (preferences != null && DecisionBrain.NormalizeMode(preferences.DecisionMode) == DecisionBrain.ModeOff)
+                                {
+                                    preferences.DecisionMode = DecisionBrain.ModeAuto;
+                                    SavePreferences();
+                                }
+                            }
                         }
                         else EndPointsPass(true, false, false);
                         brain.Cancel();
@@ -15502,6 +15517,7 @@ namespace CapriDesktop
                     }
                     brain.Model = brain.Remote.Model;
                     mainframe.ShowCloud(brain.Remote, cloudModels);
+                    if (passId >= 0 || brain.Remote.Luna) MainframeGlass.Poke(mainframe);
                     if (connecting && passId >= 0) { GlassSound.Play("max-ready"); PointsPassSay(Points.ReadyLine); }
                     else if (connecting) Greet();
                 });

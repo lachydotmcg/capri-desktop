@@ -834,7 +834,7 @@ namespace CapriDesktop
             if (mode == ModeLocal) return installed != null ? "Ready on this PC (" + tag + ")." : "Not downloaded yet. Click Install below.";
             if (mode == ModeNvidia) return hasNvidia ? "Ready on your free NVIDIA key." : "Add a free NVIDIA key in Brain.";
             if (installed != null) return "Local-only fast path + Nemotron 8B (" + tag + ").";
-            if (lunaAllowed && hasLuna) return Interlocked.CompareExchange(ref lunaDisabledUntilPass, 0, 0) != 0 ? "Local Tier 0 active (Luna ended — redeem a pass)." : LunaInCooldown() ? (lastLunaStatusNote ?? "Local Tier 0 active (Luna cooling down).") : "Using local Tier 0 + Free GPT-6 Luna Decisions.";
+            if (lunaAllowed && hasLuna) return Interlocked.CompareExchange(ref lunaDisabledUntilPass, 0, 0) != 0 ? "Local Tier 0 active (Luna ended — redeem a pass)." : LunaInCooldown() ? (lastLunaStatusNote ?? "Local Tier 0 active (Luna cooling down).") : "Using local Tier 0 + GPT-6 Luna Decisions.";
             if (hasNvidia) return "Using local Tier 0 + your free NVIDIA key.";
             return "Local Tier 0 active (privacy-safe; no cloud calls).";
         }

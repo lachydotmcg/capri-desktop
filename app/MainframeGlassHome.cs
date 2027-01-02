@@ -2153,7 +2153,7 @@ namespace CapriDesktop
             g.Inset(icon, Color.FromArgb(140, cyan), 1);
             GlassIcons.Rich(g, "brain", new RectangleF(22, 20, 26, 26), GlassHue.Cyan, 0);
             Put(g, active && shop.Ember ? "EMBER 1.1" : "MAX INTELLIGENCE", heroFont, cyan, 68, 25, contentRight - 84);
-            g.Text(active ? shop.PassModel.ToUpperInvariant() : "HER CLAUDE BRAIN, NOT HER FREE ONE", subLabel, red, new RectangleF(68, 40, contentRight - 84, 11.4f), GlassAlign.Left, 1, false);
+            g.Text(active ? shop.PassModel.ToUpperInvariant() + (shop.Ember ? "" : " \u00b7 FAST DECISIONS") : "HER CLAUDE BRAIN + FAST DECISIONS", subLabel, red, new RectangleF(68, 40, contentRight - 84, 11.4f), GlassAlign.Left, 1, false);
             if (active)
             {
                 Put(g, "ENDS IN", mono115, dim, 14, 70, 95);
@@ -2207,7 +2207,7 @@ namespace CapriDesktop
             }
 
             ui.BeginRise(Change, 3, dir, GlassMoves.RiseX);
-            y = Band(ui, y, "CLAUDE MAX PASSES", "today 0/2 on this PC");
+            y = Band(ui, y, "CLAUDE MAX PASSES", "includes fast decisions");
             ui.EndRise();
             for (int i = 0; i < PointsShop.Passes.Length; i++)
             {
@@ -2251,7 +2251,7 @@ namespace CapriDesktop
             y += 42;
 
             ui.BeginRise(Change, 5, dir, GlassMoves.RiseX);
-            y = Band(ui, y, "GPT-6 LUNA PASSES", "same points \u00b7 lasts longer");
+            y = Band(ui, y, "GPT-6 LUNA PASSES", "includes fast decisions");
             ui.EndRise();
             for (int i = 0; i < PointsShop.LunaPasses.Length; i++)
             {
