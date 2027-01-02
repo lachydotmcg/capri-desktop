@@ -3127,6 +3127,12 @@ namespace CapriDesktop
         internal Func<string, string, List<KeyValuePair<string, ToolArguments>>, string> Think;
         // Fast System-1 decision model hook (Nemotron 3.5 Decision 8B via /v1/systemone); returns null to escalate to Think.
         internal Func<string, List<string>, Sight, int, string, DecisionStep> Decide;
+        // Disjoint Phase 2 hooks wired by integrator (impl-uia / impl-brain) so branches stay independently compilable.
+        internal Func<Sight, List<Target>> OcrTargetsHook;
+        internal Func<string, Sight, DecisionStep> DecideVision;
+        internal Func<bool> NeedsVisionHook;
+        internal Action<IntPtr> InvalidateUiaHook;
+        internal Action<string, string, Target, string> RecordCacheHook;
         internal Action<string> Progress;
         internal Action<Sight> Seen;
         internal Action<string> Busy;
@@ -3644,13 +3650,21 @@ namespace CapriDesktop
             Func<bool> cancelled = Cancelled;
             if (cancelled != null && cancelled()) return End("stopped", Computer.Escaped);
             if (talk.Count > 0 || (Drive != null && !Asking && (Decide == null || Playing || Ink.ScreenRequest(Task))))
-                return Drive == null ? End("failed", "My brain changed partway through that job, so I stopped. Ask me again.") : Drove();
+            {
+                if (Drive == null) return End("failed", "My brain changed partway through that job, so I stopped. Ask me again.");
+                if (Decide == null || Playing || Ink.ScreenRequest(Task)) return Drove();
+            }
             if (sighted) return Sighted();
             int lost = 0;
             int skipped = 0;
             int carts = 0;
             int guesses = 0;
             string nudge = "";
+            int fastStepsSinceDrive = 0;
+            int driveEscalationsOnHwnd = 0;
+            int lastEscalationTurn = -10;
+            IntPtr pinDriveHwnd = IntPtr.Zero;
+            IntPtr lastEscHwnd = IntPtr.Zero;
             if (Asking)
             {
                 KeyValuePair<string, ToolArguments> waiting = Waiting;
@@ -3674,6 +3688,26 @@ namespace CapriDesktop
                 }
                 if (sight == null) sight = Computer.Look();
                 if (sight == null && Ink.ScreenRequest(Task)) sight = new Sight();
+                // Tier 3A-0: WinRT OCR pseudo-targets (>=1280px / ROI) when UIA exposes < 4 targets and not a game/drawing request.
+                if (!Playing && !Ink.ScreenRequest(Task) && sight != null && sight.Window != IntPtr.Zero && sight.Targets.Count < Computer.FewTargets && OcrTargetsHook != null)
+                {
+                    try
+                    {
+                        List<Target> ocrTargets = OcrTargetsHook(sight);
+                        if (ocrTargets != null && ocrTargets.Count > 0)
+                        {
+                            int nextNum = sight.Targets.Count + 1;
+                            for (int oi = 0; oi < ocrTargets.Count; oi++)
+                            {
+                                Target ot = ocrTargets[oi];
+                                if (ot == null) continue;
+                                if (ot.Number <= 0) ot.Number = nextNum++;
+                                sight.Targets.Add(ot);
+                            }
+                        }
+                    }
+                    catch (Exception) { }
+                }
                 Action<Sight> reader = Reader;
                 if (reader != null && Seer == null && sight != null && (Ink.ScreenRequest(Task) || sight.Window != IntPtr.Zero && sight.Targets.Count < Computer.FewTargets)) reader(sight);
                 if (Seer == null && Ink.ScreenRequest(Task)) Computer.InkTargets(sight);
@@ -3687,8 +3721,11 @@ namespace CapriDesktop
                 if (firstWords == null && sight != null) firstWords = new HashSet<string>(sight.Words);
                 if (print != lastPrint || sight == null || sight.Targets.Count == 0) still = 0;
                 else if (lastTool != null) still++;
+                IntPtr currentHwnd = sight != null && sight.Window != IntPtr.Zero ? sight.Window : Computer.Front();
+                if (pinDriveHwnd != IntPtr.Zero && currentHwnd != pinDriveHwnd) pinDriveHwnd = IntPtr.Zero;
+                if (lastEscHwnd != IntPtr.Zero && currentHwnd != lastEscHwnd) { driveEscalationsOnHwnd = 0; lastEscHwnd = IntPtr.Zero; }
                 if (!Playing && !Ink.ScreenRequest(Task) && Computer.PlayingWindow(sight, Task)) Playing = true;
-                if (Drive != null && (Ink.ScreenRequest(Task) || Playing || sight == null || sight.Targets.Count < Computer.FewTargets))
+                if (Drive != null && (Ink.ScreenRequest(Task) || Playing || (pinDriveHwnd != IntPtr.Zero && currentHwnd == pinDriveHwnd)))
                 {
                     return Drove();
                 }
@@ -3737,13 +3774,46 @@ namespace CapriDesktop
                         if (trace != null) trace("  decision: " + fastStep.Summary);
                     }
                 }
+                // Tier 3A-1: Cropped Set-of-Marks visual decision if low-UIA OR DecisionBrain escalated with needs_vision >= 0.70.
+                bool visionEscalated = fastStep == null && NeedsVisionHook != null && NeedsVisionHook();
+                if (fastStep == null && DecideVision != null && !Playing && !Ink.ScreenRequest(Task) && sight != null && sight.Window != IntPtr.Zero && (sight.Targets.Count < Computer.FewTargets || visionEscalated))
+                {
+                    try
+                    {
+                        fastStep = DecideVision(Task, sight);
+                        if (fastStep != null)
+                        {
+                            tool = fastStep.Tool;
+                            args = fastStep.Args ?? new ToolArguments();
+                        }
+                    }
+                    catch (Exception) { fastStep = null; }
+                }
                 double stepBrainMs = 0;
                 if (fastStep == null)
                 {
                     if (Drive != null)
                     {
                         Show(null);
-                        return Drove();
+                        // Anti-thrashing hysteresis: >=2 escalations on same HWND within 3 turns (or still >= 2) pins Drove() until HWND changes.
+                        bool windowChangedSinceLastEsc = lastEscHwnd != IntPtr.Zero && currentHwnd != lastEscHwnd;
+                        if (currentHwnd != IntPtr.Zero && currentHwnd == lastEscHwnd && (turns - lastEscalationTurn <= 3 || still >= 2))
+                            driveEscalationsOnHwnd++;
+                        else
+                            driveEscalationsOnHwnd = 1;
+                        lastEscHwnd = currentHwnd;
+                        lastEscalationTurn = turns;
+                        if (driveEscalationsOnHwnd >= 2 || still >= 2)
+                        {
+                            pinDriveHwnd = currentHwnd;
+                            return Drove();
+                        }
+                        int stepsBeforeDrive = Steps.Count;
+                        string driveStop = DriveOneTurn(fastStepsSinceDrive, windowChangedSinceLastEsc);
+                        if (driveStop != null) return driveStop;
+                        fastStepsSinceDrive = 0;
+                        if (Steps.Count > stepsBeforeDrive) { lastTool = "drive"; lastPrint = print; }
+                        continue;
                     }
                     Stopwatch thinkClock = Stopwatch.StartNew();
                     try { written = Think(Prompted(Computer.Prompt), Computer.Brief(Task, Steps, sight, notes, earlier) + asides + ChatWords(clock.Elapsed.TotalSeconds) + (lost > 0 ? "\nYour last reply had no tool call. Reply with only one tool call, or call done." : "") + nudged, calls); }
@@ -3817,19 +3887,227 @@ namespace CapriDesktop
                 }
                 if (Edited(revision)) continue;
                 string result;
+                string beforeTitle = sight != null ? (sight.Title ?? "") : "";
+                IntPtr beforeHwnd = sight != null ? sight.Window : Computer.Front();
+                Target actedTarget = (tool == "click" || tool == "type") && sight != null ? sight.Find(args.Target) : null;
+                string beforeVal = actedTarget != null ? (actedTarget.Value ?? "") : "";
+                string beforeName = actedTarget != null ? (actedTarget.Name ?? "") : "";
+                bool beforeToggleKnown = false;
+                System.Windows.Automation.ToggleState beforeToggle = System.Windows.Automation.ToggleState.Indeterminate;
+                if (tool == "click" && actedTarget != null && actedTarget.Element != null)
+                {
+                    try
+                    {
+                        object tpObj;
+                        if (actedTarget.Element.TryGetCurrentPattern(System.Windows.Automation.TogglePattern.Pattern, out tpObj))
+                        {
+                            beforeToggle = ((System.Windows.Automation.TogglePattern)tpObj).Current.ToggleState;
+                            beforeToggleKnown = true;
+                        }
+                    }
+                    catch (Exception) { beforeToggleKnown = false; }
+                }
                 Computer.BeginStepSnappy(fastStep != null && Computer.SnappyDecisionHands);
                 try { result = Perform(tool, args, sight); }
                 finally { Computer.EndStepSnappy(); }
+                if (InvalidateUiaHook != null && beforeHwnd != IntPtr.Zero)
+                {
+                    try { InvalidateUiaHook(beforeHwnd); } catch (Exception) { }
+                }
                 Track(tool, args, Computer.Failed(result));
+                if (fastStep != null) fastStepsSinceDrive++;
                 if (SpeedrunHud.Enabled) SpeedrunHud.Step(0, Computer.Did(tool, args, sight), stepBrainMs, Computer.TurboHands || (fastStep != null && Computer.SnappyDecisionHands));
                 if (Computer.Interrupted) return End("stopped", Computer.Why);
-                if (fastStep != null && fastStep.SingleStepDone && Steps.Count == 1 && !Computer.Failed(result) && result != Computer.NoCart && result != Computer.NotGiven)
-                    return End("done", result);
+                bool effectVerified = false;
+                bool troubleClean = true;
+                if (fastStep != null && fastStep.SingleStepDone && !Computer.Failed(result) && result != Computer.NoCart && result != Computer.NotGiven)
+                {
+                    // Q5 4-gate post-action verification (FAST path first — avoids cold 118ms Chromium UIA rebuild!):
+                    // (1) !Failed/!NoCart/!NotGiven (above),
+                    // (2) multi-clause Step 1 guard (atomic open_website macro exempt),
+                    // (3) observed effect check: HWND change, window title change, single-element UIA Toggle/Value/Name readback (~1-3ms),
+                    //     falling back to Computer.Look() ONLY when no fast signal fired,
+                    // (4) clean Computer.Trouble check.
+                    bool multiClauseBlocked = Steps.Count == 1 && DecisionBrainShared.HasMultiClause(Task) && tool != "open_website";
+                    if (!multiClauseBlocked)
+                    {
+                        IntPtr afterHwnd = Computer.Front();
+                        if (afterHwnd != IntPtr.Zero && beforeHwnd != IntPtr.Zero && afterHwnd != beforeHwnd)
+                        {
+                            effectVerified = true;
+                        }
+                        else if (tool == "open_website" || tool == "open_app")
+                        {
+                            effectVerified = result.StartsWith("Opened", StringComparison.Ordinal) || result.StartsWith("Searched", StringComparison.Ordinal);
+                        }
+                        else
+                        {
+                            // Fast <1-3 ms check: window title change (zero UIA tree walk!)
+                            string afterTitle = "";
+                            try { afterTitle = FrontWatch.Title(afterHwnd != IntPtr.Zero ? afterHwnd : beforeHwnd) ?? ""; } catch (Exception) { afterTitle = ""; }
+                            if (afterTitle.Length > 0 && !string.Equals(afterTitle, beforeTitle, StringComparison.Ordinal))
+                            {
+                                effectVerified = true;
+                            }
+                            // Fast <1-3 ms single-element UIA readback (zero tree walk!)
+                            if (!effectVerified && actedTarget != null && actedTarget.Element != null)
+                            {
+                                try
+                                {
+                                    if (tool == "click" && beforeToggleKnown)
+                                    {
+                                        object tpObj;
+                                        if (actedTarget.Element.TryGetCurrentPattern(System.Windows.Automation.TogglePattern.Pattern, out tpObj))
+                                        {
+                                            System.Windows.Automation.ToggleState afterToggle = ((System.Windows.Automation.TogglePattern)tpObj).Current.ToggleState;
+                                            if (afterToggle != beforeToggle) effectVerified = true;
+                                        }
+                                    }
+                                    else if (tool == "type" && args.Enter != "yes" && !string.IsNullOrEmpty(args.Text))
+                                    {
+                                        object vpObj;
+                                        if (actedTarget.Element.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out vpObj))
+                                        {
+                                            string afterVal = ((System.Windows.Automation.ValuePattern)vpObj).Current.Value ?? "";
+                                            if (afterVal.IndexOf(args.Text, StringComparison.Ordinal) >= 0) effectVerified = true;
+                                        }
+                                    }
+                                    else if (tool == "click")
+                                    {
+                                        string curName = actedTarget.Element.Current.Name ?? "";
+                                        if (curName.Length > 0 && !string.Equals(curName, beforeName, StringComparison.Ordinal)) effectVerified = true;
+                                    }
+                                }
+                                catch (System.Windows.Automation.ElementNotAvailableException)
+                                {
+                                    // Element vanished after click (e.g., dialog/tab closed or navigated).
+                                    effectVerified = true;
+                                }
+                                catch (Exception) { }
+                            }
+                            // Fallback to full Look() ONLY if no fast signal fired.
+                            if (!effectVerified)
+                            {
+                                try
+                                {
+                                    Sight afterSight = Computer.Look();
+                                    if (afterSight != null)
+                                    {
+                                        bool titleChanged = !string.Equals(afterSight.Title ?? "", beforeTitle, StringComparison.Ordinal);
+                                        bool printChanged = Computer.Print(afterSight) != print;
+                                        bool targetChanged = false;
+                                        if (actedTarget != null)
+                                        {
+                                            Target afterTarget = afterSight.Find(args.Target);
+                                            if (afterTarget == null) targetChanged = true;
+                                            else if (tool == "type" && args.Enter != "yes")
+                                                targetChanged = !string.IsNullOrEmpty(args.Text) && (afterTarget.Value ?? "").IndexOf(args.Text, StringComparison.Ordinal) >= 0;
+                                            else if (tool == "click")
+                                                targetChanged = !string.Equals(afterTarget.Value ?? "", beforeVal, StringComparison.Ordinal) || !string.Equals(afterTarget.Name ?? "", beforeName, StringComparison.Ordinal);
+                                        }
+                                        troubleClean = Computer.Trouble(afterSight, firstWords) == null;
+                                        effectVerified = troubleClean && (titleChanged || printChanged || targetChanged);
+                                    }
+                                }
+                                catch (Exception) { effectVerified = false; }
+                            }
+                        }
+                    }
+                    if (effectVerified)
+                    {
+                        if (RecordCacheHook != null && troubleClean && sight != null && actedTarget != null && tool == "click" && !actedTarget.Secret && !string.IsNullOrEmpty(sight.Program)
+                            && string.IsNullOrEmpty(Computer.Risk(tool, args, sight, typed != null)))
+                        {
+                            try { RecordCacheHook(sight.Program, Task, actedTarget, tool); } catch (Exception) { }
+                        }
+                        return End("done", result);
+                    }
+                }
+                if (RecordCacheHook != null && troubleClean && sight != null && actedTarget != null && tool == "click" && !actedTarget.Secret && !Computer.Failed(result)
+                    && result != Computer.NoCart && result != Computer.NotGiven && !string.IsNullOrEmpty(sight.Program)
+                    && string.IsNullOrEmpty(Computer.Risk(tool, args, sight, typed != null)))
+                {
+                    try { RecordCacheHook(sight.Program, Task, actedTarget, tool); } catch (Exception) { }
+                }
                 // A second Add to cart the job never asked for means the job was done before it.
                 if (result == Computer.NoCart && ++carts >= 2) return End("done", Summary() + " I didn't add anything to your cart.");
                 if (result == Computer.NotGiven && ++guesses >= 2) return End("asked", Computer.NeedsDetails(sight));
                 if (!Computer.Failed(result) && Regex.IsMatch(tool, "^(click|type|press|scroll|open_app|open_website)$")) { lastTool = tool; lastPrint = print; }
             }
+        }
+
+        // Clean single-turn Claude Drive handoff preserving tool_use -> tool_result transcript pairing.
+        private string DriveOneTurn(int fastStepsCompleted, bool windowChanged)
+        {
+            long revision = WaitForEdit();
+            if (Computer.Interrupted) return End("stopped", Computer.Why);
+            if (talk.Count == 0 || windowChanged || fastStepsCompleted > 3)
+            {
+                string progress = Steps.Count == 0 ? "" : "\nRecent steps from this job, for context: " + string.Join(" | ", Steps.GetRange(Math.Max(0, Steps.Count - 12), Math.Min(12, Steps.Count)).ToArray());
+                OpenDrive(progress);
+            }
+            else if (fastStepsCompleted > 0 && talk.Count > 0)
+            {
+                int from = Math.Max(0, Steps.Count - fastStepsCompleted);
+                string delta = "Since your last turn, the fast UIA layer completed:\n- "
+                    + string.Join("\n- ", Steps.GetRange(from, Steps.Count - from).ToArray())
+                    + "\nUpdated screenshot:";
+                bool seen = Look();
+                string last = talk[talk.Count - 1];
+                if (last.EndsWith("]}", StringComparison.Ordinal))
+                    talk[talk.Count - 1] = last.Substring(0, last.Length - 2) + ",{\"type\":\"text\",\"text\":" + Voice.Quote(delta) + "}" + (seen ? Latest() : "") + "]}";
+            }
+            turns++;
+            Show("Thinking");
+            string fresh = Heard();
+            string turned = Changed();
+            if (fresh != null || turned.Length > 0)
+            {
+                string directed = ((fresh != null ? "While you work, they just said " + fresh + ". If that's something for you to do, do it now, then carry on with their job where you left off. If not, just carry on." : "") + turned).Trim();
+                asides += "\n" + directed;
+                string last = talk[talk.Count - 1];
+                if (last.EndsWith("]}", StringComparison.Ordinal))
+                    talk[talk.Count - 1] = last.Substring(0, last.Length - 2) + ",{\"type\":\"text\",\"text\":" + Voice.Quote(directed) + "}]}";
+            }
+            if (!Playing && !Ink.ScreenRequest(Task) && Computer.PlayingWindow(Computer.Glimpse(), Task)) Playing = true;
+            if (talk.Count >= Computer.LongTalk) Fold();
+            ClaudeReply reply;
+            Stopwatch turnClock = Stopwatch.StartNew();
+            try { reply = Drive(Prompted(Computer.Seeing), Computer.Toolset, Conversation(false)); }
+            catch (System.Runtime.Serialization.SerializationException) { return End("failed", "Got a reply from my brain I couldn't read. Try again."); }
+            catch (System.Xml.XmlException) { return End("failed", "Got a reply from my brain I couldn't read. Try again."); }
+            catch (System.Net.WebException error)
+            {
+                if (Computer.Interrupted) return End("stopped", Computer.Why);
+                if (!Computer.Streaming || turns == 1 || error.Status == System.Net.WebExceptionStatus.RequestCanceled) throw;
+                return null;
+            }
+            Show(null);
+            Traced(turnClock, reply);
+            if (Computer.Interrupted) return End("stopped", Computer.Why);
+            if (Edited(revision)) return null;
+            if (reply.StopReason == "refusal") return End("failed", "I can't do that one.");
+            talk.Add("{\"role\":\"assistant\",\"content\":" + reply.Raw + "}");
+            if (Hanging(reply)) return Drove();
+            List<ClaudeBlock> calls = new List<ClaudeBlock>();
+            StringBuilder said = new StringBuilder();
+            if (reply.Content != null)
+                foreach (ClaudeBlock block in reply.Content)
+                {
+                    if (block.Type == "tool_use") calls.Add(block);
+                    else if (block.Type == "text" && block.Text != null) said.Append(block.Text).Append(' ');
+                }
+            if (calls.Count == 0)
+            {
+                string words = Clean(said.ToString(), "");
+                if (Regex.IsMatch(words, @"\?\W*$")) return End("asked", words);
+                return End("done", words.Length > 0 ? words : Summary());
+            }
+            batch = calls.ToArray();
+            batchRevision = revision;
+            next = 0;
+            answers.Clear();
+            return Batch(false);
         }
 
         // Claude drives from screenshots: it sees the screen, says where to click and what to type, and gets a fresh look after each batch.

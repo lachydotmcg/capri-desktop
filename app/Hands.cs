@@ -6058,7 +6058,7 @@ namespace CapriDesktop
             string wanted = BrowserQualifier(ref request);
             if (wanted == null)
             {
-                Match use = Regex.Match(request, @"^(?:use|open|launch|start)\s+(?:the |my )?(" + BrowserWords + @")(?: browser)?\s+(?:to|for)\s+", RegexOptions.IgnoreCase);
+                Match use = Regex.Match(request, @"^(?:use|open|launch|start)\s+(?:the |my )?(" + BrowserWords + @")(?: browser)?(?:,|\s)+(?:to|for|and|then)\s+", RegexOptions.IgnoreCase);
                 if (use.Success) wanted = use.Groups[1].Value;
             }
             string selected = BrowserName(wanted);
@@ -6081,13 +6081,14 @@ namespace CapriDesktop
             if (address == null) return "That isn't a website.";
             string browserName = BrowserName(browser);
             string browserPath = browserName == null ? null : BrowserPath(browserName);
+            if (browserName != null && browserPath == null)
+                return "Couldn't open that in " + browserName + " because " + browserName + " isn't installed.";
             if (browserPath == null) Run(address);
             else Browse(browserPath, address);
             string host = new Uri(address).Host;
             if (host.StartsWith("www.", StringComparison.Ordinal)) host = host.Substring(4);
             string result = address.TrimEnd('/') == "https://" + Home ? "Opened your own website, " + Home : string.IsNullOrWhiteSpace(search) ? "Opened " + host : "Searched " + host + " for " + search.Trim();
             if (browserName == null) return result + (string.IsNullOrWhiteSpace(browser) ? "." : " in your default browser.");
-            if (browserPath == null) return result + " in your default browser because " + browserName + " isn't installed.";
             return result + " in " + browserName + Opened(browserName) + ".";
         }
 

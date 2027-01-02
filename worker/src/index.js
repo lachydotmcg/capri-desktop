@@ -153,23 +153,52 @@ const maxBase64 = (text, length) => {
 };
 
 const maxPublicKey = bytes => crypto.subtle.importKey('raw', bytes, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+const maxKeyCache = new Map();
+const maxKeyCacheTtl = 15 * 60 * 1000;
+const maxKeyCacheLimit = 5000;
 
-const maxProof = async (env, request, path, device, purpose, proof) => {
+const maxGetCachedKey = async (env, device, now) => {
+  const hit = maxKeyCache.get(device);
+  if (hit && hit.exp > now) {
+    maxKeyCache.delete(device);
+    maxKeyCache.set(device, hit);
+    return { key: hit.key, cached: true };
+  }
+  const found = await env.DB.prepare('SELECT public_key FROM max_devices WHERE id = ?').bind(device).first();
+  if (!found) return { key: null, cached: false };
+  const raw = maxBase64(found.public_key, 65);
+  if (!raw) return { key: null, cached: false };
+  const key = await maxPublicKey(raw);
+  if (maxKeyCache.size >= maxKeyCacheLimit) {
+    const oldest = maxKeyCache.keys().next().value;
+    if (oldest !== undefined) maxKeyCache.delete(oldest);
+  }
+  maxKeyCache.set(device, { key, exp: now + maxKeyCacheTtl });
+  return { key, cached: false };
+};
+
+const maxVerifyProofSignature = async (env, request, path, device, purpose, proof) => {
   const now = Date.now();
   if (!proof || typeof proof !== 'object' || typeof proof.timestamp !== 'number' || !Number.isSafeInteger(proof.timestamp) ||
       typeof proof.nonce !== 'string' || !maxUuid.test(proof.nonce) || proof.nonce.length !== 36)
-    return { ok: false, reason: 'malformed', serverTime: now };
+    return { ok: false, reason: 'malformed', serverTime: now, cached: false };
   const signature = maxBase64(proof.signature, 64);
-  if (!signature) return { ok: false, reason: 'malformed', serverTime: now };
-  if (Math.abs(now - proof.timestamp) > maxProofAge) return { ok: false, reason: 'clock_skew', serverTime: now };
-  const found = await env.DB.prepare('SELECT public_key FROM max_devices WHERE id = ?').bind(device).first();
-  if (!found) return { ok: false, reason: 'key_mismatch', serverTime: now };
-  const key = await maxPublicKey(maxBase64(found.public_key, 65));
+  if (!signature) return { ok: false, reason: 'malformed', serverTime: now, cached: false };
+  if (Math.abs(now - proof.timestamp) > maxProofAge) return { ok: false, reason: 'clock_skew', serverTime: now, cached: false };
+  const { key, cached } = await maxGetCachedKey(env, device, now);
+  if (!key) return { ok: false, reason: 'key_mismatch', serverTime: now, cached };
   const text = ['capri-max-v1', request.method, path, device, proof.timestamp, proof.nonce, purpose].join('\n');
   if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signature, maxBytes(text)))
-    return { ok: false, reason: 'key_mismatch', serverTime: now };
+    return { ok: false, reason: 'key_mismatch', serverTime: now, cached };
   const after = Date.now();
-  if (Math.abs(after - proof.timestamp) > maxProofAge) return { ok: false, reason: 'clock_skew', serverTime: after };
+  if (Math.abs(after - proof.timestamp) > maxProofAge) return { ok: false, reason: 'clock_skew', serverTime: after, cached };
+  return { ok: true, after, cached };
+};
+
+const maxProof = async (env, request, path, device, purpose, proof) => {
+  const checked = await maxVerifyProofSignature(env, request, path, device, purpose, proof);
+  if (!checked.ok) return checked;
+  const after = checked.after;
   const used = await env.DB.batch([
     env.DB.prepare('DELETE FROM max_proofs WHERE expires < ?').bind(after),
     env.DB.prepare('INSERT INTO max_proofs (device, nonce, expires) VALUES (?, ?, ?) ON CONFLICT (device, nonce) DO NOTHING').bind(device, proof.nonce, proof.timestamp + maxProofAge + maxWait)
@@ -1100,8 +1129,18 @@ const lunaEstimateMicros = (messages, maxOut) => {
 };
 
 const lunaBrain = async (request, env, ctx, path) => {
+  const wantTiming = request.headers.get('capri-bench') === '1';
+  const tStart = wantTiming ? Date.now() : 0;
+  let tKey = 0, tDb = 0, tUp = 0, keyCached = false;
+  const applyTiming = target => {
+    if (!wantTiming) return;
+    target.set('Server-Timing', `key;dur=${tKey};desc="${keyCached ? 'hit' : 'miss'}", db;dur=${tDb}, upstream;dur=${tUp}, total;dur=${Date.now() - tStart}`);
+  };
   const headers = new Headers({ 'Cache-Control': 'no-store' });
-  const fail = (status, code, message, extra = null) => Response.json({ error: { message, type: 'capri_luna_error', code, ...(extra || {}) } }, { status, headers });
+  const fail = (status, code, message, extra = null) => {
+    applyTiming(headers);
+    return Response.json({ error: { message, type: 'capri_luna_error', code, ...(extra || {}) } }, { status, headers });
+  };
   if (request.headers.has('Origin')) return fail(403, 'origin_blocked', 'Use the Capri app.');
   if (!env.SALT) return fail(503, 'luna_not_ready', lunaClosed);
   const models = path === '/luna/v1/models' && request.method === 'GET';
@@ -1122,22 +1161,22 @@ const lunaBrain = async (request, env, ctx, path) => {
     nonce: request.headers.get('capri-max-nonce'),
     signature: request.headers.get('capri-max-signature')
   };
-  const proofCheck = await maxProof(env, request, path, device, 'luna\n' + await sha256(raw), proof);
-  if (!proofCheck.ok) return fail(401, 'bad_proof', maxProofMessage(proofCheck), { reason: proofCheck.reason, server_time: proofCheck.server_time });
-
-  const state = await lunaStateFor(env, device, day, now);
-  lunaApplyHeaders(headers, state);
-  if (now >= lunaCutoff(env) && !state.expires) {
-    return fail(503, 'luna_ended', 'The 7-day Free GPT-6 Luna event has ended. Redeem a GPT-6 Luna pass in Mainframe > Points or pick another brain.');
-  }
+  const purpose = 'luna\n' + await sha256(raw);
+  const ends = lunaCutoff(env);
+  const ended = now >= ends;
   const targetModel = (env.LUNA_MODEL || lunaModelDefault).trim();
-  if (models) {
-    return Response.json({ object: 'list', data: [{ id: targetModel, object: 'model', created: 1767225600, owned_by: 'openai' }] }, { headers });
-  }
 
   let sent;
-  try { sent = JSON.parse(raw); } catch { }
+  if (!models) {
+    try { sent = JSON.parse(raw); } catch { }
+  }
+
   if (isDecisions) {
+    const tKeyStart = wantTiming ? Date.now() : 0;
+    const proofCheck = await maxVerifyProofSignature(env, request, path, device, purpose, proof);
+    keyCached = Boolean(proofCheck.cached);
+    if (wantTiming) tKey = Date.now() - tKeyStart;
+    if (!proofCheck.ok) return fail(401, 'bad_proof', maxProofMessage(proofCheck), { reason: proofCheck.reason, server_time: proofCheck.serverTime });
     if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return fail(400, 'bad_request', 'Bad request');
     const validInput = (typeof sent.input === 'string' && sent.input.length > 0) || (Array.isArray(sent.input) && sent.input.length > 0);
     if (!validInput) return fail(400, 'bad_request', 'Bad decision input');
@@ -1173,10 +1212,19 @@ const lunaBrain = async (request, env, ctx, path) => {
           } else return fail(400, 'bad_request', 'Bad choice option');
         }
       } else if (q.type === 'score') {
-        if (!Array.isArray(q.levels) || q.levels.length < 2 || q.levels.length > 10 || q.levels.some(lv => typeof lv !== 'string' || !lv.length)) {
+        if (!Array.isArray(q.levels) || q.levels.length < 2 || q.levels.length > 10) {
           return fail(400, 'bad_request', 'Bad score levels');
         }
-        clean.levels = q.levels.map(lv => lv.slice(0, 240));
+        clean.levels = [];
+        for (const lv of q.levels) {
+          if (typeof lv === 'string' && lv.length > 0) {
+            clean.levels.push({ label: lv.slice(0, 64), description: lv.slice(0, 240) });
+          } else if (lv && typeof lv === 'object' && typeof lv.label === 'string' && lv.label.trim().length > 0) {
+            clean.levels.push({ label: lv.label.trim().slice(0, 64), description: typeof lv.description === 'string' ? lv.description.slice(0, 240) : '' });
+          } else {
+            return fail(400, 'bad_request', 'Bad score levels');
+          }
+        }
       }
       cleanQuestions.push(clean);
     }
@@ -1185,20 +1233,54 @@ const lunaBrain = async (request, env, ctx, path) => {
     const poolCap = lunaDailyBudget(env);
     const decGuess = Math.max(50, Math.min(20000, Math.ceil((raw.length / 4) * lunaInputCost)));
     const keepDay = lunaYesterday(now);
+    const afterProof = proofCheck.after;
+    const endedFlag = ended ? 1 : 0;
+    const tDbStart = wantTiming ? Date.now() : 0;
+    // Single atomic 7-statement D1 batch: ensures rows, inserts replay nonce, reserves decision + pool hold only when
+    // nonce is fresh (changes() = 1), pre-cutoff OR active pass, under device limit, and under pool cap.
     const decTaken = await env.DB.batch([
-      env.DB.prepare('DELETE FROM luna_days WHERE day < ?').bind(keepDay),
       env.DB.prepare("INSERT OR IGNORE INTO luna_days (day, device) VALUES (?, 'pool')").bind(day),
       env.DB.prepare('INSERT OR IGNORE INTO luna_days (day, device) VALUES (?, ?)').bind(day, device),
+      env.DB.prepare('INSERT INTO max_proofs (device, nonce, expires) VALUES (?, ?, ?) ON CONFLICT (device, nonce) DO NOTHING').bind(device, proof.nonce, proof.timestamp + maxProofAge + maxWait),
       env.DB.prepare(`UPDATE luna_days SET decisions = decisions + 1
-        WHERE day = ? AND device = ? AND decisions < ?
+        WHERE day = ? AND device = ?
+        AND changes() = 1
+        AND (? = 0 OR EXISTS (SELECT 1 FROM luna_passes WHERE device = ? AND off = 0 AND expires > ?))
+        AND decisions < ?
         AND (SELECT spent + held FROM luna_days WHERE day = ? AND device = 'pool') + ? <= ?
-        RETURNING chats, glances, decisions`).bind(day, device, state.decisions_max, day, decGuess, poolCap),
+        RETURNING chats, glances, decisions`).bind(day, device, endedFlag, device, now, lunaFreeBaseDecisions, day, decGuess, poolCap),
       env.DB.prepare("UPDATE luna_days SET held = held + ? WHERE day = ? AND device = 'pool' AND changes() = 1").bind(decGuess, day),
-      env.DB.prepare("SELECT spent, held FROM luna_days WHERE day = ? AND device = 'pool'").bind(day),
+      env.DB.prepare('SELECT tier, chat_limit, glance_limit, watch_min, expires FROM luna_passes WHERE device = ? AND off = 0 AND expires > ? ORDER BY expires DESC LIMIT 1').bind(device, now),
       env.DB.prepare('SELECT chats, glances, decisions FROM luna_days WHERE day = ? AND device = ?').bind(day, device)
     ]);
+    if (wantTiming) tDb = Date.now() - tDbStart;
+
+    if (decTaken[2].meta.changes !== 1) {
+      return fail(401, 'bad_proof', maxProofMessage({ reason: 'replay' }), { reason: 'replay', server_time: afterProof });
+    }
+    const passRow = decTaken[5].results[0] || null;
+    const resets = lunaResetsAt(now);
+    if (ended && !passRow) {
+      const endedState = {
+        tier: 'ended', chats_left: 0, chats_max: 0, glances_left: 0, glances_max: 0,
+        decisions_left: 0, decisions_max: 0, watch_min: lunaFreeWatchMin, streak: 1, expires: 0, ends, resets
+      };
+      lunaApplyHeaders(headers, endedState);
+      return fail(503, 'luna_ended', 'The 7-day Free GPT-6 Luna event has ended. Redeem a GPT-6 Luna pass in Mainframe > Points or pick another brain.');
+    }
+    const state = {
+      tier: passRow ? passRow.tier : 'event',
+      chats_max: passRow ? passRow.chat_limit : lunaFreeBaseChats,
+      glances_max: passRow ? passRow.glance_limit : lunaFreeBaseGlances,
+      decisions_max: lunaFreeBaseDecisions,
+      watch_min: passRow ? (passRow.watch_min || lunaFreeWatchMin) : lunaFreeWatchMin,
+      streak: 1,
+      expires: passRow ? passRow.expires : 0,
+      ends,
+      resets
+    };
+    const devRow = decTaken[6].results[0] || { chats: 0, glances: 0, decisions: 0 };
     if (!decTaken[3].results.length) {
-      const devRow = decTaken[6].results[0] || { chats: 0, glances: 0, decisions: 0 };
       const updated = {
         ...state,
         chats_left: Math.max(0, state.chats_max - (devRow.chats || 0)),
@@ -1221,46 +1303,63 @@ const lunaBrain = async (request, env, ctx, path) => {
     lunaApplyHeaders(headers, decAfter);
     const apiKey = (env.OPENAI_API_KEY || '').trim();
     const decisionsUrl = (env.OPENAI_DECISIONS_URL || (env.OPENAI_URL ? env.OPENAI_URL.replace(/\/v1\/chat\/completions\/?$/, '/v1/decisions') : 'https://api.openai.com/v1/decisions')).trim();
-    const decWork = (async () => {
-      let cost = 0, refund = false;
-      try {
-        let response, bytes, parsed;
-        try {
-          response = await fetch(decisionsUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
-            body: JSON.stringify(decBody),
-            redirect: 'manual',
-            signal: AbortSignal.timeout(10000)
-          });
-          bytes = await response.arrayBuffer();
-          try { parsed = JSON.parse(new TextDecoder().decode(bytes)); } catch { }
-        } catch {
-          refund = true;
-          return fail(502, 'luna_upstream', "Couldn't reach GPT-6 Luna Decisions. Try again.");
-        }
-        if (parsed?.usage) cost = lunaCostMicros(parsed.usage);
-        else if (response.status >= 500 || response.status === 429 || response.status === 401 || response.status === 403) refund = true;
-        else if (response.ok) cost = decGuess;
-        const returned = new Headers();
-        for (const name of ['content-type', 'x-request-id', 'retry-after']) {
-          if (response.headers.has(name)) returned.set(name, response.headers.get(name));
-        }
-        if (refund) {
-          lunaApplyHeaders(returned, { ...decAfter, decisions_left: Math.min(decAfter.decisions_max, decAfter.decisions_left + 1) });
-        } else {
-          for (const [k, v] of headers) returned.set(k, v);
-        }
-        return new Response(bytes, { status: response.status, statusText: response.statusText, headers: returned });
-      } finally {
-        await env.DB.batch([
-          env.DB.prepare("UPDATE luna_days SET spent = spent + ?, held = MAX(0, held - ?) WHERE day = ? AND device = 'pool'").bind(cost, decGuess, day),
-          env.DB.prepare('UPDATE luna_days SET spent = spent + ?, decisions = MAX(0, decisions - ?) WHERE day = ? AND device = ?').bind(cost, refund ? 1 : 0, day, device)
-        ]).catch(() => {});
+    let cost = 0, refund = false, clientResp;
+    const tUpStart = wantTiming ? Date.now() : 0;
+    try {
+      const response = await fetch(decisionsUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+        body: JSON.stringify(decBody),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10000)
+      });
+      const bytes = await response.arrayBuffer();
+      if (wantTiming) tUp = Date.now() - tUpStart;
+      let parsed;
+      try { parsed = JSON.parse(new TextDecoder().decode(bytes)); } catch { }
+      if (parsed?.usage) cost = lunaCostMicros(parsed.usage);
+      else if (response.status >= 500 || response.status === 429 || response.status === 401 || response.status === 403) refund = true;
+      else if (response.ok) cost = decGuess;
+      const returned = new Headers();
+      for (const name of ['content-type', 'x-request-id', 'retry-after']) {
+        if (response.headers.has(name)) returned.set(name, response.headers.get(name));
       }
-    })();
-    ctx.waitUntil(decWork);
-    return decWork;
+      if (refund) {
+        lunaApplyHeaders(returned, { ...decAfter, decisions_left: Math.min(decAfter.decisions_max, decAfter.decisions_left + 1) });
+      } else {
+        for (const [k, v] of headers) returned.set(k, v);
+      }
+      applyTiming(returned);
+      clientResp = new Response(bytes, { status: response.status, statusText: response.statusText, headers: returned });
+    } catch {
+      if (wantTiming) tUp = Date.now() - tUpStart;
+      refund = true;
+      clientResp = fail(502, 'luna_upstream', "Couldn't reach GPT-6 Luna Decisions. Try again.");
+    }
+    const doPrune = Math.random() < 0.005;
+    const settleStmts = [
+      env.DB.prepare("UPDATE luna_days SET spent = spent + ?, held = MAX(0, held - ?) WHERE day = ? AND device = 'pool'").bind(cost, decGuess, day),
+      env.DB.prepare('UPDATE luna_days SET spent = spent + ?, decisions = MAX(0, decisions - ?) WHERE day = ? AND device = ?').bind(cost, refund ? 1 : 0, day, device)
+    ];
+    if (doPrune) {
+      settleStmts.push(env.DB.prepare('DELETE FROM max_proofs WHERE expires < ?').bind(afterProof));
+      settleStmts.push(env.DB.prepare('DELETE FROM luna_days WHERE day < ?').bind(keepDay));
+    }
+    ctx.waitUntil(env.DB.batch(settleStmts).catch(() => {}));
+    return clientResp;
+  }
+
+  const proofCheck = await maxProof(env, request, path, device, purpose, proof);
+  if (!proofCheck.ok) return fail(401, 'bad_proof', maxProofMessage(proofCheck), { reason: proofCheck.reason, server_time: proofCheck.serverTime });
+
+  const state = await lunaStateFor(env, device, day, now);
+  lunaApplyHeaders(headers, state);
+  if (ended && !state.expires) {
+    return fail(503, 'luna_ended', 'The 7-day Free GPT-6 Luna event has ended. Redeem a GPT-6 Luna pass in Mainframe > Points or pick another brain.');
+  }
+  if (models) {
+    applyTiming(headers);
+    return Response.json({ object: 'list', data: [{ id: targetModel, object: 'model', created: 1767225600, owned_by: 'openai' }] }, { headers });
   }
 
   if (!sent || typeof sent !== 'object' || Array.isArray(sent) || !Array.isArray(sent.messages) || !sent.messages.length) {

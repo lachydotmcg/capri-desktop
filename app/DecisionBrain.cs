@@ -14,10 +14,12 @@ namespace CapriDesktop
 {
     internal sealed partial class Preferences
     {
-        // Fast System-1 decision model mode: "off", "auto", "local" or "nvidia".
+        // Fast System-1 decision model mode: "off", "auto", "luna", "local" or "nvidia".
         [DataMember(EmitDefaultValue = false)] public string DecisionMode;
         // Optional folder (for example on a secondary drive) storing the decision engine and GGUF weights.
         [DataMember(EmitDefaultValue = false)] public string DecisionFolder;
+        // Explicit opt-in allowing non-Luna brains to use Free GPT-6 Luna Decisions (sends active window title & UI labels to OpenAI).
+        [DataMember(EmitDefaultValue = false)] public bool AllowLunaDecisions;
     }
 
     internal sealed class DecisionStep
@@ -31,6 +33,184 @@ namespace CapriDesktop
         internal string Backend;
         internal string Summary;
         internal bool SingleStepDone;
+        internal double DoneAfterProb = -1;
+        internal double NeedsVisionProb = -1;
+        internal double NeedsConfirmProb = -1;
+        internal string RouteKind;
+        internal bool FromCache;
+    }
+
+    internal sealed class DecisionControlCache
+    {
+        private const int MaxEntries = 500;
+        private readonly object gate = new object();
+        private readonly string path;
+        private readonly List<DecisionCacheEntry> entries = new List<DecisionCacheEntry>();
+        private bool loaded;
+
+        internal DecisionControlCache(string dataDir)
+        {
+            path = string.IsNullOrEmpty(dataDir) ? null : Path.Combine(dataDir, "decision-cache.json");
+        }
+
+        private void EnsureLoaded()
+        {
+            if (loaded) return;
+            loaded = true;
+            if (path == null || !File.Exists(path)) return;
+            try
+            {
+                string raw = File.ReadAllText(path, Encoding.UTF8);
+                object parsed;
+                if (!PluginJson.TryParse(raw, out parsed)) return;
+                List<object> arr = parsed as List<object>;
+                if (arr == null) return;
+                for (int i = 0; i < arr.Count && entries.Count < MaxEntries; i++)
+                {
+                    Dictionary<string, object> m = arr[i] as Dictionary<string, object>;
+                    if (m == null) continue;
+                    string proc = PluginJson.Str(m, "p");
+                    string intent = PluginJson.Str(m, "i");
+                    if (string.IsNullOrEmpty(proc) || string.IsNullOrEmpty(intent)) continue;
+                    entries.Add(new DecisionCacheEntry
+                    {
+                        ProcessName = proc,
+                        Intent = intent,
+                        AutomationId = PluginJson.Str(m, "id") ?? "",
+                        Role = PluginJson.Str(m, "r") ?? "",
+                        NormalizedName = PluginJson.Str(m, "n") ?? "",
+                        Tool = PluginJson.Str(m, "t") ?? "click",
+                        Hits = (int)Math.Max(0L, ReadJsonLong(m, "h")),
+                        LastSuccessTicks = Math.Max(0L, ReadJsonLong(m, "ts"))
+                    });
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private static long ReadJsonLong(Dictionary<string, object> map, string key)
+        {
+            object v;
+            if (map == null || !map.TryGetValue(key, out v) || v == null) return 0;
+            if (v is long) return (long)v;
+            if (v is int) return (int)v;
+            if (v is double) { double d = (double)v; return double.IsNaN(d) || double.IsInfinity(d) ? 0 : (long)d; }
+            if (v is float) { float f = (float)v; return float.IsNaN(f) || float.IsInfinity(f) ? 0 : (long)f; }
+            long parsed;
+            if (v is string && long.TryParse((string)v, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed)) return parsed;
+            return 0;
+        }
+
+        private void SaveLocked()
+        {
+            if (path == null) return;
+            try
+            {
+                StringBuilder sb = new StringBuilder(entries.Count * 120 + 8);
+                sb.Append('[');
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    DecisionCacheEntry e = entries[i];
+                    if (i > 0) sb.Append(',');
+                    sb.Append("{\"p\":").Append(PluginJson.Quote(e.ProcessName ?? ""));
+                    sb.Append(",\"i\":").Append(PluginJson.Quote(e.Intent ?? ""));
+                    sb.Append(",\"id\":").Append(PluginJson.Quote(e.AutomationId ?? ""));
+                    sb.Append(",\"r\":").Append(PluginJson.Quote(e.Role ?? ""));
+                    sb.Append(",\"n\":").Append(PluginJson.Quote(e.NormalizedName ?? ""));
+                    sb.Append(",\"t\":").Append(PluginJson.Quote(e.Tool ?? "click"));
+                    sb.Append(",\"h\":").Append(e.Hits);
+                    sb.Append(",\"ts\":").Append(e.LastSuccessTicks).Append('}');
+                }
+                sb.Append(']');
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+                if (File.Exists(path))
+                {
+                    try { File.Replace(tmp, path, null); }
+                    catch (Exception) { File.Delete(path); File.Move(tmp, path); }
+                }
+                else File.Move(tmp, path);
+            }
+            catch (Exception) { }
+        }
+
+        internal Target Lookup(string processName, string task, Sight sight)
+        {
+            if (sight == null || sight.Targets == null || sight.Targets.Count == 0) return null;
+            if (string.IsNullOrWhiteSpace(processName) || string.IsNullOrWhiteSpace(task)) return null;
+            if (DecisionBrainShared.HasMultiClause(task)) return null;
+            string intent = DecisionBrainShared.NormalizeIntent(task);
+            if (intent.Length < 2) return null;
+            string proc = processName.Trim().ToLowerInvariant();
+            DecisionCacheEntry match = null;
+            lock (gate)
+            {
+                EnsureLoaded();
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    DecisionCacheEntry e = entries[i];
+                    if (e.ProcessName == proc && e.Intent == intent) { match = e; break; }
+                }
+            }
+            if (match == null) return null;
+            Target hit = null;
+            int matches = 0;
+            for (int i = 0; i < sight.Targets.Count; i++)
+            {
+                Target t = sight.Targets[i];
+                if (t == null || t.Secret) continue;
+                bool idMatch = !string.IsNullOrEmpty(match.AutomationId) && string.Equals(t.Id, match.AutomationId, StringComparison.Ordinal);
+                bool labelMatch = !string.IsNullOrEmpty(match.NormalizedName)
+                    && string.Equals(t.Role ?? "", match.Role ?? "", StringComparison.OrdinalIgnoreCase)
+                    && DecisionBrainShared.NormalizeLabel(t.Name) == match.NormalizedName;
+                if (idMatch || labelMatch)
+                {
+                    matches++;
+                    if (matches > 1) return null;
+                    hit = t;
+                }
+            }
+            return matches == 1 ? hit : null;
+        }
+
+        internal void Record(string processName, string task, Target target, string tool)
+        {
+            if (target == null || target.Secret || string.IsNullOrWhiteSpace(processName) || string.IsNullOrWhiteSpace(task)) return;
+            if (tool != "click" || DecisionBrainShared.HasMultiClause(task)) return;
+            string intent = DecisionBrainShared.NormalizeIntent(task);
+            string normName = DecisionBrainShared.NormalizeLabel(target.Name);
+            if (intent.Length < 2 || (string.IsNullOrEmpty(target.Id) && normName.Length == 0)) return;
+            string proc = processName.Trim().ToLowerInvariant();
+            lock (gate)
+            {
+                EnsureLoaded();
+                DecisionCacheEntry existing = null;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].ProcessName == proc && entries[i].Intent == intent)
+                    {
+                        existing = entries[i];
+                        entries.RemoveAt(i);
+                        break;
+                    }
+                }
+                if (existing == null)
+                {
+                    existing = new DecisionCacheEntry { ProcessName = proc, Intent = intent, Hits = 0 };
+                }
+                existing.AutomationId = target.Id ?? "";
+                existing.Role = target.Role ?? "";
+                existing.NormalizedName = normName;
+                existing.Tool = tool;
+                existing.Hits++;
+                existing.LastSuccessTicks = DateTime.UtcNow.Ticks;
+                entries.Add(existing);
+                while (entries.Count > MaxEntries) entries.RemoveAt(0);
+                SaveLocked();
+            }
+        }
     }
 
     internal sealed class DecisionRoute
@@ -567,25 +747,37 @@ namespace CapriDesktop
         internal double TargetThreshold = 0.72;
         internal double SafeThreshold = 0.65;
         internal double DoneThreshold = 0.72;
+        internal double DoneAfterThreshold = 0.85;
+        internal double NeedsVisionThreshold = 0.70;
+        internal double NeedsConfirmThreshold = 0.65;
         internal double RouteThreshold = 0.68;
 
         internal readonly DecisionEngine LocalEngine;
+        internal readonly DecisionControlCache ControlCache;
         internal Func<bool> LunaAvailable;
+        internal Func<bool> LunaConsented;
         internal Func<string> NvidiaKey;
         internal Func<string> ModeGetter;
         // Test/benchmark override: receives (url, bearerOrNull, jsonBody) and returns raw JSON response.
         internal Func<string, string, string, string> Transport;
         private long lunaCooldownUntilTicks;
+        private int lunaDisabledUntilPass;
+        private int lunaTransientRetries;
         private long lastWarmTicks;
+        private string lastLunaStatusNote;
 
         internal int FastSteps;
         internal int Escalations;
         internal double LastLatencyMs;
         internal string LastBackend;
+        internal double LastNeedsVisionProb = -1;
+        internal bool LastEscalatedForVision { get { return LastNeedsVisionProb >= NeedsVisionThreshold; } }
 
         internal DecisionBrain(DecisionEngine engine)
         {
             LocalEngine = engine;
+            string cacheDir = engine != null ? Path.GetDirectoryName(Path.GetDirectoryName(engine.Root)) : null;
+            ControlCache = new DecisionControlCache(cacheDir);
         }
 
         internal static string NormalizeMode(string value)
@@ -606,24 +798,45 @@ namespace CapriDesktop
         internal bool Enabled { get { return Mode != ModeOff; } }
 
         private bool HasLuna() { return LunaAvailable != null && LunaAvailable(); }
+        internal bool CloudLunaAllowed(string mode)
+        {
+            if (mode == ModeLuna) return true;
+            return mode == ModeAuto && LunaConsented != null && LunaConsented();
+        }
+        internal bool CanUseLunaCloud { get { return CloudLunaAllowed(Mode) && HasLuna() && !LunaInCooldown() && Interlocked.CompareExchange(ref lunaDisabledUntilPass, 0, 0) == 0; } }
         private bool LunaInCooldown() { return DateTime.UtcNow.Ticks < Interlocked.Read(ref lunaCooldownUntilTicks); }
+        internal void NotifyLunaPassActivated()
+        {
+            Interlocked.Exchange(ref lunaDisabledUntilPass, 0);
+            Interlocked.Exchange(ref lunaCooldownUntilTicks, 0);
+            Interlocked.Exchange(ref lunaTransientRetries, 0);
+            lastLunaStatusNote = null;
+        }
+        internal void ResetLunaBackoff()
+        {
+            Interlocked.Exchange(ref lunaDisabledUntilPass, 0);
+            Interlocked.Exchange(ref lunaCooldownUntilTicks, 0);
+            Interlocked.Exchange(ref lunaTransientRetries, 0);
+            lastLunaStatusNote = null;
+        }
 
         internal string StatusNote()
         {
             string mode = Mode;
             Pick installed = LocalEngine != null ? LocalEngine.Installed() : null;
             bool hasLuna = HasLuna();
+            bool lunaAllowed = CloudLunaAllowed(mode);
             string key = NvidiaKey != null ? NvidiaKey() : null;
             bool hasNvidia = DecisionBrainShared.IsNvidiaKey(key);
             string tag = LocalEngine != null ? LocalEngine.BackendTag : "Vulkan";
             if (mode == ModeOff) return installed != null ? "Installed locally (" + tag + ", off)." : "Main brain runs every step.";
-            if (mode == ModeLuna) return hasLuna ? (LunaInCooldown() ? "Luna Decisions cooling down." : "Ready on Free GPT-6 Luna.") : "7-day Free GPT-6 Luna event unavailable.";
+            if (mode == ModeLuna) return hasLuna ? (Interlocked.CompareExchange(ref lunaDisabledUntilPass, 0, 0) != 0 ? "Free GPT-6 Luna ended — redeem a pass to resume." : LunaInCooldown() ? (lastLunaStatusNote ?? "Luna Decisions cooling down.") : "Ready on Free GPT-6 Luna.") : "7-day Free GPT-6 Luna event unavailable.";
             if (mode == ModeLocal) return installed != null ? "Ready on this PC (" + tag + ")." : "Not downloaded yet. Click Install below.";
             if (mode == ModeNvidia) return hasNvidia ? "Ready on your free NVIDIA key." : "Add a free NVIDIA key in Brain.";
-            if (installed != null) return "Using local Nemotron 8B (" + tag + ").";
-            if (hasLuna) return LunaInCooldown() ? "Luna Decisions cooling down." : "Using Free GPT-6 Luna Decisions.";
-            if (hasNvidia) return "Using your free NVIDIA key.";
-            return "Click Install below or add a free NVIDIA key.";
+            if (installed != null) return "Local-only fast path + Nemotron 8B (" + tag + ").";
+            if (lunaAllowed && hasLuna) return Interlocked.CompareExchange(ref lunaDisabledUntilPass, 0, 0) != 0 ? "Local Tier 0 active (Luna ended — redeem a pass)." : LunaInCooldown() ? (lastLunaStatusNote ?? "Local Tier 0 active (Luna cooling down).") : "Using local Tier 0 + Free GPT-6 Luna Decisions.";
+            if (hasNvidia) return "Using local Tier 0 + your free NVIDIA key.";
+            return "Local Tier 0 active (privacy-safe; no cloud calls).";
         }
 
         internal bool ResolveEndpoint(out string url, out string bearer, out string backend)
@@ -642,14 +855,14 @@ namespace CapriDesktop
                 return true;
             }
             bool wantLocal = mode == ModeLocal || mode == ModeAuto;
-            bool wantLuna = mode == ModeLuna || mode == ModeAuto;
+            bool wantLuna = CloudLunaAllowed(mode);
             bool wantNvidia = mode == ModeNvidia || mode == ModeAuto;
             if (wantLocal && LocalEngine != null && LocalEngine.ReadyOnDisk)
             {
                 string addr = LocalEngine.Ensure();
                 if (addr != null) { url = addr + "/v1/systemone"; backend = "local"; return true; }
             }
-            if (wantLuna && HasLuna() && !LunaInCooldown())
+            if (wantLuna && HasLuna() && !LunaInCooldown() && Interlocked.CompareExchange(ref lunaDisabledUntilPass, 0, 0) == 0)
             {
                 string lunaUrl = DecisionBrainShared.LunaDecisionsUrl(Brain.Luna);
                 if (!string.IsNullOrEmpty(lunaUrl)) { url = lunaUrl; backend = "luna"; return true; }
@@ -716,14 +929,14 @@ namespace CapriDesktop
                 return list;
             }
             bool wantLocal = mode == ModeLocal || mode == ModeAuto;
-            bool wantLuna = mode == ModeLuna || mode == ModeAuto;
+            bool wantLuna = CloudLunaAllowed(mode);
             bool wantNvidia = mode == ModeNvidia || mode == ModeAuto;
             if (wantLocal && LocalEngine != null && LocalEngine.ReadyOnDisk)
             {
                 string addr = LocalEngine.Ensure();
                 if (addr != null) list.Add(new[] { addr + "/v1/systemone", null, "local" });
             }
-            if (wantLuna && HasLuna() && !LunaInCooldown())
+            if (wantLuna && HasLuna() && !LunaInCooldown() && Interlocked.CompareExchange(ref lunaDisabledUntilPass, 0, 0) == 0)
             {
                 string lunaUrl = DecisionBrainShared.LunaDecisionsUrl(Brain.Luna);
                 if (!string.IsNullOrEmpty(lunaUrl)) list.Add(new[] { lunaUrl, null, "luna" });
@@ -779,6 +992,52 @@ namespace CapriDesktop
             return null;
         }
 
+        internal void ApplyLunaErrorBackoff(int status, string errorBody, string resetsHeader)
+        {
+            string code = null;
+            try
+            {
+                object rootObj;
+                if (!string.IsNullOrEmpty(errorBody) && PluginJson.TryParse(errorBody, out rootObj))
+                {
+                    Dictionary<string, object> root = PluginJson.Map(rootObj);
+                    Dictionary<string, object> err = root != null ? PluginJson.Map(root.ContainsKey("error") ? root["error"] : null) : null;
+                    code = err != null ? PluginJson.Str(err, "code") : null;
+                }
+            }
+            catch (Exception) { }
+            if (status == 503 && string.Equals(code, "luna_ended", StringComparison.Ordinal))
+            {
+                Interlocked.Exchange(ref lunaDisabledUntilPass, 1);
+                lastLunaStatusNote = "Free GPT-6 Luna ended — redeem a pass to resume.";
+                return;
+            }
+            if (status == 429 && string.Equals(code, "luna_decisions_used", StringComparison.Ordinal))
+            {
+                long resetTicks;
+                if (DecisionBrainShared.ParseIsoUtcTicks(resetsHeader, out resetTicks) && resetTicks > DateTime.UtcNow.Ticks)
+                    Interlocked.Exchange(ref lunaCooldownUntilTicks, resetTicks);
+                else
+                    Interlocked.Exchange(ref lunaCooldownUntilTicks, DateTime.UtcNow.AddHours(1).Ticks);
+                lastLunaStatusNote = "Luna daily decision cap hit — resumes at UTC midnight.";
+                return;
+            }
+            if (status == 429 && string.Equals(code, "luna_pool_full", StringComparison.Ordinal))
+            {
+                int jitterSec = Math.Abs(Environment.TickCount) % 121;
+                Interlocked.Exchange(ref lunaCooldownUntilTicks, DateTime.UtcNow.AddSeconds(900 + jitterSec).Ticks);
+                lastLunaStatusNote = "Shared Luna pool full — cooling down 15 min.";
+                return;
+            }
+            if (status == 429 || status == 502 || status == 503)
+            {
+                int attempt = Math.Min(2, Interlocked.Increment(ref lunaTransientRetries) - 1);
+                int sec = attempt == 0 ? 30 : attempt == 1 ? 60 : 120;
+                Interlocked.Exchange(ref lunaCooldownUntilTicks, DateTime.UtcNow.AddSeconds(sec).Ticks);
+                lastLunaStatusNote = "Luna Decisions cooling down (" + sec + "s).";
+            }
+        }
+
         private string PostLunaJson(string url, string body)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(body);
@@ -794,7 +1053,12 @@ namespace CapriDesktop
                 request.Timeout = TimeoutMs;
                 request.ReadWriteTimeout = TimeoutMs;
                 request.KeepAlive = true;
-                if (request.ServicePoint != null) request.ServicePoint.Expect100Continue = false;
+                if (request.ServicePoint != null)
+                {
+                    request.ServicePoint.Expect100Continue = false;
+                    request.ServicePoint.MaxIdleTime = 120000;
+                    try { request.ServicePoint.SetTcpKeepAlive(true, 30000, 10000); } catch (Exception) { }
+                }
                 string signErr;
                 long signedAt;
                 if (!MaxPass.SignLunaRequest(request, "POST", path, bytes, out signErr, out signedAt, retriedKey))
@@ -805,7 +1069,11 @@ namespace CapriDesktop
                     using (Stream stream = NetGate.Stream(request)) stream.Write(bytes, 0, bytes.Length);
                     using (HttpWebResponse response = (HttpWebResponse)NetGate.Response(request, redirects: false))
                     using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                    {
+                        Interlocked.Exchange(ref lunaTransientRetries, 0);
+                        lastLunaStatusNote = null;
                         return reader.ReadToEnd();
+                    }
                 }
                 catch (WebException error)
                 {
@@ -825,10 +1093,16 @@ namespace CapriDesktop
                             retriedKey = true;
                             continue;
                         }
-                        if (status == 429 || status == 503)
+                        string errBody = null;
+                        string resets = null;
+                        try
                         {
-                            Interlocked.Exchange(ref lunaCooldownUntilTicks, DateTime.UtcNow.AddSeconds(30).Ticks);
+                            resets = resp.Headers["capri-luna-resets"];
+                            using (StreamReader er = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) errBody = er.ReadToEnd();
                         }
+                        catch (Exception) { }
+                        if (status == 429 || status == 502 || status == 503)
+                            ApplyLunaErrorBackoff(status, errBody, resets);
                         resp.Dispose();
                     }
                     throw;
@@ -907,16 +1181,13 @@ namespace CapriDesktop
             return kept;
         }
 
-        internal DecisionStep TryDirectComputerStep(string task, Sight sight)
+        private static List<DecisionTarget> MapTargets(Sight sight)
         {
-            if (sight == null || sight.Targets == null || sight.Targets.Count == 0 || string.IsNullOrWhiteSpace(task)) return null;
             List<DecisionTarget> mapped = new List<DecisionTarget>(sight.Targets.Count);
-            Dictionary<int, Target> byNum = new Dictionary<int, Target>();
             for (int i = 0; i < sight.Targets.Count; i++)
             {
                 Target target = sight.Targets[i];
                 if (target == null) continue;
-                byNum[target.Number] = target;
                 mapped.Add(new DecisionTarget
                 {
                     Number = target.Number,
@@ -927,13 +1198,79 @@ namespace CapriDesktop
                     Page = target.Page,
                     Focused = target.Focused,
                     UnderCursor = target.UnderCursor,
-                    WindowButton = Computer.WindowButton(sight, target)
+                    WindowButton = Computer.WindowButton(sight, target),
+                    Id = target.Id,
+                    Secret = target.Secret,
+                    NormalizedName = DecisionBrainShared.NormalizeLabel(target.Name)
                 });
             }
+            return mapped;
+        }
+
+        internal DecisionStep TryDirectComputerStep(string task, Sight sight)
+        {
+            if (sight == null || sight.Targets == null || sight.Targets.Count == 0 || string.IsNullOrWhiteSpace(task)) return null;
+            Stopwatch sw = Stopwatch.StartNew();
+            // Tier 0B: Learned per-app control cache (< 0.1 ms).
+            if (ControlCache != null && !string.IsNullOrEmpty(sight.Program))
+            {
+                Target cached = ControlCache.Lookup(sight.Program, task, sight);
+                if (cached != null)
+                {
+                    sw.Stop();
+                    return new DecisionStep
+                    {
+                        Tool = "click",
+                        Args = new ToolArguments { Target = cached.Number.ToString(CultureInfo.InvariantCulture) },
+                        ActionConfidence = 1.0,
+                        TargetConfidence = 1.0,
+                        SafeProbability = 1.0,
+                        LatencyMs = Math.Max(0.05, sw.Elapsed.TotalMilliseconds),
+                        Backend = "cache",
+                        FromCache = true,
+                        SingleStepDone = DecisionBrainShared.LooksSingleStep(task, "click"),
+                        Summary = "cache " + sw.Elapsed.TotalMilliseconds.ToString("0.00", CultureInfo.InvariantCulture) + " ms -> click:t" + cached.Number
+                    };
+                }
+            }
+            List<DecisionTarget> mapped = MapTargets(sight);
+            Dictionary<int, Target> byNum = new Dictionary<int, Target>();
+            for (int i = 0; i < sight.Targets.Count; i++)
+            {
+                Target target = sight.Targets[i];
+                if (target != null) byNum[target.Number] = target;
+            }
+            // Tier 0C-type: Direct literal typing into uniquely matched edit box.
+            DecisionTarget typeTarget;
+            string typeLiteral;
+            if (DecisionBrainShared.TryDirectTypeInto(mapped, task, out typeTarget, out typeLiteral) && !IsRejectedLiteral(typeLiteral))
+            {
+                Target pickedBox;
+                if (byNum.TryGetValue(typeTarget.Number, out pickedBox) && !pickedBox.Secret)
+                {
+                    sw.Stop();
+                    ToolArguments tArgs = new ToolArguments { Target = pickedBox.Number.ToString(CultureInfo.InvariantCulture), Text = typeLiteral };
+                    if (Regex.IsMatch(task, @"\b(and\s+(?:press|hit)\s+enter|submit|search)\b", RegexOptions.IgnoreCase)) tArgs.Enter = "yes";
+                    return new DecisionStep
+                    {
+                        Tool = "type",
+                        Args = tArgs,
+                        ActionConfidence = 1.0,
+                        TargetConfidence = 1.0,
+                        SafeProbability = 1.0,
+                        LatencyMs = Math.Max(0.05, sw.Elapsed.TotalMilliseconds),
+                        Backend = "direct",
+                        SingleStepDone = DecisionBrainShared.LooksSingleStep(task, "type"),
+                        Summary = "direct " + sw.Elapsed.TotalMilliseconds.ToString("0.00", CultureInfo.InvariantCulture) + " ms -> type:t" + pickedBox.Number
+                    };
+                }
+            }
+            // Tier 0C-click: Pre-normalized BM25 + trigram matcher over full Sight.Targets (up to 400).
             DecisionTarget matched = DecisionBrainShared.TryDirectTargetMatch(mapped, task);
             if (matched == null) return null;
             Target picked;
             if (!byNum.TryGetValue(matched.Number, out picked)) return null;
+            sw.Stop();
             ToolArguments args = new ToolArguments { Target = picked.Number.ToString(CultureInfo.InvariantCulture) };
             return new DecisionStep
             {
@@ -942,24 +1279,27 @@ namespace CapriDesktop
                 ActionConfidence = 1.0,
                 TargetConfidence = 1.0,
                 SafeProbability = 1.0,
-                LatencyMs = 0.5,
+                LatencyMs = Math.Max(0.05, sw.Elapsed.TotalMilliseconds),
                 Backend = "direct",
                 SingleStepDone = DecisionBrainShared.LooksSingleStep(task, "click"),
-                Summary = "direct 0.5 ms -> click:t" + picked.Number
+                Summary = "direct " + sw.Elapsed.TotalMilliseconds.ToString("0.00", CultureInfo.InvariantCulture) + " ms -> click:t" + picked.Number
             };
         }
 
         // Attempts one fast System-1 computer-use decision on a UIA-visible screen.
-        // Returns null whenever confidence is low, free-form generation is needed, or safety is uncertain,
-        // so Job.Running() escalates seamlessly to the main brain on that exact turn.
+        // Compact ~200-token encoding + 4-question single pass (move, done_after, needs_vision, needs_confirmation).
         internal DecisionStep DecideComputerStep(string task, List<string> steps, Sight sight, int still, string nudge)
         {
+            return DecideComputerStep(task, steps, sight, still, nudge, false, null);
+        }
+
+        internal DecisionStep DecideComputerStep(string task, List<string> steps, Sight sight, int still, string nudge, bool includeRoute, Action<DecisionRoute> onRoute)
+        {
             if (!Enabled || sight == null || sight.Targets == null || sight.Targets.Count == 0) return null;
-            // If the screen failed to change twice or carries an error/trouble nudge, hand directly to the main reasoning brain.
-            // Benign screen-changed transition hints from Job.Running() stay on the fast path so multi-step flows stay fast.
             bool benignNudge = !string.IsNullOrEmpty(nudge)
                 && (nudge.IndexOf("Your last step changed the screen", StringComparison.Ordinal) >= 0
                     || nudge.IndexOf("The page now shows results for", StringComparison.Ordinal) >= 0);
+            LastNeedsVisionProb = -1;
             if (still >= 2 || (!string.IsNullOrEmpty(nudge) && !benignNudge)) { Escalations++; return null; }
 
             if (Transport == null && (steps == null || steps.Count == 0))
@@ -968,7 +1308,7 @@ namespace CapriDesktop
                 if (direct != null)
                 {
                     FastSteps++;
-                    LastBackend = "direct";
+                    LastBackend = direct.Backend;
                     LastLatencyMs = direct.LatencyMs;
                     Brain.Log("decision", 0, direct.Summary);
                     return direct;
@@ -979,81 +1319,92 @@ namespace CapriDesktop
             List<Target> shortlist = ShortlistTargets(sight, task, MaxTargets);
             if (shortlist.Count == 0) { Escalations++; return null; }
 
-            string literal = ExtractLiteralText(task);
-            StringBuilder state = new StringBuilder(1024);
-            state.Append("Goal: ").Append(task ?? "").Append('\n');
-            if (underCursor != null)
-                state.Append("Control under mouse cursor right now: [").Append(underCursor.Number).Append("] ")
-                    .Append(underCursor.Role ?? "item")
-                    .Append(string.IsNullOrEmpty(underCursor.Name) ? "" : " " + Voice.Quote(underCursor.Name)).Append('\n');
-            if (literal != null) state.Append("Literal text available to type: ").Append(Voice.Quote(literal)).Append('\n');
-            state.Append("Active window: ").Append(sight.Title ?? "").Append(" (").Append(sight.Program ?? "").Append(")\n");
-            if (steps != null && steps.Count > 0)
-            {
-                state.Append("Steps completed so far:\n");
-                int from = Math.Max(0, steps.Count - 6);
-                for (int i = from; i < steps.Count; i++) state.Append("- ").Append(steps[i]).Append('\n');
-            }
-            else state.Append("Steps completed so far: none\n");
-
-            if (sight.Words != null && sight.Words.Count > 0)
-            {
-                state.Append("Visible text snippet: ");
-                int chars = 0;
-                for (int i = 0; i < sight.Words.Count && chars < 220; i++)
-                {
-                    if (i > 0) state.Append(" | ");
-                    state.Append(sight.Words[i]);
-                    chars += sight.Words[i].Length;
-                }
-                state.Append('\n');
-            }
-
-            if (benignNudge) state.Append("Note: Screen updated.\n");
-            state.Append("Controls:\n");
-            // Unified 1-question joint choice schema: compact tokens cut RTX 3060 prefill nearly in half while keeping 100% accuracy.
-            List<KeyValuePair<string, string>> moveCriteria = new List<KeyValuePair<string, string>>();
+            List<DecisionTarget> shortMapped = new List<DecisionTarget>(shortlist.Count);
             Dictionary<string, Target> byKey = new Dictionary<string, Target>(StringComparer.Ordinal);
+            List<KeyValuePair<string, string>> moveCriteria = new List<KeyValuePair<string, string>>();
+            string literal = ExtractLiteralText(task);
+            DecisionTarget cursorMapped = null;
             foreach (Target t in shortlist)
             {
+                DecisionTarget dt = new DecisionTarget
+                {
+                    Number = t.Number,
+                    Role = t.Role,
+                    Name = t.Name,
+                    Value = t.Value,
+                    Line = t.Line,
+                    Page = t.Page,
+                    Focused = t.Focused,
+                    UnderCursor = t.UnderCursor
+                };
+                shortMapped.Add(dt);
+                if (underCursor != null && t.Number == underCursor.Number) cursorMapped = dt;
                 string key = "t" + t.Number;
-                string shortName = string.IsNullOrEmpty(t.Name) ? (t.Role ?? "item") : t.Name;
-                string desc = "[" + t.Number + "] " + (t.Role ?? "item")
-                    + (string.IsNullOrEmpty(t.Name) ? "" : " " + Voice.Quote(t.Name))
-                    + (t.Line && !string.IsNullOrEmpty(t.Value) ? " val=" + Voice.Quote(t.Value) : "")
-                    + (t.Focused ? " *" : "")
-                    + (t.UnderCursor ? " [UNDER CURSOR]" : "");
-                state.Append(desc).Append('\n');
                 byKey[key] = t;
                 if (literal != null && t.Line)
-                    moveCriteria.Add(new KeyValuePair<string, string>("type:" + key, "Type " + Voice.Quote(literal) + " into [" + t.Number + "] " + shortName));
+                    moveCriteria.Add(new KeyValuePair<string, string>("type:" + key, "Type L into " + t.Number));
                 else
-                    moveCriteria.Add(new KeyValuePair<string, string>("click:" + key, "Click [" + t.Number + "] " + shortName));
+                    moveCriteria.Add(new KeyValuePair<string, string>("click:" + key, "Click " + t.Number));
             }
-            moveCriteria.Add(new KeyValuePair<string, string>("press_enter", "Press Enter."));
-            moveCriteria.Add(new KeyValuePair<string, string>("scroll_down", "Scroll down."));
-            moveCriteria.Add(new KeyValuePair<string, string>("scroll_up", "Scroll up."));
+            moveCriteria.Add(new KeyValuePair<string, string>("press_enter", "Enter"));
+            moveCriteria.Add(new KeyValuePair<string, string>("scroll_down", "Scroll down"));
+            moveCriteria.Add(new KeyValuePair<string, string>("scroll_up", "Scroll up"));
+            moveCriteria.Add(new KeyValuePair<string, string>("back", "Browser back"));
+            moveCriteria.Add(new KeyValuePair<string, string>("open_app", "Open named app"));
+            moveCriteria.Add(new KeyValuePair<string, string>("open_web", "Open named site"));
             if (steps != null && steps.Count > 0)
-                moveCriteria.Add(new KeyValuePair<string, string>("done", "Goal already satisfied on screen."));
-            moveCriteria.Add(new KeyValuePair<string, string>("escalate", "Escalate for free-form writing, opening another app, or risky/ambiguous actions."));
+                moveCriteria.Add(new KeyValuePair<string, string>("done", "Goal satisfied"));
+            moveCriteria.Add(new KeyValuePair<string, string>("escalate", "Complex/missing/risky"));
 
-            List<DecisionQuestion> questions = new List<DecisionQuestion>
+            string compactState = DecisionBrainShared.FormatCompactState(task, sight.Title, sight.Program, literal, steps, shortMapped, cursorMapped);
+            List<DecisionQuestion> questions = new List<DecisionQuestion>();
+            if (includeRoute)
             {
-                DecisionQuestion.Choice("move", "Pick the single best immediate next desktop step to satisfy the Goal, or escalate if complex writing or risky/unclear action is required.", moveCriteria)
-            };
+                questions.Add(DecisionQuestion.Choice("route", "Classify user message.", new List<KeyValuePair<string, string>>
+                {
+                    new KeyValuePair<string, string>("chat", "Conversation or question."),
+                    new KeyValuePair<string, string>("tool", "Single utility action."),
+                    new KeyValuePair<string, string>("computer_use", "Desktop UI task.")
+                }));
+            }
+            questions.Add(DecisionQuestion.Choice("move", "Best immediate next step for G, or escalate.", moveCriteria));
+            questions.Add(DecisionQuestion.Noul("done_after", "Will doing the chosen move completely finish G with no further steps needed?"));
+            questions.Add(DecisionQuestion.Noul("needs_vision", "Does G target an icon, canvas, or visual item missing from C?"));
+            questions.Add(DecisionQuestion.Noul("needs_confirmation", "Is the chosen move destructive, financial, or sending/posting something G did not explicitly request?"));
 
-            DecisionResponse response = Query(state.ToString(), questions);
+            DecisionResponse response = Query(compactState, questions);
             if (response == null) { Escalations++; return null; }
+
+            if (includeRoute && onRoute != null)
+            {
+                DecisionAnswer rAns;
+                if (response.Answers.TryGetValue("route", out rAns) && !string.IsNullOrEmpty(rAns.Choice))
+                    onRoute(new DecisionRoute { Kind = rAns.Choice, Confidence = rAns.EffectiveConfidence, LatencyMs = response.LatencyMs, Backend = response.Backend });
+            }
 
             DecisionAnswer moveAns;
             if (!response.Answers.TryGetValue("move", out moveAns) || string.IsNullOrEmpty(moveAns.Choice)) { Escalations++; return null; }
+            DecisionAnswer doneAns, visionAns, confirmAns;
+            response.Answers.TryGetValue("done_after", out doneAns);
+            response.Answers.TryGetValue("needs_vision", out visionAns);
+            response.Answers.TryGetValue("needs_confirmation", out confirmAns);
+            double doneAfterProb = doneAns != null ? doneAns.Noul : -1;
+            double needsVisionProb = visionAns != null ? visionAns.Noul : -1;
+            double needsConfirmProb = confirmAns != null ? confirmAns.Noul : -1;
+            LastNeedsVisionProb = needsVisionProb;
 
             string chosen = moveAns.Choice;
             double conf = moveAns.EffectiveConfidence;
-            if (!DecisionBrainShared.MarginAccepts(moveAns, ActionThreshold))
+            if (chosen == "escalate" || !DecisionBrainShared.MarginAccepts(moveAns, ActionThreshold))
             {
                 Escalations++;
-                Brain.Log("decision", (int)response.LatencyMs, response.Backend + " escalated (" + chosen + ", conf=" + conf.ToString("0.00", CultureInfo.InvariantCulture) + ")");
+                Brain.Log("decision", (int)response.LatencyMs, response.Backend + " escalated (" + chosen + ", conf=" + conf.ToString("0.00", CultureInfo.InvariantCulture) + ", vis=" + needsVisionProb.ToString("0.00", CultureInfo.InvariantCulture) + ")");
+                return null;
+            }
+            if (needsConfirmProb >= NeedsConfirmThreshold)
+            {
+                Escalations++;
+                Brain.Log("decision", (int)response.LatencyMs, response.Backend + " escalated by needs_confirmation=" + needsConfirmProb.ToString("0.00", CultureInfo.InvariantCulture));
                 return null;
             }
 
@@ -1076,15 +1427,15 @@ namespace CapriDesktop
                 args.Text = literal;
                 if (Regex.IsMatch(task ?? "", @"\b(send|search|submit|enter)\b", RegexOptions.IgnoreCase)) args.Enter = "yes";
             }
-            else if (chosen == "press_enter")
+            else if (chosen == "press_enter") { tool = "press"; args.Keys = "enter"; }
+            else if (chosen == "back") { tool = "press"; args.Keys = "alt+left"; }
+            else if (chosen == "scroll_down" || chosen == "scroll_up") { tool = "scroll"; args.Direction = chosen == "scroll_up" ? "up" : "down"; }
+            else if (chosen == "open_app" || chosen == "open_web")
             {
-                tool = "press";
-                args.Keys = "enter";
-            }
-            else if (chosen == "scroll_down" || chosen == "scroll_up")
-            {
-                tool = "scroll";
-                args.Direction = chosen == "scroll_up" ? "up" : "down";
+                DecisionMacroPlan macro = DecisionBrainShared.TryCompileSafeMacro(task);
+                if (macro == null || macro.Steps.Count == 0) { Escalations++; return null; }
+                tool = macro.Steps[0].Tool;
+                args = macro.Steps[0].Args;
             }
             else if (chosen == "done")
             {
@@ -1105,15 +1456,85 @@ namespace CapriDesktop
                 Args = args,
                 ActionConfidence = moveAns.ChoiceConfidence,
                 TargetConfidence = conf,
-                SafeProbability = conf,
+                SafeProbability = needsConfirmProb >= 0 ? 1.0 - needsConfirmProb : conf,
                 LatencyMs = response.LatencyMs,
                 Backend = response.Backend,
-                SingleStepDone = DecisionBrainShared.LooksSingleStep(task, tool),
+                DoneAfterProb = doneAfterProb,
+                NeedsVisionProb = needsVisionProb,
+                NeedsConfirmProb = needsConfirmProb,
+                SingleStepDone = doneAfterProb >= DoneAfterThreshold || DecisionBrainShared.LooksSingleStep(task, tool),
                 Summary = response.Backend + " " + response.LatencyMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms -> " + chosen
                     + " (conf=" + conf.ToString("0.00", CultureInfo.InvariantCulture) + ")"
             };
             Brain.Log("decision", (int)response.LatencyMs, step.Summary);
             return step;
+        }
+
+        // Tier 3A-1: Cropped Set-of-Marks visual decision via /luna/v1/decisions input_image (privacy-gated to Luna / opt-in users).
+        internal DecisionStep DecideVisionBoxes(string task, byte[] jpegBytes, IList<Target> boxes, Sight sight = null)
+        {
+            if (!CanUseLunaCloud || jpegBytes == null || jpegBytes.Length == 0 || boxes == null || boxes.Count == 0) return null;
+            string b64 = Convert.ToBase64String(jpegBytes);
+            if (b64.Length > 120000) return null;
+            StringBuilder inputSb = new StringBuilder(b64.Length + 512);
+            inputSb.Append("[{\"type\":\"input_text\",\"text\":").Append(PluginJson.Quote("G:" + (task ?? "") + "\nPick numbered box:")).Append("},");
+            inputSb.Append("{\"type\":\"input_image\",\"image_url\":").Append(PluginJson.Quote("data:image/jpeg;base64," + b64)).Append(",\"detail\":\"low\"}]");
+            List<KeyValuePair<string, string>> choices = new List<KeyValuePair<string, string>>();
+            Dictionary<string, Target> byKey = new Dictionary<string, Target>(StringComparer.Ordinal);
+            for (int i = 0; i < boxes.Count && i < 24; i++)
+            {
+                Target b = boxes[i];
+                if (b == null || b.Number <= 0) continue;
+                // Ensure sight.Find(args.Target) in Computer.Risk & Perform will resolve this exact box.
+                if (sight != null && sight.Find(b.Number.ToString(CultureInfo.InvariantCulture)) == null) continue;
+                string key = "b" + b.Number;
+                if (byKey.ContainsKey(key)) continue;
+                byKey[key] = b;
+                choices.Add(new KeyValuePair<string, string>(key, string.IsNullOrEmpty(b.Name) ? "Box " + b.Number : b.Name));
+            }
+            if (choices.Count == 0) return null;
+            choices.Add(new KeyValuePair<string, string>("escalate", "Not visible / complex"));
+            StringBuilder reqSb = new StringBuilder(inputSb.Length + 1024);
+            reqSb.Append("{\"model\":").Append(PluginJson.Quote(Brain.LunaModel));
+            reqSb.Append(",\"input\":").Append(inputSb.ToString());
+            reqSb.Append(",\"questions\":[{\"type\":\"choice\",\"name\":\"move\",\"instructions\":\"Pick the numbered box that finishes G.\",\"choices\":[");
+            for (int i = 0; i < choices.Count; i++)
+            {
+                if (i > 0) reqSb.Append(',');
+                reqSb.Append("{\"value\":").Append(PluginJson.Quote(choices[i].Key)).Append(",\"description\":").Append(PluginJson.Quote(choices[i].Value)).Append('}');
+            }
+            reqSb.Append("]},{\"type\":\"predicate\",\"name\":\"done_after\",\"instructions\":\"Will clicking that box finish G?\"},");
+            reqSb.Append("{\"type\":\"predicate\",\"name\":\"needs_confirmation\",\"instructions\":\"Is clicking that box destructive, financial, or sending?\"}]}");
+
+            string url = DecisionBrainShared.LunaDecisionsUrl(Brain.Luna);
+            Stopwatch sw = Stopwatch.StartNew();
+            string raw;
+            try { raw = Transport != null ? Transport(url, null, reqSb.ToString()) : PostLunaJson(url, reqSb.ToString()); }
+            catch (Exception) { return null; }
+            sw.Stop();
+            DecisionResponse res = ParseResponseJson(raw);
+            DecisionAnswer moveAns;
+            if (res == null || !res.Answers.TryGetValue("move", out moveAns) || !DecisionBrainShared.MarginAccepts(moveAns, ActionThreshold)) return null;
+            DecisionAnswer confirmAns, doneAns;
+            res.Answers.TryGetValue("needs_confirmation", out confirmAns);
+            res.Answers.TryGetValue("done_after", out doneAns);
+            if (confirmAns != null && confirmAns.Noul >= NeedsConfirmThreshold) return null;
+            Target picked;
+            if (!byKey.TryGetValue(moveAns.Choice, out picked)) return null;
+            if (sight != null && sight.Find(picked.Number.ToString(CultureInfo.InvariantCulture)) == null) return null;
+            return new DecisionStep
+            {
+                Tool = "click",
+                Args = new ToolArguments { Target = picked.Number.ToString(CultureInfo.InvariantCulture) },
+                ActionConfidence = moveAns.ChoiceConfidence,
+                TargetConfidence = moveAns.EffectiveConfidence,
+                LatencyMs = sw.Elapsed.TotalMilliseconds,
+                Backend = "luna-vision",
+                DoneAfterProb = doneAns != null ? doneAns.Noul : -1,
+                NeedsConfirmProb = confirmAns != null ? confirmAns.Noul : -1,
+                SingleStepDone = doneAns != null && doneAns.Noul >= DoneAfterThreshold,
+                Summary = "luna-vision " + sw.Elapsed.TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture) + " ms -> " + moveAns.Choice
+            };
         }
 
         // Fast System-1 triage deciding whether a user message is plain chat, a direct tool call, or a multi-step computer job.
@@ -1357,20 +1778,111 @@ namespace CapriDesktop
                 if (route == null || route.Kind != "computer_use" || route.Confidence < 0.9)
                     throw new Exception("RouteUtterance failed to classify computer_use.");
 
-                // 7b. Free GPT-6 Luna Decisions (/luna/v1/decisions) OpenAI array schema check.
+                // 7b. Free GPT-6 Luna Decisions (/luna/v1/decisions) OpenAI array schema check + privacy & backoff checks.
                 string seenLunaPayload = null;
-                db.ModeGetter = delegate { return ModeLuna; };
+                db.ModeGetter = delegate { return ModeAuto; };
                 db.LunaAvailable = delegate { return true; };
+                db.LunaConsented = delegate { return false; };
+                if (db.CanUseLunaCloud) throw new Exception("Privacy violation: ModeAuto allowed cloud Luna without consent.");
+                db.ApplyLunaErrorBackoff(429, "{\"error\":{\"code\":\"luna_decisions_used\"}}", "2099-01-01T00:00:00.000Z");
+                db.ModeGetter = delegate { return ModeLuna; };
+                if (db.CanUseLunaCloud) throw new Exception("luna_decisions_used did not cool down Luna.");
+                db.ResetLunaBackoff();
+                db.ApplyLunaErrorBackoff(503, "{\"error\":{\"code\":\"luna_ended\"}}", null);
+                if (db.CanUseLunaCloud) throw new Exception("luna_ended did not disable Luna until pass.");
+                db.NotifyLunaPassActivated();
+                if (!db.CanUseLunaCloud) throw new Exception("NotifyLunaPassActivated did not re-enable Luna.");
                 db.Transport = delegate(string u, string b, string reqJson)
                 {
                     if (u.IndexOf("/luna/v1/decisions", StringComparison.Ordinal) < 0) throw new Exception("Wrong Luna Decisions URL: " + u);
                     seenLunaPayload = reqJson;
-                    return "{\"model\":\"gpt-6-luna\",\"answers\":[{\"type\":\"choice\",\"name\":\"move\",\"choice\":\"click:t3\",\"probabilities\":[{\"value\":\"click:t3\",\"probability\":0.97},{\"value\":\"escalate\",\"probability\":0.03}],\"confidence\":0.96}],\"usage\":{\"input_tokens\":320,\"output_tokens\":0}}";
+                    return "{\"model\":\"gpt-6-luna\",\"answers\":[{\"type\":\"choice\",\"name\":\"move\",\"choice\":\"click:t3\",\"probabilities\":[{\"value\":\"click:t3\",\"probability\":0.97},{\"value\":\"escalate\",\"probability\":0.03}],\"confidence\":0.96},{\"type\":\"predicate\",\"name\":\"done_after\",\"probability\":0.91},{\"type\":\"predicate\",\"name\":\"needs_vision\",\"probability\":0.05},{\"type\":\"predicate\",\"name\":\"needs_confirmation\",\"probability\":0.02}],\"usage\":{\"input_tokens\":195,\"output_tokens\":0}}";
                 };
                 DecisionStep lunaStep = db.DecideComputerStep("Open Settings", new List<string>(), Computer.Look(), 0, "");
                 if (lunaStep == null || lunaStep.Tool != "click" || lunaStep.Args.Target != "3" || lunaStep.Backend != "luna"
-                    || seenLunaPayload == null || seenLunaPayload.IndexOf("\"input\":", StringComparison.Ordinal) < 0 || seenLunaPayload.IndexOf("\"questions\":[", StringComparison.Ordinal) < 0)
-                    throw new Exception("ModeLuna Decisions request/response failed.");
+                    || lunaStep.DoneAfterProb < 0.9 || lunaStep.NeedsVisionProb > 0.1 || lunaStep.NeedsConfirmProb > 0.1
+                    || seenLunaPayload == null || seenLunaPayload.IndexOf("\"input\":", StringComparison.Ordinal) < 0
+                    || seenLunaPayload.IndexOf("\"done_after\"", StringComparison.Ordinal) < 0
+                    || seenLunaPayload.IndexOf("\"needs_confirmation\"", StringComparison.Ordinal) < 0)
+                    throw new Exception("ModeLuna multi-head Decisions request/response failed.");
+
+                // 7c. needs_confirmation predicate escalates even if move confidence is high.
+                db.Transport = delegate(string u, string b, string reqJson)
+                {
+                    return "{\"model\":\"gpt-6-luna\",\"answers\":[{\"type\":\"choice\",\"name\":\"move\",\"choice\":\"click:t3\",\"probabilities\":[{\"value\":\"click:t3\",\"probability\":0.97}],\"confidence\":0.97},{\"type\":\"predicate\",\"name\":\"needs_confirmation\",\"probability\":0.85}]}";
+                };
+                if (db.DecideComputerStep("Clean up", new List<string>(), Computer.Look(), 0, "") != null)
+                    throw new Exception("needs_confirmation >= 0.65 failed to escalate.");
+
+                // 7d. Control cache lookup roundtrip (same process + AutomationId/label).
+                Sight cacheSight = Computer.Look();
+                cacheSight.Targets[2].Id = "btn_settings_id";
+                db.ControlCache.Record(cacheSight.Program, "open settings", cacheSight.Targets[2], "click");
+                Target cachedHit = db.ControlCache.Lookup(cacheSight.Program, "can you open settings", cacheSight);
+                if (cachedHit == null || cachedHit.Number != 3) throw new Exception("DecisionControlCache failed to resolve cached target.");
+
+                // 7d2. LastEscalatedForVision set when DecisionBrain escalates with needs_vision >= 0.70 (even on >= 4 chrome UIA targets!).
+                db.Transport = delegate(string u, string b, string reqJson)
+                {
+                    return "{\"model\":\"gpt-6-luna\",\"answers\":[{\"type\":\"choice\",\"name\":\"move\",\"choice\":\"escalate\",\"probabilities\":[{\"value\":\"escalate\",\"probability\":0.92}],\"confidence\":0.92},{\"type\":\"predicate\",\"name\":\"needs_vision\",\"probability\":0.88}]}";
+                };
+                if (db.DecideComputerStep("Click the red rectangle icon", new List<string>(), Computer.Look(), 0, "") != null || !db.LastEscalatedForVision)
+                    throw new Exception("needs_vision >= 0.70 escalation did not set LastEscalatedForVision.");
+
+                // 7e. 4-gate done_after verification: MUST NOT end early when screen does not change after click!
+                Sight staticSight = new Sight { Window = new IntPtr(88), Title = "Static App", Program = "Static", Bounds = new System.Drawing.Rectangle(0, 0, 800, 600) };
+                staticSight.Targets.Add(new Target { Number = 1, Role = "button", Name = "Option A", Box = new System.Drawing.Rectangle(10, 10, 80, 30) });
+                staticSight.Targets.Add(new Target { Number = 2, Role = "button", Name = "Option B", Box = new System.Drawing.Rectangle(100, 10, 80, 30) });
+                staticSight.Targets.Add(new Target { Number = 3, Role = "button", Name = "Option C", Box = new System.Drawing.Rectangle(190, 10, 80, 30) });
+                staticSight.Targets.Add(new Target { Number = 4, Role = "button", Name = "Option D", Box = new System.Drawing.Rectangle(280, 10, 80, 30) });
+                Computer.Front = delegate { return new IntPtr(88); };
+                Computer.Look = delegate { return staticSight; };
+                int staticActs = 0, staticThink = 0;
+                Computer.Act = delegate(string tool, ToolArguments a, Sight s) { staticActs++; return "Clicked Option A."; };
+                db.ModeGetter = delegate { return ModeLocal; };
+                db.Transport = delegate(string u, string b, string reqJson)
+                {
+                    if (staticActs > 0) return "{\"answers\":{\"move\":{\"type\":\"choice\",\"choice\":\"escalate\",\"probabilities\":{\"escalate\":1.0},\"confidence\":1.0}}}";
+                    return "{\"answers\":{\"move\":{\"type\":\"choice\",\"choice\":\"click:t1\",\"probabilities\":{\"click:t1\":0.98},\"confidence\":0.98},\"done_after\":{\"noul\":0.99}}}";
+                };
+                Job unverifiedDone = new Job("Click Option A");
+                unverifiedDone.Decide = db.DecideComputerStep;
+                unverifiedDone.Think = delegate(string sys, string usr, List<KeyValuePair<string, ToolArguments>> calls) { staticThink++; return "done{\"text\":\"Verified on turn 2.\"}"; };
+                unverifiedDone.Run();
+                if (staticThink != 1 || staticActs != 1)
+                    throw new Exception("4-gate done_after falsely skipped Turn 2 without observed state change: think=" + staticThink + " acts=" + staticActs);
+
+                // 7f. DriveOneTurn re-entry + anti-thrashing hysteresis (single escalation returns to Decide; 2nd pins Drove).
+                int driveCalls = 0, decideSeq = 0;
+                Job driveReentry = new Job("Inspect page then click Option B");
+                driveReentry.Drive = delegate(string sys, string tools, string msgs)
+                {
+                    driveCalls++;
+                    if (driveCalls == 1)
+                    {
+                        return new ClaudeReply
+                        {
+                            StopReason = "tool_use",
+                            Raw = "[{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"left_click\",\"input\":{\"coordinate\":[140,25]}}]",
+                            Content = new[] { new ClaudeBlock { Type = "tool_use", Id = "tu1", Name = "left_click", Input = "{\"coordinate\":[140,25]}" } }
+                        };
+                    }
+                    return new ClaudeReply
+                    {
+                        StopReason = "end_turn",
+                        Raw = "[{\"type\":\"text\",\"text\":\"Finished after re-entry.\"}]",
+                        Content = new[] { new ClaudeBlock { Type = "text", Text = "Finished after re-entry." } }
+                    };
+                };
+                driveReentry.Decide = delegate(string t, List<string> st, Sight s, int stl, string nd)
+                {
+                    decideSeq++;
+                    // Turn 1 escalates to DriveOneTurn; Turn 2 returns cleanly to Decide (proving trap is broken!).
+                    return null;
+                };
+                string reOut = driveReentry.Run();
+                if (driveReentry.Outcome != "done" || decideSeq < 2 || driveCalls != 2)
+                    throw new Exception("DriveOneTurn re-entry/hysteresis failed: outcome=" + driveReentry.Outcome + " decide=" + decideSeq + " drive=" + driveCalls + " msg=" + reOut);
 
                 // 8. Uninstall removes only Capri's decision files and preserves unrelated user files.
                 eng.Uninstall();

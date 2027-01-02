@@ -350,7 +350,7 @@ const endedDec = await lunaCall(dev, '/luna/v1/decisions', {
 assert.equal(endedDec.status, 503);
 assert.equal((await endedDec.json()).error.code, 'luna_ended');
 
-// 11. Post-event Luna Day pass: 80 PTS -> 24h pass, deducts 80 PTS, unlocks /luna/v1/chat/completions
+// 11. Post-event Luna Day pass: 80 PTS -> 24h pass, deducts 80 PTS, unlocks /luna/v1/chat/completions AND /luna/v1/decisions
 const postRedemption = crypto.randomUUID();
 const postProof = await dev.sign('POST', '/max/redeem', 'luna_day\n' + postRedemption);
 const postRedeemRes = await worker.fetch(new Request('https://capri.test/max/redeem', {
@@ -377,4 +377,107 @@ assert.equal(passChat.status, 200);
 assert.equal(passChat.headers.get('capri-luna-tier'), 'luna_day');
 assert.equal(passChat.headers.get('capri-luna-chats-left'), '249');
 
-console.log('PASS GPT-6 Luna 7-day free event + post-event 80/290 PTS passes (250/150/1000 decisions, 30s watch, $28/day cap, Jan 5 cutoff) + Join The Guild Discord (+100 PTS)');
+// 12. Equivalence checks for single-batch /luna/v1/decisions (score levels objects, warm 1-batch D1 spy,
+//     replay guard, UTC rollover replay, quota/pool/ended no-op pool.held, post-event valid pass + replay nonce, Server-Timing).
+let dbBatchCalls = 0, dbFirstCalls = 0;
+const origPrepare = db.prepare.bind(db);
+const origBatch = db.batch.bind(db);
+db.prepare = sql => {
+  const stmt = origPrepare(sql);
+  const origFirst = stmt.first.bind(stmt);
+  stmt.first = async () => { dbFirstCalls++; return origFirst(); };
+  return stmt;
+};
+db.batch = async stmts => { dbBatchCalls++; return origBatch(stmts); };
+
+upstreamHandler = async (url, body) => {
+  assert.equal(url, 'https://api.openai.com/v1/decisions');
+  assert.deepEqual(body.questions[0].levels, [
+    { label: 'Low', description: 'Low' },
+    { label: 'High', description: 'High risk' }
+  ]);
+  return Response.json({
+    model: 'gpt-6-luna',
+    answers: [{ type: 'score', name: 'risk', score: 0.1 }],
+    usage: { input_tokens: 200, output_tokens: 0 }
+  });
+};
+const passDecBody = {
+  input: 'Goal: click Settings',
+  questions: [{ type: 'score', name: 'risk', instructions: 'Risk?', levels: ['Low', { label: 'High', description: 'High risk' }] }]
+};
+const passDecRaw = JSON.stringify(passDecBody);
+const passDecProof = await dev.sign('POST', '/luna/v1/decisions', 'luna\n' + sha256Hex(passDecRaw));
+const passDecReq = () => new Request('https://capri.test/luna/v1/decisions', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'CF-Connecting-IP': dev.ip,
+    'capri-device': dev.device,
+    'capri-max-time': String(passDecProof.timestamp),
+    'capri-max-nonce': passDecProof.nonce,
+    'capri-max-signature': passDecProof.signature,
+    'capri-bench': '1'
+  },
+  body: passDecRaw
+});
+// Warm cache: dev pubkey cached from prior /luna calls -> 0 first(), 1 batch() before return!
+const passDecRes = await worker.fetch(passDecReq(), env, ctx);
+assert.equal(passDecRes.status, 200);
+assert.equal(dbFirstCalls, 0, 'Warm decision call must hit isolate pubkey cache (0 D1 first() reads)');
+assert.equal(dbBatchCalls, 1, 'Decision response must return after exactly 1 D1 batch() (settlement deferred to waitUntil)');
+assert.ok(passDecRes.headers.get('Server-Timing')?.includes('key;dur='));
+await settle();
+assert.equal(passDecRes.headers.get('capri-luna-tier'), 'luna_day');
+assert.equal(passDecRes.headers.get('capri-luna-decisions-left'), '999');
+
+// Replay nonce after cutoff WITH valid active pass -> 401 bad_proof replay, 0 change to decisions or pool.held!
+const decBeforeReplay = db.sqlite.prepare('SELECT decisions FROM luna_days WHERE device = ?').get(dev.device).decisions;
+const heldBeforeReplay = db.sqlite.prepare("SELECT held FROM luna_days WHERE device = 'pool'").get().held;
+const replayRes = await worker.fetch(passDecReq(), env, ctx);
+assert.equal(replayRes.status, 401);
+const replayJson = await replayRes.json();
+assert.equal(replayJson.error.code, 'bad_proof');
+assert.equal(replayJson.error.reason, 'replay');
+assert.equal(typeof replayJson.error.server_time, 'number');
+await settle();
+assert.equal(db.sqlite.prepare('SELECT decisions FROM luna_days WHERE device = ?').get(dev.device).decisions, decBeforeReplay);
+assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE device = 'pool'").get().held, heldBeforeReplay);
+
+// Device cap exhausted -> 429 luna_decisions_used with pool.held untouched (changes() reset check)
+db.sqlite.prepare('UPDATE luna_days SET decisions = 1000 WHERE day = ? AND device = ?').run('2027-01-05', dev.device);
+const capHeldBefore = db.sqlite.prepare("SELECT held FROM luna_days WHERE device = 'pool'").get().held;
+const capRes = await lunaCall(dev, '/luna/v1/decisions', { input: 'over cap', questions: [{ type: 'predicate', name: 'ok', instructions: 'ok?' }] });
+assert.equal(capRes.status, 429);
+assert.equal((await capRes.json()).error.code, 'luna_decisions_used');
+assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE device = 'pool'").get().held, capHeldBefore);
+
+// Pool full -> 429 luna_pool_full with decisions & held untouched
+db.sqlite.prepare('UPDATE luna_days SET decisions = 1 WHERE day = ? AND device = ?').run('2027-01-05', dev.device);
+db.sqlite.prepare("UPDATE luna_days SET spent = 28000000 WHERE day = '2027-01-05' AND device = 'pool'").run();
+const fullRes = await lunaCall(dev, '/luna/v1/decisions', { input: 'pool full', questions: [{ type: 'predicate', name: 'ok', instructions: 'ok?' }] });
+assert.equal(fullRes.status, 429);
+assert.equal((await fullRes.json()).error.code, 'luna_pool_full');
+assert.equal(db.sqlite.prepare('SELECT decisions FROM luna_days WHERE device = ?').get(dev.device).decisions, 1);
+assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE device = 'pool'").get().held, capHeldBefore);
+
+// Restore mocks
+db.prepare = origPrepare;
+db.batch = origBatch;
+
+// Post-cutoff ended without pass must NOT increment pool.held or decisions
+const dev2 = await makeDevice('198.51.100.11');
+db.sqlite.prepare("UPDATE luna_days SET spent = 0, held = 0 WHERE day = '2027-01-05' AND device = 'pool'").run();
+const endedNoPass = await lunaCall(dev2, '/luna/v1/decisions', { input: 'no pass', questions: [{ type: 'predicate', name: 'ok', instructions: 'ok?' }] });
+assert.equal(endedNoPass.status, 503);
+assert.equal((await endedNoPass.json()).error.code, 'luna_ended');
+assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-05' AND device = 'pool'").get().held, 0);
+
+// Rollover day replay with same nonce (day row INSERT OR IGNORE = 1 followed by max_proofs conflict = 0)
+now = Date.UTC(2027, 0, 6, 0, 0, 5);
+const rolloverReplay = await worker.fetch(passDecReq(), env, ctx);
+assert.equal(rolloverReplay.status, 401);
+assert.equal((await rolloverReplay.json()).error.reason, 'replay');
+await settle();
+
+console.log('PASS GPT-6 Luna 7-day free event + post-event 80/290 PTS passes (250/150/1000 decisions, 30s watch, $28/day cap, Jan 5 cutoff) + 1-batch D1 equivalence + Join The Guild Discord (+100 PTS)');
