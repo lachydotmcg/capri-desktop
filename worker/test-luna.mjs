@@ -379,7 +379,7 @@ assert.equal(passChat.headers.get('capri-luna-chats-left'), '249');
 
 // 12. Equivalence checks for single-batch /luna/v1/decisions (score levels objects, warm 1-batch D1 spy,
 //     replay guard, UTC rollover replay, quota/pool/ended no-op pool.held, post-event valid pass + replay nonce, Server-Timing).
-let dbBatchCalls = 0, dbFirstCalls = 0;
+let dbBatchCalls = 0, dbFirstCalls = 0, upstreamBatchCalls = 0, upstreamFirstCalls = 0;
 const origPrepare = db.prepare.bind(db);
 const origBatch = db.batch.bind(db);
 db.prepare = sql => {
@@ -391,6 +391,8 @@ db.prepare = sql => {
 db.batch = async stmts => { dbBatchCalls++; return origBatch(stmts); };
 
 upstreamHandler = async (url, body) => {
+  upstreamBatchCalls = dbBatchCalls;
+  upstreamFirstCalls = dbFirstCalls;
   assert.equal(url, 'https://api.openai.com/v1/decisions');
   assert.deepEqual(body.questions[0].levels, [
     { label: 'Low', description: 'Low' },
@@ -421,11 +423,15 @@ const passDecReq = () => new Request('https://capri.test/luna/v1/decisions', {
   },
   body: passDecRaw
 });
-// Warm cache: dev pubkey cached from prior /luna calls -> 0 first(), 1 batch() before return!
+// Warm cache: dev pubkey cached from prior /luna calls -> 0 first(), 1 batch() before upstream, settlement handed to waitUntil!
+const pendingBeforePassDec = pending.length;
 const passDecRes = await worker.fetch(passDecReq(), env, ctx);
 assert.equal(passDecRes.status, 200);
+assert.equal(upstreamFirstCalls, 0, 'Warm decision call must hit isolate pubkey cache (0 D1 first() reads before upstream)');
+assert.equal(upstreamBatchCalls, 1, 'Decision call must execute exactly 1 D1 batch() before upstream');
 assert.equal(dbFirstCalls, 0, 'Warm decision call must hit isolate pubkey cache (0 D1 first() reads)');
-assert.equal(dbBatchCalls, 1, 'Decision response must return after exactly 1 D1 batch() (settlement deferred to waitUntil)');
+assert.equal(dbBatchCalls, 2, 'Decision call must use 1 reservation batch() + 1 unawaited waitUntil settlement batch()');
+assert.equal(pending.length - pendingBeforePassDec, 1, 'Settlement batch must be handed to ctx.waitUntil');
 assert.ok(passDecRes.headers.get('Server-Timing')?.includes('key;dur='));
 await settle();
 assert.equal(passDecRes.headers.get('capri-luna-tier'), 'luna_day');
@@ -506,7 +512,17 @@ const maxChatBlocked = await lunaCall(devMax, '/luna/v1/chat/completions', {
 assert.equal(maxChatBlocked.status, 503);
 assert.equal((await maxChatBlocked.json()).error.code, 'luna_ended');
 
-let maxBatchCalls = 0, maxFirstCalls = 0;
+let maxBatchCalls = 0, maxFirstCalls = 0, maxUpstreamBatchCalls = 0, maxUpstreamFirstCalls = 0;
+upstreamHandler = async url => {
+  maxUpstreamBatchCalls = maxBatchCalls;
+  maxUpstreamFirstCalls = maxFirstCalls;
+  assert.equal(url, 'https://api.openai.com/v1/decisions');
+  return Response.json({
+    model: 'gpt-6-luna',
+    answers: [{ type: 'predicate', name: 'ok', probability: 0.95 }],
+    usage: { input_tokens: 120, output_tokens: 0 }
+  });
+};
 const origPrepMax = db.prepare.bind(db);
 const origBatchMax = db.batch.bind(db);
 db.prepare = sql => {
@@ -532,10 +548,14 @@ const maxDecReq = () => new Request('https://capri.test/luna/v1/decisions', {
   },
   body: maxDecRaw
 });
+const pendingBeforeMaxDec = pending.length;
 const maxDecRes = await worker.fetch(maxDecReq(), env, ctx);
 assert.equal(maxDecRes.status, 200);
+assert.equal(maxUpstreamFirstCalls, 0, 'Warm Claude Max decision call must hit isolate pubkey cache before upstream');
+assert.equal(maxUpstreamBatchCalls, 1, 'Claude Max decision call must execute exactly 1 D1 batch() before upstream');
 assert.equal(maxFirstCalls, 0, 'Warm Claude Max decision call must hit isolate pubkey cache');
-assert.equal(maxBatchCalls, 1, 'Claude Max decision call must stay 1 D1 batch()');
+assert.equal(maxBatchCalls, 2, 'Claude Max decision call must use 1 reservation batch() + 1 unawaited waitUntil settlement batch()');
+assert.equal(pending.length - pendingBeforeMaxDec, 1, 'Claude Max settlement batch must be handed to ctx.waitUntil');
 assert.equal(maxDecRes.headers.get('capri-luna-tier'), 'max');
 assert.equal(maxDecRes.headers.get('capri-luna-decisions-left'), '999');
 assert.equal(maxDecRes.headers.get('capri-luna-chats-max'), '0');

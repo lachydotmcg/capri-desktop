@@ -58297,9 +58297,9 @@ namespace CapriDesktop
                     foreach (float scale in scales)
                     {
                         PointsCanvas canvas = frame(scale, body);
-                        foreach (string word in new[] { "HOME", "POINTS", "180", "MAX INTELLIGENCE", "HER CLAUDE BRAIN, NOT HER FREE ONE",
+                        foreach (string word in new[] { "HOME", "POINTS", "180", "MAX INTELLIGENCE", "HER CLAUDE BRAIN + FAST DECISIONS",
                             "FREE GPT-6 LUNA \u00b7 7-DAY EVENT", "USE LUNA",
-                            "CLAUDE MAX PASSES", "1 HOUR", "80 PTS", "1 DAY", "290 PTS", "Need 110 more points", "MAX PASSES OPEN", "shared daily pool", "today 0/2 on this PC", PointsShop.SaveNote })
+                            "CLAUDE MAX PASSES", "1 HOUR", "80 PTS", "1 DAY", "290 PTS", "Need 110 more points", "MAX PASSES OPEN", "shared daily pool", "includes fast decisions", PointsShop.SaveNote })
                             if (!canvas.Visible.Contains(word)) throw new Exception("Max clipped or missed " + word + " at " + scale + "x.");
                         foreach (string tab in GlassPoints.Tabs)
                             if (!canvas.Visible.Contains(tab)) throw new Exception("Points clipped or missed the " + tab + " tab at " + scale + "x.");
