@@ -1050,6 +1050,8 @@ namespace CapriDesktop
         [DataMember] public bool ProviderOn;
         [DataMember] public string LocalModel;
         [DataMember] public bool Welcomed;
+        // Shown once while the free GPT-6 Luna + fast decisions event is live, so users aren't prompted again after choosing or dismissing.
+        [DataMember(EmitDefaultValue = false)] public bool LunaSpeedPopupSeen;
         // Her first launch card's screen while it's open, so quitting halfway picks up there next time, and the brain they picked.
         [DataMember] public int FirstRunStep;
         [DataMember] public int FirstRunPick;
@@ -2892,13 +2894,15 @@ namespace CapriDesktop
         private GlassPointsAbove maxView;
         private bool passStopped;
         private int pointsRedeem;
+        private bool lunaOfferShown;
+        private Mainframe.FreeLunaOfferWindow lunaOfferWindow;
         internal bool PointsReduced { get { return !preferences.Motion || GlassMotion.PointsReduced; } }
 
         internal PointsShop Points
         {
             get
             {
-                if (pointsShop == null) pointsShop = new PointsShop(preferences, delegate { return DateTimeOffset.Now; }, SavePreferences, delegate { MainframeGlass.Poke(mainframe); }, PointsPaid);
+                if (pointsShop == null) pointsShop = new PointsShop(preferences, delegate { return DateTimeOffset.Now; }, SavePreferences, delegate { MainframeGlass.Poke(mainframe); MaybeOfferFreeLuna(); }, PointsPaid);
                 return pointsShop;
             }
         }
@@ -3431,6 +3435,57 @@ namespace CapriDesktop
                 SavePreferences();
             }
             ConnectText(Brain.LunaKey, 1);
+        }
+
+        internal void MaybeOfferFreeLuna()
+        {
+            if (testing || quitting || lunaOfferShown || preferences == null || Points == null) return;
+            if (preferences.LunaSpeedPopupSeen || !preferences.Welcomed || !Points.LunaEventOpen || !MaxPass.Enabled) return;
+            if (LunaActive && preferences.AllowLunaDecisions && DecisionBrain.NormalizeMode(preferences.DecisionMode) != DecisionBrain.ModeOff)
+            {
+                preferences.LunaSpeedPopupSeen = true;
+                SavePreferences();
+                return;
+            }
+            lunaOfferShown = true;
+            Post(delegate
+            {
+                if (quitting || lunaOfferWindow != null || preferences == null || Points == null) return;
+                if (preferences.LunaSpeedPopupSeen || !Points.LunaEventOpen || !MaxPass.Enabled) return;
+                Mainframe.FreeLunaOfferWindow dialog = new Mainframe.FreeLunaOfferWindow(this);
+                lunaOfferWindow = dialog;
+                dialog.FormClosed += delegate { if (lunaOfferWindow == dialog) lunaOfferWindow = null; };
+                dialog.Show();
+                dialog.BringToFront();
+            });
+        }
+
+        internal void AcceptFreeLunaOffer(bool equipLuna)
+        {
+            if (preferences == null) return;
+            preferences.LunaSpeedPopupSeen = true;
+            preferences.AllowLunaDecisions = true;
+            if (DecisionBrain.NormalizeMode(preferences.DecisionMode) == DecisionBrain.ModeOff)
+                preferences.DecisionMode = DecisionBrain.ModeAuto;
+            SavePreferences();
+            if (decisionBrain != null) decisionBrain.NotifyLunaPassActivated();
+            if (equipLuna) ConnectLuna();
+            else
+            {
+                if (mainframe != null)
+                {
+                    mainframe.Sync();
+                    mainframe.ShowProblem("Fast GPT-6 Luna decisions are on. Your main brain stayed the same.");
+                }
+                MainframeGlass.Poke(mainframe);
+            }
+        }
+
+        internal void DismissFreeLunaOffer()
+        {
+            if (preferences == null || preferences.LunaSpeedPopupSeen) return;
+            preferences.LunaSpeedPopupSeen = true;
+            SavePreferences();
         }
 
         private void PointsPassProblem(int id)
@@ -4946,6 +5001,7 @@ namespace CapriDesktop
             if (!testing) HerComputerBackground();
             // The card's first line stands in for her hello.
             if (!testing && !card) GreetSoon();
+            if (!testing) MaybeOfferFreeLuna();
             listenAt = clock.Elapsed.TotalSeconds + (GreetPause + 500) / 1000.0;
             if (!testing) AgentVoice();
             // With No AI picked she doesn't fetch her voice or ears by herself; picking a voice under VOICE still does.
