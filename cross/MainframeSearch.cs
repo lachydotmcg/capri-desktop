@@ -35,7 +35,7 @@ namespace CapriDesktop
 
         private sealed class Found
         {
-            internal string Name = "", Section = "", Plain = "", PlainSection = "";
+            internal string Name = "", Section = "", Plain = "", PlainSection = "", Local;
             internal string[] NameWords = Array.Empty<string>(), SectionWords = Array.Empty<string>();
             internal readonly List<string> TopicWords = new List<string>(), FactWords = new List<string>();
             internal readonly List<Item> Items = new List<Item>();
@@ -219,20 +219,41 @@ namespace CapriDesktop
             return all;
         }
 
+        private static string[] CoreWords(string query)
+        {
+            string[] all = query.Split(' ');
+            var kept = new List<string>();
+            foreach (string word in all) if (!Filler.IsMatch(word)) kept.Add(word);
+            return kept.Count > 0 ? kept.ToArray() : all;
+        }
+
+        private static string LocalOf(string name)
+        {
+            return Lingo.Has(name) ? Plainly(Lingo.Of(name)) : null;
+        }
+
+        internal static int ScoreQuery(string name, string section, string asked)
+        {
+            string query = Plainly(asked);
+            if (query.Length == 0) return 0;
+            var found = new Found { Local = LocalOf(name) };
+            Entitle(found, name, section);
+            string[] words = CoreWords(query);
+            return Score(found, query, string.Join(" ", words), words);
+        }
+
         private List<Found> SearchFor(string asked)
         {
             var matches = new List<Found>();
             string query = Plainly(asked);
             if (query.Length == 0) return matches;
-            string[] all = query.Split(' ');
-            var kept = new List<string>();
-            foreach (string word in all) if (!Filler.IsMatch(word)) kept.Add(word);
-            string[] words = kept.Count > 0 ? kept.ToArray() : all;
+            string[] words = CoreWords(query);
             string core = string.Join(" ", words);
             List<Found> entries = Entries();
             for (int i = 0; i < entries.Count; i++)
             {
                 Found found = entries[i];
+                found.Local = LocalOf(found.Name);
                 found.Order = i;
                 found.Score = Score(found, query, core, words);
                 if (found.Score > 0) matches.Add(found);
@@ -244,16 +265,16 @@ namespace CapriDesktop
 
         private static int Score(Found found, string query, string core, string[] words)
         {
-            if (found.Plain == query || found.Plain == core || found.Plain + " " + found.PlainSection == query) return 1000;
+            if (found.Plain == query || found.Plain == core || found.Plain + " " + found.PlainSection == query || found.Local == query) return 1000;
             int best = 0;
             foreach (KeyValuePair<string, int> also in found.Also)
             {
                 if (also.Key == query || also.Key == core) best = Math.Max(best, 1000 - also.Value);
                 else if (query.Length >= 2 && also.Key.StartsWith(query, StringComparison.Ordinal)) best = Math.Max(best, 880 - also.Value);
             }
-            if (found.Plain.StartsWith(query, StringComparison.Ordinal)) best = Math.Max(best, 900);
+            if (found.Plain.StartsWith(query, StringComparison.Ordinal) || found.Local != null && found.Local.StartsWith(query, StringComparison.Ordinal)) best = Math.Max(best, 900);
             if (best > 0) return best;
-            if (Starts(words, found.NameWords, null)) return 800;
+            if (Starts(words, found.NameWords, null) || found.Local != null && Starts(words, found.Local.Split(' '), null)) return 800;
             if (Starts(words, found.NameWords, found.SectionWords)) return 750;
             if (found.PlainSection == core) return 700;
             if (core.Length >= 2 && found.PlainSection.StartsWith(core, StringComparison.Ordinal)) return 650;
