@@ -145,7 +145,7 @@ namespace CapriDesktop
         internal static readonly int[] EmberPrices = { 15, 45 }, EmberReplies = { 150, 500 };
         internal const int LunaFirst = 4;
         internal static readonly string[] LunaPasses = { "1 DAY", "7 DAYS" };
-        internal static readonly int[] LunaPrices = { 25, 75 }, LunaChats = { 250, 150 }, LunaGlances = { 150, 100 };
+        internal static readonly int[] LunaPrices = { 80, 290 }, LunaChats = { 250, 150 }, LunaGlances = { 150, 100 };
         internal static readonly string[] LunaDetails = { "250 replies · 150 glances", "150/day · 100 glances/day" };
         internal static bool IsEmberPass(int id) { return id >= EmberFirst && id < EmberFirst + EmberPasses.Length; }
         internal static bool IsLunaPass(int id) { return id >= LunaFirst && id < LunaFirst + LunaPasses.Length; }
@@ -238,8 +238,9 @@ namespace CapriDesktop
         internal string ReadyLine { get { return Ember ? "Ember 1.1 is on until " + MaxEnds.ToLocalTime().ToString("t") + "." : "Max is on until " + MaxEnds.ToLocalTime().ToString("t") + ". I'm on Claude now."; } }
         internal string FailedLine(int id) { return "The " + (IsEmberPass(id) ? "Ember" : "Max") + " pass worked but I couldn't switch to it. I'm still on your old brain."; }
         internal bool EmberOpen { get; set; }
-        private bool lunaOpen = true;
+        private bool lunaOpen = true, lunaPassesOpen = true;
         internal bool LunaOpen { get { return lunaOpen; } set { lunaOpen = value; } }
+        internal bool LunaPassesOpen { get { return lunaPassesOpen; } set { lunaPassesOpen = value; } }
         internal string LunaTier = "event";
         internal int LunaChatsLeft = 250, LunaChatsMax = 250, LunaGlancesLeft = 150, LunaGlancesMax = 150, LunaWatchMin = 30, LunaStreak = 1;
         internal long LunaExpiresMs;
@@ -285,7 +286,7 @@ namespace CapriDesktop
         internal bool CanBuyPass(int id)
         {
             if (!Enabled || !FundedMax || Redeeming) return false;
-            if (IsLunaPass(id)) return false;
+            if (IsLunaPass(id)) return LunaPassesOpen && !LunaEventOpen && !LunaPassActive && Balance >= LunaPrices[id - LunaFirst];
             if (HasPass) return false;
             if (IsEmberPass(id)) return EmberOpen && Balance >= EmberPrices[id - EmberFirst];
             return id >= 0 && id < PassPrices.Length && Balance >= PassPrices[id];
@@ -393,6 +394,7 @@ namespace CapriDesktop
         {
             if (res == null || !res.HasLuna) return;
             LunaOpen = res.LunaOpen;
+            LunaPassesOpen = res.LunaPassesOpen;
             if (!string.IsNullOrEmpty(res.LunaTier)) LunaTier = res.LunaTier;
             if (res.LunaChatsMax > 0)
             {

@@ -35,7 +35,7 @@ namespace CapriDesktop
         internal bool[] Heads;
         internal Dictionary<int, int> Treats;
         internal bool HasEmber, EmberOpen;
-        internal bool HasLuna, LunaOpen;
+        internal bool HasLuna, LunaOpen, LunaPassesOpen;
         internal string LunaTier, LunaResets;
         internal int LunaChatsLeft, LunaChatsMax, LunaGlancesLeft, LunaGlancesMax, LunaWatchMin, LunaStreak;
         internal long LunaExpires, LunaEnds;
@@ -251,6 +251,7 @@ namespace CapriDesktop
             [DataMember(Name = "count")] public int Count;
             [DataMember(Name = "ember_open")] public bool? EmberOpen;
             [DataMember(Name = "luna_open")] public bool? LunaOpen;
+            [DataMember(Name = "luna_passes_open")] public bool? LunaPassesOpen;
             [DataMember(Name = "luna_ends")] public long LunaEnds;
             [DataMember(Name = "luna")] public LunaStateReply Luna;
             [DataMember(Name = "message")] public string Message;
@@ -669,8 +670,9 @@ namespace CapriDesktop
                         Treats = ParseTreats(raw),
                         HasEmber = reply.EmberOpen.HasValue,
                         EmberOpen = reply.EmberOpen.HasValue && reply.EmberOpen.Value,
-                        HasLuna = reply.LunaOpen.HasValue || reply.Luna != null,
+                        HasLuna = reply.LunaOpen.HasValue || reply.LunaPassesOpen.HasValue || reply.Luna != null,
                         LunaOpen = reply.LunaOpen.HasValue ? reply.LunaOpen.Value : true,
+                        LunaPassesOpen = reply.LunaPassesOpen.HasValue ? reply.LunaPassesOpen.Value : true,
                         LunaTier = reply.Luna != null ? reply.Luna.Tier : null,
                         LunaChatsLeft = reply.Luna != null ? reply.Luna.ChatsLeft : 0,
                         LunaChatsMax = reply.Luna != null ? reply.Luna.ChatsMax : 0,

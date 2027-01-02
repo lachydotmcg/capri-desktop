@@ -37,17 +37,19 @@ namespace CapriDesktop
         internal const string Version = "1.0.6";
 #if CROSS
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
+            + "Added GPT-6 Luna Max passes in Points (80 PTS for 1 day, 290 PTS for 7 days — same points as Claude Max, lasting longer) once the free event ends.\n"
             + "Added Rapid Voice settings and safer cursor reflexes, plus shared Remote Call core support.\n"
             + "Added native KWin and Niri computer-use capture and input on Linux, plus macOS Kokoro voice worker setup and sandbox support.\n"
             + "Added live language translation for cues and local search labels.\n"
             + "Fixed Fish Audio cloud voice switching and tightened regex timeouts and error handling.";
-        internal static readonly string Line = "I'm on " + Version + ". Added Rapid Voice settings, native KWin/Niri Linux computer use, live cue translation, and voice fixes!";
+        internal static readonly string Line = "I'm on " + Version + ". Added GPT-6 Luna Max passes, Rapid Voice settings, native KWin/Niri Linux computer use, live cue translation, and voice fixes!";
 #else
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
+            + "Added GPT-6 Luna Max passes in Points (80 PTS for 1 day, 290 PTS for 7 days — same points as Claude Max, lasting longer) once the free event ends.\n"
             + "Fixed Fish Audio cloud voice switching, removed retired s1 cue rounding, and fixed Glass dialog ownership.\n"
             + "Improved fast decision brain literal matching and fixed the C# 5 stop hint.\n"
             + "Added HealthVietnam as a free, no-account starter plug-in under Mods / Plug-ins.";
-        internal static readonly string Line = "I'm on " + Version + ". Fixed Fish Audio voice switching, improved fast decision matching, and added the HealthVietnam starter plug-in!";
+        internal static readonly string Line = "I'm on " + Version + ". Added GPT-6 Luna Max passes, fixed Fish Audio voice switching, improved fast decision matching, and added HealthVietnam!";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 

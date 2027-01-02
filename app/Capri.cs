@@ -4248,7 +4248,7 @@ namespace CapriDesktop
             decisionEngine.YieldMainLocal = delegate { engine.Stop(); };
             decisionBrain = new DecisionBrain(decisionEngine);
             decisionBrain.ModeGetter = delegate { return preferences != null ? preferences.DecisionMode : null; };
-            decisionBrain.LunaAvailable = delegate { return Points != null && Points.LunaEventOpen && MaxPass.Enabled; };
+            decisionBrain.LunaAvailable = delegate { return Points != null && (Points.LunaEventOpen || Points.LunaPassActive) && MaxPass.Enabled; };
             decisionBrain.NvidiaKey = delegate
             {
                 Cloud remote = brain != null ? brain.Remote : null;

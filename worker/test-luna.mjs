@@ -333,10 +333,13 @@ const decPoolCapped = await lunaCall(dev, '/luna/v1/decisions', {
 assert.equal(decPoolCapped.status, 429);
 assert.equal((await decPoolCapped.json()).error.code, 'luna_pool_full');
 
-// 10. After the 7-day cutoff, luna_open is false and /luna returns 503 luna_ended
+// 10. After the 7-day cutoff, luna_open is false, luna_passes_open is true, and /luna returns 503 luna_ended without a pass
 now = Date.UTC(2027, 0, 5, 0, 0, 1);
+db.sqlite.prepare("UPDATE luna_days SET spent = 0, held = 0, chats = 0, glances = 0, decisions = 0").run();
 const endedState = await (await pointsPost(dev, '/points/state', {}, 'state')).json();
 assert.equal(endedState.luna_open, false);
+assert.equal(endedState.luna_passes_open, true);
+assert.equal(endedState.luna.tier, 'ended');
 const endedCall = await lunaCall(dev, '/luna/v1/models');
 assert.equal(endedCall.status, 503);
 assert.equal((await endedCall.json()).error.code, 'luna_ended');
@@ -347,4 +350,31 @@ const endedDec = await lunaCall(dev, '/luna/v1/decisions', {
 assert.equal(endedDec.status, 503);
 assert.equal((await endedDec.json()).error.code, 'luna_ended');
 
-console.log('PASS GPT-6 Luna 7-day free event (250/150/1000 decisions, 30s watch, $28/day cap, Jan 5 cutoff, no passes) + Join The Guild Discord (+100 PTS)');
+// 11. Post-event Luna Day pass: 80 PTS -> 24h pass, deducts 80 PTS, unlocks /luna/v1/chat/completions
+const postRedemption = crypto.randomUUID();
+const postProof = await dev.sign('POST', '/max/redeem', 'luna_day\n' + postRedemption);
+const postRedeemRes = await worker.fetch(new Request('https://capri.test/max/redeem', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'capri-max': '1', 'CF-Connecting-IP': dev.ip },
+  body: JSON.stringify({ device: dev.device, pass: 'luna_day', redemption: postRedemption, proof: postProof })
+}), env, ctx);
+assert.equal(postRedeemRes.status, 200);
+const postRedeem = await postRedeemRes.json();
+assert.equal(postRedeem.pass, 'luna_day');
+assert.equal(postRedeem.balance, 20);
+assert.equal(postRedeem.chat_limit, 250);
+assert.equal(postRedeem.glance_limit, 150);
+
+upstreamHandler = async () => Response.json({
+  choices: [{ message: { role: 'assistant', content: 'hey from luna pass' } }],
+  usage: { prompt_tokens: 100, completion_tokens: 20 }
+});
+const passChat = await lunaCall(dev, '/luna/v1/chat/completions', {
+  messages: [{ role: 'user', content: 'hi' }],
+  max_completion_tokens: 100
+});
+assert.equal(passChat.status, 200);
+assert.equal(passChat.headers.get('capri-luna-tier'), 'luna_day');
+assert.equal(passChat.headers.get('capri-luna-chats-left'), '249');
+
+console.log('PASS GPT-6 Luna 7-day free event + post-event 80/290 PTS passes (250/150/1000 decisions, 30s watch, $28/day cap, Jan 5 cutoff) + Join The Guild Discord (+100 PTS)');

@@ -2026,7 +2026,7 @@ namespace CapriDesktop
             ui.ChipRing("points.tabs", TabBox(Tab));
             ui.EndRise();
 
-            float maxHeight = 368 + (shop.LunaEventOpen ? 68 : 0) + (shop.EmberOpen ? 236 : 0);
+            float maxHeight = 368 + 196 + (shop.LunaEventOpen ? 68 : 0) + (shop.EmberOpen ? 236 : 0);
             float height = Tab == Max ? maxHeight : Tab == Treats ? 666 : Tab == Daily ? 530 : Tab == OneTime ? 741 : 550;
             contentRight = height > View.Height ? 430 : 438;
             ui.BeginScroll(Scroll, View, height);
@@ -2124,7 +2124,8 @@ namespace CapriDesktop
             if (!PointsShop.FundedMax) return PointsShop.PassLock;
             if (PointsShop.IsLunaPass(i))
             {
-                if (!shop.LunaOpen) return "GPT-6 Luna is offline right now";
+                if (!shop.LunaPassesOpen) return "GPT-6 Luna is offline right now";
+                if (shop.LunaEventOpen) return "Free for everyone until " + (shop.LunaEventEnds > DateTimeOffset.MinValue ? shop.LunaEventEnds.ToLocalTime().ToString("MMM d") : "Jan 5");
                 if (shop.Redeeming) return "Redeeming...";
                 if (shop.LunaPassActive) return "Luna pass already active";
                 int needLuna = PointsShop.PassCost(i) - shop.Balance;
@@ -2248,6 +2249,36 @@ namespace CapriDesktop
             Put(g, sub, mono115, dim, contentRight - 10 - Wide(g, sub, mono115), y + 16, Wide(g, sub, mono115) + 4);
             ui.EndRise();
             y += 42;
+
+            ui.BeginRise(Change, 5, dir, GlassMoves.RiseX);
+            y = Band(ui, y, "GPT-6 LUNA PASSES", "same points \u00b7 lasts longer");
+            ui.EndRise();
+            for (int i = 0; i < PointsShop.LunaPasses.Length; i++)
+            {
+                int passId = PointsShop.LunaFirst + i;
+                string why = PassWhy(shop, passId);
+                float h = why != null ? 62 : 42;
+                BeginUp(ui, 2 + i);
+                RectangleF row = new RectangleF(0, y, contentRight, h);
+                Mini(g, row, Color.FromArgb(145, cyan));
+                Put(g, PointsShop.LunaPasses[i], durFont, cyan, 12, y + 21, 86);
+                Put(g, PointsShop.LunaDetails[i], mono115, dim, 110, y + 21, 200);
+                string price = PointsShop.LunaPrices[i] + " PTS";
+                float w = 12 + 6 + Wide(g, price, kLabel) + 18;
+                string key = "points.pass." + passId;
+                if (IconKey(ui, key, new RectangleF(contentRight - 10 - w, y + 9, w, 24), price, why != null))
+                {
+                    if (why != null) ui.Cue("denied");
+                    else if (Window != null) Window.RedeemPointsPass(passId);
+                }
+                if (why != null)
+                {
+                    Lock(g, 12, y + 38, 12, gold);
+                    Put(g, why, mono115, gold, 30, y + 44, contentRight - 50);
+                }
+                EndUp(ui);
+                y += h + 10;
+            }
 
             if (shop.EmberOpen)
             {
