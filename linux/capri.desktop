@@ -1,9 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Capri
+GenericName=Desktop Companion
 Comment=Desktop companion
 Exec=@EXEC@
 Icon=capri
 Terminal=false
 Categories=Utility;
+Keywords=capri;companion;desktop;
 StartupWMClass=Capri
