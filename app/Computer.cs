@@ -1746,6 +1746,10 @@ namespace CapriDesktop
             if (name != "cursor_position" && name != "wait" && AboveHer(name == "type" || name == "key" || name == "hold_key" ? sight == null ? Hands.Foreground() : sight.Window : WindowAt(placed ? at : HerAt))) return AdminWindow;
             string ready;
             short[] held;
+            bool prevGame = stepIsGame;
+            stepIsGame = GameWindow(sight);
+            try
+            {
             switch (name)
             {
                 case "left_click": case "right_click": case "middle_click": case "double_click": case "triple_click":
@@ -1887,6 +1891,8 @@ namespace CapriDesktop
                     return interrupted ? Why : "Waited.";
             }
             return "There's no action called " + name + ".";
+            }
+            finally { stepIsGame = prevGame; }
         }
 
         private static bool Modifiers(string text, out short[] codes)
@@ -2161,8 +2167,8 @@ namespace CapriDesktop
                 return MouseHold(args.Button, args.Seconds, args.Keys, args.Stop, sight);
             }
             bool wasGame = GameWindow(sight);
-            bool prevGame = fastDesktopOverride;
-            fastDesktopOverride = !wasGame;
+            bool prevGame = stepIsGame;
+            stepIsGame = wasGame;
             try
             {
                 if (tool == "click")
@@ -2245,7 +2251,7 @@ namespace CapriDesktop
             }
             finally
             {
-                fastDesktopOverride = prevGame;
+                stepIsGame = prevGame;
                 // Critic U2: ALWAYS invalidate shadow tree synchronously after every action!
                 UiaShadowTree.Invalidate(sight.Window);
             }
@@ -2447,9 +2453,9 @@ namespace CapriDesktop
         [ThreadStatic]
         private static bool stepSnappy;
         [ThreadStatic]
-        private static bool fastDesktopOverride;
+        private static bool stepIsGame;
         private static bool Snappy { get { return TurboHands || stepSnappy; } }
-        private static bool FastInput { get { return (TurboHands || stepSnappy) && fastDesktopOverride; } }
+        private static bool FastInput { get { return (TurboHands || stepSnappy) && !stepIsGame; } }
         internal static void BeginStepSnappy(bool on) { stepSnappy = on; }
         internal static void EndStepSnappy() { stepSnappy = false; }
 
