@@ -5980,12 +5980,7 @@ namespace CapriDesktop
         internal sealed class FreeLunaOfferWindow : Form, LookWindow
         {
             private const string BodyText = "Hey! We have free GPT-6 Luna and the new fast decision API running right now until Jan 10. It makes clicking, typing, and voice control way faster, and it is completely free. Do you want to equip it for your Capri? We just want you to have a great experience.";
-            private static readonly string[] Examples =
-            {
-                "\"Hey Capri, open YouTube and search lofi beats\"",
-                "\"Hey Capri, open Notepad and write a quick note\"",
-                "\"Hey Capri, open Wikipedia and search black holes\""
-            };
+            private const string ExampleChain = "\"Hey Capri, open YouTube, search lofi beats, click the first video, open a new tab, go to Wikipedia, search space, and scroll down.\"";
             private readonly Companion capri;
             private readonly float scale;
             private readonly bool glass;
@@ -6136,14 +6131,16 @@ namespace CapriDesktop
                     using (Brush fill = new SolidBrush(Neon.Field)) g.FillRectangle(fill, cardBox);
                     using (Pen border = new Pen(Neon.Cyan, Math.Max(1, s))) g.DrawRectangle(border, cardBox.X, cardBox.Y, cardBox.Width, cardBox.Height);
                 }
-                GlassLook.Text(g, "TRY HER OUT RIGHT NOW:", glass ? GlassLook.Label(12f * s) : Neon.Type(9f, true),
-                    new RectangleF(44 * s, 201 * s, 492 * s, 20 * s), cyanInk, StringAlignment.Near, 1.3f * s);
-                Font cmdFont = glass ? GlassLook.Mono(13f * s) : Neon.Type(9.5f);
-                for (int i = 0; i < Examples.Length; i++)
+                GlassLook.Text(g, "TRY GIVING HER A REAL CHAIN:", glass ? GlassLook.Label(12f * s) : Neon.Type(9f, true),
+                    new RectangleF(44 * s, 202 * s, 492 * s, 20 * s), cyanInk, StringAlignment.Near, 1.3f * s);
+                Font cmdFont = glass ? GlassLook.Mono(13.5f * s) : Neon.Type(9.5f);
+                GlassLook.Text(g, "\u25b8", cmdFont, new RectangleF(44 * s, 228 * s, 16 * s, 22 * s), cyanInk);
+                using (StringFormat chainFmt = new StringFormat(StringFormat.GenericTypographic))
+                using (Brush cmdBrush = new SolidBrush(whiteInk))
                 {
-                    float y = (226 + 26 * i) * s;
-                    GlassLook.Text(g, "\u25b8", cmdFont, new RectangleF(44 * s, y, 16 * s, 22 * s), cyanInk);
-                    GlassLook.Text(g, Examples[i], cmdFont, new RectangleF(60 * s, y, 476 * s, 22 * s), whiteInk);
+                    chainFmt.Alignment = StringAlignment.Near;
+                    chainFmt.LineAlignment = StringAlignment.Near;
+                    g.DrawString(ExampleChain, cmdFont, cmdBrush, new RectangleF(60 * s, 229 * s, 476 * s, 68 * s), chainFmt);
                 }
 
                 // Footnote
