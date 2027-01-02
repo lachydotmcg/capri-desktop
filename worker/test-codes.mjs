@@ -794,7 +794,31 @@ try {
   await settle();
   assert.equal(env.DB.updates.at(-1).cost, guess);
 
-  const full = { ...env, DB: new Database(readdirSync(join(here, 'migrations')).filter(name => name.endsWith('.sql')).sort()) };
+  const allowedDuplicateMigrations = new Map([['16', ['0016_points_ledger.sql', '0016_shared_code.sql']]]);
+  const checkMigrationPrefixes = files => {
+    const byPrefix = new Map();
+    for (const file of files) {
+      const match = /^(\d+)_/.exec(file);
+      assert.ok(match, `Migration file missing numeric prefix: ${file}`);
+      const key = match[1].replace(/^0+(?=\d)/, '');
+      const list = byPrefix.get(key) ?? [];
+      list.push(file);
+      byPrefix.set(key, list);
+    }
+    for (const [key, list] of byPrefix) {
+      if (list.length === 1) continue;
+      const sorted = [...list].sort();
+      assert.deepEqual(sorted, allowedDuplicateMigrations.get(key), `Duplicate migration prefix ${sorted[0].match(/^\d+/)[0]}: ${sorted.join(', ')}`);
+    }
+  };
+  const migrationFiles = readdirSync(join(here, 'migrations')).filter(name => name.endsWith('.sql')).sort();
+  checkMigrationPrefixes(migrationFiles);
+  assert.throws(() => checkMigrationPrefixes([...migrationFiles, '0099_a.sql', '0099_b.sql']), /Duplicate migration prefix 0099/);
+  assert.throws(() => checkMigrationPrefixes([...migrationFiles, '0016_third.sql']), /Duplicate migration prefix 0016/);
+  assert.throws(() => checkMigrationPrefixes(migrationFiles.map(name => name === '0016_shared_code.sql' ? '0016_other.sql' : name)), /Duplicate migration prefix 0016/);
+  assert.throws(() => checkMigrationPrefixes([...migrationFiles, '16_third.sql']), /Duplicate migration prefix 0016/);
+  assert.throws(() => checkMigrationPrefixes([...migrationFiles, 'unnumbered.sql']), /missing numeric prefix/);
+  const full = { ...env, DB: new Database(migrationFiles) };
   const fullCode = await make({ name: 'Full migrations', dollars: 5 }, full);
   assert.equal((await brain(undefined, { 'x-api-key': fullCode.named }, '/brain/v1/messages', full)).status, 200);
   await settle();
