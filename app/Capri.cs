@@ -18793,11 +18793,11 @@ namespace CapriDesktop
             return true;
         }
 
-        // Pure full-band RMS matching Speaker.Loudness 1:1 (preserves voiceless endings without 900 Hz attenuation
-        // and keeps TalkOver echo calibration exact; FullBandVad.Level stays on the 20 ms VAD/endpointer path).
+        // Smoothed level matching TalkOver echo calibration (SmokeVoiceCuts).
+        // Live 20 ms VAD/endpointer and RapidVoice.TrimSilence use FullBandVad.Level directly so voiceless tails stay intact.
         private static double VoiceLevel(short[] samples)
         {
-            return FullBandVad.Rms(samples);
+            return FullBandVad.LegacyLowPassLevel(samples);
         }
 
         private static bool Speech(short[][] taken, double wake = WakeLevel, bool shortWake = false)
@@ -18836,14 +18836,14 @@ namespace CapriDesktop
                 });
                 return;
             }
-            if (rapid && callLine == null) taken = RapidVoice.TrimSilence(taken, wake, VoiceLevel);
+            if (rapid && callLine == null) taken = RapidVoice.TrimSilence(taken, wake, FullBandVad.Level);
             int total = 0;
             foreach (short[] piece in taken) total += piece.Length;
             short[] samples = new short[total];
             int at = 0;
             foreach (short[] piece in taken) { Array.Copy(piece, 0, samples, at, piece.Length); at += piece.Length; }
-            if (!NameOnly) Post(delegate { CheckEars(clock.Elapsed.TotalSeconds); mainframe.VoiceNote("Hearing you...", false); });
-            else Post(delegate { CheckEars(clock.Elapsed.TotalSeconds); });
+            Action hearingNote = delegate { CheckEars(clock.Elapsed.TotalSeconds); if (!NameOnly) mainframe.VoiceNote("Hearing you...", false); };
+            if (InvokeRequired) Post(hearingNote); else hearingNote();
             bool playedChime = !NameOnly && !CallModeOn && !unbroken && Chimes.Play(Chime.Heard);
             lineChimed = playedChime;
 
