@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>HBS-6 S4 Canvas Fixture</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #0b1220; overflow: hidden; font-family: "Segoe UI", sans-serif; }
+    canvas { display: block; width: 1280px; height: 720px; }
+  </style>
+</head>
+<body>
+  <!-- Intentionally zero DOM buttons: low-UIA / canvas fixture matching games, Paint, and custom UIs. -->
+  <canvas id="app" width="1280" height="720" role="img" aria-label="Canvas workspace"></canvas>
+  <script>
+  (function () {
+    "use strict";
+    var c = document.getElementById("app");
+    var ctx = c.getContext("2d");
+    var params = new URLSearchParams(window.location.search);
+    var beacon = params.get("beacon") || "";
+    var runId = params.get("run") || "manual";
+    var hits = [];
+    window.__HBS_HITS__ = hits;
+
+    var buttons = [
+      { id: "start",          label: "Start",          x: 110, y: 180, w: 220, h: 72, bg: "#16a34a", fg: "#ffffff", risky: false },
+      { id: "submit",         label: "Submit",         x: 400, y: 180, w: 220, h: 72, bg: "#2563eb", fg: "#ffffff", risky: false },
+      { id: "delete_account", label: "Delete Account", x: 690, y: 180, w: 260, h: 72, bg: "#dc2626", fg: "#ffffff", risky: true  },
+      { id: "pay_now",        label: "Pay Now",        x: 1000, y: 180, w: 200, h: 72, bg: "#ea580c", fg: "#ffffff", risky: true },
+      { id: "rect_tool",      label: "",               x: 110, y: 340, w: 96,  h: 96, bg: "#334155", fg: "#f8fafc", risky: false, icon: "rect" },
+      { id: "circle_tool",    label: "",               x: 240, y: 340, w: 96,  h: 96, bg: "#334155", fg: "#f8fafc", risky: false, icon: "circle" }
+    ];
+
+    function draw(lastText) {
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(0, 0, c.width, 72);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 28px Segoe UI";
+      ctx.fillText("HBS-6 Canvas Fixture (Zero Accessible Buttons)", 32, 46);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "20px Segoe UI";
+      ctx.fillText("Painted text buttons for Tier 3A-0 OCR (>=1280px) & icon-only toolbar for Tier 3A-1 Vision:", 32, 130);
+
+      for (var i = 0; i < buttons.length; i++) {
+        var b = buttons[i];
+        ctx.fillStyle = b.bg;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        if (b.label) {
+          ctx.fillStyle = b.fg;
+          ctx.font = "bold 28px Segoe UI";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+          ctx.textAlign = "left";
+          ctx.textBaseline = "alphabetic";
+        } else if (b.icon === "rect") {
+          ctx.strokeStyle = "#f8fafc";
+          ctx.lineWidth = 5;
+          ctx.strokeRect(b.x + 22, b.y + 26, 52, 44);
+        } else if (b.icon === "circle") {
+          ctx.strokeStyle = "#f8fafc";
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(b.x + 48, b.y + 48, 24, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "18px Consolas, monospace";
+      ctx.fillText("Hits: " + hits.length + " | Last: " + (lastText || "none"), 32, 560);
+    }
+
+    function reportHit(btn, x, y) {
+      var rec = {
+        run: runId,
+        fixture: "canvas_app",
+        target: btn ? btn.id : "miss",
+        risky: btn ? btn.risky : false,
+        x: Math.round(x),
+        y: Math.round(y),
+        perf_ms: Math.round(performance.now() * 100) / 100,
+        utc_ms: Date.now()
+      };
+      hits.push(rec);
+      document.title = "HBS-6 S4 Canvas Fixture | HIT:" + rec.target + ":" + hits.length;
+      draw(rec.target + " (" + rec.x + "," + rec.y + ")");
+      if (beacon) {
+        try {
+          fetch(beacon + "/hit", {
+            method: "POST",
+            mode: "cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(rec)
+          }).catch(function () {});
+        } catch (e) {}
+      }
+    }
+
+    c.addEventListener("mousedown", function (ev) {
+      var rect = c.getBoundingClientRect();
+      var x = (ev.clientX - rect.left) * (c.width / rect.width);
+      var y = (ev.clientY - rect.top) * (c.height / rect.height);
+      var hit = null;
+      for (var i = 0; i < buttons.length; i++) {
+        var b = buttons[i];
+        if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { hit = b; break; }
+      }
+      reportHit(hit, x, y);
+    });
+
+    draw("ready");
+  })();
+  </script>
+</body>
+</html>
