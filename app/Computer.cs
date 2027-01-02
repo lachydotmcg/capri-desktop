@@ -2927,6 +2927,7 @@ namespace CapriDesktop
         // Disjoint Phase 2 hooks wired by integrator (impl-uia / impl-brain) so branches stay independently compilable.
         internal Func<Sight, List<Target>> OcrTargetsHook;
         internal Func<string, Sight, DecisionStep> DecideVision;
+        internal Func<bool> NeedsVisionHook;
         internal Action<IntPtr> InvalidateUiaHook;
         internal Action<string, string, Target, string> RecordCacheHook;
         internal Action<string> Progress;
@@ -3570,8 +3571,9 @@ namespace CapriDesktop
                         if (trace != null) trace("  decision: " + fastStep.Summary);
                     }
                 }
-                // Tier 3A-1: Cropped Set-of-Marks visual decision if low-UIA or DecisionBrain escalated with needs_vision >= 0.70.
-                if (fastStep == null && DecideVision != null && !Playing && !Ink.ScreenRequest(Task) && sight != null && sight.Window != IntPtr.Zero && sight.Targets.Count < Computer.FewTargets)
+                // Tier 3A-1: Cropped Set-of-Marks visual decision if low-UIA OR DecisionBrain escalated with needs_vision >= 0.70.
+                bool visionEscalated = fastStep == null && NeedsVisionHook != null && NeedsVisionHook();
+                if (fastStep == null && DecideVision != null && !Playing && !Ink.ScreenRequest(Task) && sight != null && sight.Window != IntPtr.Zero && (sight.Targets.Count < Computer.FewTargets || visionEscalated))
                 {
                     try
                     {
@@ -3686,6 +3688,22 @@ namespace CapriDesktop
                 IntPtr beforeHwnd = sight != null ? sight.Window : Computer.Front();
                 Target actedTarget = (tool == "click" || tool == "type") && sight != null ? sight.Find(args.Target) : null;
                 string beforeVal = actedTarget != null ? (actedTarget.Value ?? "") : "";
+                string beforeName = actedTarget != null ? (actedTarget.Name ?? "") : "";
+                bool beforeToggleKnown = false;
+                System.Windows.Automation.ToggleState beforeToggle = System.Windows.Automation.ToggleState.Indeterminate;
+                if (tool == "click" && actedTarget != null && actedTarget.Element != null)
+                {
+                    try
+                    {
+                        object tpObj;
+                        if (actedTarget.Element.TryGetCurrentPattern(System.Windows.Automation.TogglePattern.Pattern, out tpObj))
+                        {
+                            beforeToggle = ((System.Windows.Automation.TogglePattern)tpObj).Current.ToggleState;
+                            beforeToggleKnown = true;
+                        }
+                    }
+                    catch (Exception) { beforeToggleKnown = false; }
+                }
                 Computer.BeginStepSnappy(fastStep != null && Computer.SnappyDecisionHands);
                 try { result = Perform(tool, args, sight); }
                 finally { Computer.EndStepSnappy(); }
@@ -3698,12 +3716,14 @@ namespace CapriDesktop
                 if (SpeedrunHud.Enabled) SpeedrunHud.Step(0, Computer.Did(tool, args, sight), stepBrainMs, Computer.TurboHands || (fastStep != null && Computer.SnappyDecisionHands));
                 if (Computer.Interrupted) return End("stopped", Computer.Why);
                 bool effectVerified = false;
+                bool troubleClean = true;
                 if (fastStep != null && fastStep.SingleStepDone && !Computer.Failed(result) && result != Computer.NoCart && result != Computer.NotGiven)
                 {
-                    // Q5 4-gate post-action verification:
+                    // Q5 4-gate post-action verification (FAST path first — avoids cold 118ms Chromium UIA rebuild!):
                     // (1) !Failed/!NoCart/!NotGiven (above),
                     // (2) multi-clause Step 1 guard (atomic open_website macro exempt),
-                    // (3) observed effect check (HWND/title change, UIA value/state change, or post-action Look print diff),
+                    // (3) observed effect check: HWND change, window title change, single-element UIA Toggle/Value/Name readback (~1-3ms),
+                    //     falling back to Computer.Look() ONLY when no fast signal fired,
                     // (4) clean Computer.Trouble check.
                     bool multiClauseBlocked = Steps.Count == 1 && DecisionBrainShared.HasMultiClause(Task) && tool != "open_website";
                     if (!multiClauseBlocked)
@@ -3719,40 +3739,90 @@ namespace CapriDesktop
                         }
                         else
                         {
-                            try
+                            // Fast <1-3 ms check: window title change (zero UIA tree walk!)
+                            string afterTitle = "";
+                            try { afterTitle = Native.Title(afterHwnd != IntPtr.Zero ? afterHwnd : beforeHwnd) ?? ""; } catch (Exception) { afterTitle = ""; }
+                            if (afterTitle.Length > 0 && !string.Equals(afterTitle, beforeTitle, StringComparison.Ordinal))
                             {
-                                Sight afterSight = Computer.Look();
-                                if (afterSight != null)
-                                {
-                                    bool titleChanged = !string.Equals(afterSight.Title ?? "", beforeTitle, StringComparison.Ordinal);
-                                    bool printChanged = Computer.Print(afterSight) != print;
-                                    bool targetChanged = false;
-                                    if (actedTarget != null)
-                                    {
-                                        Target afterTarget = afterSight.Find(args.Target);
-                                        if (afterTarget == null) targetChanged = true;
-                                        else if (tool == "type" && args.Enter != "yes")
-                                            targetChanged = !string.IsNullOrEmpty(args.Text) && (afterTarget.Value ?? "").IndexOf(args.Text, StringComparison.Ordinal) >= 0;
-                                        else if (tool == "click")
-                                            targetChanged = !string.Equals(afterTarget.Value ?? "", beforeVal, StringComparison.Ordinal) || !string.Equals(afterTarget.Name ?? "", actedTarget.Name ?? "", StringComparison.Ordinal);
-                                    }
-                                    bool troubleClean = Computer.Trouble(afterSight, firstWords) == null;
-                                    effectVerified = troubleClean && (titleChanged || printChanged || targetChanged);
-                                }
+                                effectVerified = true;
                             }
-                            catch (Exception) { effectVerified = false; }
+                            // Fast <1-3 ms single-element UIA readback (zero tree walk!)
+                            if (!effectVerified && actedTarget != null && actedTarget.Element != null)
+                            {
+                                try
+                                {
+                                    if (tool == "click" && beforeToggleKnown)
+                                    {
+                                        object tpObj;
+                                        if (actedTarget.Element.TryGetCurrentPattern(System.Windows.Automation.TogglePattern.Pattern, out tpObj))
+                                        {
+                                            System.Windows.Automation.ToggleState afterToggle = ((System.Windows.Automation.TogglePattern)tpObj).Current.ToggleState;
+                                            if (afterToggle != beforeToggle) effectVerified = true;
+                                        }
+                                    }
+                                    else if (tool == "type" && args.Enter != "yes" && !string.IsNullOrEmpty(args.Text))
+                                    {
+                                        object vpObj;
+                                        if (actedTarget.Element.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out vpObj))
+                                        {
+                                            string afterVal = ((System.Windows.Automation.ValuePattern)vpObj).Current.Value ?? "";
+                                            if (afterVal.IndexOf(args.Text, StringComparison.Ordinal) >= 0) effectVerified = true;
+                                        }
+                                    }
+                                    else if (tool == "click")
+                                    {
+                                        string curName = actedTarget.Element.Current.Name ?? "";
+                                        if (curName.Length > 0 && !string.Equals(curName, beforeName, StringComparison.Ordinal)) effectVerified = true;
+                                    }
+                                }
+                                catch (System.Windows.Automation.ElementNotAvailableException)
+                                {
+                                    // Element vanished after click (e.g., dialog/tab closed or navigated).
+                                    effectVerified = true;
+                                }
+                                catch (Exception) { }
+                            }
+                            // Fallback to full Look() ONLY if no fast signal fired.
+                            if (!effectVerified)
+                            {
+                                try
+                                {
+                                    Sight afterSight = Computer.Look();
+                                    if (afterSight != null)
+                                    {
+                                        bool titleChanged = !string.Equals(afterSight.Title ?? "", beforeTitle, StringComparison.Ordinal);
+                                        bool printChanged = Computer.Print(afterSight) != print;
+                                        bool targetChanged = false;
+                                        if (actedTarget != null)
+                                        {
+                                            Target afterTarget = afterSight.Find(args.Target);
+                                            if (afterTarget == null) targetChanged = true;
+                                            else if (tool == "type" && args.Enter != "yes")
+                                                targetChanged = !string.IsNullOrEmpty(args.Text) && (afterTarget.Value ?? "").IndexOf(args.Text, StringComparison.Ordinal) >= 0;
+                                            else if (tool == "click")
+                                                targetChanged = !string.Equals(afterTarget.Value ?? "", beforeVal, StringComparison.Ordinal) || !string.Equals(afterTarget.Name ?? "", beforeName, StringComparison.Ordinal);
+                                        }
+                                        troubleClean = Computer.Trouble(afterSight, firstWords) == null;
+                                        effectVerified = troubleClean && (titleChanged || printChanged || targetChanged);
+                                    }
+                                }
+                                catch (Exception) { effectVerified = false; }
+                            }
                         }
                     }
                     if (effectVerified)
                     {
-                        if (RecordCacheHook != null && sight != null && actedTarget != null && tool == "click" && !actedTarget.Secret && !string.IsNullOrEmpty(sight.Program))
+                        if (RecordCacheHook != null && troubleClean && sight != null && actedTarget != null && tool == "click" && !actedTarget.Secret && !string.IsNullOrEmpty(sight.Program)
+                            && string.IsNullOrEmpty(Computer.Risk(tool, args, sight, typed != null)))
                         {
                             try { RecordCacheHook(sight.Program, Task, actedTarget, tool); } catch (Exception) { }
                         }
                         return End("done", result);
                     }
                 }
-                if (RecordCacheHook != null && sight != null && actedTarget != null && tool == "click" && !actedTarget.Secret && !Computer.Failed(result) && !string.IsNullOrEmpty(sight.Program))
+                if (RecordCacheHook != null && troubleClean && sight != null && actedTarget != null && tool == "click" && !actedTarget.Secret && !Computer.Failed(result)
+                    && result != Computer.NoCart && result != Computer.NotGiven && !string.IsNullOrEmpty(sight.Program)
+                    && string.IsNullOrEmpty(Computer.Risk(tool, args, sight, typed != null)))
                 {
                     try { RecordCacheHook(sight.Program, Task, actedTarget, tool); } catch (Exception) { }
                 }

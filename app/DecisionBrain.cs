@@ -770,6 +770,8 @@ namespace CapriDesktop
         internal int Escalations;
         internal double LastLatencyMs;
         internal string LastBackend;
+        internal double LastNeedsVisionProb = -1;
+        internal bool LastEscalatedForVision { get { return LastNeedsVisionProb >= NeedsVisionThreshold; } }
 
         internal DecisionBrain(DecisionEngine engine)
         {
@@ -1297,6 +1299,7 @@ namespace CapriDesktop
             bool benignNudge = !string.IsNullOrEmpty(nudge)
                 && (nudge.IndexOf("Your last step changed the screen", StringComparison.Ordinal) >= 0
                     || nudge.IndexOf("The page now shows results for", StringComparison.Ordinal) >= 0);
+            LastNeedsVisionProb = -1;
             if (still >= 2 || (!string.IsNullOrEmpty(nudge) && !benignNudge)) { Escalations++; return null; }
 
             if (Transport == null && (steps == null || steps.Count == 0))
@@ -1388,6 +1391,7 @@ namespace CapriDesktop
             double doneAfterProb = doneAns != null ? doneAns.Noul : -1;
             double needsVisionProb = visionAns != null ? visionAns.Noul : -1;
             double needsConfirmProb = confirmAns != null ? confirmAns.Noul : -1;
+            LastNeedsVisionProb = needsVisionProb;
 
             string chosen = moveAns.Choice;
             double conf = moveAns.EffectiveConfidence;
@@ -1467,7 +1471,7 @@ namespace CapriDesktop
         }
 
         // Tier 3A-1: Cropped Set-of-Marks visual decision via /luna/v1/decisions input_image (privacy-gated to Luna / opt-in users).
-        internal DecisionStep DecideVisionBoxes(string task, byte[] jpegBytes, IList<Target> boxes)
+        internal DecisionStep DecideVisionBoxes(string task, byte[] jpegBytes, IList<Target> boxes, Sight sight = null)
         {
             if (!CanUseLunaCloud || jpegBytes == null || jpegBytes.Length == 0 || boxes == null || boxes.Count == 0) return null;
             string b64 = Convert.ToBase64String(jpegBytes);
@@ -1480,11 +1484,15 @@ namespace CapriDesktop
             for (int i = 0; i < boxes.Count && i < 24; i++)
             {
                 Target b = boxes[i];
-                if (b == null) continue;
+                if (b == null || b.Number <= 0) continue;
+                // Ensure sight.Find(args.Target) in Computer.Risk & Perform will resolve this exact box.
+                if (sight != null && sight.Find(b.Number.ToString(CultureInfo.InvariantCulture)) == null) continue;
                 string key = "b" + b.Number;
+                if (byKey.ContainsKey(key)) continue;
                 byKey[key] = b;
                 choices.Add(new KeyValuePair<string, string>(key, string.IsNullOrEmpty(b.Name) ? "Box " + b.Number : b.Name));
             }
+            if (choices.Count == 0) return null;
             choices.Add(new KeyValuePair<string, string>("escalate", "Not visible / complex"));
             StringBuilder reqSb = new StringBuilder(inputSb.Length + 1024);
             reqSb.Append("{\"model\":").Append(PluginJson.Quote(Brain.LunaModel));
@@ -1513,6 +1521,7 @@ namespace CapriDesktop
             if (confirmAns != null && confirmAns.Noul >= NeedsConfirmThreshold) return null;
             Target picked;
             if (!byKey.TryGetValue(moveAns.Choice, out picked)) return null;
+            if (sight != null && sight.Find(picked.Number.ToString(CultureInfo.InvariantCulture)) == null) return null;
             return new DecisionStep
             {
                 Tool = "click",
@@ -1811,6 +1820,14 @@ namespace CapriDesktop
                 db.ControlCache.Record(cacheSight.Program, "open settings", cacheSight.Targets[2], "click");
                 Target cachedHit = db.ControlCache.Lookup(cacheSight.Program, "can you open settings", cacheSight);
                 if (cachedHit == null || cachedHit.Number != 3) throw new Exception("DecisionControlCache failed to resolve cached target.");
+
+                // 7d2. LastEscalatedForVision set when DecisionBrain escalates with needs_vision >= 0.70 (even on >= 4 chrome UIA targets!).
+                db.Transport = delegate(string u, string b, string reqJson)
+                {
+                    return "{\"model\":\"gpt-6-luna\",\"answers\":[{\"type\":\"choice\",\"name\":\"move\",\"choice\":\"escalate\",\"probabilities\":[{\"value\":\"escalate\",\"probability\":0.92}],\"confidence\":0.92},{\"type\":\"predicate\",\"name\":\"needs_vision\",\"probability\":0.88}]}";
+                };
+                if (db.DecideComputerStep("Click the red rectangle icon", new List<string>(), Computer.Look(), 0, "") != null || !db.LastEscalatedForVision)
+                    throw new Exception("needs_vision >= 0.70 escalation did not set LastEscalatedForVision.");
 
                 // 7e. 4-gate done_after verification: MUST NOT end early when screen does not change after click!
                 Sight staticSight = new Sight { Window = new IntPtr(88), Title = "Static App", Program = "Static", Bounds = new System.Drawing.Rectangle(0, 0, 800, 600) };

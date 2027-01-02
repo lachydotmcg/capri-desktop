@@ -14181,6 +14181,7 @@ namespace CapriDesktop
                 {
                     if (decisionBrain.ControlCache != null) decisionBrain.ControlCache.Record(proc, t, tgt, tool);
                 };
+                running.NeedsVisionHook = delegate { return decisionBrain.LastEscalatedForVision; };
                 if (decisionBrain.CanUseLunaCloud)
                 {
                     running.DecideVision = delegate(string t, Sight s)
@@ -14192,7 +14193,7 @@ namespace CapriDesktop
                             pic = Computer.Shoot(null);
                             if (pic == null || pic.Jpeg == null) return null;
                             System.Collections.Generic.List<Target> boxes = s.Targets;
-                            return decisionBrain.DecideVisionBoxes(t, pic.Jpeg, boxes);
+                            return decisionBrain.DecideVisionBoxes(t, pic.Jpeg, boxes, s);
                         }
                         catch (Exception) { return null; }
                     };
