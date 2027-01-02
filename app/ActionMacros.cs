@@ -75,9 +75,8 @@ namespace CapriDesktop
         //   and runs Computer.Risk() on the full action + query + enter BEFORE pressing Enter.
         internal static string ShortcutNavigate(Sight sight, string shortcut, string query, bool enter, string job)
         {
-            if (sight == null || sight.Window == IntPtr.Zero || !Computer.Alive(sight.Window))
+            if (sight == null || sight.Window == IntPtr.Zero)
                 return "There's no app window to use. Open one first.";
-            if (Computer.AboveHer(sight.Window)) return Computer.AdminWindow;
             if (string.IsNullOrWhiteSpace(shortcut)) return "No shortcut given.";
 
             string norm = Regex.Replace(shortcut.ToLowerInvariant(), @"\s+", "");
@@ -85,6 +84,9 @@ namespace CapriDesktop
                 return "Unsupported navigation shortcut.";
             if (norm == "ctrl+l" && IsBrowser(sight.Program))
                 return "HOLD: Use open_website for browser addresses instead of ctrl+l.";
+            if (!Computer.Alive(sight.Window))
+                return "There's no app window to use. Open one first.";
+            if (Computer.AboveHer(sight.Window)) return Computer.AdminWindow;
             if (enter && IsMessaging(sight.Program) && norm != "ctrl+k" && norm != "ctrl+f")
                 return "HOLD: Refusing Enter in messaging app outside quick switcher/find.";
 

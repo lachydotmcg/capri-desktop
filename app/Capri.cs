@@ -13467,7 +13467,7 @@ namespace CapriDesktop
             // other's picture.
             lock (grabGate)
             {
-                if (!AnyOverlayOverlaps(area)) return FastVision.CaptureBitmap(area, 0) ?? Grab(area);
+                if (!AnyOverlayOverlaps(area)) return Grab(area);
                 bool showing = PanelUnseen(true);
                 try
                 {
@@ -18770,11 +18770,11 @@ namespace CapriDesktop
             return true;
         }
 
-        // Full-band RMS + high-band / zero-crossing-rate voice level: preserves English voiceless endings
-        // (/s/, /t/, /f/, /z/, /k/) that the old 900 Hz low-pass attenuated by 13.7-14.0 dB (80-200 ms tail clip).
+        // Pure full-band RMS matching Speaker.Loudness 1:1 (preserves voiceless endings without 900 Hz attenuation
+        // and keeps TalkOver echo calibration exact; FullBandVad.Level stays on the 20 ms VAD/endpointer path).
         private static double VoiceLevel(short[] samples)
         {
-            return FullBandVad.Level(samples);
+            return FullBandVad.Rms(samples);
         }
 
         private static bool Speech(short[][] taken, double wake = WakeLevel, bool shortWake = false)
@@ -18796,7 +18796,7 @@ namespace CapriDesktop
 
         private void Transcribe(short[][] taken, int ticket, int request, double wake = WakeLevel, CallChunk[] callLine = null, int callVersion = -1, bool unbroken = false, int activeUttId = -1)
         {
-            if (callVersion >= 0 && !callSession.Current(callVersion)) { Post(delegate { OldCallLine(ticket); }); return; }
+            if (callVersion >= 0 && !callSession.Current(callVersion)) { if (InvokeRequired) Post(delegate { OldCallLine(ticket); }); else OldCallLine(ticket); return; }
             if (ticket != chatTicket || !local || !chatting) return;
             bool rapid = RapidVoiceActive;
             if (request != asking && !EarsBesideJob && !CallModeOn && !rapid) { Interlocked.Increment(ref earsStale); nameOver = false; NextLine(); Post(delegate { CheckEars(clock.Elapsed.TotalSeconds); }); return; }

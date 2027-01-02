@@ -101,6 +101,19 @@ namespace CapriDesktop
             return Math.Max(rms, fricative);
         }
 
+        // Pure full-band RMS matching Speaker.Loudness(samples) 1:1 (for TalkOver echo comparison without fricative boost).
+        internal static double Rms(short[] samples)
+        {
+            if (samples == null || samples.Length == 0) return 0;
+            double sum = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                double s = samples[i];
+                sum += s * s;
+            }
+            return Math.Sqrt(sum / samples.Length) / 32768.0;
+        }
+
         internal static double LegacyLowPassLevel(short[] samples)
         {
             if (samples == null || samples.Length == 0) return 0;
