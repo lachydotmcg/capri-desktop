@@ -165,8 +165,10 @@ namespace CapriDesktop
                     throw new Exception("An expired Claude Max pass kept fast decision cloud access active.");
 
                 preferences.DecisionMode = DecisionBrain.ModeOff;
+                preferences.PlanPicked = true;
+                preferences.ProviderOn = true;
                 ConnectLunaPass(PointsShop.LunaFirst, new MaxRedeemResult { Ok = true, Expires = now.AddDays(1), ChatLimit = 250, GlanceLimit = 150, WatchMin = 30 });
-                if (!Points.LunaPassActive || brain.Remote == null || !brain.Remote.Luna || brain.Model != Brain.LunaModel || preferences.DecisionMode != DecisionBrain.ModeAuto || !decisionBrain.LunaAvailable() || !decisionBrain.LunaConsented() || Points.MaxNote != "Luna Day Pass active")
+                if (!Points.LunaPassActive || brain.Remote == null || !brain.Remote.Luna || brain.Model != Brain.LunaModel || preferences.PlanPicked || preferences.ProviderOn || preferences.DecisionMode != DecisionBrain.ModeAuto || !decisionBrain.LunaAvailable() || !decisionBrain.LunaConsented() || Points.MaxNote != "Luna Day Pass active")
                     throw new Exception("A redeemed GPT-6 Luna pass did not auto-equip Luna and enable fast decisions.");
                 brain.Remote = new Cloud("AQ.points-old", "gemini-90-flash");
                 brain.Model = brain.Remote.Model;

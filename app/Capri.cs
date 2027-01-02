@@ -3390,7 +3390,14 @@ namespace CapriDesktop
                 UseSpare();
                 BrainProviders.SetKey(preferences, "luna", Brain.LunaKey, 1, Voice.Protect, Voice.Unprotect);
                 preferences.Tier = 1;
+                preferences.PlanPicked = false;
+                preferences.ProviderOn = false;
                 Keep(remote);
+            }
+            else if (preferences != null)
+            {
+                preferences.PlanPicked = false;
+                preferences.ProviderOn = false;
             }
             cloudModels = new System.Collections.Generic.List<string> { Brain.LunaModel };
             brain.Model = Brain.LunaModel;

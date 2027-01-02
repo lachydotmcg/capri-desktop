@@ -359,7 +359,10 @@ namespace CapriDesktop
             shop.ApplyLunaPass(id, res.Expires, res.ChatLimit, res.GlanceLimit, res.WatchMin);
             RemoteBrainTakenOver();
             Saved.NoAi = false;
+            Saved.NativePlan = false;
             Brain.Off = false;
+            if (Brain.Provider != null) Brain.Provider.Cancel();
+            Brain.Provider = null;
             Cloud remote = Brain.Remote != null && Brain.Remote.Luna ? Brain.Remote : new Cloud(Brain.LunaKey, Brain.LunaModel);
             remote.LunaTier = id == PointsShop.LunaFirst + 1 ? "luna_week" : "luna_day";
             remote.LunaExpiresMs = res.Expires.ToUnixTimeMilliseconds();
