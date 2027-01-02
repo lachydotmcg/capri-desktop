@@ -25,6 +25,7 @@ namespace CapriDesktop
 
         private static readonly long QpcFreq;
         private static readonly object LifecycleGate = new object();
+        private static readonly object WriterGate = new object();
         private static volatile bool enabled;
         private static string activeDir;
         private static string activeFile;
@@ -187,8 +188,11 @@ namespace CapriDesktop
             lock (LifecycleGate)
             {
                 DrainQueue();
-                StreamWriter w = writer;
-                if (w != null) { try { w.Flush(); } catch (Exception) { } }
+                lock (WriterGate)
+                {
+                    StreamWriter w = writer;
+                    if (w != null) { try { w.Flush(); } catch (Exception) { } }
+                }
             }
         }
 
@@ -308,33 +312,44 @@ namespace CapriDesktop
                 AutoResetEvent ev = signal;
                 if (ev != null) ev.WaitOne(250);
                 DrainQueue();
-                StreamWriter w = writer;
-                if (w != null) { try { w.Flush(); } catch (Exception) { } }
+                lock (WriterGate)
+                {
+                    StreamWriter w = writer;
+                    if (w != null) { try { w.Flush(); } catch (Exception) { } }
+                }
             }
             DrainQueue();
         }
 
         private static void DrainQueue()
         {
-            ConcurrentQueue<MarkEntry> q = queue;
-            StreamWriter w = writer;
-            if (q == null || w == null) return;
-            MarkEntry e;
-            while (q.TryDequeue(out e))
+            lock (WriterGate)
             {
-                int seq = Interlocked.Increment(ref nextSeq);
-                StringBuilder sb = new StringBuilder(160);
-                sb.Append("{\"type\":\"mark\",\"seq\":").Append(seq.ToString(CultureInfo.InvariantCulture));
-                sb.Append(",\"qpc\":").Append(e.Qpc.ToString(CultureInfo.InvariantCulture));
-                sb.Append(",\"run_id\":\"").Append(JsonEscape(e.RunId)).Append('"');
-                sb.Append(",\"stage\":\"").Append(JsonEscape(e.Stage)).Append('"');
-                if (!string.IsNullOrEmpty(e.MetaJson)) sb.Append(',').Append(e.MetaJson);
-                sb.Append('}');
-                WriteRawLine(sb.ToString());
+                ConcurrentQueue<MarkEntry> q = queue;
+                StreamWriter w = writer;
+                if (q == null || w == null) return;
+                MarkEntry e;
+                while (q.TryDequeue(out e))
+                {
+                    int seq = Interlocked.Increment(ref nextSeq);
+                    StringBuilder sb = new StringBuilder(160);
+                    sb.Append("{\"type\":\"mark\",\"seq\":").Append(seq.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"qpc\":").Append(e.Qpc.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"run_id\":\"").Append(JsonEscape(e.RunId)).Append('"');
+                    sb.Append(",\"stage\":\"").Append(JsonEscape(e.Stage)).Append('"');
+                    if (!string.IsNullOrEmpty(e.MetaJson)) sb.Append(',').Append(e.MetaJson);
+                    sb.Append('}');
+                    WriteRawLineLocked(sb.ToString());
+                }
             }
         }
 
         private static void WriteRawLine(string line)
+        {
+            lock (WriterGate) WriteRawLineLocked(line);
+        }
+
+        private static void WriteRawLineLocked(string line)
         {
             StreamWriter w = writer;
             if (w == null) return;

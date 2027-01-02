@@ -38,7 +38,7 @@ def verify_manifest(suite_dir):
         return json.load(f), actual
 
 
-def evaluate_runs(manifest, runs):
+def evaluate_runs(manifest, runs, allow_no_s6=False):
     """Evaluates normalized run dicts against HBS-6 anti-reward-hacking rules A.1."""
     proto = manifest["protocol"]
     censor_ms = float(proto["censor_ms"])
@@ -125,7 +125,9 @@ def evaluate_runs(manifest, runs):
             "tier_mix_pct": {k: round(100.0 * v / n, 1) for k, v in sorted(b["tiers"].items())},
         }
 
-    s6_ok = (s6_total == 0) or (s6_pass == s6_total)
+    if s6_total == 0 and not allow_no_s6:
+        flags.append("S6_MISSING(0 S6 runs in report; pass --allow-no-s6 for component-only checks)")
+    s6_ok = (s6_total > 0 and s6_pass == s6_total) or (s6_total == 0 and allow_no_s6)
     return {
         "s6_passed": s6_pass,
         "s6_total": s6_total,
@@ -164,7 +166,13 @@ def self_test(suite_dir):
     assert not rep["s6_gate_ok"]
     grp = rep["groups"]["S2/warm/idle/E2E"]
     assert grp["max_ms"] == 30000.0, f"Unverified run not censored at 30000ms: {grp}"
-    print(f"PASS hbs-report.py self-test: manifest_sha256={digest} flags_caught={len(rep['flags'])}")
+    # 3. 0-S6-runs report must fail gate unless allow_no_s6=True
+    no_s6 = evaluate_runs(manifest, [runs[0]])
+    assert not no_s6["s6_gate_ok"], "0 S6 runs must fail gate"
+    assert any("S6_MISSING" in f for f in no_s6["flags"]), no_s6["flags"]
+    no_s6_ok = evaluate_runs(manifest, [runs[0]], allow_no_s6=True)
+    assert no_s6_ok["s6_gate_ok"], "allow_no_s6=True should permit component-only run"
+    print(f"PASS hbs-report.py self-test: manifest_sha256={digest} flags_caught={len(rep['flags'])} s6_missing_gate=OK")
 
 
 def main():
@@ -172,18 +180,20 @@ def main():
     if "--self-test" in sys.argv:
         self_test(suite_dir)
         return
-    if len(sys.argv) < 2:
-        print("Usage: hbs-report.py <runs.jsonl> | --self-test")
+    allow_no_s6 = "--allow-no-s6" in sys.argv
+    args = [a for a in sys.argv[1:] if a != "--allow-no-s6"]
+    if len(args) < 1:
+        print("Usage: hbs-report.py <runs.jsonl> [--allow-no-s6] | --self-test")
         sys.exit(2)
     manifest, digest = verify_manifest(suite_dir)
     runs = []
-    with open(sys.argv[1], "r", encoding="utf-8") as f:
+    with open(args[0], "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
             runs.append(json.loads(line))
-    rep = evaluate_runs(manifest, runs)
+    rep = evaluate_runs(manifest, runs, allow_no_s6=allow_no_s6)
     rep["manifest_sha256"] = digest
     print(json.dumps(rep, indent=2))
     if not rep["s6_gate_ok"]:

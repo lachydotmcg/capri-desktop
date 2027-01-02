@@ -1,0 +1,3 @@
+manifest.json text eol=lf
+manifest.sha256 text eol=lf
+fixtures/*.html text eol=lf
