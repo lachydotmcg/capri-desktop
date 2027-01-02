@@ -393,7 +393,7 @@ namespace CapriDesktop
         private readonly NeonCaption brainKind, brainName, brainNote, voiceNote, updateNote, nameListeningNote, spendLine, resourcesLine, pointsLine;
         private readonly NeonCaption hearingNote;
         private readonly NeonButton[] hearingFixes = new NeonButton[2];
-        private readonly NeonSwitch nameToggle;
+        private readonly NeonSwitch nameToggle, rapidToggle;
         private readonly NeonButton more, advanced, minimize, close, brainPower, changeBrain, setup, refresh, voiceConnect, cloudVoice, customVoice, showHide;
         private readonly NeonCaption build;
         private readonly Dictionary<NeonEntry, string> entries = new Dictionary<NeonEntry, string>();
@@ -528,6 +528,9 @@ namespace CapriDesktop
                 readers.Add(() => nameTip.Text = pet.NameListeningStatus);
                 nameListeningNote = Caption("", 28, 605, 328, 22, MainframeTheme.Faint); nameListeningNote.Ellipsis = true;
                 MainframeTips.Explain(nameListeningNote, "Listen for Capri");
+                rapidToggle = Toggle("Rapid voice", 0, 631, () => pet.Saved.RapidVoice, pet.SetRapidVoice);
+                rapidToggle.Switch = 138;
+                MainframeTips.Explain(rapidToggle, "Rapid voice");
             }
             Section("CAPRI", 0, 540);
             remoteKey = Key("Remote", 100, 539, 88, 18, OpenRemote);
@@ -1025,9 +1028,9 @@ namespace CapriDesktop
                         if (item.Y >= 499) y -= 117 + fold;
                         // A section control starts five pixels above its authored band.
                         // Move CAPRI's heading with its rows past the hearing line and the name controls.
-                        if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && control != nameListeningNote && control != nameToggle &&
+                        if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && control != nameListeningNote && control != nameToggle && control != rapidToggle &&
                             control != hearingNote && control != hearingFixes[0] && control != hearingFixes[1] &&
-                            (item.Y >= 539 || control is NeonHead band && band.Text == "CAPRI")) y += 124;
+                            (item.Y >= 539 || control is NeonHead band && band.Text == "CAPRI")) y += 154;
                     }
                     if (item.Y == 310)
                     {

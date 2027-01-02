@@ -265,6 +265,14 @@ namespace CapriDesktop
             }
         }
 
+        internal void SetRapidVoice(bool on)
+        {
+            Saved.RapidVoice = on;
+            Ears.Rapid = on;
+            if (!on) rapidVoice.Stop();
+            Save();
+        }
+
         internal void SetNameListening(bool on)
         {
             if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) || Program.Smoke != null) return;
