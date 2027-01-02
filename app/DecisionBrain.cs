@@ -1864,7 +1864,7 @@ namespace CapriDesktop
                         {
                             StopReason = "tool_use",
                             Raw = "[{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"left_click\",\"input\":{\"coordinate\":[140,25]}}]",
-                            Content = new[] { new ClaudeBlock { Type = "tool_use", Id = "tu1", Name = "left_click", Input = "{\"coordinate\":[140,25]}" } }
+                            Content = new[] { new ClaudeBlock { Type = "tool_use", Id = "tu1", Name = "left_click", Input = new ToolArguments { Coordinate = new[] { 140.0, 25.0 } } } }
                         };
                     }
                     return new ClaudeReply

@@ -106,6 +106,7 @@ namespace CapriDesktop
             if (args.Length == 1 && args[0] == "--stream") Computer.Streaming = Computer.StreamingAlways = true;
             if (Array.IndexOf(args, "--speedrun") >= 0) { SpeedrunHud.Forced = true; Computer.TurboHands = true; RapidVoice.Forced = true; }
             if (Array.IndexOf(args, "--rapid-voice") >= 0) RapidVoice.Forced = true;
+            StageClock.ConfigureFromArgs(args);
             Mods.NoneThisRun = !smoke && Array.IndexOf(args, "--no-mods") >= 0;
             string identity = WindowsIdentity.GetCurrent().User.Value;
             bool first;
@@ -4296,6 +4297,8 @@ namespace CapriDesktop
                 SpeedrunHud.Enabled = preferences.SpeedrunHud;
                 Computer.TurboHands = preferences.TurboHands || SpeedrunHud.Forced;
                 RapidVoice.Enabled = preferences.RapidVoice || RapidVoice.Forced;
+                RapidVoice.OnActed = UiaShadowTree.Invalidate;
+                UiaShadowTree.SetFastAssist(RapidVoice.Enabled);
             }
             NetGate.Bind(delegate { return preferences; }, delegate { Post(delegate { SavePreferences(); if (crashItem != null) crashItem.Text = CrashItemText; if (mainframe != null) mainframe.Sync(); }); }, delegate { Post(delegate { if (!quitting) Tell("offline", NetGate.OfflineLine); }); });
             MainframeGlass.Legacy = preferences.LegacyMainframe;
@@ -9569,6 +9572,7 @@ namespace CapriDesktop
         {
             preferences.RapidVoice = !preferences.RapidVoice;
             RapidVoice.Enabled = preferences.RapidVoice || RapidVoice.Forced;
+            UiaShadowTree.SetFastAssist(RapidVoice.Enabled);
             SavePreferences();
             mainframe.Sync();
             if (!testing && RapidVoice.Active)
@@ -14201,6 +14205,8 @@ namespace CapriDesktop
             job = running;
             if (InvokeRequired) Invoke(new Action(StopExplore)); else StopExplore();
             running.Think = delegate(string system, string user, System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, ToolArguments>> calls) { return brain.Step(system, user, Computer.Tools, Computer.ClaudeTools, Computer.Listing, calls); };
+            running.InvalidateUiaHook = UiaShadowTree.Invalidate;
+            running.OcrTargetsHook = FastVision.OcrTargets;
             running.Decide = !testing && decisionBrain != null && decisionBrain.Enabled ? new Func<string, System.Collections.Generic.List<string>, Sight, int, string, DecisionStep>(decisionBrain.DecideComputerStep) : null;
             if (!testing && decisionBrain != null && decisionBrain.Enabled)
             {
@@ -14214,13 +14220,28 @@ namespace CapriDesktop
                     running.DecideVision = delegate(string t, Sight s)
                     {
                         if (s == null || s.Window == IntPtr.Zero) return null;
-                        Picture pic = null;
                         try
                         {
-                            pic = Computer.Shoot(null);
-                            if (pic == null || pic.Jpeg == null) return null;
-                            System.Collections.Generic.List<Target> boxes = s.Targets;
-                            return decisionBrain.DecideVisionBoxes(t, pic.Jpeg, boxes, s);
+                            using (Bitmap raw = FastVision.CaptureBitmap(s.Bounds, FastVision.DecisionsMaxEdge))
+                            {
+                                if (raw == null)
+                                {
+                                    Picture pic = Computer.Shoot(null);
+                                    if (pic == null || pic.Jpeg == null) return null;
+                                    return decisionBrain.DecideVisionBoxes(t, pic.Jpeg, s.Targets, s);
+                                }
+                                Size somSize;
+                                System.Collections.Generic.List<ReadWord> spots = new System.Collections.Generic.List<ReadWord>();
+                                for (int i = 0; i < s.Targets.Count && spots.Count < 30; i++)
+                                {
+                                    Rectangle b = s.Targets[i].Box;
+                                    Rectangle rel = Rectangle.FromLTRB(b.Left - s.Bounds.X, b.Top - s.Bounds.Y, b.Right - s.Bounds.X, b.Bottom - s.Bounds.Y);
+                                    spots.Add(new ReadWord { Text = s.Targets[i].Name ?? "", Box = rel });
+                                }
+                                byte[] somJpeg = FastVision.BuildSetOfMarkJpeg(raw, s.Bounds, spots, out somSize);
+                                if (somJpeg == null) return null;
+                                return decisionBrain.DecideVisionBoxes(t, somJpeg, s.Targets, s);
+                            }
                         }
                         catch (Exception) { return null; }
                     };
@@ -14285,6 +14306,7 @@ namespace CapriDesktop
             Tune before = media ? Tunes.Current() : null;
             // A brain error ends the job with its reason in the task panel too, the way her bubble says it, instead of "stopped."
             string brainTrouble = null;
+            UiaShadowTree.MarkWarmEligible(true);
             try
             {
                 // Phones see the job start, and one a phone stopped while it waited for her hands never starts.
@@ -14297,6 +14319,7 @@ namespace CapriDesktop
             catch (BrainException error) { brainTrouble = error.Message; throw; }
             finally
             {
+                UiaShadowTree.MarkWarmEligible(false);
                 // However it ended, a held button is let go and their mouse handed back.
                 Computer.Finish();
                 jobEndedAt = Environment.TickCount;
@@ -18408,6 +18431,7 @@ namespace CapriDesktop
                 bool echo = !earsGate.Voice(level, room < 0 ? WakeLevel : wake);
                 bool energyLoud = level >= wake;
                 bool active = hasNeural ? (neuralSpeech && !echo) : (energyLoud && !echo);
+                if (active && utterance == null) UiaShadowTree.MarkWarmEligible(true);
 
                 // Neural TEN VAD (min_silence=0.1 s) already drops at ~192 ms p50 offset:
                 // RapidVoice endpoints immediately (0 extra ms); Normal chat waits +200 ms (~392 ms total vs 900 ms).
@@ -52682,7 +52706,20 @@ namespace CapriDesktop
             Section(checks, "SmokeLooseCalls", delegate { SmokeLooseCalls(checks); });
             Section(checks, "SmokeFrames", delegate { SmokeFrames(checks); });
             Section(checks, "SmokeGameKeys", delegate { SmokeGameKeys(checks); });
-            Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); SpeculativeVoice.Smoke(checks); SmokeDecisionUi(checks, output); });
+            Section(checks, "SmokeDecision", delegate
+            {
+                DecisionBrain.Smoke(checks, output);
+                SpeculativeVoice.Smoke(checks);
+                foreach (string s in new[] { NativeUia.Smoke(), UiaShadowTree.Smoke(), FastVision.Smoke(), ActionMacros.Smoke() })
+                {
+                    if (!s.StartsWith("PASS ", StringComparison.Ordinal)) throw new Exception(s);
+                    checks.Add(s);
+                }
+                string stageErr;
+                if (!StageClock.Smoke(out stageErr)) throw new Exception("FAIL StageClock: " + stageErr);
+                checks.Add("PASS StageClock: monotonic QPC tracer, privacy sanitizer, and writer lock verified");
+                SmokeDecisionUi(checks, output);
+            });
             Section(checks, "SmokeParallel", delegate { ParallelHands.Smoke(checks, output); });
             Section(checks, "SmokeRapidVoice", delegate { SmokeRapidVoice(checks, output); });
             Section(checks, "SmokeMinecraftPilot", delegate { MinecraftPilot.Smoke(checks, output); });

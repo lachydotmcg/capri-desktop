@@ -3893,6 +3893,8 @@ namespace CapriDesktop
                 string beforeVal = actedTarget != null ? (actedTarget.Value ?? "") : "";
                 string beforeName = actedTarget != null ? (actedTarget.Name ?? "") : "";
                 bool beforeToggleKnown = false;
+                bool beforeNativeToggleKnown = false;
+                int beforeNativeToggle = -1;
                 System.Windows.Automation.ToggleState beforeToggle = System.Windows.Automation.ToggleState.Indeterminate;
                 if (tool == "click" && actedTarget != null && actedTarget.Element != null)
                 {
@@ -3906,6 +3908,11 @@ namespace CapriDesktop
                         }
                     }
                     catch (Exception) { beforeToggleKnown = false; }
+                }
+                else if (tool == "click" && actedTarget != null && actedTarget.Native != null && actedTarget.Native.HasToggle)
+                {
+                    beforeNativeToggle = actedTarget.Native.ToggleState;
+                    beforeNativeToggleKnown = true;
                 }
                 Computer.BeginStepSnappy(fastStep != null && Computer.SnappyDecisionHands);
                 try { result = Perform(tool, args, sight); }
@@ -3949,7 +3956,40 @@ namespace CapriDesktop
                             {
                                 effectVerified = true;
                             }
-                            // Fast <1-3 ms single-element UIA readback (zero tree walk!)
+                            // Fast <1-3 ms single-element UIA readback (native COM or managed, zero tree walk!)
+                            if (!effectVerified && actedTarget != null && actedTarget.Native != null && actedTarget.Native.Element != null)
+                            {
+                                try
+                                {
+                                    UiaNode nn = actedTarget.Native;
+                                    if (tool == "click" && beforeNativeToggleKnown && nn.HasToggle)
+                                    {
+                                        IUIAutomationTogglePattern tp = nn.Element.GetCurrentPattern(UiaIds.TogglePattern) as IUIAutomationTogglePattern;
+                                        if (tp != null && tp.get_CurrentToggleState() != beforeNativeToggle) effectVerified = true;
+                                    }
+                                    else if (tool == "type" && args.Enter != "yes" && !string.IsNullOrEmpty(args.Text) && nn.HasValue)
+                                    {
+                                        IUIAutomationValuePattern vp = nn.Element.GetCurrentPattern(UiaIds.ValuePattern) as IUIAutomationValuePattern;
+                                        if (vp != null)
+                                        {
+                                            string afterVal = vp.get_CurrentValue() ?? "";
+                                            if (afterVal.IndexOf(args.Text, StringComparison.Ordinal) >= 0) effectVerified = true;
+                                        }
+                                    }
+                                    else if (tool == "click")
+                                    {
+                                        object liveName = nn.Element.GetCurrentPropertyValue(UiaIds.Name);
+                                        string curName = liveName as string ?? "";
+                                        if (curName.Length > 0 && !string.Equals(curName, beforeName, StringComparison.Ordinal)) effectVerified = true;
+                                    }
+                                }
+                                catch (COMException comEx)
+                                {
+                                    // UIA_E_ELEMENTNOTAVAILABLE: dialog/tab closed or navigated after click.
+                                    if (comEx.HResult == unchecked((int)0x80040201)) effectVerified = true;
+                                }
+                                catch (Exception) { }
+                            }
                             if (!effectVerified && actedTarget != null && actedTarget.Element != null)
                             {
                                 try

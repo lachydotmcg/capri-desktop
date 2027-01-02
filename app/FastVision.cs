@@ -323,6 +323,40 @@ namespace CapriDesktop
             return null;
         }
 
+        // Tier 3A-0: Direct-bitmap WinRT OCR targets for low-UIA/canvas windows (>= 1280px / native crop).
+        // Caller (Job.Running) passes matched target names through Computer.Risk() / AboveHer() before clicking.
+        internal static List<Target> OcrTargets(Sight sight)
+        {
+            List<Target> found = new List<Target>();
+            if (sight == null || sight.Window == IntPtr.Zero || sight.Bounds.Width < 16 || sight.Bounds.Height < 16) return found;
+            try
+            {
+                using (Bitmap shot = CaptureBitmap(sight.Bounds, DecisionsMaxEdge))
+                {
+                    if (shot == null) return found;
+                    int scale = shot.Width < MinOcrEdge ? 2 : 1;
+                    List<ReadWord> phrases = Ocr.Phrases(shot, scale, 1500);
+                    int nextNum = 0;
+                    for (int i = 0; i < sight.Targets.Count; i++)
+                        if (sight.Targets[i].Number > nextNum) nextNum = sight.Targets[i].Number;
+                    for (int i = 0; i < phrases.Count && found.Count < 60; i++)
+                    {
+                        ReadWord p = phrases[i];
+                        if (string.IsNullOrWhiteSpace(p.Text) || Regex.Matches(p.Text, @"\p{L}|\p{N}").Count < 2) continue;
+                        Rectangle screenBox = Rectangle.FromLTRB(
+                            sight.Bounds.X + p.Box.Left * sight.Bounds.Width / shot.Width,
+                            sight.Bounds.Y + p.Box.Top * sight.Bounds.Height / shot.Height,
+                            sight.Bounds.X + p.Box.Right * sight.Bounds.Width / shot.Width,
+                            sight.Bounds.Y + p.Box.Bottom * sight.Bounds.Height / shot.Height);
+                        if (screenBox.Width < 4 || screenBox.Height < 4 || Computer.InkWord(screenBox, p.Text)) continue;
+                        found.Add(new Target { Number = ++nextNum, Role = "words", Name = p.Text.Trim(), Value = "", Box = screenBox });
+                    }
+                }
+            }
+            catch (Exception) { }
+            return found;
+        }
+
         private static string Normalize(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
