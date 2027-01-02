@@ -325,13 +325,22 @@ namespace CapriDesktop
         private static string protocolSession;
         internal static bool HyprlandSupported { get { return HyprlandDesktop.Current != null && ArchInput.Available; } }
         internal static bool KWinSupported { get { return KWinBridge.Live && Fingers.Problem == null; } }
-        internal static bool Supported { get { return OperatingSystem.IsMacOS() ? MacFingers.Available : HyprlandSupported || KWinSupported; } }
+        internal static bool NiriSupported { get { return NiriDesktop.Current != null && Fingers.Problem == null; } }
+        internal static bool Supported { get { return OperatingSystem.IsMacOS() ? MacFingers.Available : HyprlandSupported || KWinSupported || NiriSupported; } }
+        internal static string ResolveBackend(bool mac, bool hyprland, bool kwin, bool niri)
+        {
+            if (mac) return "mac";
+            if (hyprland) return "hyprland";
+            if (kwin) return "kwin";
+            if (niri) return "niri";
+            return null;
+        }
         internal static bool Available
         {
             get
             {
                 if (OperatingSystem.IsMacOS()) return MacFingers.Available;
-                if (KWinSupported) return true;
+                if (KWinSupported || NiriSupported) return true;
                 HyprlandDesktop desktop = HyprlandDesktop.Current;
                 if (desktop == null || !ArchInput.Available) return false;
                 lock (gate)
@@ -473,13 +482,17 @@ namespace CapriDesktop
                 if (problem != null) return problem;
                 if (Hands.Streaming || Hands.StreamAsked(job.Task) || Hands.StreamAsked(job.Asked)) return "Live stream chat and timing aren't connected to Mac screen jobs yet.";
             }
-            bool hyprland = !test && !mac && HyprlandSupported;
-            bool kwin = !test && !mac && !hyprland && KWinSupported;
-            if (!test && !mac && !hyprland && !kwin) return "Native screen jobs need Hyprland with Capri's native/capri-input helper or KDE Wayland with KWinBridge and /dev/uinput." + UinputFallback();
+            string backend = test ? "test" : ResolveBackend(mac, HyprlandSupported, KWinSupported, NiriSupported);
+            bool hyprland = backend == "hyprland";
+            bool kwin = backend == "kwin";
+            bool niri = backend == "niri";
+            if (backend == null) return "Native screen jobs need Hyprland with Capri's native/capri-input helper, KDE Wayland with KWinBridge and /dev/uinput, or niri with NiriDesktop and /dev/uinput." + UinputFallback();
             HyprlandDesktop desktop = hyprland ? HyprlandDesktop.Current : null;
             if (hyprland && desktop == null) return "Native screen jobs need a Hyprland session." + UinputFallback();
             if (hyprland && !ArchInput.Available) return "Native screen jobs need Capri's native/capri-input helper installed beside the app.";
-            if (kwin && Fingers.Problem != null) return Fingers.Problem;
+            NiriDesktop niriDesktop = niri ? NiriDesktop.Current : null;
+            if (niri && niriDesktop == null) return "Native screen jobs need a niri session." + UinputFallback();
+            if ((kwin || niri) && Fingers.Problem != null) return Fingers.Problem;
             if (job.Current != null && !job.Current()) return "That screen request has ended; no job started.";
             job.Game ??= ComputerGameSession.FromRequest(job.Task, job.Asked);
             using CancellationTokenSource cancel = job.Game == null ? new CancellationTokenSource(TimeSpan.FromSeconds(90)) : new CancellationTokenSource();
@@ -514,8 +527,8 @@ namespace CapriDesktop
                 vision = brain.ForkVision();
                 using CancellationTokenRegistration abortModel = cancel.Token.Register(() => vision.Cancel());
                 if (hyprland && !ArchInput.Probe(cancel.Token)) return "This Hyprland session doesn't provide both native virtual pointer and keyboard protocols.";
-                IComputerDesktop backendDesktop = mac ? new MacFingers.Desktop(cancel.Token) : hyprland ? new ArchComputer(desktop, cancel.Token) : new KWinComputer(cancel.Token);
-                IComputerInput backendInput = mac ? new MacFingers.Input() : hyprland ? new ArchInput() : new FingersInput(desktopBounds: KWinComputer.DesktopArea);
+                IComputerDesktop backendDesktop = mac ? new MacFingers.Desktop(cancel.Token) : hyprland ? new ArchComputer(desktop, cancel.Token) : kwin ? new KWinComputer(cancel.Token) : new NiriComputer(niriDesktop, cancel.Token);
+                IComputerInput backendInput = mac ? new MacFingers.Input() : hyprland ? new ArchInput() : kwin ? new FingersInput(desktopBounds: KWinComputer.DesktopArea) : new FingersInput(desktopBounds: () => NiriComputer.DesktopArea(niriDesktop));
                 ComputerRunner runner = new ComputerRunner { Desktop = backendDesktop, Input = backendInput, Account = Account, CancelInference = () => vision.Cancel(), Think = (jpeg, system, instruction) => vision.See(jpeg, Brain.Persona + (mac ? system.Replace("user's Linux desktop", "user's Mac desktop") + " Key names use Windows notation: CTRL letter shortcuts map to Command on Mac; ALT+F4 closes the window with Command+W." : system), instruction, 900, true, preserveWhitespace: true, computerAction: true) };
                 job.Account ??= Account(); job.Permissions ??= Security.Saved;
                 runner.CheckAccount(job);

@@ -737,6 +737,7 @@ namespace CapriDesktop
 
         internal Spot Find(long id) => Windows(Array.Empty<long>()).Find(w => w.Window == id);
         internal bool Alive(long id) { lock (gate) return windows.ContainsKey(id); }
+        internal bool IsOwnApp(string app) { lock (gate) return app != null && ownApps.Contains(app); }
         internal long FocusEpoch { get { lock (gate) return focusEpoch; } }
         internal long LayoutEpoch { get { lock (gate) return layoutEpoch; } }
         internal NiriWindow FocusedWindow() { lock (gate) return windows.Values.FirstOrDefault(window => window.Focused); }
