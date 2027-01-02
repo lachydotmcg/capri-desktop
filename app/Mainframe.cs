@@ -6006,7 +6006,7 @@ namespace CapriDesktop
                 };
                 Label body = new Lettering
                 {
-                    Text = "Hey \u2014 I opened up free GPT-6 Luna and our new fast decision API for everyone right now.\n\nIt makes everyday clicks, shortcuts, and voice actions way faster \u2014 responding in milliseconds instead of waiting seconds.\n\nBoth are completely free so everyone can have a great experience.\n\n\u2014 Lachy",
+                    Text = "Hey \u2014 I opened up free GPT-6 Luna and our new fast decision API for everyone until Jan 10.\n\nIt makes everyday clicks, shortcuts, and voice actions way faster \u2014 responding in milliseconds instead of waiting seconds.\n\nBoth are completely free so everyone can have a great experience.\n\n\u2014 Lachy",
                     Bounds = new Rectangle(20, 52, 520, 194),
                     ForeColor = White
                 };

@@ -246,7 +246,7 @@ namespace CapriDesktop
             if (PointsShop.IsLunaPass(i))
             {
                 if (!shop.LunaPassesOpen) return "GPT-6 Luna is offline right now";
-                if (shop.LunaEventOpen) return "Free for everyone until " + (shop.LunaEventEnds > DateTimeOffset.MinValue ? shop.LunaEventEnds.ToLocalTime().ToString("MMM d") : "Jan 5");
+                if (shop.LunaEventOpen) return "Free for everyone until " + (shop.LunaEventEnds > DateTimeOffset.MinValue ? shop.LunaEventEnds.ToLocalTime().ToString("MMM d") : "Jan 10");
                 if (shop.Redeeming) return "Redeeming...";
                 if (shop.LunaPassActive) return "Luna pass already active";
                 int needLuna = PointsShop.PassCost(i) - shop.Balance;

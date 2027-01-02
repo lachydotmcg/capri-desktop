@@ -130,7 +130,7 @@ async function pointsPost(dev, path, bodyObj, purpose) {
   }), env, ctx);
 }
 
-// 1. Register device & check GET /luna/v1/models reflects the 7-day free event (250/150, 30s watch min, ends Jan 5 2027)
+// 1. Register device & check GET /luna/v1/models reflects the free event (250/150, 30s watch min, ends Jan 10 2027)
 const dev = await makeDevice();
 const modelsRes = await lunaCall(dev, '/luna/v1/models');
 assert.equal(modelsRes.status, 200);
@@ -142,7 +142,7 @@ assert.equal(modelsRes.headers.get('capri-luna-glances-max'), '150');
 assert.equal(modelsRes.headers.get('capri-luna-decisions-left'), '1000');
 assert.equal(modelsRes.headers.get('capri-luna-decisions-max'), '1000');
 assert.equal(modelsRes.headers.get('capri-luna-watch-min'), '30');
-assert.equal(modelsRes.headers.get('capri-luna-ends'), '2027-01-05T00:00:00.000Z');
+assert.equal(modelsRes.headers.get('capri-luna-ends'), '2027-01-10T00:00:00.000Z');
 const modelsJson = await modelsRes.json();
 assert.equal(modelsJson.data[0].id, 'gpt-6-luna');
 
@@ -225,7 +225,7 @@ const stateRes = await pointsPost(dev, '/points/state', {}, 'state');
 assert.equal(stateRes.status, 200);
 const stateJson = await stateRes.json();
 assert.equal(stateJson.luna_open, true);
-assert.equal(stateJson.luna_ends, Date.UTC(2027, 0, 5, 0, 0, 0));
+assert.equal(stateJson.luna_ends, Date.UTC(2027, 0, 10, 0, 0, 0));
 assert.equal(stateJson.luna.chats_max, 250);
 assert.equal(stateJson.luna.glances_max, 150);
 
@@ -333,8 +333,8 @@ const decPoolCapped = await lunaCall(dev, '/luna/v1/decisions', {
 assert.equal(decPoolCapped.status, 429);
 assert.equal((await decPoolCapped.json()).error.code, 'luna_pool_full');
 
-// 10. After the 7-day cutoff, luna_open is false, luna_passes_open is true, and /luna returns 503 luna_ended without a pass
-now = Date.UTC(2027, 0, 5, 0, 0, 1);
+// 10. After the Jan 10 cutoff, luna_open is false, luna_passes_open is true, and /luna returns 503 luna_ended without a pass
+now = Date.UTC(2027, 0, 10, 0, 0, 1);
 db.sqlite.prepare("UPDATE luna_days SET spent = 0, held = 0, chats = 0, glances = 0, decisions = 0").run();
 const endedState = await (await pointsPost(dev, '/points/state', {}, 'state')).json();
 assert.equal(endedState.luna_open, false);
@@ -451,7 +451,7 @@ assert.equal(db.sqlite.prepare('SELECT decisions FROM luna_days WHERE device = ?
 assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE device = 'pool'").get().held, heldBeforeReplay);
 
 // Device cap exhausted -> 429 luna_decisions_used with pool.held untouched (changes() reset check)
-db.sqlite.prepare('UPDATE luna_days SET decisions = 1000 WHERE day = ? AND device = ?').run('2027-01-05', dev.device);
+db.sqlite.prepare('UPDATE luna_days SET decisions = 1000 WHERE day = ? AND device = ?').run('2027-01-10', dev.device);
 const capHeldBefore = db.sqlite.prepare("SELECT held FROM luna_days WHERE device = 'pool'").get().held;
 const capRes = await lunaCall(dev, '/luna/v1/decisions', { input: 'over cap', questions: [{ type: 'predicate', name: 'ok', instructions: 'ok?' }] });
 assert.equal(capRes.status, 429);
@@ -459,8 +459,8 @@ assert.equal((await capRes.json()).error.code, 'luna_decisions_used');
 assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE device = 'pool'").get().held, capHeldBefore);
 
 // Pool full -> 429 luna_pool_full with decisions & held untouched
-db.sqlite.prepare('UPDATE luna_days SET decisions = 1 WHERE day = ? AND device = ?').run('2027-01-05', dev.device);
-db.sqlite.prepare("UPDATE luna_days SET spent = 28000000 WHERE day = '2027-01-05' AND device = 'pool'").run();
+db.sqlite.prepare('UPDATE luna_days SET decisions = 1 WHERE day = ? AND device = ?').run('2027-01-10', dev.device);
+db.sqlite.prepare("UPDATE luna_days SET spent = 28000000 WHERE day = '2027-01-10' AND device = 'pool'").run();
 const fullRes = await lunaCall(dev, '/luna/v1/decisions', { input: 'pool full', questions: [{ type: 'predicate', name: 'ok', instructions: 'ok?' }] });
 assert.equal(fullRes.status, 429);
 assert.equal((await fullRes.json()).error.code, 'luna_pool_full');
@@ -473,14 +473,14 @@ db.batch = origBatch;
 
 // Post-cutoff ended without pass must NOT increment pool.held or decisions
 const dev2 = await makeDevice('198.51.100.11');
-db.sqlite.prepare("UPDATE luna_days SET spent = 0, held = 0 WHERE day = '2027-01-05' AND device = 'pool'").run();
+db.sqlite.prepare("UPDATE luna_days SET spent = 0, held = 0 WHERE day = '2027-01-10' AND device = 'pool'").run();
 const endedNoPass = await lunaCall(dev2, '/luna/v1/decisions', { input: 'no pass', questions: [{ type: 'predicate', name: 'ok', instructions: 'ok?' }] });
 assert.equal(endedNoPass.status, 503);
 assert.equal((await endedNoPass.json()).error.code, 'luna_ended');
-assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-05' AND device = 'pool'").get().held, 0);
+assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-10' AND device = 'pool'").get().held, 0);
 
 // Rollover day replay with same nonce (day row INSERT OR IGNORE = 1 followed by max_proofs conflict = 0)
-now = Date.UTC(2027, 0, 6, 0, 0, 5);
+now = Date.UTC(2027, 0, 11, 0, 0, 5);
 const rolloverReplay = await worker.fetch(passDecReq(), env, ctx);
 assert.equal(rolloverReplay.status, 401);
 assert.equal((await rolloverReplay.json()).error.reason, 'replay');
@@ -488,12 +488,12 @@ await settle();
 
 // 13. Post-cutoff Claude Max pass grants /luna/v1/decisions ONLY (never /luna/v1/chat/completions),
 //     respects revoke/expiry, stays 1-batch D1, and luna_passes takes priority when both are active.
-now = Date.UTC(2027, 0, 5, 1, 0, 0);
-db.sqlite.prepare("UPDATE luna_days SET spent = 0, held = 0 WHERE day = '2027-01-05' AND device = 'pool'").run();
+now = Date.UTC(2027, 0, 10, 1, 0, 0);
+db.sqlite.prepare("UPDATE luna_days SET spent = 0, held = 0 WHERE day = '2027-01-10' AND device = 'pool'").run();
 const devMax = await makeDevice('198.51.100.12');
 const maxRedemption = crypto.randomUUID();
 db.sqlite.prepare(`INSERT INTO codes (hash, name, budget, spent, created, expires, off, kind, share, device, day, address, network, redemption, request_limit)
-  VALUES (?, 'max-test', 1000, 0, ?, ?, 0, 'max', 'giveaway', ?, '2027-01-05', '198.51.100.12', '198.51.100.0/24', ?, 150)`)
+  VALUES (?, 'max-test', 1000, 0, ?, ?, 0, 'max', 'giveaway', ?, '2027-01-10', '198.51.100.12', '198.51.100.0/24', ?, 150)`)
   .run(sha256Hex('capri-max-test-code'), now - 60000, now + 3600000, devMax.device, maxRedemption);
 
 upstreamHandler = async url => {
@@ -563,14 +563,14 @@ assert.equal(maxDecRes.headers.get('capri-luna-glances-max'), '0');
 await settle();
 
 // Replay nonce on Claude Max pass -> 401 bad_proof replay, 0 change to decisions or pool.held
-const maxDecBeforeReplay = db.sqlite.prepare("SELECT decisions FROM luna_days WHERE day = '2027-01-05' AND device = ?").get(devMax.device).decisions;
-const maxHeldBeforeReplay = db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-05' AND device = 'pool'").get().held;
+const maxDecBeforeReplay = db.sqlite.prepare("SELECT decisions FROM luna_days WHERE day = '2027-01-10' AND device = ?").get(devMax.device).decisions;
+const maxHeldBeforeReplay = db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-10' AND device = 'pool'").get().held;
 const maxReplay = await worker.fetch(maxDecReq(), env, ctx);
 assert.equal(maxReplay.status, 401);
 assert.equal((await maxReplay.json()).error.reason, 'replay');
 await settle();
-assert.equal(db.sqlite.prepare("SELECT decisions FROM luna_days WHERE day = '2027-01-05' AND device = ?").get(devMax.device).decisions, maxDecBeforeReplay);
-assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-05' AND device = 'pool'").get().held, maxHeldBeforeReplay);
+assert.equal(db.sqlite.prepare("SELECT decisions FROM luna_days WHERE day = '2027-01-10' AND device = ?").get(devMax.device).decisions, maxDecBeforeReplay);
+assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-10' AND device = 'pool'").get().held, maxHeldBeforeReplay);
 
 db.prepare = origPrepMax;
 db.batch = origBatchMax;
@@ -580,20 +580,20 @@ db.sqlite.prepare("UPDATE codes SET off = 1 WHERE device = ?").run(devMax.device
 const maxRevoked = await lunaCall(devMax, '/luna/v1/decisions', maxDecBody);
 assert.equal(maxRevoked.status, 503);
 assert.equal((await maxRevoked.json()).error.code, 'luna_ended');
-assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-05' AND device = 'pool'").get().held, maxHeldBeforeReplay);
+assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-10' AND device = 'pool'").get().held, maxHeldBeforeReplay);
 
 // Expired Claude Max pass -> 503 luna_ended, pool.held untouched
 db.sqlite.prepare("UPDATE codes SET off = 0, expires = ? WHERE device = ?").run(now - 1, devMax.device);
 const maxExpired = await lunaCall(devMax, '/luna/v1/decisions', maxDecBody);
 assert.equal(maxExpired.status, 503);
 assert.equal((await maxExpired.json()).error.code, 'luna_ended');
-assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-05' AND device = 'pool'").get().held, maxHeldBeforeReplay);
+assert.equal(db.sqlite.prepare("SELECT held FROM luna_days WHERE day = '2027-01-10' AND device = 'pool'").get().held, maxHeldBeforeReplay);
 
 // Both active (luna_day pass + Claude Max pass with longer expiry) -> prefers luna_day on decisions AND allows chat
 db.sqlite.prepare(`INSERT INTO codes (hash, name, budget, spent, created, expires, off, kind, share, device, day, address, network, redemption, request_limit)
-  VALUES (?, 'max-both', 1000, 0, ?, ?, 0, 'max', 'giveaway', ?, '2027-01-05', '198.51.100.10', '198.51.100.0/24', ?, 150)`)
+  VALUES (?, 'max-both', 1000, 0, ?, ?, 0, 'max', 'giveaway', ?, '2027-01-10', '198.51.100.10', '198.51.100.0/24', ?, 150)`)
   .run(sha256Hex('capri-max-both-code'), now - 60000, now + 86400000 * 10, dev.device, crypto.randomUUID());
-db.sqlite.prepare("UPDATE luna_days SET chats = 0, decisions = 0 WHERE day = '2027-01-05' AND device = ?").run(dev.device);
+db.sqlite.prepare("UPDATE luna_days SET chats = 0, decisions = 0 WHERE day = '2027-01-10' AND device = ?").run(dev.device);
 const bothDec = await lunaCall(dev, '/luna/v1/decisions', maxDecBody);
 assert.equal(bothDec.status, 200);
 assert.equal(bothDec.headers.get('capri-luna-tier'), 'luna_day');
@@ -610,4 +610,4 @@ assert.equal(bothChat.status, 200);
 assert.equal(bothChat.headers.get('capri-luna-tier'), 'luna_day');
 await settle();
 
-console.log('PASS GPT-6 Luna 7-day free event + post-event 80/290 PTS passes (250/150/1000 decisions, 30s watch, $28/day cap, Jan 5 cutoff) + Claude Max decisions-only pass + 1-batch D1 equivalence + Join The Guild Discord (+100 PTS)');
+console.log('PASS GPT-6 Luna free event + post-event 80/290 PTS passes (250/150/1000 decisions, 30s watch, $28/day cap, Jan 10 cutoff) + Claude Max decisions-only pass + 1-batch D1 equivalence + Join The Guild Discord (+100 PTS)');

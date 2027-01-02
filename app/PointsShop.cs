@@ -244,7 +244,7 @@ namespace CapriDesktop
         internal string LunaTier = "event";
         internal int LunaChatsLeft = 250, LunaChatsMax = 250, LunaGlancesLeft = 150, LunaGlancesMax = 150, LunaWatchMin = 30, LunaStreak = 1;
         internal long LunaExpiresMs;
-        internal long LunaEndsMs = 1799107200000L;
+        internal long LunaEndsMs = 1799539200000L;
         internal bool LunaPassActive { get { return Enabled && LunaExpiresMs > 0 && DateTimeOffset.FromUnixTimeMilliseconds(LunaExpiresMs) > Now; } }
         internal bool LunaEventOpen { get { return LunaOpen && (LunaEndsMs <= 0 || DateTimeOffset.FromUnixTimeMilliseconds(LunaEndsMs) > Now); } }
         internal DateTimeOffset LunaEventEnds { get { return LunaEndsMs > 0 && LunaEndsMs <= 253402300799999L ? DateTimeOffset.FromUnixTimeMilliseconds(LunaEndsMs) : DateTimeOffset.MinValue; } }

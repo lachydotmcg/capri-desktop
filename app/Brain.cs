@@ -398,7 +398,7 @@ namespace CapriDesktop
         internal volatile string LunaTier = "event";
         internal volatile int LunaChatsLeft = 250, LunaChatsMax = 250, LunaGlancesLeft = 150, LunaGlancesMax = 150, LunaWatchMin = 30, LunaStreak = 1;
         internal long LunaExpiresMs;
-        internal long LunaEndsMs = 1799107200000L;
+        internal long LunaEndsMs = 1799539200000L;
         internal DateTimeOffset LunaResets;
         internal bool LunaRead;
         internal string CodeNote { get { return Pass == null ? codeNote : Pass.PassNote; } }
