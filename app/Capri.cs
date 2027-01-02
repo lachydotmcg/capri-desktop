@@ -3756,6 +3756,15 @@ namespace CapriDesktop
         private readonly Engine engine;
         private DecisionEngine decisionEngine;
         private DecisionBrain decisionBrain;
+        private readonly SpeculativeSession specVoice = new SpeculativeSession();
+        private readonly object fastSeedGate = new object();
+        private int specUtteranceId;
+        private int specLastPartialChunk;
+        private int specPartialBusy;
+        private int specActiveUtteranceId;
+        private Sight pendingFastSight;
+        private long pendingFastSightTicks;
+        private DecisionStep pendingFastStep;
         private volatile bool decisionInstalling, decisionCudaInstalling, decisionRocmInstalling;
         private string decisionProgress, decisionError;
         private string cachedDecisionPackValue = "", cachedDecisionFolderValue = "", cachedDecisionCudaValue = "", cachedDecisionRocmValue = "";
@@ -14149,6 +14158,21 @@ namespace CapriDesktop
             if (InvokeRequired) Invoke(new Action(StopExplore)); else StopExplore();
             running.Think = delegate(string system, string user, System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, ToolArguments>> calls) { return brain.Step(system, user, Computer.Tools, Computer.ClaudeTools, Computer.Listing, calls); };
             running.Decide = !testing && decisionBrain != null && decisionBrain.Enabled ? new Func<string, System.Collections.Generic.List<string>, Sight, int, string, DecisionStep>(decisionBrain.DecideComputerStep) : null;
+            lock (fastSeedGate)
+            {
+                if (pendingFastSight != null)
+                {
+                    running.InitialSight = pendingFastSight;
+                    running.InitialSightAtTicks = pendingFastSightTicks;
+                    pendingFastSight = null;
+                    pendingFastSightTicks = 0;
+                }
+                if (pendingFastStep != null)
+                {
+                    running.PreparedStep = pendingFastStep;
+                    pendingFastStep = null;
+                }
+            }
             Cloud driver = brain.Remote;
             // A game job thinks harder on every turn, on her fast hands unless they've turned those off.
             running.Drive = brain.Drives && driver.Model != blindModel ? new Func<string, string, string, ClaudeReply>(delegate(string system, string tools, string messages) { return brain.Drive(system, tools, messages, running.Playing, running.Playing && !preferences.SlowHands); }) : null;
@@ -18293,7 +18317,8 @@ namespace CapriDesktop
                 double wake = RoomWake();
                 bool loud = appLoud || level >= wake;
                 bool starts = appLoud || loud && !echo;
-                int needQuiet = rapid ? RapidVoice.RapidQuietChunks : RapidVoice.NormalQuietChunks;
+                int specQuiet = (!rapid && !CallModeOn && !pushing) ? specVoice.WantFastCutoff(specUtteranceId) : 0;
+                int needQuiet = rapid ? RapidVoice.RapidQuietChunks : specQuiet > 0 ? specQuiet : RapidVoice.NormalQuietChunks;
                 int needLoud = rapid ? RapidVoice.RapidLoudChunks : RapidVoice.NormalLoudChunks;
                 int maxPreroll = rapid ? RapidVoice.RapidPrerollChunks : RapidVoice.NormalPrerollChunks;
                 if (noiseHold)
@@ -18320,10 +18345,41 @@ namespace CapriDesktop
                     preroll.Clear();
                     loudRun = 0;
                     quietRun = 0;
+                    specUtteranceId++;
+                    specLastPartialChunk = 0;
+                    if (!testing && !CallModeOn && !pushing && !MidJob(job))
+                        specVoice.BeginUtterance(specUtteranceId, decisionBrain, true);
                     return;
                 }
                 utterance.Add(chunk);
                 quietRun = loud ? 0 : quietRun + 1;
+                if (!testing && !CallModeOn && !pushing && !transcribing && !MidJob(job) && !rapidBusy
+                    && utterance.Count >= 4 && utterance.Count <= 80 && (utterance.Count - specLastPartialChunk) >= 3
+                    && Hearing.Own != null && Hearing.Own.Ready && Interlocked.CompareExchange(ref specPartialBusy, 1, 0) == 0)
+                {
+                    short[][] snap = utterance.ToArray();
+                    int uttId = specUtteranceId;
+                    double snapWake = wake;
+                    specLastPartialChunk = utterance.Count;
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try
+                        {
+                            short[][] trimmed = RapidVoice.TrimSilence(snap, snapWake, VoiceLevel);
+                            int len = 0;
+                            foreach (short[] p in trimmed) len += p.Length;
+                            if (len < Ears.Rate * 2 / 10) return;
+                            short[] flat = new short[len];
+                            int pos = 0;
+                            foreach (short[] p in trimmed) { Array.Copy(p, 0, flat, pos, p.Length); pos += p.Length; }
+                            string partialText;
+                            if (Hearing.TryPartial(flat, out partialText))
+                                ProcessSpeculativePartial(uttId, partialText);
+                        }
+                        catch (Exception) { }
+                        finally { Interlocked.Exchange(ref specPartialBusy, 0); }
+                    });
+                }
                 // Two seconds that never vary more than Speech's steadiness allows are a fan or a hum, not a voice: that becomes the room's level and the line is dropped.
                 if (utterance.Count >= 20)
                 {
@@ -18430,6 +18486,7 @@ namespace CapriDesktop
                 }
                 transcribing = true;
                 transcribingAt = Environment.TickCount;
+                specActiveUtteranceId = specUtteranceId;
                 int callVersion = callSession.Generation;
                 Post(delegate { Transcribe(taken, ticket, request, wake, callLine, callVersion, unbroken); });
             }
@@ -18638,8 +18695,92 @@ namespace CapriDesktop
                 BargeIn();
             }
             mainframe.VoiceNote(LocalListening, false);
-            if (rapid) { HandleRapidVoice(text, sttMs); return; }
-            Hear(text, text, "> you: ", 0, false, null, true);
+            string specCommitted;
+            Sight specSight;
+            DecisionStep specStep;
+            string remaining = (!CallModeOn && !testing) ? specVoice.ReconcileFinal(specActiveUtteranceId, text, out specCommitted, out specSight, out specStep) : text;
+            if (string.IsNullOrWhiteSpace(remaining)) return;
+            lock (fastSeedGate)
+            {
+                if (specSight != null)
+                {
+                    pendingFastSight = specSight;
+                    pendingFastSightTicks = DateTime.UtcNow.Ticks;
+                }
+                if (specStep != null) pendingFastStep = specStep;
+            }
+            if (rapid) { HandleRapidVoice(remaining, sttMs); return; }
+            Hear(remaining, remaining, "> you: ", 0, false, null, true);
+        }
+
+        private void ProcessSpeculativePartial(int uttId, string partialText)
+        {
+            if (testing || IsDisposed || CallModeOn || MidJob(job) || rapidBusy || MicShutsEars) return;
+            bool needWake = NameMode && !RapidVoiceActive;
+            string rem = SpeculativeVoice.StripWakePrefix(partialText, needWake);
+            if (string.IsNullOrEmpty(rem)) return;
+            bool stable;
+            if (!specVoice.RecordPartial(uttId, rem, out stable)) return;
+
+            RapidReflex rx;
+            string directTool;
+            ToolArguments directArgs;
+            string matchedPrefix;
+            if (SpeculativeVoice.TryEarlySafeReflex(rem, stable, out rx, out directTool, out directArgs, out matchedPrefix))
+            {
+                if (!specVoice.TryMarkCommitted(uttId, matchedPrefix, matchedPrefix)) return;
+                if (rx != null)
+                {
+                    bool held, uia; double ms;
+                    string result = RapidVoice.ExecuteReflex(rx, out held, out uia, out ms);
+                    string shown = Hands.Shown(result);
+                    Post(delegate { if (!IsDisposed) Answer(++asking, shown, TalkState.Talking, !held); });
+                }
+                else if (directTool != null)
+                {
+                    string result = DoTool(directTool, directArgs, asking);
+                    string shown = Hands.Shown(Security.Said(result));
+                    Post(delegate { if (!IsDisposed) Answer(++asking, shown, TalkState.Talking, !Security.IsHold(result)); });
+                }
+                return;
+            }
+
+            if (decisionBrain == null || !decisionBrain.Enabled || SpeculativeVoice.LooksIncompleteTail(rem) || SpeculativeVoice.IsRiskyPhrase(rem))
+                return;
+
+            Sight preSight = specVoice.FreshSight();
+            if (preSight == null || preSight.Window == IntPtr.Zero || Computer.AboveHer(preSight.Window)) return;
+
+            DecisionStep directStep = decisionBrain.TryDirectComputerStep(rem, preSight);
+            if (directStep != null && stable && Security.On(Security.Mouse) && Computer.Risk(directStep.Tool, directStep.Args, preSight, false) == null)
+            {
+                if (!specVoice.TryMarkCommitted(uttId, rem, directStep.Summary)) return;
+                string result;
+                Computer.BeginStepSnappy(Computer.SnappyDecisionHands);
+                try { result = Computer.Do(directStep.Tool, directStep.Args, preSight); }
+                finally { Computer.EndStepSnappy(); }
+                string shown = Hands.Shown(result);
+                Brain.Log("decision", 0, "speculative " + directStep.Summary);
+                Post(delegate { if (!IsDisposed) Answer(++asking, shown, TalkState.Talking, true); });
+                return;
+            }
+
+            if (preSight.Targets.Count >= Computer.FewTargets && RapidVoice.LooksLikeAction(rem) && specVoice.TryBeginSpeculativeQuery(uttId, rem))
+            {
+                DecisionStep step = decisionBrain.DecideComputerStep(rem, new System.Collections.Generic.List<string>(), preSight, 0, "");
+                specVoice.SetPrepared(uttId, rem, preSight, step);
+                if (step != null && step.ActionConfidence >= 0.85 && stable && step.Tool == "click" && Security.On(Security.Mouse) && Computer.Risk("click", step.Args, preSight, false) == null)
+                {
+                    if (!specVoice.TryMarkCommitted(uttId, rem, step.Summary)) return;
+                    string result;
+                    Computer.BeginStepSnappy(Computer.SnappyDecisionHands);
+                    try { result = Computer.Do(step.Tool, step.Args, preSight); }
+                    finally { Computer.EndStepSnappy(); }
+                    string shown = Hands.Shown(result);
+                    Brain.Log("decision", (int)step.LatencyMs, "speculative " + step.Summary);
+                    Post(delegate { if (!IsDisposed) Answer(++asking, shown, TalkState.Talking, true); });
+                }
+            }
         }
 
         // Rapid-fire hands-free voice dispatcher: runs instant reflexes, direct Hands shortcuts, parallel multi-window
@@ -19871,8 +20012,8 @@ namespace CapriDesktop
             if (callReply == null && planned.Key != null) think = delegate { return Security.Said(DoTool(planned.Key, planned.Value, ticket)); };
             Func<string, string> firstThink = think;
             if (handed != null) { think = handed; followAllowed = false; }
-            string quick;
-            ToolArguments quickArgs;
+            string quick = null;
+            ToolArguments quickArgs = null;
             bool plain = false;
             // Their yes or no to her asking first (SECURITY) works before she has a brain too; anything else drops what she held.
             if (think == null && brain.Model == null && Security.Holding != null && !Security.FromMod(input))
@@ -19884,8 +20025,44 @@ namespace CapriDesktop
             if (callReply == null && Hands.Heard(input, out quick, out quickArgs))
             {
                 if (quick == "hologram" || quick == "desktop_icons" && quickArgs.Action == "rampage" || quick == "animate" && EmoteName(quickArgs.Name) || think == null && (quick == "clip" || quick == "nap" || quick == "watch_along" || quick == "draw" && string.IsNullOrEmpty(quickArgs.Description) || brain.Model == null && WithoutBrain(quick))) { followAllowed = false; think = delegate { return Hands.Shown(Security.Said(DoTool(quick, quickArgs))); }; }
-                // Plain commands run before her brain words the result, with no tools to run again (YunoTheAlien, 13 Nov).
-                else if (think == null && planned.Key == null && !callInput && !preferences.NoAi && brain.Model != null && Hands.Plain(quick, quickArgs)) { plain = true; followAllowed = false; think = delegate { return PlainReply(text, quick, quickArgs, ticket, typed); }; }
+                // Plain commands skip the second LLM call when the fast decision brain is on.
+                else if (think == null && planned.Key == null && !callInput && !preferences.NoAi && brain.Model != null && Hands.Plain(quick, quickArgs))
+                {
+                    if (!testing && decisionBrain != null && decisionBrain.Enabled && quick != "use_computer")
+                    {
+                        followAllowed = false;
+                        think = delegate { string r = DoTool(quick, quickArgs, ticket); string s = Hands.Shown(Security.Said(r)); if (!Security.IsHold(r) && ticket == asking && ticket != escAsk) brain.Remember(text, s, typed); return s; };
+                    }
+                    else { plain = true; followAllowed = false; think = delegate { return PlainReply(text, quick, quickArgs, ticket, typed); }; }
+                }
+            }
+            // Zero-main-LLM fast router for both typed and spoken actions when DecisionBrain is enabled.
+            if (!testing && think == null && callReply == null && !callInput && !CallModeOn && !fileMessage && !preferences.NoAi && prompt == "> you: " && planned.Key == null)
+            {
+                RapidReflex fastReflex = RapidVoice.TryReflex(input);
+                if (fastReflex != null)
+                {
+                    followAllowed = false;
+                    think = delegate
+                    {
+                        bool held, uia; double ms;
+                        string r = RapidVoice.ExecuteReflex(fastReflex, out held, out uia, out ms);
+                        string s = Hands.Shown(r);
+                        if (!held && ticket == asking && ticket != escAsk) brain.Remember(text, s, typed);
+                        return s;
+                    };
+                }
+                else if (decisionBrain != null && decisionBrain.Enabled && !MidJob(job) && (quick == "use_computer" || ParallelHands.TrySplit(input) != null || RapidVoice.LooksLikeAction(input)))
+                {
+                    followAllowed = false;
+                    think = delegate
+                    {
+                        string r = RunJob(input, input);
+                        string s = Hands.Shown(Security.Said(r));
+                        if (ticket == asking && ticket != escAsk) brain.Remember(text, s, typed);
+                        return s;
+                    };
+                }
             }
             if (think == null && callReply == null && planned.Key == null && prompt == "> you: " && AsksWhySlow(input)) { followAllowed = false; think = delegate { return SlowLine(ReadSlowSigns()); }; }
             // No AI: what her hands do by phrase ran above, and the news needs no brain; anything else gets her short line now and then.
@@ -52269,7 +52446,7 @@ namespace CapriDesktop
             Section(checks, "SmokeLooseCalls", delegate { SmokeLooseCalls(checks); });
             Section(checks, "SmokeFrames", delegate { SmokeFrames(checks); });
             Section(checks, "SmokeGameKeys", delegate { SmokeGameKeys(checks); });
-            Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); SmokeDecisionUi(checks, output); });
+            Section(checks, "SmokeDecision", delegate { DecisionBrain.Smoke(checks, output); SpeculativeVoice.Smoke(checks); SmokeDecisionUi(checks, output); });
             Section(checks, "SmokeParallel", delegate { ParallelHands.Smoke(checks, output); });
             Section(checks, "SmokeRapidVoice", delegate { SmokeRapidVoice(checks, output); });
             Section(checks, "SmokeMinecraftPilot", delegate { MinecraftPilot.Smoke(checks, output); });

@@ -1544,6 +1544,17 @@ namespace CapriDesktop
         // A captured audio source can use the local recognizer without opening the desktop mic.
         internal static string Text(short[] samples, LocalEars own) { return Clean(Recognize(samples, own)); }
 
+        internal static bool TryPartial(short[] samples, out string text)
+        {
+            text = null;
+            LocalEars own = Own;
+            if (own == null || !own.Ready || samples == null || samples.Length == 0) return false;
+            string raw;
+            if (!own.TryHear(samples, out raw)) return false;
+            text = Clean(raw);
+            return text.Length > 0;
+        }
+
         internal static string Clean(string text)
         {
             string plain = Regex.Replace(text ?? "", @"\s+", " ").Trim();
@@ -2308,24 +2319,43 @@ namespace CapriDesktop
         {
             lock (gate)
             {
-                Open();
-                IntPtr stream = SherpaOnnxCreateOfflineStream(recognizer);
-                if (stream == IntPtr.Zero) throw new IOException("Her ears glitched.");
-                IntPtr result = IntPtr.Zero;
-                try
-                {
-                    float[] wave = new float[samples.Length];
-                    for (int i = 0; i < samples.Length; i++) wave[i] = samples[i] / 32768f;
-                    SherpaOnnxAcceptWaveformOffline(stream, Ears.Rate, wave, wave.Length);
-                    SherpaOnnxDecodeOfflineStream(recognizer, stream);
-                    result = SherpaOnnxGetOfflineStreamResult(stream);
-                    return result == IntPtr.Zero ? "" : Text(Marshal.ReadIntPtr(result));
-                }
-                finally
-                {
-                    if (result != IntPtr.Zero) SherpaOnnxDestroyOfflineRecognizerResult(result);
-                    SherpaOnnxDestroyOfflineStream(stream);
-                }
+                return HearLocked(samples);
+            }
+        }
+
+        internal bool TryHear(short[] samples, out string text)
+        {
+            text = null;
+            if (!Monitor.TryEnter(gate, 0)) return false;
+            try
+            {
+                if (recognizer == IntPtr.Zero || !Ready) return false;
+                text = HearLocked(samples);
+                return true;
+            }
+            catch (Exception) { return false; }
+            finally { Monitor.Exit(gate); }
+        }
+
+        private string HearLocked(short[] samples)
+        {
+            Open();
+            IntPtr stream = SherpaOnnxCreateOfflineStream(recognizer);
+            if (stream == IntPtr.Zero) throw new IOException("Her ears glitched.");
+            IntPtr result = IntPtr.Zero;
+            try
+            {
+                float[] wave = new float[samples.Length];
+                for (int i = 0; i < samples.Length; i++) wave[i] = samples[i] / 32768f;
+                SherpaOnnxAcceptWaveformOffline(stream, Ears.Rate, wave, wave.Length);
+                SherpaOnnxDecodeOfflineStream(recognizer, stream);
+                result = SherpaOnnxGetOfflineStreamResult(stream);
+                return result == IntPtr.Zero ? "" : Text(Marshal.ReadIntPtr(result));
+            }
+            finally
+            {
+                if (result != IntPtr.Zero) SherpaOnnxDestroyOfflineRecognizerResult(result);
+                SherpaOnnxDestroyOfflineStream(stream);
             }
         }
 

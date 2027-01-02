@@ -86,6 +86,16 @@ namespace CapriDesktop
         private static readonly Regex TypeIntoPattern = new Regex(@"\b(?:type|enter|write)\s+(.{1,120}?)\s+(?:into|in)\s+", RegexOptions.IgnoreCase, RegexTimeout);
         private static readonly Regex AllowClosePattern = new Regex(@"\b(close|minimize|minimise|maximize|maximise|quit|exit)\b", RegexOptions.IgnoreCase, RegexTimeout);
         private static readonly Regex TokenPattern = new Regex(@"[A-Za-z0-9]{2,}", RegexOptions.None, RegexTimeout);
+        private static readonly Regex DirectLeadFillers = new Regex(@"^(?:(?:hey|yo|ok|okay|alright|uh|um|please|pls|quick|quickly|now|just|go|capri)[,\s!.?]+)+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex DirectChainReject = new Regex(@"\b(and|then|after|before|into|for|type|write|search|scroll|drag|hold)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex DirectTargetPattern = new Regex(@"^(?:click|tap|hit|press|toggle|turn\s+(?:on|off)|switch(?:\s+(?:on|off))?|enable|disable|open|select|pick|choose|check|uncheck)\s+(?:on\s+)?(?:the\s+)?(.{2,64}?)(?:\s+(?:button|tab|link|toggle|switch|checkbox|menu|icon|option|please|now))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex SingleStepChainReject = new Regex(@"\b(?:and\s+(?!press\s+enter\b|send\b|submit\b|hit\s+enter\b)|then|after\s+that|next\s+|also\s+)\b|,\s*(?:click|tap|hit|press|toggle|turn|switch|enable|disable|open|select|pick|choose|check|uncheck|type|write|enter|search|scroll|drag)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex SingleStepClickStart = new Regex(@"^(?:(?:please|just|now|go)\s+)*(?:click|tap|hit|toggle|turn\s+(?:on|off)|switch|enable|disable|select|pick|choose|check|uncheck)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex SingleStepClickReject = new Regex(@"\b(type|write|search|look up|fill|login|log in|sign in)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex SingleStepScroll = new Regex(@"^(?:(?:please|just|now)\s+)*(?:scroll|page)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex SingleStepPress = new Regex(@"^(?:(?:please|just|now)\s+)*(?:press|hit)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex SingleStepType = new Regex(@"^(?:(?:please|just|now)\s+)*(?:type|write|enter|search|look up)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+        private static readonly Regex NonWordNorm = new Regex(@"[^a-z0-9]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
 
         internal static string NormalizeMode(string value, string envFallback = null)
         {
@@ -445,6 +455,103 @@ namespace CapriDesktop
             return kept;
         }
 
+        internal static bool MarginAccepts(DecisionAnswer ans, double actionThreshold, double minProb = 0.60, double marginMin = 0.25, double maxEscalate = 0.15)
+        {
+            if (ans == null || string.IsNullOrEmpty(ans.Choice) || ans.Choice == "escalate") return false;
+            double conf = ans.EffectiveConfidence;
+            if (conf >= actionThreshold) return true;
+            double escalateProb = 0;
+            ans.Probabilities.TryGetValue("escalate", out escalateProb);
+            double topProb = 0;
+            ans.Probabilities.TryGetValue(ans.Choice, out topProb);
+            if (topProb <= 0) topProb = conf;
+            double secondProb = 0;
+            foreach (KeyValuePair<string, double> pair in ans.Probabilities)
+            {
+                if (string.Equals(pair.Key, ans.Choice, StringComparison.Ordinal)) continue;
+                if (pair.Value > secondProb) secondProb = pair.Value;
+            }
+            return conf >= minProb && escalateProb < maxEscalate && (topProb - secondProb) >= marginMin;
+        }
+
+        private static string NormalizeLabel(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "";
+            try { return NonWordNorm.Replace(text.Trim().ToLowerInvariant(), " ").Trim(); }
+            catch (RegexMatchTimeoutException) { return ""; }
+        }
+
+        internal static DecisionTarget TryDirectTargetMatch(IList<DecisionTarget> targets, string task)
+        {
+            if (targets == null || targets.Count == 0 || string.IsNullOrWhiteSpace(task)) return null;
+            if (task.IndexOf('"') >= 0 || task.IndexOf('\'') >= 0 || task.IndexOf('\u201c') >= 0) return null;
+            try
+            {
+                string clean = DirectLeadFillers.Replace(task.Trim(), "").TrimEnd('.', '!', '?', ',').Trim();
+                if (clean.Length == 0 || DirectChainReject.IsMatch(clean)) return null;
+                Match m = DirectTargetPattern.Match(clean);
+                if (!m.Success) return null;
+                string desired = NormalizeLabel(m.Groups[1].Value);
+                if (desired.Length < 2) return null;
+                if (desired == "here" || desired == "there" || desired == "this" || desired == "that" || desired == "it" || desired == "this one" || desired == "that one")
+                    return null;
+                string[] desiredTokens = desired.Split(' ');
+                HashSet<string> desiredSet = new HashSet<string>(desiredTokens, StringComparer.Ordinal);
+                bool allowClose = AllowClosePattern.IsMatch(clean);
+
+                DecisionTarget best = null;
+                int bestScore = 0;
+                int secondScore = 0;
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    DecisionTarget t = targets[i];
+                    if (t == null || (t.WindowButton && !allowClose)) continue;
+                    string label = NormalizeLabel(t.Name);
+                    if (label.Length == 0) continue;
+                    int score = 0;
+                    if (label == desired) score = 100;
+                    else
+                    {
+                        string[] labelTokens = label.Split(' ');
+                        HashSet<string> labelSet = new HashSet<string>(labelTokens, StringComparer.Ordinal);
+                        if (labelSet.Count == desiredSet.Count && labelSet.SetEquals(desiredSet)) score = 90;
+                        else if (desired.Length >= 4 && label.StartsWith(desired + " ", StringComparison.Ordinal)) score = 70;
+                        else if (desiredSet.Count >= 2 && desiredSet.IsSubsetOf(labelSet)) score = 70;
+                    }
+                    if (score > bestScore)
+                    {
+                        secondScore = bestScore;
+                        bestScore = score;
+                        best = t;
+                    }
+                    else if (score > secondScore)
+                    {
+                        secondScore = score;
+                    }
+                }
+                if (best != null && (bestScore >= 90 && secondScore < bestScore || bestScore >= 70 && secondScore < 70))
+                    return best;
+                return null;
+            }
+            catch (RegexMatchTimeoutException) { return null; }
+        }
+
+        internal static bool LooksSingleStep(string task, string tool)
+        {
+            if (string.IsNullOrWhiteSpace(task) || string.IsNullOrWhiteSpace(tool)) return false;
+            try
+            {
+                string clean = DirectLeadFillers.Replace(task.Trim(), "").TrimEnd('.', '!', '?', ',').Trim();
+                if (clean.Length == 0 || SingleStepChainReject.IsMatch(clean)) return false;
+                if (tool == "click") return SingleStepClickStart.IsMatch(clean) && !SingleStepClickReject.IsMatch(clean);
+                if (tool == "scroll") return SingleStepScroll.IsMatch(clean);
+                if (tool == "press") return SingleStepPress.IsMatch(clean);
+                if (tool == "type") return SingleStepType.IsMatch(clean) && ExtractLiteralText(clean) != null;
+                return false;
+            }
+            catch (RegexMatchTimeoutException) { return false; }
+        }
+
         private static void Assert(bool condition, string message)
         {
             if (!condition) throw new Exception(message);
@@ -480,8 +587,36 @@ namespace CapriDesktop
             };
             List<DecisionTarget> picked = ShortlistTargets(list, "search notes", 2);
             Assert(picked.Count == 2 && picked[0].Number == 2 && picked[1].Number == 3, "DecisionBrainShared.ShortlistTargets failed.");
+
+            DecisionAnswer marginPass = new DecisionAnswer { Choice = "click:t2", ChoiceConfidence = 0.64, Confidence = 0.62 };
+            marginPass.Probabilities["click:t2"] = 0.64;
+            marginPass.Probabilities["click:t3"] = 0.28;
+            marginPass.Probabilities["escalate"] = 0.08;
+            Assert(MarginAccepts(marginPass, 0.68), "MarginAccepts rejected clear 0.64 vs 0.28 winner.");
+            DecisionAnswer marginFail = new DecisionAnswer { Choice = "click:t4", ChoiceConfidence = 0.63, Confidence = 0.59 };
+            marginFail.Probabilities["click:t4"] = 0.63;
+            marginFail.Probabilities["escalate"] = 0.30;
+            Assert(!MarginAccepts(marginFail, 0.68), "MarginAccepts accepted high-escalate answer.");
+
+            List<DecisionTarget> directList = new List<DecisionTarget>
+            {
+                new DecisionTarget { Number = 1, Role = "button", Name = "Close", WindowButton = true },
+                new DecisionTarget { Number = 2, Role = "button", Name = "Open Settings" },
+                new DecisionTarget { Number = 3, Role = "checkbox", Name = "Dark mode" },
+                new DecisionTarget { Number = 4, Role = "button", Name = "Save" },
+                new DecisionTarget { Number = 5, Role = "button", Name = "Save" }
+            };
+            DecisionTarget matchedSettings = TryDirectTargetMatch(directList, "click Open Settings");
+            Assert(matchedSettings != null && matchedSettings.Number == 2, "TryDirectTargetMatch missed exact Open Settings.");
+            DecisionTarget matchedDark = TryDirectTargetMatch(directList, "toggle dark mode");
+            Assert(matchedDark != null && matchedDark.Number == 3, "TryDirectTargetMatch missed Dark mode toggle.");
+            Assert(TryDirectTargetMatch(directList, "click Save") == null, "TryDirectTargetMatch accepted ambiguous duplicate Save.");
+            Assert(TryDirectTargetMatch(directList, "click Open Settings then click Help") == null, "TryDirectTargetMatch matched chained command.");
+            Assert(TryDirectTargetMatch(directList, "click here") == null, "TryDirectTargetMatch matched cursor deictic.");
+            Assert(LooksSingleStep("click Open Settings", "click") && LooksSingleStep("scroll down", "scroll") && !LooksSingleStep("type \"hi\" into Search then click Open Settings", "type"), "LooksSingleStep misclassified command.");
+
             if (checks != null)
-                checks.Add("PASS DecisionBrainShared modes, NVIDIA helpers, request/response JSON, literal extraction and target shortlisting");
+                checks.Add("PASS DecisionBrainShared modes, NVIDIA helpers, request/response JSON, literal extraction, target shortlisting, margin gating, and direct matching");
         }
     }
 }

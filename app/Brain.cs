@@ -45,6 +45,7 @@ namespace CapriDesktop
         internal static readonly string Line = "I'm on " + Version + ". Added GPT-6 Luna Max passes, Rapid Voice settings, native KWin/Niri Linux computer use, live cue translation, and voice fixes!";
 #else
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
+            + "Overhauled fast computer use and mid-sentence voice: zero-LLM routing for typed and spoken actions, Claude bypass removed so the decision brain runs UIA steps first, instant direct target matching, single-step completion, snappy hands, rolling partial STT with early safe reflexes, and pre-captured screen trees.\n"
             + "Added GPT-6 Luna Max passes in Points (80 PTS for 1 day, 290 PTS for 7 days — same points as Claude Max, lasting longer) once the free event ends.\n"
             + "Fixed Fish Audio cloud voice switching, removed retired s1 cue rounding, and fixed Glass dialog ownership.\n"
             + "Improved fast decision brain literal matching and fixed the C# 5 stop hint.\n"

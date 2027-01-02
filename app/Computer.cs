@@ -2094,9 +2094,9 @@ namespace CapriDesktop
                 if (target == null) return "There's no number given to click.";
                 IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
                 ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
-                bool direct = TurboHands && (string.IsNullOrEmpty(args.Button) || args.Button == "left") && !GameWindow(sight) && TryUiaClick(target);
+                bool direct = Snappy && (string.IsNullOrEmpty(args.Button) || args.Button == "left") && !GameWindow(sight) && TryUiaClick(target);
                 if (!direct) Click(target.Middle, args.Button);
-                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, TurboHands ? 20 : 60, TurboHands ? 180 : 700);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, Snappy ? 20 : 60, Snappy ? 180 : 700);
                 return interrupted ? Why : "Clicked " + target.Label + ".";
             }
             if (tool == "type")
@@ -2105,7 +2105,7 @@ namespace CapriDesktop
                 string ready = KeysReady(sight, GameWindow(sight), false);
                 if (ready != null) return ready;
                 if (!Typist && ((target != null && target.Secret) || (target == null && sight.Targets.Exists(found => found.Focused && found.Secret)) || FocusedSecret())) return "Won't type in a password box. They type passwords themselves.";
-                if (TurboHands && target != null && !GameWindow(sight) && TryUiaType(target, args.Text, args.Enter == "yes"))
+                if (Snappy && target != null && !GameWindow(sight) && TryUiaType(target, args.Text, args.Enter == "yes"))
                 {
                     SettleAction(IntPtr.Zero, sight.Window, sight.Bounds, 0, 20, 100);
                     return interrupted ? Why : "Typed " + Voice.Quote(args.Text) + (args.Enter == "yes" ? " and pressed Enter." : ".");
@@ -2113,16 +2113,16 @@ namespace CapriDesktop
                 if (target != null)
                 {
                     Click(target.Middle, "left");
-                    Pause(TurboHands ? 25 : FastSettle ? 120 : 250);
-                    if (target.Line && !string.IsNullOrEmpty(target.Value) && !interrupted) { Keys("ctrl+a"); Pause(TurboHands ? 15 : FastSettle ? 60 : 100); }
+                    Pause(Snappy ? 25 : FastSettle ? 120 : 250);
+                    if (target.Line && !string.IsNullOrEmpty(target.Value) && !interrupted) { Keys("ctrl+a"); Pause(Snappy ? 15 : FastSettle ? 60 : 100); }
                 }
                 if (interrupted) return Why;
                 if (!Typist && FocusedSecret()) return "Won't type in a password box. They type passwords themselves.";
                 IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
                 ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 Write(args.Text);
-                if (args.Enter == "yes" && !interrupted) { Pause(TurboHands ? 15 : FastSettle ? 80 : 150); Keys("enter"); }
-                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, TurboHands ? 25 : 90, TurboHands ? 200 : 700);
+                if (args.Enter == "yes" && !interrupted) { Pause(Snappy ? 15 : FastSettle ? 80 : 150); Keys("enter"); }
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, Snappy ? 25 : 90, Snappy ? 200 : 700);
                 return interrupted ? Why : "Typed " + Voice.Quote(args.Text) + (args.Enter == "yes" ? " and pressed Enter." : ".");
             }
             if (tool == "press")
@@ -2135,12 +2135,12 @@ namespace CapriDesktop
                 IntPtr beforeFront = FastSettle ? Native.GetForegroundWindow() : IntPtr.Zero;
                 ulong beforeStamp = FastSettle ? WindowStamp(sight.Window, sight.Bounds) : 0;
                 if (!Keys(keys)) return "There's no key called " + args.Keys + ".";
-                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, TurboHands ? 20 : 60, TurboHands ? 160 : 600);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, Snappy ? 20 : 60, Snappy ? 160 : 600);
                 return interrupted ? Why : "Pressed " + keys + ".";
             }
             if (tool == "scroll")
             {
-                if (TurboHands && !GameWindow(sight) && TryUiaScroll(sight.Window, args.Direction))
+                if (Snappy && !GameWindow(sight) && TryUiaScroll(sight.Window, args.Direction))
                 {
                     Pause(30);
                     return interrupted ? Why : "Scrolled " + (args.Direction == "up" ? "up" : "down") + ".";
@@ -2151,9 +2151,9 @@ namespace CapriDesktop
                 Glide(at);
                 if (interrupted) return Why;
                 Borrow(at);
-                try { Wheel(args.Direction == "up" ? 5 : -5); Thread.Sleep(TurboHands ? 12 : 40); }
+                try { Wheel(args.Direction == "up" ? 5 : -5); Thread.Sleep(Snappy ? 12 : 40); }
                 finally { GiveBack(); }
-                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, TurboHands ? 20 : 60, TurboHands ? 150 : 500);
+                SettleAction(beforeFront, sight.Window, sight.Bounds, beforeStamp, Snappy ? 20 : 60, Snappy ? 150 : 500);
                 return interrupted ? Why : "Scrolled " + (args.Direction == "up" ? "up" : "down") + ".";
             }
             return "There's no tool called " + tool + ".";
@@ -2333,6 +2333,12 @@ namespace CapriDesktop
         internal static bool FastSettle = true;
         // Turbo Hands skips decorative mouse glide and slow per-char typing, and prefers direct focus-free UIA patterns.
         internal static volatile bool TurboHands;
+        internal static volatile bool SnappyDecisionHands = true;
+        [ThreadStatic]
+        private static bool stepSnappy;
+        private static bool Snappy { get { return TurboHands || stepSnappy; } }
+        internal static void BeginStepSnappy(bool on) { stepSnappy = on; }
+        internal static void EndStepSnappy() { stepSnappy = false; }
 
         // Reads any specific visible window's UIA tree without bringing it to the foreground.
         internal static Sight LookWindow(IntPtr window)
@@ -2541,14 +2547,14 @@ namespace CapriDesktop
                     if (changed != 0 && now == changed) return;
                     changed = now;
                 }
-                Thread.Sleep(TurboHands ? 12 : 30);
+                Thread.Sleep(Snappy ? 12 : 30);
             }
         }
 
         internal static void Pause(int milliseconds)
         {
             Stopwatch clock = Stopwatch.StartNew();
-            while (clock.ElapsedMilliseconds < milliseconds && !interrupted) Thread.Sleep(TurboHands ? 10 : 30);
+            while (clock.ElapsedMilliseconds < milliseconds && !interrupted) Thread.Sleep(Snappy ? 10 : 30);
         }
 
         internal const int StepMs = 15;
@@ -2566,7 +2572,7 @@ namespace CapriDesktop
         // Her pointer glides on a human path; their mouse only comes along when she's dragging with a button held.
         internal static void Glide(Point to, bool carry = false)
         {
-            if (TurboHands && !carry)
+            if (Snappy && !carry)
             {
                 if (interrupted) return;
                 herAt = to;
@@ -3061,6 +3067,9 @@ namespace CapriDesktop
         }
         // Brains that can't see click the words read off the screen when a window gives them nothing else to read.
         internal Action<Sight> Reader;
+        internal Sight InitialSight;
+        internal long InitialSightAtTicks;
+        internal DecisionStep PreparedStep;
         private bool sighted, waitingMember;
         private Target waitingTarget;
         // The game this job plays once one's open, the moves it made there, and a small call that thinks over how it went.
@@ -3431,7 +3440,7 @@ namespace CapriDesktop
             Computer.Arm();
             Func<bool> cancelled = Cancelled;
             if (cancelled != null && cancelled()) return End("stopped", Computer.Escaped);
-            if (talk.Count > 0 || (Drive != null && !Asking))
+            if (talk.Count > 0 || (Drive != null && !Asking && (Decide == null || Playing || Ink.ScreenRequest(Task))))
                 return Drive == null ? End("failed", "My brain changed partway through that job, so I stopped. Ask me again.") : Drove();
             if (sighted) return Sighted();
             int lost = 0;
@@ -3453,7 +3462,14 @@ namespace CapriDesktop
                 long revision = WaitForEdit();
                 if (Computer.Interrupted) return End("stopped", Computer.Why);
                 Show("Looking at the screen");
-                Sight sight = Computer.Look();
+                Sight sight = null;
+                if (Steps.Count == 0 && InitialSight != null)
+                {
+                    if ((DateTime.UtcNow.Ticks - InitialSightAtTicks) < TimeSpan.FromMilliseconds(1500).Ticks && InitialSight.Window != IntPtr.Zero && InitialSight.Window == Computer.Front())
+                        sight = InitialSight;
+                    InitialSight = null;
+                }
+                if (sight == null) sight = Computer.Look();
                 if (sight == null && Ink.ScreenRequest(Task)) sight = new Sight();
                 Action<Sight> reader = Reader;
                 if (reader != null && Seer == null && sight != null && (Ink.ScreenRequest(Task) || sight.Window != IntPtr.Zero && sight.Targets.Count < Computer.FewTargets)) reader(sight);
@@ -3469,6 +3485,10 @@ namespace CapriDesktop
                 if (print != lastPrint || sight == null || sight.Targets.Count == 0) still = 0;
                 else if (lastTool != null) still++;
                 if (!Playing && !Ink.ScreenRequest(Task) && Computer.PlayingWindow(sight, Task)) Playing = true;
+                if (Drive != null && (Ink.ScreenRequest(Task) || Playing || sight == null || sight.Targets.Count < Computer.FewTargets))
+                {
+                    return Drove();
+                }
                 // A game shows no buttons to read, and nor do some apps, so a brain that can see looks at the picture instead.
                 if (Seer != null && (Ink.ScreenRequest(Task) || Playing || sight == null || sight.Targets.Count < Computer.FewTargets))
                 {
@@ -3496,8 +3516,16 @@ namespace CapriDesktop
                 DecisionStep fastStep = null;
                 if (Decide != null && lost == 0 && string.IsNullOrEmpty(asides) && !Playing && !Ink.ScreenRequest(Task) && sight != null && sight.Targets.Count >= Computer.FewTargets)
                 {
-                    try { fastStep = Decide(Task, Steps, sight, still, nudged); }
-                    catch (Exception error) { Brain.Log("decision", -1, error.Message); fastStep = null; }
+                    if (Steps.Count == 0 && PreparedStep != null)
+                    {
+                        fastStep = PreparedStep;
+                        PreparedStep = null;
+                    }
+                    else
+                    {
+                        try { fastStep = Decide(Task, Steps, sight, still, nudged); }
+                        catch (Exception error) { Brain.Log("decision", -1, error.Message); fastStep = null; }
+                    }
                     if (fastStep != null)
                     {
                         tool = fastStep.Tool;
@@ -3509,6 +3537,11 @@ namespace CapriDesktop
                 double stepBrainMs = 0;
                 if (fastStep == null)
                 {
+                    if (Drive != null)
+                    {
+                        Show(null);
+                        return Drove();
+                    }
                     Stopwatch thinkClock = Stopwatch.StartNew();
                     try { written = Think(Prompted(Computer.Prompt), Computer.Brief(Task, Steps, sight, notes, earlier) + asides + ChatWords(clock.Elapsed.TotalSeconds) + (lost > 0 ? "\nYour last reply had no tool call. Reply with only one tool call, or call done." : "") + nudged, calls); }
                     catch (System.Runtime.Serialization.SerializationException) { written = ""; calls.Clear(); }
@@ -3580,10 +3613,15 @@ namespace CapriDesktop
                     return End("waiting", danger == "send" && tool == "press" && typed != null ? Computer.Question("type", new ToolArguments { Text = typed }, sight) : Computer.Question(tool, args, sight));
                 }
                 if (Edited(revision)) continue;
-                string result = Perform(tool, args, sight);
+                string result;
+                Computer.BeginStepSnappy(fastStep != null && Computer.SnappyDecisionHands);
+                try { result = Perform(tool, args, sight); }
+                finally { Computer.EndStepSnappy(); }
                 Track(tool, args, Computer.Failed(result));
-                if (SpeedrunHud.Enabled) SpeedrunHud.Step(0, Computer.Did(tool, args, sight), stepBrainMs, Computer.TurboHands);
+                if (SpeedrunHud.Enabled) SpeedrunHud.Step(0, Computer.Did(tool, args, sight), stepBrainMs, Computer.TurboHands || (fastStep != null && Computer.SnappyDecisionHands));
                 if (Computer.Interrupted) return End("stopped", Computer.Why);
+                if (fastStep != null && fastStep.SingleStepDone && Steps.Count == 1 && !Computer.Failed(result) && result != Computer.NoCart && result != Computer.NotGiven)
+                    return End("done", result);
                 // A second Add to cart the job never asked for means the job was done before it.
                 if (result == Computer.NoCart && ++carts >= 2) return End("done", Summary() + " I didn't add anything to your cart.");
                 if (result == Computer.NotGiven && ++guesses >= 2) return End("asked", Computer.NeedsDetails(sight));

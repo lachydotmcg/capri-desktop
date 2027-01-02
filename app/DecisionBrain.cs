@@ -30,6 +30,7 @@ namespace CapriDesktop
         internal double LatencyMs;
         internal string Backend;
         internal string Summary;
+        internal bool SingleStepDone;
     }
 
     internal sealed class DecisionRoute
@@ -562,11 +563,11 @@ namespace CapriDesktop
         internal const int MaxTargets = DecisionBrainShared.MaxTargets;
         internal const int TimeoutMs = DecisionBrainShared.TimeoutMs;
 
-        internal double ActionThreshold = 0.78;
+        internal double ActionThreshold = 0.68;
         internal double TargetThreshold = 0.72;
         internal double SafeThreshold = 0.65;
-        internal double DoneThreshold = 0.85;
-        internal double RouteThreshold = 0.75;
+        internal double DoneThreshold = 0.72;
+        internal double RouteThreshold = 0.68;
 
         internal readonly DecisionEngine LocalEngine;
         internal Func<bool> LunaAvailable;
@@ -575,6 +576,7 @@ namespace CapriDesktop
         // Test/benchmark override: receives (url, bearerOrNull, jsonBody) and returns raw JSON response.
         internal Func<string, string, string, string> Transport;
         private long lunaCooldownUntilTicks;
+        private long lastWarmTicks;
 
         internal int FastSteps;
         internal int Escalations;
@@ -666,36 +668,115 @@ namespace CapriDesktop
             return false;
         }
 
+        internal void WarmConnection()
+        {
+            if (!Enabled || Transport != null) return;
+            long now = DateTime.UtcNow.Ticks;
+            long prev = Interlocked.Read(ref lastWarmTicks);
+            if (prev > 0 && now - prev < TimeSpan.FromSeconds(45).Ticks) return;
+            if (Interlocked.CompareExchange(ref lastWarmTicks, now, prev) != prev) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string url, bearer, backend;
+                    if (!ResolveEndpoint(out url, out bearer, out backend)) return;
+                    if (backend == "luna" && !string.IsNullOrWhiteSpace(Brain.Luna))
+                    {
+                        string modelsUrl = Brain.Luna.Trim().TrimEnd('/') + "/v1/models";
+                        HttpWebRequest req = (HttpWebRequest)NetGate.Open(modelsUrl, "brain");
+                        req.Method = "GET";
+                        req.Timeout = 1500;
+                        req.ReadWriteTimeout = 1500;
+                        req.KeepAlive = true;
+                        req.AllowAutoRedirect = false;
+                        try
+                        {
+                            using (HttpWebResponse resp = (HttpWebResponse)NetGate.Response(req, redirects: false)) { }
+                        }
+                        catch (WebException we)
+                        {
+                            if (we.Response != null) we.Response.Dispose();
+                        }
+                    }
+                }
+                catch (Exception) { }
+            });
+        }
+
+        private List<string[]> ResolveCandidates()
+        {
+            List<string[]> list = new List<string[]>();
+            string mode = Mode;
+            if (mode == ModeOff) return list;
+            if (Transport != null)
+            {
+                string u, b, bk;
+                if (ResolveEndpoint(out u, out b, out bk)) list.Add(new[] { u, b, bk });
+                return list;
+            }
+            bool wantLocal = mode == ModeLocal || mode == ModeAuto;
+            bool wantLuna = mode == ModeLuna || mode == ModeAuto;
+            bool wantNvidia = mode == ModeNvidia || mode == ModeAuto;
+            if (wantLocal && LocalEngine != null && LocalEngine.ReadyOnDisk)
+            {
+                string addr = LocalEngine.Ensure();
+                if (addr != null) list.Add(new[] { addr + "/v1/systemone", null, "local" });
+            }
+            if (wantLuna && HasLuna() && !LunaInCooldown())
+            {
+                string lunaUrl = DecisionBrainShared.LunaDecisionsUrl(Brain.Luna);
+                if (!string.IsNullOrEmpty(lunaUrl)) list.Add(new[] { lunaUrl, null, "luna" });
+            }
+            if (wantNvidia)
+            {
+                string key = NvidiaKey != null ? NvidiaKey() : null;
+                if (DecisionBrainShared.IsNvidiaKey(key))
+                {
+                    string nvUrl = DecisionBrainShared.NvidiaSystemOneUrl(Brain.Nvidia);
+                    if (!string.IsNullOrEmpty(nvUrl)) list.Add(new[] { nvUrl, key, "nvidia" });
+                }
+            }
+            return list;
+        }
+
         internal DecisionResponse Query(string state, List<DecisionQuestion> questions)
         {
-            string url, bearer, backend;
-            if (!ResolveEndpoint(out url, out bearer, out backend)) return null;
-            string payload = backend == "luna"
-                ? DecisionBrainShared.BuildOpenAiDecisionsRequestJson(Brain.LunaModel, state, questions)
-                : BuildRequestJson(backend == "nvidia" ? DecisionEngine.NvidiaModelId : null, state, questions);
-            Stopwatch sw = Stopwatch.StartNew();
-            string raw;
-            try
+            List<string[]> candidates = ResolveCandidates();
+            if (candidates.Count == 0) return null;
+            for (int i = 0; i < candidates.Count; i++)
             {
-                if (Transport != null) raw = Transport(url, bearer, payload);
-                else if (backend == "luna") raw = PostLunaJson(url, payload);
-                else raw = PostJson(url, bearer, payload, backend == "local");
+                string url = candidates[i][0];
+                string bearer = candidates[i][1];
+                string backend = candidates[i][2];
+                string payload = backend == "luna"
+                    ? DecisionBrainShared.BuildOpenAiDecisionsRequestJson(Brain.LunaModel, state, questions)
+                    : BuildRequestJson(backend == "nvidia" ? DecisionEngine.NvidiaModelId : null, state, questions);
+                Stopwatch sw = Stopwatch.StartNew();
+                string raw;
+                try
+                {
+                    if (Transport != null) raw = Transport(url, bearer, payload);
+                    else if (backend == "luna") raw = PostLunaJson(url, payload);
+                    else raw = PostJson(url, bearer, payload, backend == "local");
+                }
+                catch (Exception error)
+                {
+                    Brain.Log("decision", (int)sw.ElapsedMilliseconds, backend + (backend == "luna" ? " /v1/decisions" : " /v1/systemone") + " failed: " + error.Message);
+                    continue;
+                }
+                sw.Stop();
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                DecisionResponse parsed = ParseResponseJson(raw);
+                if (parsed == null) continue;
+                parsed.LatencyMs = sw.Elapsed.TotalMilliseconds;
+                parsed.Backend = backend;
+                parsed.Raw = raw;
+                LastLatencyMs = parsed.LatencyMs;
+                LastBackend = backend;
+                return parsed;
             }
-            catch (Exception error)
-            {
-                Brain.Log("decision", (int)sw.ElapsedMilliseconds, backend + (backend == "luna" ? " /v1/decisions" : " /v1/systemone") + " failed: " + error.Message);
-                return null;
-            }
-            sw.Stop();
-            if (string.IsNullOrWhiteSpace(raw)) return null;
-            DecisionResponse parsed = ParseResponseJson(raw);
-            if (parsed == null) return null;
-            parsed.LatencyMs = sw.Elapsed.TotalMilliseconds;
-            parsed.Backend = backend;
-            parsed.Raw = raw;
-            LastLatencyMs = parsed.LatencyMs;
-            LastBackend = backend;
-            return parsed;
+            return null;
         }
 
         private string PostLunaJson(string url, string body)
@@ -712,6 +793,8 @@ namespace CapriDesktop
                 request.AllowAutoRedirect = false;
                 request.Timeout = TimeoutMs;
                 request.ReadWriteTimeout = TimeoutMs;
+                request.KeepAlive = true;
+                if (request.ServicePoint != null) request.ServicePoint.Expect100Continue = false;
                 string signErr;
                 long signedAt;
                 if (!MaxPass.SignLunaRequest(request, "POST", path, bytes, out signErr, out signedAt, retriedKey))
@@ -744,7 +827,7 @@ namespace CapriDesktop
                         }
                         if (status == 429 || status == 503)
                         {
-                            Interlocked.Exchange(ref lunaCooldownUntilTicks, DateTime.UtcNow.AddMinutes(10).Ticks);
+                            Interlocked.Exchange(ref lunaCooldownUntilTicks, DateTime.UtcNow.AddSeconds(30).Ticks);
                         }
                         resp.Dispose();
                     }
@@ -761,6 +844,8 @@ namespace CapriDesktop
             request.Accept = "application/json";
             request.Timeout = TimeoutMs;
             request.ReadWriteTimeout = TimeoutMs;
+            request.KeepAlive = true;
+            if (request.ServicePoint != null) request.ServicePoint.Expect100Continue = false;
             if (local) request.Proxy = null;
             if (!string.IsNullOrEmpty(bearer)) request.Headers["Authorization"] = "Bearer " + bearer;
             byte[] bytes = Encoding.UTF8.GetBytes(body);
@@ -822,18 +907,73 @@ namespace CapriDesktop
             return kept;
         }
 
+        internal DecisionStep TryDirectComputerStep(string task, Sight sight)
+        {
+            if (sight == null || sight.Targets == null || sight.Targets.Count == 0 || string.IsNullOrWhiteSpace(task)) return null;
+            List<DecisionTarget> mapped = new List<DecisionTarget>(sight.Targets.Count);
+            Dictionary<int, Target> byNum = new Dictionary<int, Target>();
+            for (int i = 0; i < sight.Targets.Count; i++)
+            {
+                Target target = sight.Targets[i];
+                if (target == null) continue;
+                byNum[target.Number] = target;
+                mapped.Add(new DecisionTarget
+                {
+                    Number = target.Number,
+                    Role = target.Role,
+                    Name = target.Name,
+                    Value = target.Value,
+                    Line = target.Line,
+                    Page = target.Page,
+                    Focused = target.Focused,
+                    UnderCursor = target.UnderCursor,
+                    WindowButton = Computer.WindowButton(sight, target)
+                });
+            }
+            DecisionTarget matched = DecisionBrainShared.TryDirectTargetMatch(mapped, task);
+            if (matched == null) return null;
+            Target picked;
+            if (!byNum.TryGetValue(matched.Number, out picked)) return null;
+            ToolArguments args = new ToolArguments { Target = picked.Number.ToString(CultureInfo.InvariantCulture) };
+            return new DecisionStep
+            {
+                Tool = "click",
+                Args = args,
+                ActionConfidence = 1.0,
+                TargetConfidence = 1.0,
+                SafeProbability = 1.0,
+                LatencyMs = 0.5,
+                Backend = "direct",
+                SingleStepDone = DecisionBrainShared.LooksSingleStep(task, "click"),
+                Summary = "direct 0.5 ms -> click:t" + picked.Number
+            };
+        }
+
         // Attempts one fast System-1 computer-use decision on a UIA-visible screen.
         // Returns null whenever confidence is low, free-form generation is needed, or safety is uncertain,
         // so Job.Running() escalates seamlessly to the main brain on that exact turn.
         internal DecisionStep DecideComputerStep(string task, List<string> steps, Sight sight, int still, string nudge)
         {
             if (!Enabled || sight == null || sight.Targets == null || sight.Targets.Count == 0) return null;
-            // If the screen failed to change or carries an error/trouble nudge, hand directly to the main reasoning brain.
+            // If the screen failed to change twice or carries an error/trouble nudge, hand directly to the main reasoning brain.
             // Benign screen-changed transition hints from Job.Running() stay on the fast path so multi-step flows stay fast.
             bool benignNudge = !string.IsNullOrEmpty(nudge)
                 && (nudge.IndexOf("Your last step changed the screen", StringComparison.Ordinal) >= 0
                     || nudge.IndexOf("The page now shows results for", StringComparison.Ordinal) >= 0);
-            if (still > 0 || (!string.IsNullOrEmpty(nudge) && !benignNudge)) { Escalations++; return null; }
+            if (still >= 2 || (!string.IsNullOrEmpty(nudge) && !benignNudge)) { Escalations++; return null; }
+
+            if (Transport == null && (steps == null || steps.Count == 0))
+            {
+                DecisionStep direct = TryDirectComputerStep(task, sight);
+                if (direct != null)
+                {
+                    FastSteps++;
+                    LastBackend = "direct";
+                    LastLatencyMs = direct.LatencyMs;
+                    Brain.Log("decision", 0, direct.Summary);
+                    return direct;
+                }
+            }
 
             Target underCursor = RapidVoice.MentionsCursor(task) ? RapidVoice.TagCursorTarget(sight, RapidVoice.CursorAtFunc()) : null;
             List<Target> shortlist = ShortlistTargets(sight, task, MaxTargets);
@@ -910,9 +1050,10 @@ namespace CapriDesktop
 
             string chosen = moveAns.Choice;
             double conf = moveAns.EffectiveConfidence;
-            if (chosen == "escalate" || conf < ActionThreshold)
+            if (!DecisionBrainShared.MarginAccepts(moveAns, ActionThreshold))
             {
                 Escalations++;
+                Brain.Log("decision", (int)response.LatencyMs, response.Backend + " escalated (" + chosen + ", conf=" + conf.ToString("0.00", CultureInfo.InvariantCulture) + ")");
                 return null;
             }
 
@@ -958,7 +1099,7 @@ namespace CapriDesktop
             }
 
             FastSteps++;
-            return new DecisionStep
+            DecisionStep step = new DecisionStep
             {
                 Tool = tool,
                 Args = args,
@@ -967,9 +1108,12 @@ namespace CapriDesktop
                 SafeProbability = conf,
                 LatencyMs = response.LatencyMs,
                 Backend = response.Backend,
+                SingleStepDone = DecisionBrainShared.LooksSingleStep(task, tool),
                 Summary = response.Backend + " " + response.LatencyMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms -> " + chosen
                     + " (conf=" + conf.ToString("0.00", CultureInfo.InvariantCulture) + ")"
             };
+            Brain.Log("decision", (int)response.LatencyMs, step.Summary);
+            return step;
         }
 
         // Fast System-1 triage deciding whether a user message is plain chat, a direct tool call, or a multi-step computer job.
