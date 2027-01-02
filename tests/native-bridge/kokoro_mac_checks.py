@@ -37,7 +37,7 @@ class KokoroMacWorkerChecks(unittest.TestCase):
         ):
             self.assertIsNone(voice_worker.permitted_cpus())
         with patch.object(sys, "platform", "linux"), patch.object(
-            os, "sched_getaffinity", return_value={0, 2, 4}
+            os, "sched_getaffinity", create=True, return_value={0, 2, 4}
         ) as affinity:
             self.assertEqual(voice_worker.permitted_cpus(), {0, 2, 4})
             affinity.assert_called_once_with(0)
@@ -67,7 +67,7 @@ class KokoroMacWorkerChecks(unittest.TestCase):
             "/sys/devices/system/cpu/cpu2/cpufreq/cpuinfo_max_freq": "5000",
         }
         with patch.object(sys, "platform", "linux"), patch.object(
-            os, "sched_getaffinity", return_value={0, 1, 2}
+            os, "sched_getaffinity", create=True, return_value={0, 1, 2}
         ), patch.object(Path, "read_text", lambda path: files[str(path)]):
             self.assertEqual(voice_worker.default_cpu_affinity(), [2, 0])
 
@@ -79,8 +79,8 @@ class KokoroMacWorkerChecks(unittest.TestCase):
         ):
             self.assertEqual(voice_worker.apply_cpu_affinity([0, 1]), [])
         with patch.object(sys, "platform", "linux"), patch.object(
-            os, "sched_setaffinity"
-        ) as setter, patch.object(os, "sched_getaffinity", return_value={3, 1}) as getter:
+            os, "sched_setaffinity", create=True
+        ) as setter, patch.object(os, "sched_getaffinity", create=True, return_value={3, 1}) as getter:
             self.assertEqual(voice_worker.apply_cpu_affinity([3, 1]), [1, 3])
             setter.assert_called_once_with(0, [3, 1])
             getter.assert_called_once_with(0)
