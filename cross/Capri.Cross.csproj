@@ -115,6 +115,7 @@
     <Compile Include="../app/RemoteVectors.cs" Link="Shared/RemoteVectors.cs" />
     <Compile Include="../app/RemoteBrainKeys.cs" Link="Shared/RemoteBrainKeys.cs" />
     <Compile Include="../app/RemoteChat.cs" Link="Shared/RemoteChat.cs" />
+    <Compile Include="../app/RemoteCall.cs" Link="Shared/RemoteCall.cs" />
     <Compile Include="../app/RemoteWake.cs" Link="Shared/RemoteWake.cs" />
     <Compile Include="../app/MemoryBook.cs" Link="Shared/MemoryBook.cs" />
     <Compile Include="../app/RemotePush.cs" Link="Shared/RemotePush.cs" />

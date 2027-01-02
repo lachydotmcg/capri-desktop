@@ -167,6 +167,12 @@ namespace CapriDesktop
             return message;
         }
 
+        internal static long Envelope(int jsonBytes)
+        {
+            if (jsonBytes < 0) throw new ArgumentOutOfRangeException("jsonBytes");
+            return HeaderBytes + IvBytes + TagBytes + 16L * ((long)jsonBytes / 16 + 1);
+        }
+
         internal static uint SeqOf(byte[] envelope, int offset) { return ((uint)envelope[offset + 4] << 24) | ((uint)envelope[offset + 5] << 16) | ((uint)envelope[offset + 6] << 8) | envelope[offset + 7]; }
 
         // .NET Framework 4.8 has no FixedTimeEquals: every byte pair is XORed and ORed together, so the time never says where

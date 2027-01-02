@@ -78,13 +78,6 @@ namespace CapriDesktop
         }
     }
 
-    // A phone watching or on a call, for the PC's badge.
-    internal sealed class RemoteWatcher
-    {
-        internal string Device, Name;
-        internal RemoteMonitor Monitor;
-    }
-
     // What went out, for the tests' numbers: frames, their parts, JPEG bytes, and the bytes of sealed envelopes the relay
     // carries to the phone for them.
     internal sealed class RemoteScreenStats
@@ -422,7 +415,7 @@ namespace CapriDesktop
                         lock (gate)
                         {
                             stats.Cursors++;
-                            stats.Wire += Envelope(moving.Length);
+                            stats.Wire += RemoteCrypto.Envelope(moving.Length);
                         }
                     }
                 }
@@ -454,7 +447,7 @@ namespace CapriDesktop
                 stats.Frames++;
                 stats.Parts += parts.Count;
                 stats.Jpeg += jpeg.Length;
-                foreach (string part in parts) stats.Wire += Envelope(part.Length);
+                foreach (string part in parts) stats.Wire += RemoteCrypto.Envelope(part.Length);
             }
         }
 
@@ -540,10 +533,6 @@ namespace CapriDesktop
                 return stream.ToArray();
             }
         }
-
-        // The bytes the relay carries to the phone for a sealed message of this many ASCII characters: the envelope's 8-byte
-        // header, 16-byte IV, padded ciphertext and 32-byte tag (PROTOCOL.md 6.3).
-        internal static long Envelope(int jsonBytes) { return 56 + 16 * (jsonBytes / 16 + 1); }
 
         // One frame as watch.frame parts of at most PartBytes JPEG bytes each. The first part also says the frame's size,
         // monitor, whole length and where the mouse is.
