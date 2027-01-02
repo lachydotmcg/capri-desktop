@@ -306,11 +306,20 @@ namespace CapriDesktop
             return new Song { App = app, Title = parts[1], Artist = parts[2], Playing = parts[0] == "playing", Position = Number(parts[3]), Length = Number(parts[4]) / (app == "Spotify" ? 1000 : 1) };
         }
 
+        private static readonly Regex LinuxTitlePattern = new Regex("\"xesam:title\"\\s*variant\\s*string \"((?:\\\\.|[^\"\\\\])*)\"", RegexOptions.None, TimeSpan.FromSeconds(1));
+        private static readonly Regex LinuxArtistPattern = new Regex("\"xesam:artist\"\\s*variant\\s*array \\[\\s*string \"((?:\\\\.|[^\"\\\\])*)\"", RegexOptions.None, TimeSpan.FromSeconds(1));
+
         internal static Song LinuxSong(string app, string data)
         {
             if (data == null) return null;
-            Match title = Regex.Match(data, "\"xesam:title\"\\s*variant\\s*string \"((?:\\\\.|[^\"\\\\])*)\"");
-            Match artist = Regex.Match(data, "\"xesam:artist\"\\s*variant\\s*array \\[\\s*string \"((?:\\\\.|[^\"\\\\])*)\"");
+            Match title;
+            Match artist;
+            try
+            {
+                title = LinuxTitlePattern.Match(data);
+                artist = LinuxArtistPattern.Match(data);
+            }
+            catch (RegexMatchTimeoutException) { return null; }
             Match state = Regex.Match(data, "\"PlaybackStatus\"\\s*variant\\s*string \"(Playing|Paused)\"");
             if (!title.Success || !state.Success || title.Groups[1].Value.Length == 0) return null;
             return new Song { App = app, Title = Regex.Unescape(title.Groups[1].Value), Artist = Regex.Unescape(artist.Groups[1].Value), Playing = state.Groups[1].Value == "Playing",

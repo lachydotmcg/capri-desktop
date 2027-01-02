@@ -158,6 +158,7 @@ internal static class Program
             j.Task=j.Asked="play Mines";Check(launcher.Prepare(j,d,()=>{},CancellationToken.None).Target.Pid==123&&focuses==1,"Prepare binds a game named by owner words even when its catalog entry is absent");
             j.Task=j.Asked="play the current game";Check(launcher.Prepare(j,d,()=>{},CancellationToken.None).Target.Pid==123&&focuses==2,"explicit current-game request may bind the unique identified open game");
             j.Task=j.Asked="play a game for one round";Check(launcher.Prepare(j,d,()=>{},CancellationToken.None).Target.Pid==123&&focuses==3,"explicit unspecified-game request retains its bounded ending");
+            j.Task=j.Asked="play"+string.Concat(Enumerable.Repeat(" the",2000))+" x";Check(Reject(()=>launcher.Prepare(j,d,()=>{},CancellationToken.None))&&focuses==3,"pathological unspecified-game request fails closed");
         }
         finally { Hands.Gamey=previous; }
     }

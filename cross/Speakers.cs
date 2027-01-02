@@ -349,11 +349,15 @@ namespace CapriDesktop
             return BitConverter.ToInt32(wav, at) / 2147483648.0;
         }
 
+        private static readonly Regex ErrorMessagePattern = new Regex("\"(?:message|detail|msg|error)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.None, TimeSpan.FromSeconds(1));
+
         // What an error reply says in words: OpenAI's error message, FastAPI's detail, or the text itself.
         private static string Said(string reply)
         {
             string text = reply ?? "";
-            Match message = Regex.Match(text, "\"(?:message|detail|msg|error)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            Match message;
+            try { message = ErrorMessagePattern.Match(text); }
+            catch (RegexMatchTimeoutException) { return ""; }
             if (message.Success)
             {
                 text = message.Groups[1].Value;

@@ -62,6 +62,17 @@ internal static class Program
             Check(LinuxRoutes.ServiceRequested(request, "restart", "example.service"), "affirmative exact service request admitted");
         foreach (string request in new[] { "do not restart example.service", "can you explain restart example.service", "restart another.service", "stop example.service", "restart example.service and stop other.service", "if it fails restart example.service", "restart exampleXservice", "restart Example.service" })
             Check(!LinuxRoutes.ServiceRequested(request, "restart", "example.service"), "negative conditional mismatched or compound service request denied");
+        Stopwatch routeClock = Stopwatch.StartNew();
+        KeyValuePair<string, ToolArguments> slowRoute = LinuxRoutes.Request("check " + string.Concat(Enumerable.Repeat("status ", 4000)) + "x");
+        routeClock.Stop();
+        Check(slowRoute.Key == null && routeClock.ElapsedMilliseconds < 1000, "pathological service status route times out safely");
+        Check(!SelfTools.InstallAsked(new ToolArguments { Asked = "hey" + string.Concat(Enumerable.Repeat(" ,", 4000)) + "x" }), "pathological install request returns false");
+        Check(TerminalJobs.Intent(new ToolArguments { Asked = "please " + string.Concat(Enumerable.Repeat("please ", 4000)) + "x", Command = "echo hi" }) != null, "pathological terminal intent fails closed");
+        var gameJob = new ComputerJob { Asked = "play" + string.Concat(Enumerable.Repeat(" the", 2000)) + " x", Binding = new ComputerSnapshot("s", "l", new ComputerTarget("0x1", 1, "b", "Mines", new ComputerRect(0, 0, 10, 10), 1, 1, false), new ComputerOutput("O", new ComputerRect(0, 0, 10, 10), 1, 0, 10, 10), 0, 0, true, 1, 1) };
+        Check(!MacFingers.GameMatches(gameJob), "pathological mac game request does not match");
+        Check(MiniPlayer.LinuxSong("org.mpris.MediaPlayer2.test", "\"xesam:title\" variant string \"" + new string('a', 50000)) == null, "unclosed mpris title returns null safely");
+        MiniPlayer.Song parsedSong = MiniPlayer.LinuxSong("org.mpris.MediaPlayer2.test", "\"xesam:title\" variant string \"Track\" \"xesam:artist\" variant array [ string \"Artist\" ] \"PlaybackStatus\" variant string \"Playing\"");
+        Check(parsedSong != null && parsedSong.Title == "Track" && parsedSong.Artist == "Artist" && parsedSong.Playing, "valid mpris metadata still parses");
         Action<string> originalRun = Hands.Run;
         string opened = null;
         try
@@ -117,6 +128,27 @@ internal static class Program
             System.Threading.Tasks.Task.Run(() => CapriDesktop.Program.GuardAsync(async () => { await System.Threading.Tasks.Task.Yield(); throw new FormatException("async runtime fault"); })).GetAwaiter().GetResult();
             string written = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
             Check(written.Contains("FormatException: async runtime fault"), "GuardAsync catches and logs runtime exceptions without crashing");
+            string prevWritten = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
+            bool macRefused = false;
+            try { MacAppUpdater.Pick("{not json", new Version(1, 0, 0), MacAppUpdater.SiliconName); }
+            catch (AppImageUpdateException) { macRefused = true; }
+            string afterMac = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
+            Check(macRefused && afterMac.Length > prevWritten.Length && afterMac.Contains("mac updater") && afterMac.Contains("SerializationException"), "MacAppUpdater logs malformed release JSON before refusing it");
+            Func<string[], string, bool> prevTake = Eyes.Take;
+            string beforeEyes = afterMac;
+            try
+            {
+                Eyes.Take = (tool, path) =>
+                {
+                    if (tool[0] == "bad-tool") throw new IOException("missing fixture");
+                    File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+                    return true;
+                };
+                byte[] shot = Eyes.Screenshot(new List<string[]> { new[] { "bad-tool" }, new[] { "good-tool" } }, false);
+                string afterEyes = File.Exists(guardLog) ? File.ReadAllText(guardLog) : "";
+                Check(shot != null && shot.Length == 3 && afterEyes.Length > beforeEyes.Length && afterEyes.Contains("bad-tool") && afterEyes.Contains("IOException"), "Eyes logs fallback screenshot tool failures and still tries the next tool");
+            }
+            finally { Eyes.Take = prevTake; }
         }
         finally
         {

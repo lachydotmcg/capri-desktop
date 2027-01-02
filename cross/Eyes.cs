@@ -333,7 +333,7 @@ namespace CapriDesktop
                     if (!Take(tool, path)) continue;
                     shot = File.ReadAllBytes(path);
                 }
-                catch (Exception) { }
+                catch (Exception error) { Brain.Log("screen", -1, (tool != null && tool.Length > 0 ? tool[0] : "screenshot") + ": " + error.GetType().Name + ": " + error.Message); }
                 finally
                 {
                     try { File.Delete(path); }

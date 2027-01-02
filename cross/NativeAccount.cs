@@ -152,7 +152,10 @@ namespace CapriDesktop
             catch (DirectoryNotFoundException) { return null; }
             if (!OperatingSystem.IsWindows())
                 try { File.SetUnixFileMode(input.SafeFileHandle, Private); }
-                catch (Exception) { }
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is PlatformNotSupportedException)
+                {
+                    Brain.Log("remote state", -1, "couldn't tighten file mode: " + error.GetType().Name);
+                }
             return input;
         }
 
@@ -173,7 +176,10 @@ namespace CapriDesktop
             temp = name;
             if (!OperatingSystem.IsWindows())
                 try { File.SetUnixFileMode(output.SafeFileHandle, Private); }
-                catch (Exception) { }
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is PlatformNotSupportedException)
+                {
+                    Brain.Log("remote state", -1, "couldn't tighten file mode: " + error.GetType().Name);
+                }
             return output;
         }
 

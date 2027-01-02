@@ -37,12 +37,20 @@ namespace CapriDesktop
         private static string Worker => Path.Combine(AppContext.BaseDirectory, "bridge", "terminal_job.py");
         private static bool Current(ToolArguments args) => args.Current == null || args.Current();
 
+        private static readonly Regex RunIntentPattern = new Regex(@"(?is)\A(?:capri[,!: ]+)?(?:please )?(?:(?:can|could|would) you )?(?:run|execute|launch|open|start)\b", RegexOptions.None, TimeSpan.FromMilliseconds(200));
+        private static readonly Regex StopIntentPattern = new Regex(@"(?i)\A(?:please )?(?:(?:can|could|would) you )?(?:stop|cancel|terminate)(?: (?:this|that|the|my))?(?: (?:terminal|command))?(?: (?:job|process))?(?: [a-f0-9]{32})?(?: please)?[.!?]?\z", RegexOptions.None, TimeSpan.FromMilliseconds(200));
+        private static bool Matches(Regex pattern, string text)
+        {
+            try { return pattern.IsMatch(text); }
+            catch (RegexMatchTimeoutException) { return false; }
+        }
+
         internal static string Intent(ToolArguments args)
         {
             if (args.FromFriend || args.FromAgent || string.IsNullOrWhiteSpace(args.Asked)) return "Terminal jobs require the desktop owner's own request.";
             string request = args.Asked.Trim();
             string framing = string.IsNullOrEmpty(args.Command) ? request : request.Replace(args.Command, "", StringComparison.Ordinal);
-            if (!Regex.IsMatch(request, @"(?is)\A(?:capri[,!: ]+)?(?:please )?(?:(?:can|could|would) you )?(?:run|execute|launch|open|start)\b")
+            if (!Matches(RunIntentPattern, request)
                 || Regex.IsMatch(framing, @"(?i)\b(do not|don't|never|explain|describe|what does|if|unless)\b"))
                 return "Ask me to run the command or terminal task you want; explanatory or conditional text does not execute.";
             // Defense in depth, not a shell sandbox: commands run with the owner's privileges.
@@ -136,7 +144,7 @@ namespace CapriDesktop
                 if (args.JobId == null || !jobs.TryGetValue(args.JobId, out Job job)) return "Unknown terminal job ID; no process was touched.";
                 if (args.Action == "stop")
                 {
-                    if (!Regex.IsMatch(args.Asked.Trim(), @"(?i)\A(?:please )?(?:(?:can|could|would) you )?(?:stop|cancel|terminate)(?: (?:this|that|the|my))?(?: (?:terminal|command))?(?: (?:job|process))?(?: [a-f0-9]{32})?(?: please)?[.!?]?\z")) return "Stopping needs an explicit owner stop request; status did not stop the job.";
+                    if (!Matches(StopIntentPattern, args.Asked.Trim())) return "Stopping needs an explicit owner stop request; status did not stop the job.";
                     Match literalId = Regex.Match(args.Asked, @"(?i)\b[a-f0-9]{32}\b");
                     if (literalId.Success && !string.Equals(literalId.Value, job.Id, StringComparison.OrdinalIgnoreCase)) return "The requested job ID differs from the proposed job; no process was touched.";
                     Stop(job);

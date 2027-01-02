@@ -204,6 +204,18 @@ internal static class Program
             string problem = Problem(delegate { return fish.Speak("Hey."); });
             Check("Fish Audio's words instead of sound are said plainly", problem == "Fish Audio sent words, not sound: bad request", problem ?? "none");
         }
+        using (FakeCloud fake = new FakeCloud(Encoding.UTF8.GetBytes("{\"message\":\"" + new string('a', 50000)), "application/json", 200))
+        {
+            FishSpeaker fish = new FishSpeaker { Key = "fish-key-1234", Url = fake.Address };
+            string problem = Problem(delegate { return fish.Speak("Hey."); });
+            Check("Fish Audio's unclosed long error reply returns cleanly", problem != null && problem.StartsWith("Fish Audio sent words, not sound: ", StringComparison.Ordinal), problem ?? "none");
+        }
+        using (FakeCloud fake = new FakeCloud(Encoding.UTF8.GetBytes("{\"message\":\"" + new string('a', 50000)), "application/json", 200))
+        {
+            LocalSpeaker local = new LocalSpeaker { Url = fake.Address };
+            string problem = Problem(delegate { return local.Speak("Hey."); });
+            Check("Local speaker's unclosed long error reply returns cleanly", problem != null && problem.StartsWith("Your local voice server sent words, not sound: ", StringComparison.Ordinal), problem ?? "none");
+        }
         using (FakeCloud fake = new FakeCloud(new byte[0], "audio/wav", 200))
         {
             FishSpeaker fish = new FishSpeaker { Key = "fish-key-1234", Url = fake.Address };

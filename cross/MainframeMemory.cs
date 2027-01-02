@@ -115,7 +115,7 @@ namespace CapriDesktop
                 List<MemoryBook.Item> found = null;
                 List<MemoryBook.Day> listed = null;
                 try { found = MemoryBook.Everything(); listed = MemoryBook.DayList(); }
-                catch (Exception) { }
+                catch (Exception error) { Brain.Log("memory", -1, "couldn't load memory: " + error.GetType().Name); }
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (closed || mine != ticket) return;
@@ -134,8 +134,9 @@ namespace CapriDesktop
             Task.Run(() =>
             {
                 MemoryBook.Result result = null;
+                bool failed = false;
                 try { result = job(); }
-                catch (Exception) { }
+                catch (Exception error) { failed = true; Brain.Log("memory", -1, "couldn't update memory: " + error.GetType().Name); }
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (closed) return;
@@ -146,6 +147,12 @@ namespace CapriDesktop
                         stripClock.Stop();
                         if (!string.IsNullOrEmpty(stripSay)) stripClock.Start();
                         if (then != null) then(result);
+                    }
+                    else if (failed)
+                    {
+                        stripSay = "Couldn't update memory right now."; stripUndo = null;
+                        stripClock.Stop();
+                        stripClock.Start();
                     }
                     Load();
                 });
@@ -182,14 +189,15 @@ namespace CapriDesktop
             Task.Run(() =>
             {
                 bool over = false;
+                bool failed = false;
                 List<MemoryBook.Said> said = null;
                 try { said = MemoryBook.ReadDay(date, out over); }
-                catch (Exception) { }
+                catch (Exception error) { failed = true; Brain.Log("memory", -1, "couldn't read day log: " + error.GetType().Name); }
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (closed) return;
                     busy = false;
-                    if (said == null) { stripSay = "That day isn't there any more."; stripUndo = null; stripClock.Stop(); stripClock.Start(); Load(); return; }
+                    if (said == null) { stripSay = failed ? "Couldn't read that day right now." : "That day isn't there any more."; stripUndo = null; stripClock.Stop(); stripClock.Start(); Load(); return; }
                     editing = null; openDay = date; lines = said; cut = over;
                     Build();
                     Top();
