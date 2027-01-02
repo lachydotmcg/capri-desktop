@@ -3741,7 +3741,7 @@ namespace CapriDesktop
                         {
                             // Fast <1-3 ms check: window title change (zero UIA tree walk!)
                             string afterTitle = "";
-                            try { afterTitle = Native.Title(afterHwnd != IntPtr.Zero ? afterHwnd : beforeHwnd) ?? ""; } catch (Exception) { afterTitle = ""; }
+                            try { afterTitle = FrontWatch.Title(afterHwnd != IntPtr.Zero ? afterHwnd : beforeHwnd) ?? ""; } catch (Exception) { afterTitle = ""; }
                             if (afterTitle.Length > 0 && !string.Equals(afterTitle, beforeTitle, StringComparison.Ordinal))
                             {
                                 effectVerified = true;
