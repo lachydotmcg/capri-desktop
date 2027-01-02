@@ -3489,7 +3489,7 @@ namespace CapriDesktop
                 checks.Add("PASS her build version and the version her updates compare are the one in her update news");
                 foreach (string question in new[] { "what's new?", "what's new in this update?", "what changed?", "what did the update add?" })
                     if (News.Matching(question) != "What's new: " + News.Facts) throw new Exception("Cross update help missed " + question);
-                foreach (string fact in new[] { "Free GPT-6 Luna", "7 days", "250 replies", "The Guild", "+100 points", "Mac and Linux" })
+                foreach (string fact in new[] { "Rapid Voice", "Remote Call", "KWin", "Niri", "Kokoro", "Fish Audio" })
                     if (!News.Facts.Contains(fact)) throw new Exception("Cross update help missed " + fact);
                 if (News.Facts.Contains(" on Linux.") != OperatingSystem.IsLinux() || News.Facts.Contains(" on Mac.") == OperatingSystem.IsLinux()) throw new Exception("Cross update help named the wrong platform.");
                 // Whole words, so "requests for your OK" isn't read as Quest. Code mods run here too from 0.8.7.

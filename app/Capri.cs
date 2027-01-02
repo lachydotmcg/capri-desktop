@@ -48322,9 +48322,8 @@ namespace CapriDesktop
                 }
                 if (SelfKnow.Matching("what's new in the latest update notes?") == null || !SelfKnow.Matching("what did this update add to call mode?").Contains(News.Facts)) throw new Exception("Update help missed a question that names the update.");
                 foreach (string fact in new[] {
-                    "Free GPT-6 Luna", "7 days", "250 replies", "150 screen glances",
-                    "The Guild Discord", "+100 points", "Lean Capri", "3.3x",
-                    "D3D11 glass", "hover sigil"
+                    "Fish Audio", "s1 cue rounding", "Glass dialog",
+                    "decision brain", "stop hint", "HealthVietnam"
                 })
                     if (!News.Facts.Contains(fact)) throw new Exception("Windows update help missed " + fact);
                 CloseTalk(); Think = null;
