@@ -2969,7 +2969,7 @@ namespace CapriDesktop
                             idx++; charsInBatch++;
                         }
                     }
-                    if (batch.Count > 0) SendInput((uint)batch.Count, batch.ToArray(), size);
+                    if (batch.Count > 0) SendInput(batch.Count, batch.ToArray(), size);
                     if (idx < text.Length && !interrupted) UiaShadowTree.WaitHighResMs(2);
                 }
             }
@@ -3073,7 +3073,7 @@ namespace CapriDesktop
                             batch[pos++] = new Input { Type = 1, Data = new InputUnion { Key = new KeyInput { Key = code, Scan = scan, Flags = flags } } };
                             InputRelease.Key(code, 0);
                         }
-                        SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(Input)));
+                        SendInput(batch.Length, batch, Marshal.SizeOf(typeof(Input)));
                     }
                     return true;
                 }
